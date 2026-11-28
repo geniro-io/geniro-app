@@ -23289,7 +23289,7 @@ describe('Chats — searching every chat', () => {
 });
 
 /**
- * The team builder's chat dock and the analysis popups draw their one
+ * A hosted surface — the command center's manager dock — draws its one
  * conversation with this screen itself (`hosted`), so it reads, queues and
  * shows exactly as a thread does. What the surface is told back is pinned here.
  */

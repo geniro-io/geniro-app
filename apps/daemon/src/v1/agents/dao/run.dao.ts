@@ -29,7 +29,10 @@ import {
   windowBounds,
 } from '../utils/run-activity';
 import { readRunStageProgress, stageLineOf } from '../utils/stage-progress';
-import { notSystemAnalysis } from '../utils/system-analysis-filter';
+import {
+  LESSONS_PURPOSES,
+  notSystemAnalysis,
+} from '../utils/system-analysis-filter';
 
 @Injectable()
 export class RunDao extends BaseDao<Run> {
@@ -1913,7 +1916,7 @@ export const NOT_SYSTEM_ANALYSIS = {
 export const NOT_LESSONS_REFLECTION = {
   $or: [
     { analysisPurpose: null },
-    { analysisPurpose: { $nin: ['lessons', 'lessons_check'] } },
+    { analysisPurpose: { $nin: [...LESSONS_PURPOSES] } },
   ],
 } satisfies FilterQuery<Run>;
 

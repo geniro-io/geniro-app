@@ -170,6 +170,32 @@ describe('useFollowedChat', () => {
     expect(h.read).toHaveBeenCalledTimes(4);
   });
 
+  it('with no chat to follow, looks again once for each run first heard announcing a status', async () => {
+    const h = harness(async () => null);
+    await h.render('project-1');
+    expect(h.read).toHaveBeenCalledTimes(1);
+
+    h.read.mockResolvedValueOnce(aChat({ id: 'fresh', status: 'running' }));
+    await h.announce({ runId: 'fresh', status: 'running' });
+    expect(h.read).toHaveBeenCalledTimes(2);
+    expect(h.followed().reading?.id).toBe('fresh');
+    expect(h.followed().working).toBe(true);
+
+    await h.announce({ runId: 'other', status: 'running' });
+    expect(h.read).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks again only once per run while there is still none, and never for an announce with no status', async () => {
+    const h = harness(async () => null);
+    await h.render('project-1');
+
+    await h.announce({ runId: 'r9', awaiting: null });
+    expect(h.read).toHaveBeenCalledTimes(1);
+    await h.announce({ runId: 'r9', status: 'running' });
+    await h.announce({ runId: 'r9', status: 'completed' });
+    expect(h.read).toHaveBeenCalledTimes(2);
+  });
+
   it('reads none when the chat cannot be looked up', async () => {
     const h = harness(async () => {
       throw new Error('daemon down');

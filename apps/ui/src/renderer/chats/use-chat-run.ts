@@ -374,9 +374,9 @@ export interface ChatRunScope {
   pageCap?: number;
   /**
    * The one run this screen shows in place of the sidebar's listing — a
-   * conversation the daemon never lists (the team builder's chat, an
-   * analysis). Every listing is answered by `open`, which is re-asked on a
-   * reconnect, and no other run is ever taken in.
+   * hosted conversation (the command center's manager, a thread card's chat).
+   * Every listing is answered by `open`, which is re-asked on a reconnect, and
+   * no other run is ever taken in.
    */
   pinned?: PinnedRun | null;
 }

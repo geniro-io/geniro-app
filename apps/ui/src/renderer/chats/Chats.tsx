@@ -850,8 +850,8 @@ export function Chats({
   client: DaemonClient;
   handle: DaemonHandle;
   /**
-   * Draw ONE conversation the sidebar never lists, inside another surface:
-   * the thread alone, with no list, no new-chat composer and nothing that
+   * Draw ONE conversation inside another surface — the command center's
+   * manager, a thread card's chat: the thread alone, with no list, no new-chat composer and nothing that
    * belongs to the whole app (notifications, the archive sweep, global search).
    */
   hosted?: HostedThread | null;

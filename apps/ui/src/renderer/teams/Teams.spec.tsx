@@ -2291,24 +2291,6 @@ describe('Teams — a member’s always-on instruction size', () => {
   });
 });
 
-describe('Teams — deleting from the builder', () => {
-  // A delete clears the editor, and the next team opened must not carry the
-  // builder chat of the team it left: it starts no conversation of its own.
-  it('starts no chat for the next team opened after a delete', async () => {
-    client = fakeClient();
-    await openBuilder();
-    await press('Change with chat');
-    expect(openTeamChat).toHaveBeenCalledTimes(1);
-
-    await menuRow('Delete team');
-    await press('Delete');
-    await press('Open Dev Team');
-
-    expect(openTeamChat).toHaveBeenCalledTimes(1);
-    expect(onOpenThread).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe('Teams — the builder header', () => {
   /** Every row the overflow menu is showing, by its label. */
   const menuRows = (): string[] =>

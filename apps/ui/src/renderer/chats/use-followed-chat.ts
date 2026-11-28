@@ -21,7 +21,8 @@ export interface FollowedChat {
 
 /**
  * A system chat another page follows without drawing it: looked up once per
- * `lookupKey` (and on `refresh`, a reconnect, or the chat being deleted),
+ * `lookupKey` (and on `refresh`, a reconnect, the chat being deleted, or —
+ * while there is none — a run not heard before announcing a status),
  * then kept current from its own status announces. `onTurnEnded` is told each
  * time a turn of it stops running.
  */
@@ -76,13 +77,22 @@ export function useFollowedChat({
   const statusRef = useRef(current?.status);
   statusRef.current = current?.status;
 
+  // With nothing to follow, a run first heard doing something may be the
+  // chat a Start over or another window just made: looked up once per run.
+  const heardRef = useRef(new Set<string>());
   useEffect(() => {
     if (client === null || lookupKey === null) {
       return;
     }
     const offStatus =
       followedId === null
-        ? () => {}
+        ? client.onRunStatus((event) => {
+            if (event.status === null || heardRef.current.has(event.runId)) {
+              return;
+            }
+            heardRef.current.add(event.runId);
+            refresh();
+          })
         : client.onRunStatus((event) => {
             if (event.runId !== followedId) {
               return;

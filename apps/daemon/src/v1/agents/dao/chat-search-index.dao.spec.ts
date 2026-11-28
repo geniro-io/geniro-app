@@ -356,9 +356,13 @@ describe('ChatSearchIndexDao (in-memory sqlite)', () => {
       analysisSourceRunId: RUN_A,
       analysisPurpose: 'lessons',
     });
+    await db.run('project', { editsProjectId: 'p1' });
+    await db.run('system', { analysisPurpose: 'system' });
     const dao = db.dao();
 
     expect((await dao.run(RUN_A))?.id).toBe(RUN_A);
+    expect((await dao.run('project'))?.id).toBe('project');
+    expect((await dao.run('system'))?.id).toBe('system');
     expect((await dao.run('builder'))?.id).toBe('builder');
     expect((await dao.run('analysis'))?.id).toBe('analysis');
     expect((await dao.run('wf-analysis'))?.id).toBe('wf-analysis');

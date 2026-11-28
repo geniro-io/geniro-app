@@ -22,6 +22,9 @@ export function notLessonsReflection<DB, TB extends keyof DB>(
 ) {
   return eb.or([
     eb(purpose, 'is', null),
-    eb(purpose, 'not in', ['lessons', 'lessons_check']),
+    eb(purpose, 'not in', [...LESSONS_PURPOSES]),
   ]);
 }
+
+/** The purposes of the hidden lessons reflection and its check, listed and searched nowhere. */
+export const LESSONS_PURPOSES = ['lessons', 'lessons_check'] as const;

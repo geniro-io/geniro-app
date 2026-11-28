@@ -77,6 +77,12 @@ const capabilitiesApi = vi.hoisted(() => ({
 const chatsApi = vi.hoisted(() => ({
   forgetCustomInstructions: vi.fn(() => Promise.resolve({ cleared: 0 })),
   sweepArchivedChats: vi.fn(() => Promise.resolve({ deleted: 0 })),
+  unarchiveChat: vi.fn(),
+}));
+const systemAnalysesApi = vi.hoisted(() => ({
+  readSystemAnalysisScope: vi.fn(),
+  listSystemAnalyses: vi.fn(),
+  startSystemAnalysis: vi.fn(),
 }));
 // Listed by the teams screen, not by this one — kept because
 // `createDaemonApis` is mocked whole and every key it returns must exist.
@@ -120,6 +126,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     chats: chatsApi,
     teams: teamsApi,
     projects: projectsApi,
+    systemAnalyses: systemAnalysesApi,
   })),
 }));
 
@@ -215,6 +222,7 @@ async function mount(
   section?: SettingsSection,
   memoryWaiting: number | null = null,
   onClisDetected?: (detections: CliDetection[]) => void,
+  onOpenThread?: (runId: string) => void,
 ): Promise<void> {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -227,6 +235,7 @@ async function mount(
         section={section}
         memoryWaiting={memoryWaiting}
         onClisDetected={onClisDetected}
+        onOpenThread={onOpenThread}
       />,
     );
   });
@@ -271,6 +280,103 @@ afterEach(async () => {
     await act(async () => root?.unmount());
   }
   container.remove();
+});
+
+describe('Settings system analysis section', () => {
+  const PAST_ANALYSIS = {
+    period: {
+      from: '2026-11-13T00:00:00.000Z',
+      to: '2026-11-20T00:00:00.000Z',
+      days: 7,
+    },
+    threadsRead: 2,
+    proposals: 1,
+    status: 'filed',
+    filed: 1,
+    started: 0,
+    failed: 0,
+  };
+
+  function pastAnalysis(archivedAt: string | null) {
+    return {
+      ...PAST_ANALYSIS,
+      run: {
+        id: 'analysis-1',
+        title: 'Analysis',
+        createdAt: '2026-11-20T09:00:00.000Z',
+        archivedAt,
+      },
+    };
+  }
+
+  async function settle(): Promise<void> {
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  }
+
+  beforeEach(() => {
+    systemAnalysesApi.readSystemAnalysisScope.mockReset().mockResolvedValue({
+      period: { ...PAST_ANALYSIS.period },
+      totals: {
+        threadsWithSignals: 0,
+        flags: 0,
+        failedToolCalls: 0,
+        systemThreads: 0,
+      },
+      threads: [],
+    });
+    systemAnalysesApi.startSystemAnalysis.mockReset();
+    chatsApi.unarchiveChat.mockReset().mockResolvedValue({});
+  });
+
+  it('opens a past analysis’s report on the Chats screen, bringing an archived one back first', async () => {
+    systemAnalysesApi.listSystemAnalyses.mockReset().mockResolvedValue({
+      analyses: [pastAnalysis('2026-11-21T08:00:00.000Z')],
+      next: null,
+    });
+    const onOpenThread = vi.fn();
+    await mount('system-analysis', null, undefined, onOpenThread);
+    await settle();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>('[data-run-id="analysis-1"]')!
+        .click();
+    });
+    await settle();
+
+    expect(chatsApi.unarchiveChat).toHaveBeenCalledWith({
+      runId: 'analysis-1',
+    });
+    expect(onOpenThread).toHaveBeenCalledWith('analysis-1');
+    expect(chatsApi.unarchiveChat.mock.invocationCallOrder[0]!).toBeLessThan(
+      onOpenThread.mock.invocationCallOrder[0]!,
+    );
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('opens a past analysis that is not archived on the Chats screen without unarchiving it', async () => {
+    systemAnalysesApi.listSystemAnalyses.mockReset().mockResolvedValue({
+      analyses: [pastAnalysis(null)],
+      next: null,
+    });
+    const onOpenThread = vi.fn();
+    await mount('system-analysis', null, undefined, onOpenThread);
+    await settle();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLElement>('[data-run-id="analysis-1"]')!
+        .click();
+    });
+    await settle();
+
+    expect(chatsApi.unarchiveChat).not.toHaveBeenCalled();
+    expect(onOpenThread).toHaveBeenCalledWith('analysis-1');
+  });
 });
 
 describe('Settings notifications section', () => {

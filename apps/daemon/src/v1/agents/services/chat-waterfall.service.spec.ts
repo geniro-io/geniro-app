@@ -815,6 +815,91 @@ describe('ChatWaterfallService', () => {
       expect(eng?.estimatedCostUsd).toBe(2);
     });
 
+    it("prices a member's failed attempt into its lane, so the lanes add up to the run's cost", async () => {
+      // The header sums every usage row, the failed one included, so the lane
+      // that made the attempt must carry the same money.
+      const result = await build(
+        [
+          row(
+            0,
+            'turn_complete',
+            { usage: { durationMs: 1_000, costUsd: 2 } },
+            5,
+            'eng',
+          ),
+          row(
+            1,
+            'turn_complete',
+            { usage: { durationMs: 1_000, costUsd: 1 } },
+            6,
+            'qa',
+          ),
+          row(
+            2,
+            'error',
+            { usage: { durationMs: 1_800_000, costUsd: 0.7 } },
+            7,
+            'qa',
+          ),
+        ],
+        {
+          teamId: 'wf',
+          nodeStates: [
+            { memberId: 'eng', agentKind: 'claude' },
+            { memberId: 'qa', agentKind: 'claude' },
+          ],
+        },
+      ).read('run-a');
+
+      expect(result.totals.costUsd).toBeCloseTo(3.7, 5);
+      expect(
+        result.lanes.find((lane) => lane.memberId === 'qa')?.costUsd,
+      ).toBeCloseTo(1.7, 5);
+      expect(
+        result.lanes.reduce((sum, lane) => sum + (lane.costUsd ?? 0), 0),
+      ).toBeCloseTo(3.7, 5);
+    });
+
+    it("adds a member's prompt-cache warm-up to its own lane, so the lanes add up to the run's cost", async () => {
+      const result = await build(
+        [
+          row(
+            0,
+            'turn_complete',
+            { usage: { durationMs: 1_000, costUsd: 2 } },
+            5,
+            'lead',
+          ),
+          row(
+            1,
+            'turn_complete',
+            { usage: { durationMs: 1_000, costUsd: 1 } },
+            6,
+            'qa',
+          ),
+        ],
+        {
+          teamId: 'wf',
+          nodeStates: [
+            {
+              memberId: 'lead',
+              agentKind: 'claude',
+              promptCacheWarmupCostUsd: 0.05,
+            },
+            { memberId: 'qa', agentKind: 'claude' },
+          ],
+        },
+      ).read('run-a');
+
+      expect(result.totals.costUsd).toBeCloseTo(3.05, 5);
+      expect(
+        result.lanes.find((lane) => lane.memberId === 'lead')?.costUsd,
+      ).toBeCloseTo(2.05, 5);
+      expect(
+        result.lanes.reduce((sum, lane) => sum + (lane.costUsd ?? 0), 0),
+      ).toBeCloseTo(3.05, 5);
+    });
+
     it('answers null for a run nobody was ever asked to approve', async () => {
       // Null and 0 are different answers here: "the run never stopped for
       // anybody" against "every card came back instantly".
@@ -822,6 +907,119 @@ describe('ChatWaterfallService', () => {
         row(0, 'turn_complete', { usage: { durationMs: 1_000 } }, 1),
       ]).read('run-a');
       expect(quiet.waitedOnUserMs).toBeNull();
+    });
+  });
+
+  describe('agent time and the cards inside it', () => {
+    it('takes the time an approval card held open out of a turn of its member', async () => {
+      // The CLI times this turn at 60 minutes, and it held a 50-minute card
+      // open for the user: 10 minutes of the agent's own work.
+      const result = await build(
+        [
+          row(
+            0,
+            'approval_request',
+            { id: 'a', toolName: 'Bash' },
+            300,
+            'lead',
+          ),
+          row(1, 'approval_verdict', { id: 'a', allow: true }, 3300, 'lead'),
+          row(
+            2,
+            'turn_complete',
+            { usage: { durationMs: 3_600_000 } },
+            3600,
+            'lead',
+          ),
+        ],
+        {
+          teamId: 'wf',
+          nodeStates: [{ memberId: 'lead', agentKind: 'claude' }],
+        },
+      ).read('run-a');
+
+      expect(result.waitedOnUserMs).toBe(3_000_000);
+      expect(result.totals.workedMs).toBe(600_000);
+      expect(
+        result.lanes.find((lane) => lane.memberId === 'lead')?.workedMs,
+      ).toBe(600_000);
+    });
+
+    it('takes out no card time that fell outside a turn of its own member', async () => {
+      // The card below sits inside the lead's turn, but the lead never held it:
+      // the card belongs to qa, which ran no turn there.
+      const result = await build(
+        [
+          row(
+            0,
+            'turn_complete',
+            { usage: { durationMs: 3_600_000 } },
+            3600,
+            'lead',
+          ),
+          row(
+            1,
+            'approval_request',
+            { id: 'a', toolName: 'Bash' },
+            3700,
+            'lead',
+          ),
+          row(2, 'approval_verdict', { id: 'a', allow: true }, 3900, 'lead'),
+          row(3, 'approval_request', { id: 'b', toolName: 'Bash' }, 600, 'qa'),
+          row(4, 'approval_verdict', { id: 'b', allow: true }, 1200, 'qa'),
+        ],
+        {
+          teamId: 'wf',
+          nodeStates: [
+            { memberId: 'lead', agentKind: 'claude' },
+            { memberId: 'qa', agentKind: 'claude' },
+          ],
+        },
+      ).read('run-a');
+
+      expect(result.totals.workedMs).toBe(3_600_000);
+      expect(result.waitedOnUserMs).toBe(800_000);
+    });
+
+    it('takes two overlapping cards out of one turn once, by the time they cover together', async () => {
+      // The cards cover [300s, 1200s] and [900s, 1500s]: 1200s between them,
+      // not the 1500s their lengths add to.
+      const result = await build(
+        [
+          row(
+            0,
+            'approval_request',
+            { id: 'a', toolName: 'Bash' },
+            300,
+            'lead',
+          ),
+          row(
+            1,
+            'approval_request',
+            { id: 'b', toolName: 'Bash' },
+            900,
+            'lead',
+          ),
+          row(2, 'approval_verdict', { id: 'a', allow: true }, 1200, 'lead'),
+          row(3, 'approval_verdict', { id: 'b', allow: true }, 1500, 'lead'),
+          row(
+            4,
+            'turn_complete',
+            { usage: { durationMs: 3_600_000 } },
+            3600,
+            'lead',
+          ),
+        ],
+        {
+          teamId: 'wf',
+          nodeStates: [{ memberId: 'lead', agentKind: 'claude' }],
+        },
+      ).read('run-a');
+
+      expect(result.totals.workedMs).toBe(2_400_000);
+      expect(
+        result.lanes.find((lane) => lane.memberId === 'lead')?.workedMs,
+      ).toBe(2_400_000);
     });
   });
 

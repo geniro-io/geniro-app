@@ -52,6 +52,7 @@ import {
   turnAgentKindOf,
   turnMemberOf,
   USAGE_ITEM_KINDS,
+  usageFiguresFrom,
 } from '../utils/usage-figures';
 import { PolledSpendService } from './polled-spend.service';
 import { RunKindRowsCache } from './run-kind-rows.cache';
@@ -308,14 +309,17 @@ export class ChatWaterfallService {
       }
     }
 
+    const cards = cardTimeByMember(waits);
     const lanes = foldLanes({
-      selfPricedCost: selfPricedCost(payloadRows, agentKinds, pollsSpend),
+      spend: spendByMember(payloadRows, agentKinds, pollsSpend),
+      warmed: warmupsByMember(isChat ? [] : nodeStates),
       spine,
       delegated,
       turnStarts: laneTurnStarts(payloadRows),
       turns,
       agentKinds,
       polledByNode,
+      cards,
     });
 
     const waitedMs = waits.reduce((sum, wait) => sum + wait.durationMs, 0);
@@ -336,11 +340,14 @@ export class ChatWaterfallService {
       // REPLACES, while a team's self-pricing members priced their own turns
       // and the polled member's bill goes on top.
       totals: withPolledSpend(
-        sumUsagePayloads(
-          payloadRows
-            .filter((row) => carriesUsage(row.kind))
-            .map((row) => row.payload),
-        ),
+        {
+          ...sumUsagePayloads(
+            payloadRows
+              .filter((row) => carriesUsage(row.kind))
+              .map((row) => row.payload),
+          ),
+          workedMs: agentTimeNetOfCards(payloadRows, cards),
+        },
         // A team's own figure judged per TURN, as `ChatMetricsService`
         // totals it: a polled CLI's turns are its bill's to account for.
         sumUsagePayloads(
@@ -1281,43 +1288,187 @@ function laneTurnStarts(
 }
 
 /**
- * Per lane, the cost of the turns run on a CLI that prices itself — what a
- * priced polled bill is ADDED to. Judged per TURN: a pooled member's calls run on
- * several CLIs, and a turn another member ran names its own (`turnAgentKindOf`).
+ * What one member's usage rows spent: the figures its lane is priced from.
  */
-function selfPricedCost(
+interface MemberSpend {
+  /** The rows that priced themselves; a polled bill is added on top ({@link laneCost}). */
+  selfPricedCostUsd: number | null;
+  /** Every row the member wrote with an estimate, as the header sums them. */
+  estimatedCostUsd: number | null;
+}
+
+/**
+ * What each member's usage rows spent, read off EVERY usage row it wrote: a
+ * turn the lane draws, a failed attempt, a cancelled one. The header sums all of
+ * them, so a lane counting only its drawn turns would not add up to the run. A
+ * row of a polled-spend CLI is left out of the self-priced figure, since that
+ * CLI's bill is its price.
+ */
+function spendByMember(
   rows: readonly PayloadRow[],
   agentKinds: ReadonlyMap<string | null, AgentKind | null>,
   pollsSpend: (kind: string | null) => boolean,
-): Map<string | null, number> {
-  const costs = new Map<string | null, number>();
+): Map<string | null, MemberSpend> {
+  const spend = new Map<string | null, MemberSpend>();
   for (const row of rows) {
     if (!carriesUsage(row.kind)) {
       continue;
     }
     const body = parsed(row.payload);
-    const cost = asNumber(asRecord(body?.usage)?.costUsd);
-    if (
-      cost === null ||
-      pollsSpend(turnAgentKindOf(body) ?? agentKinds.get(row.memberId) ?? null)
-    ) {
+    const figures = usageFiguresFrom(body);
+    if (figures === null) {
       continue;
     }
-    costs.set(row.memberId, (costs.get(row.memberId) ?? 0) + cost);
+    const current = spend.get(row.memberId) ?? {
+      selfPricedCostUsd: null,
+      estimatedCostUsd: null,
+    };
+    const selfPriced =
+      figures.costUsd !== null &&
+      !pollsSpend(
+        turnAgentKindOf(body) ?? agentKinds.get(row.memberId) ?? null,
+      );
+    spend.set(row.memberId, {
+      selfPricedCostUsd: selfPriced
+        ? addMeasured(current.selfPricedCostUsd, figures.costUsd)
+        : current.selfPricedCostUsd,
+      estimatedCostUsd: addMeasured(
+        current.estimatedCostUsd,
+        figures.estimatedCostUsd,
+      ),
+    });
   }
-  return costs;
+  return spend;
+}
+
+/** A total with one measured figure added; an unmeasured figure adds nothing. */
+function addMeasured(
+  total: number | null,
+  figure: number | null,
+): number | null {
+  return figure === null ? total : (total ?? 0) + figure;
 }
 
 /**
- * A lane's price: a priced polled bill plus what its self-pricing turns cost
- * (the bill alone on a lane with none), else the lane's own priced turns.
+ * A lane's price: its self-priced spend with a priced polled bill added on top
+ * (the bill alone on a lane with none). Null, not 0, when neither was measured:
+ * reporting unmeasured work as free is a claim about money nothing made.
  */
 function laneCost(
   polled: number | null,
-  turns: number | null,
   selfPriced: number | null,
 ): number | null {
-  return polled === null ? turns : polled + (selfPriced ?? 0);
+  return polled === null ? selfPriced : polled + (selfPriced ?? 0);
+}
+
+/** Each member's node-state warm-ups, the spend {@link addPromptCacheWarmupSpend} adds to its lane. */
+function warmupsByMember(
+  states: readonly {
+    memberId: string | null;
+    promptCacheWarmupCostUsd: number;
+  }[],
+): Map<string | null, PromptCacheWarmupSpent[]> {
+  const byMember = new Map<string | null, PromptCacheWarmupSpent[]>();
+  for (const state of states) {
+    const own = byMember.get(state.memberId);
+    if (own === undefined) {
+      byMember.set(state.memberId, [state]);
+    } else {
+      own.push(state);
+    }
+  }
+  return byMember;
+}
+
+interface CardStretch {
+  startMs: number;
+  endMs: number;
+}
+
+/** Per member, the stretches its approval cards were open, merged so no moment counts twice. */
+type CardTime = ReadonlyMap<string | null, readonly CardStretch[]>;
+
+function cardTimeByMember(waits: readonly RunWaterfallWait[]): CardTime {
+  const byMember = new Map<string | null, CardStretch[]>();
+  for (const wait of waits) {
+    const startMs = Date.parse(wait.startedAt);
+    const stretch = { startMs, endMs: startMs + wait.durationMs };
+    const own = byMember.get(wait.memberId);
+    if (own === undefined) {
+      byMember.set(wait.memberId, [stretch]);
+    } else {
+      own.push(stretch);
+    }
+  }
+  const merged: Map<string | null, CardStretch[]> = new Map();
+  for (const [memberId, stretches] of byMember) {
+    const union: CardStretch[] = [];
+    for (const stretch of [...stretches].sort(
+      (a, b) => a.startMs - b.startMs,
+    )) {
+      const last = union[union.length - 1];
+      if (last !== undefined && stretch.startMs <= last.endMs) {
+        last.endMs = Math.max(last.endMs, stretch.endMs);
+      } else {
+        union.push({ ...stretch });
+      }
+    }
+    merged.set(memberId, union);
+  }
+  return merged;
+}
+
+/**
+ * A span of a member's turn, less the time that member's approval cards were
+ * open inside it. A card of another member, or one open while none of this
+ * member's turns ran, takes nothing out.
+ */
+function workedMsOutsideCards(
+  cards: CardTime,
+  memberId: string | null,
+  startMs: number,
+  durationMs: number,
+): number {
+  const endMs = startMs + durationMs;
+  let held = 0;
+  for (const card of cards.get(memberId) ?? []) {
+    held += Math.max(
+      0,
+      Math.min(card.endMs, endMs) - Math.max(card.startMs, startMs),
+    );
+  }
+  return Math.max(0, durationMs - held);
+}
+
+/**
+ * The run's agent time: each usage row's own CLI-timed duration, less the time
+ * its member's approval cards were open inside it. Null when no row carried a
+ * timing.
+ */
+function agentTimeNetOfCards(
+  rows: readonly PayloadRow[],
+  cards: CardTime,
+): number | null {
+  let total: number | null = null;
+  for (const row of rows) {
+    if (!carriesUsage(row.kind)) {
+      continue;
+    }
+    const durationMs =
+      usageFiguresFrom(parsed(row.payload))?.durationMs ?? null;
+    if (durationMs === null) {
+      continue;
+    }
+    total =
+      (total ?? 0) +
+      workedMsOutsideCards(
+        cards,
+        row.memberId,
+        row.createdAt.getTime() - durationMs,
+        durationMs,
+      );
+  }
+  return total;
 }
 
 /**
@@ -1339,8 +1490,11 @@ function foldLanes(input: {
   turns: readonly RunWaterfallTurn[];
   agentKinds: ReadonlyMap<string | null, AgentKind | null>;
   polledByNode: ReadonlyMap<string | null, PolledSpend>;
-  /** Per lane, what its self-pricing turns cost ({@link selfPricedCost}). */
-  selfPricedCost: ReadonlyMap<string | null, number>;
+  /** Per lane, what its usage rows spent ({@link spendByMember}). */
+  spend: ReadonlyMap<string | null, MemberSpend>;
+  /** Per lane, the prompt-cache warm-ups its member's node recorded. */
+  warmed: ReadonlyMap<string | null, readonly PromptCacheWarmupSpent[]>;
+  cards: CardTime;
 }): RunWaterfallLane[] {
   const {
     spine,
@@ -1349,7 +1503,9 @@ function foldLanes(input: {
     turns,
     agentKinds,
     polledByNode,
-    selfPricedCost,
+    spend,
+    warmed,
+    cards,
   } = input;
   type LaneCounts = {
     toolCalls: number;
@@ -1404,32 +1560,27 @@ function foldLanes(input: {
   return (
     [...lanes.entries()]
       .map(([memberId, lane]) => {
-        const own = turns.filter((turn) => turn.memberId === memberId);
-        const costed = own.filter((turn) => turn.costUsd !== null);
-        const estimated = own.filter((turn) => turn.estimatedCostUsd !== null);
-        const timed = own.filter((turn) => turn.timingSource === 'cli');
+        const timed = turns.filter(
+          (turn) => turn.memberId === memberId && turn.timingSource === 'cli',
+        );
+        const memberSpend = spend.get(memberId);
+        const priced = addPromptCacheWarmupSpend(
+          {
+            // A polled-spend lane's price is the POLLED bill plus what its other
+            // turns cost; a lane with no polled bill is priced by its own rows.
+            costUsd: laneCost(
+              polledDollars(polledByNode.get(memberId)),
+              memberSpend?.selfPricedCostUsd ?? null,
+            ),
+            estimatedCostUsd: memberSpend?.estimatedCostUsd ?? null,
+          },
+          warmed.get(memberId) ?? [],
+        );
         return {
           memberId,
           agentKind: agentKinds.get(memberId) ?? null,
-          // A polled-spend lane's price is the POLLED one — that CLI reports none
-          // per turn — plus any turn a self-pricing pool member ran, and
-          // otherwise the lane's own turns. Null, not 0, when neither exists:
-          // reporting unmeasured work as free is a claim about money nothing
-          // made.
-          costUsd: laneCost(
-            polledDollars(polledByNode.get(memberId)),
-            costed.length === 0
-              ? null
-              : costed.reduce((sum, turn) => sum + (turn.costUsd ?? 0), 0),
-            selfPricedCost.get(memberId) ?? null,
-          ),
-          estimatedCostUsd:
-            estimated.length === 0
-              ? null
-              : estimated.reduce(
-                  (sum, turn) => sum + (turn.estimatedCostUsd ?? 0),
-                  0,
-                ),
+          costUsd: priced.costUsd,
+          estimatedCostUsd: priced.estimatedCostUsd,
           // Whichever channel saw more of this lane's turns. They record
           // different moments — a status row when a turn OPENS (written by the
           // executor alone), a `turn_complete` when one ENDS — so neither is
@@ -1441,12 +1592,23 @@ function foldLanes(input: {
           turns: Math.max(lane.turnRows, turnStarts.get(memberId) ?? 0),
           toolCalls: lane.toolCalls,
           delegateToolCalls: lane.delegateToolCalls,
-          // The CLI's OWN time only. A derived span is drawn so the lane is
-          // visible; summing it here would report a measurement nobody made.
+          // The CLI's OWN time only, less the time its approval cards were open
+          // inside each turn. A derived span is drawn so the lane is visible;
+          // summing it here would report a measurement nobody made.
           workedMs:
             timed.length === 0
               ? null
-              : timed.reduce((sum, turn) => sum + turn.durationMs, 0),
+              : timed.reduce(
+                  (sum, turn) =>
+                    sum +
+                    workedMsOutsideCards(
+                      cards,
+                      memberId,
+                      Date.parse(turn.startedAt),
+                      turn.durationMs,
+                    ),
+                  0,
+                ),
         } satisfies RunWaterfallLane;
       })
       // A lane survives on EVIDENCE OF WORK — a tool call, or a turn that can

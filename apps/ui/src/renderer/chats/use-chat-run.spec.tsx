@@ -537,6 +537,7 @@ describe('useChatRun', () => {
     expect(chatApi.listChats).toHaveBeenLastCalledWith({
       scope: 'all',
       runId: 'r9',
+      includeSystem: 'true',
     });
   });
 
@@ -617,7 +618,13 @@ describe('useChatRun', () => {
 
     // The scope switch's own listing, and nothing asked about any announced run.
     expect(chatApi.listChats.mock.calls.slice(before)).toEqual([
-      [{ scope: 'archived', limit: RUN_LIST_PAGE + 1 }],
+      [
+        {
+          scope: 'archived',
+          limit: RUN_LIST_PAGE + 1,
+          includeSystem: 'true',
+        },
+      ],
     ]);
   });
 
@@ -636,6 +643,7 @@ describe('useChatRun', () => {
     expect(chatApi.listChats).toHaveBeenLastCalledWith({
       activeSince: window.since,
       activeUntil: window.until,
+      includeSystem: 'true',
     });
     expect(teamApi.listTeamRuns).toHaveBeenLastCalledWith({
       activeSince: window.since,
@@ -647,7 +655,9 @@ describe('useChatRun', () => {
       harness.state().showActivityWindow(null);
     });
 
-    expect(chatApi.listChats).toHaveBeenLastCalledWith({});
+    expect(chatApi.listChats).toHaveBeenLastCalledWith({
+      includeSystem: 'true',
+    });
     expect(teamApi.listTeamRuns).toHaveBeenLastCalledWith({});
     expect(harness.state().activityWindow).toBeNull();
   });
@@ -696,8 +706,14 @@ describe('useChatRun', () => {
     });
 
     expect(chatApi.listChats.mock.calls.slice(before)).toEqual([
-      [{}],
-      [{ scope: 'archived', limit: RUN_LIST_PAGE + 1 }],
+      [{ includeSystem: 'true' }],
+      [
+        {
+          scope: 'archived',
+          limit: RUN_LIST_PAGE + 1,
+          includeSystem: 'true',
+        },
+      ],
     ]);
   });
 
@@ -714,9 +730,9 @@ describe('useChatRun', () => {
     }
 
     expect(chatApi.listChats.mock.calls.slice(before)).toEqual([
-      [{ scope: 'all', runId: 'w1' }],
-      [{ scope: 'all', runId: 'w2' }],
-      [{ scope: 'all', runId: 'w3' }],
+      [{ scope: 'all', runId: 'w1', includeSystem: 'true' }],
+      [{ scope: 'all', runId: 'w2', includeSystem: 'true' }],
+      [{ scope: 'all', runId: 'w3', includeSystem: 'true' }],
     ]);
   });
 
@@ -880,6 +896,7 @@ describe('useChatRun', () => {
       expect(chatApi.listChats).toHaveBeenLastCalledWith({
         scope: 'archived',
         limit: RUN_LIST_PAGE + 1,
+        includeSystem: 'true',
         beforeCreatedAt: oldest.createdAt,
         beforeId: oldest.id,
       });
@@ -935,6 +952,7 @@ describe('useChatRun', () => {
       expect(chatApi.listChats).toHaveBeenLastCalledWith({
         scope: 'archived',
         limit: 2 * RUN_LIST_PAGE + 1,
+        includeSystem: 'true',
       });
     });
 
@@ -1068,6 +1086,7 @@ describe('useChatRun', () => {
       expect(chatApi.listChats).toHaveBeenLastCalledWith({
         scope: 'archived',
         limit: RUN_LIST_MAX,
+        includeSystem: 'true',
       });
       expect(harness.state().runs).toHaveLength(deep);
       expect(harness.state().hasOlderRuns).toBe(true);
@@ -1131,7 +1150,9 @@ describe('useChatRun', () => {
         harness.state().refreshRuns();
       });
 
-      expect(chatApi.listChats).toHaveBeenLastCalledWith({});
+      expect(chatApi.listChats).toHaveBeenLastCalledWith({
+        includeSystem: 'true',
+      });
       expect(harness.state().hasOlderRuns).toBe(false);
     });
   });

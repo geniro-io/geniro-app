@@ -29,10 +29,11 @@ export function SystemChatActions({
         variant="ghost"
         size="sm"
         className="shrink-0"
+        aria-label="New analysis"
         title={`Set up a new analysis of this ${subject} — starting it replaces this one`}
         onClick={onNewAnalysis}>
         <RotateCcw className="size-3.5" aria-hidden />
-        New analysis
+        <span className="max-sm:sr-only">New analysis</span>
       </Button>
     );
   }
@@ -46,10 +47,11 @@ export function SystemChatActions({
         variant="ghost"
         size="sm"
         className="shrink-0"
+        aria-label="Start over"
         title="Throw this conversation away and start a new one"
         onClick={() => setConfirming(true)}>
         <Trash2 className="size-3.5" aria-hidden />
-        Start over
+        <span className="max-sm:sr-only">Start over</span>
       </Button>
       <ConfirmDialog
         open={confirming}

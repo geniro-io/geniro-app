@@ -11,7 +11,9 @@ import {
   type TurnHold,
   turnHolds,
 } from '../utils/card-holds';
+import { parseJsonColumn } from '../utils/json-util';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
+import { cliTurnDurationMs } from '../utils/wall-worked';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 
 const CARD_KINDS: readonly ItemKind[] = [
@@ -22,8 +24,8 @@ const CARD_KINDS: readonly ItemKind[] = [
 /**
  * How long answered approval cards held each CLI-timed turn of a run — the
  * rule in `utils/card-holds.ts`, read off the run's own rows — and the
- * per-agent totals the served worked time subtracts (`Run.heldMs`,
- * `NodeState.heldMs`).
+ * per-agent figures the served worked time adjusts `workedMs` by
+ * (`heldMs` and `unfinishedMs` on the run and on `node_state`).
  *
  * A catch-up recomputes the whole run and writes each total as the larger of
  * what the row holds and what it measured: a run's holds only grow as turns
@@ -71,10 +73,12 @@ export class HeldWorkService {
   }
 
   /**
-   * Record the run's holds on its agents' rows: the chat's on the run, each
-   * member's on its `node_state`. Only a `turn_complete` counts, the one
-   * terminal whose duration `rememberWork` adds. Returns the per-turn holds
-   * it measured, for a caller that files them elsewhere too.
+   * Record on the run's agents' rows — the chat's on the run, each member's on
+   * its `node_state` — what the served worked time adjusts `workedMs` by: the
+   * card holds of every CLI-timed turn, and the CLI's own time of the turns
+   * that ended in an `error` or a Stop, which `rememberWork` does not add.
+   * Returns the per-turn holds it measured, for a caller that files them
+   * elsewhere too.
    */
   async catchUpRun(
     runId: string,
@@ -83,20 +87,42 @@ export class HeldWorkService {
     // A read begun after the turn's own row was written: one already in flight
     // may predate it, and a run's last turn has no later catch-up to repair it.
     const holds = await this.turnHoldsOf(runId, 'fresh');
-    const byAgent = new Map<string | null, number>();
+    const usage = await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS, 'fresh');
+    const totals = new Map<
+      string | null,
+      { heldMs: number; unfinishedMs: number }
+    >();
+    const totalsOf = (memberId: string | null) => {
+      const found = totals.get(memberId);
+      if (found !== undefined) {
+        return found;
+      }
+      const fresh = { heldMs: 0, unfinishedMs: 0 };
+      totals.set(memberId, fresh);
+      return fresh;
+    };
     for (const hold of holds.values()) {
-      if (hold.kind === 'turn_complete') {
-        byAgent.set(
-          hold.memberId,
-          (byAgent.get(hold.memberId) ?? 0) + hold.heldMs,
-        );
+      totalsOf(hold.memberId).heldMs += hold.heldMs;
+    }
+    for (const row of usage) {
+      if (row.kind === 'turn_complete') {
+        continue;
+      }
+      const ms = cliTurnDurationMs(parseJsonColumn(row.payload));
+      if (ms !== null && ms > 0) {
+        totalsOf(row.memberId).unfinishedMs += ms;
       }
     }
-    for (const [memberId, heldMs] of byAgent) {
+    for (const [memberId, figures] of totals) {
       if (memberId === null) {
-        await this.runDao.rememberHeld(runId, heldMs, txEm);
+        await this.runDao.rememberAdjustments(runId, figures, txEm);
       } else {
-        await this.nodeStateDao.rememberHeld(runId, memberId, heldMs, txEm);
+        await this.nodeStateDao.rememberAdjustments(
+          runId,
+          memberId,
+          figures,
+          txEm,
+        );
       }
     }
     return holds;

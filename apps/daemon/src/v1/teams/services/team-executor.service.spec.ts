@@ -20309,6 +20309,27 @@ describe('TeamExecutorService — a member’s context reading', () => {
       expect(catchUpRun).not.toHaveBeenCalled();
     });
 
+    it("catches up a member's failed turn its CLI timed, so its own time counts too", async () => {
+      const { catchUpRun, held } = heldWorkDouble();
+      const { service, claude } = setup(undefined, { heldWork: held });
+      const run = await service.startRun({
+        slug: 'one',
+        team: ONE_NODE,
+        cwd: dir,
+        prompt: 'task',
+      });
+      await drain();
+      claude.starts[0]!.emit({
+        type: 'error',
+        message: 'the model refused',
+        usage: { ...NO_USAGE, durationMs: 4_000 },
+      });
+      claude.starts[0]!.finish();
+      await drain();
+
+      expect(catchUpRun.mock.calls.map(([runId]) => runId)).toContain(run.id);
+    });
+
     it('catches up a CLI-timed continuation of a callee between turns', async () => {
       const { catchUpRun, held } = heldWorkDouble();
       const { service, claude, callBroker } = setup(undefined, {

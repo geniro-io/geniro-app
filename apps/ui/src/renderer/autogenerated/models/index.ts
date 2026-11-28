@@ -2738,6 +2738,12 @@ export interface ChatExportNode {
      * @memberof ChatExportNode
      */
     error: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatExportNode
+     */
+    workedMs: number | null;
 }
 
 

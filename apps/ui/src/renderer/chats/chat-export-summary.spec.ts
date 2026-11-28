@@ -33,12 +33,21 @@ const turn = (
   );
 
 describe('chatExportSummary — spend per agent', () => {
-  it('sums each agent’s own turns, cost and worked time', () => {
-    const summary = chatExportSummary([
-      turn({ costUsd: 1.5, durationMs: 2000 }, { memberId: 'manager' }),
-      turn({ costUsd: 0.5, durationMs: 1000 }, { memberId: 'manager' }),
-      turn({ costUsd: 9, durationMs: 60000 }, { memberId: 'engineer' }),
-    ]);
+  it('sums each agent’s own turns and cost, and takes its worked time from the daemon', () => {
+    // A turn's own duration counts the time a card held it, so the rows'
+    // durations are never what the table reports.
+    const summary = chatExportSummary(
+      [
+        turn({ costUsd: 1.5, durationMs: 2000 }, { memberId: 'manager' }),
+        turn({ costUsd: 0.5, durationMs: 1000 }, { memberId: 'manager' }),
+        turn({ costUsd: 9, durationMs: 60000 }, { memberId: 'engineer' }),
+      ],
+      'agent',
+      new Map([
+        ['manager', 2500],
+        ['engineer', 45000],
+      ]),
+    );
 
     expect(summary.agents).toEqual([
       {
@@ -46,14 +55,14 @@ describe('chatExportSummary — spend per agent', () => {
         turns: 2,
         costUsd: 2,
         estimatedCostUsd: null,
-        workedMs: 3000,
+        workedMs: 2500,
       },
       {
         agent: 'engineer',
         turns: 1,
         costUsd: 9,
         estimatedCostUsd: null,
-        workedMs: 60000,
+        workedMs: 45000,
       },
     ]);
   });
@@ -62,14 +71,18 @@ describe('chatExportSummary — spend per agent', () => {
     // Every row of a chat carries `nodeId: null`, and naming the bucket after the
     // run would say nothing the facts above the table do not already say.
     expect(
-      chatExportSummary([turn({ costUsd: 0.2, durationMs: 500 })]).agents,
+      chatExportSummary(
+        [turn({ costUsd: 0.2, durationMs: 500 })],
+        'agent',
+        new Map([['agent', 300]]),
+      ).agents,
     ).toEqual([
       {
         agent: 'agent',
         turns: 1,
         costUsd: 0.2,
         estimatedCostUsd: null,
-        workedMs: 500,
+        workedMs: 300,
       },
     ]);
   });
@@ -89,7 +102,7 @@ describe('chatExportSummary — spend per agent', () => {
         turns: 2,
         costUsd: null,
         estimatedCostUsd: null,
-        workedMs: 400,
+        workedMs: null,
       },
     ]);
   });
@@ -98,18 +111,22 @@ describe('chatExportSummary — spend per agent', () => {
     // Run `74a134dd`: the continuation's row carried the whole turn, and the
     // settle 4ms later carried nothing — counted, one turn read as two.
     expect(
-      chatExportSummary([
-        row('turn_complete', {
-          usage: { costUsd: 5.08, durationMs: 584_467 },
-          stopReason: 'end_turn',
-          insideTurn: true,
-        }),
-        row('turn_complete', {
-          usage: null,
-          stopReason: 'end_turn',
-          answeredByContinuation: true,
-        }),
-      ]).agents,
+      chatExportSummary(
+        [
+          row('turn_complete', {
+            usage: { costUsd: 5.08, durationMs: 584_467 },
+            stopReason: 'end_turn',
+            insideTurn: true,
+          }),
+          row('turn_complete', {
+            usage: null,
+            stopReason: 'end_turn',
+            answeredByContinuation: true,
+          }),
+        ],
+        'agent',
+        new Map([['agent', 584_467]]),
+      ).agents,
     ).toEqual([
       {
         agent: 'agent',

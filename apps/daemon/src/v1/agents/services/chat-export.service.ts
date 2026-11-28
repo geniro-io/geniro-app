@@ -13,8 +13,10 @@ import {
 } from '../chat.types';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
+import { WallTurnDao } from '../dao/wall-turn.dao';
 import { readAgentOptions } from '../utils/agent-options';
 import { readModelParameters } from '../utils/model-parameters';
+import { servedWorkedMs } from '../utils/wall-worked';
 import { ChatService } from './chat.service';
 import { ChatMetricsService } from './chat-metrics.service';
 
@@ -47,6 +49,7 @@ export class ChatExportService {
     private readonly nodeStateDao: NodeStateDao,
     private readonly chats: ChatService,
     private readonly metrics: ChatMetricsService,
+    private readonly wallTurns: WallTurnDao,
   ) {}
 
   async export(runId: string): Promise<ChatExportWire> {
@@ -60,13 +63,16 @@ export class ChatExportService {
     // client has scrolled through. An export missing its middle is worse than
     // no export, because nothing about the file says a part is absent.
     const items = await this.chats.getHistory(runId);
+    const wallByNode = await this.wallTurns.nodeSums(runId, em);
     return {
       formatVersion: CHAT_EXPORT_FORMAT_VERSION,
       exportedAt: new Date().toISOString(),
       daemonVersion: DAEMON_VERSION,
       run: exportRun(run),
       totals: await this.metrics.readTotals(runId),
-      nodes: nodes.map(exportNode),
+      nodes: nodes.map((node) =>
+        exportNode(node, wallByNode.get(node.memberId)),
+      ),
       items,
     };
   }
@@ -119,7 +125,10 @@ function exportRun(run: Run): ChatExportRunWire {
   };
 }
 
-function exportNode(node: NodeState): ChatExportNodeWire {
+function exportNode(
+  node: NodeState,
+  wallMs: number | undefined,
+): ChatExportNodeWire {
   return {
     memberId: node.memberId,
     status: node.status,
@@ -129,6 +138,7 @@ function exportNode(node: NodeState): ChatExportNodeWire {
     startedAt: node.startedAt,
     endedAt: node.endedAt,
     error: node.error,
+    workedMs: servedWorkedMs(node.workedMs, wallMs, node),
   };
 }
 

@@ -314,6 +314,7 @@ import {
 } from '../../agents/utils/usage-figures';
 import {
   cliTurnDurationMs,
+  endsCliTimedTurn,
   servedWorkedMs,
 } from '../../agents/utils/wall-worked';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
@@ -4533,11 +4534,7 @@ export class TeamExecutorService
       ),
       mainTotals: mainTotals.get(row.memberId) ?? emptyTotals(),
       promptCacheExpiresAt: cacheExpiryOf(mainCache.get(row.memberId)),
-      workedMs: servedWorkedMs(
-        row.workedMs,
-        wallByNode.get(row.memberId),
-        row.heldMs,
-      ),
+      workedMs: servedWorkedMs(row.workedMs, wallByNode.get(row.memberId), row),
       toolCalls: row.toolCalls,
       startedAt: row.startedAt,
       endedAt: row.endedAt,
@@ -7778,6 +7775,11 @@ export class TeamExecutorService
               enqueue(catchUpHeldWork);
             }
           }
+          if (event.type !== 'turn_complete' && endsCliTimedTurn(event)) {
+            // A failed or stopped turn's own CLI time counts too, on the same
+            // chain, after its terminal row is written.
+            enqueue(catchUpHeldWork);
+          }
           if (event.type === 'error') {
             lastError = event.message;
           }
@@ -8388,10 +8390,13 @@ export class TeamExecutorService
           }
           // A continuation the CLI did not time is wall work like an in-turn
           // one, and its row is durable by now (written just above).
-          if (event.type === 'turn_complete') {
-            await (cliTurnDurationMs({ usage: event.usage }) === null
-              ? catchUpWallWork(node.id)
-              : catchUpHeldWork());
+          if (
+            event.type === 'turn_complete' &&
+            cliTurnDurationMs({ usage: event.usage }) === null
+          ) {
+            await catchUpWallWork(node.id);
+          } else if (endsCliTimedTurn(event)) {
+            await catchUpHeldWork();
           }
           // AFTER the terminal row, which is the continuation ENDING: the badge
           // goes back to whatever this stretch took it from.

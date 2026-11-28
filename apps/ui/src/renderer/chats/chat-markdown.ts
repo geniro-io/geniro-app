@@ -568,6 +568,19 @@ function summarySections(summary: ChatExportSummary): string[] {
 }
 
 /**
+ * Each agent's worked time as the daemon served it: a team member's from its
+ * node, a 1:1 chat's agent from the thread's own total.
+ */
+function exportedWorkedByAgent(
+  doc: ChatExportDto,
+  mainAgent: string,
+): Map<string, number | null> {
+  return doc.run.teamId === null
+    ? new Map([[mainAgent, doc.totals.workedMs]])
+    : new Map(doc.nodes.map((node) => [node.memberId, node.workedMs]));
+}
+
+/**
  * Render one exported conversation as markdown.
  *
  * Takes the DAEMON's export document rather than the rows on screen, for the
@@ -598,7 +611,9 @@ export function chatToMarkdown(doc: ChatExportDto): string {
     '',
     '---',
     '',
-    ...summarySections(chatExportSummary(doc.items, agent)),
+    ...summarySections(
+      chatExportSummary(doc.items, agent, exportedWorkedByAgent(doc, agent)),
+    ),
     '## Transcript',
     '',
   ];

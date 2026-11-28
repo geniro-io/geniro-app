@@ -258,6 +258,14 @@ export class Run extends TimestampsEntity {
   @Property({ type: 'integer', nullable: true })
   heldMs: number | null = null;
 
+  /**
+   * The CLI's own time of the chat's turns that ended in an `error` or a Stop,
+   * which {@link workedMs} leaves out and the served figure adds. Set by
+   * `HeldWorkService`; null measured none.
+   */
+  @Property({ type: 'integer', nullable: true })
+  unfinishedMs: number | null = null;
+
   @Property({ type: 'integer', nullable: true })
   toolCalls: number | null = null;
 

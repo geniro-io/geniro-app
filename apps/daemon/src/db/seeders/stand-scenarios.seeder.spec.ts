@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import {
   defineConfig,
   type EntityManager,
@@ -34,19 +38,32 @@ import { Run } from '../../v1/runs/entity/run.entity';
 import { ThreadMessage } from '../../v1/runs/entity/thread-message.entity';
 import { WallTurn } from '../../v1/runs/entity/wall-turn.entity';
 import { LineBaselineDao } from '../../v1/stats/dao/line-baseline.dao';
+import { MemberAssessmentDao } from '../../v1/stats/dao/member-assessment.dao';
 import { MetricLedgerDao } from '../../v1/stats/dao/metric-ledger.dao';
+import { TeamRecommendationDao } from '../../v1/stats/dao/team-recommendation.dao';
+import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { LineBaseline } from '../../v1/stats/entity/line-baseline.entity';
+import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
+import { TeamRecommendation } from '../../v1/stats/entity/team-recommendation.entity';
+import { TeamVersion } from '../../v1/stats/entity/team-version.entity';
 import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { HeldWorkSweepService } from '../../v1/stats/services/held-work-sweep.service';
 import { StatsService } from '../../v1/stats/services/stats.service';
+import { TeamStatsService } from '../../v1/stats/services/team-stats.service';
+import { TeamVersionsService } from '../../v1/stats/services/team-versions.service';
 import { UsageEventBus } from '../../v1/stats/services/usage-events.bus';
 import { Task } from '../../v1/tasks/entity/task.entity';
+import type { TeamChangeLogService } from '../../v1/teams/services/team-change-log.service';
 import { TeamExecutorService } from '../../v1/teams/services/team-executor.service';
-import { readTeamSnapshot } from '../../v1/teams/utils/team-snapshot';
+import { TeamStoreService } from '../../v1/teams/services/team-store.service';
+import {
+  readTeamSnapshot,
+  teamSnapshotOf,
+} from '../../v1/teams/utils/team-snapshot';
 import mikroOrmConfig from '../mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../sqlite.driver';
 import {
@@ -83,6 +100,9 @@ async function standFixtureDb() {
         CommandCenterThreadStart,
         CommandCenterNotice,
         CommandCenterDoneDismissal,
+        MemberAssessmentRecord,
+        TeamRecommendation,
+        TeamVersion,
       ],
       allowGlobalContext: true,
       namingStrategy: UnderscoreNamingStrategy,
@@ -102,6 +122,7 @@ const MANAGER = `${PREFIX}command-center`;
 const LONG = `${PREFIX}long-transcript`;
 const TEAM = `${PREFIX}waterfall`;
 const CHAT = `${PREFIX}waterfall-chat`;
+const LIBRARY_TEAM = 'stand-waterfall-team';
 
 const minutesOf = (ms: number | null | undefined): number | null =>
   ms === null || ms === undefined ? null : ms / 60_000;
@@ -150,18 +171,24 @@ describe('standScenariosFrom', () => {
 
 describe('StandScenariosSeeder', () => {
   let db: Db;
+  let libraryDir: string;
 
   beforeEach(async () => {
     db = await standFixtureDb();
+    libraryDir = await mkdtemp(join(tmpdir(), 'stand-library-'));
   });
 
   afterEach(async () => {
     await db.orm.close(true);
+    await rm(libraryDir, { recursive: true, force: true });
   });
 
   async function seed(scenarios: readonly StandScenarioName[]): Promise<void> {
     const em = db.em.fork();
-    await new StandScenariosSeeder().run(em, { scenarios });
+    await new StandScenariosSeeder().run(em, {
+      scenarios,
+      teamsDir: libraryDir,
+    });
     await em.flush();
   }
 
@@ -268,6 +295,40 @@ describe('StandScenariosSeeder', () => {
       inert, // knowledge
       inert, // projectScope
       inert, // overlays
+    );
+  }
+
+  /** The team statistics as the app builds them, over this database and the seeded library. */
+  function teamStatsOf(em: EntityManager): TeamStatsService {
+    const adapters = new AgentAdapterRegistry([new ClaudeAdapter({})]);
+    const activityDao = new UsageActivityDao(em);
+    const usageDao = new UsageEventDao(em);
+    const versionDao = new TeamVersionDao(em);
+    const changeLog = {
+      entriesOf: () => Promise.resolve([]),
+    } as unknown as TeamChangeLogService;
+    return new TeamStatsService(
+      em,
+      activityDao,
+      usageDao,
+      adapters,
+      new MetricLedgerDao(em),
+      new GoalDao(em),
+      new WallTurnDao(em),
+      new MemberAssessmentDao(em),
+      new TeamRecommendationDao(em),
+      new RunDao(em),
+      new TeamVersionsService(
+        em,
+        activityDao,
+        usageDao,
+        versionDao,
+        adapters,
+        new TeamStoreService({ teamsDir: libraryDir }),
+        changeLog,
+      ),
+      versionDao,
+      changeLog,
     );
   }
 
@@ -594,6 +655,30 @@ describe('StandScenariosSeeder', () => {
     });
   });
 
+  describe('the team in the library', () => {
+    it('is listed under its slug, carrying the document its run was made from', async () => {
+      await seed(['waterfall-figures']);
+
+      const store = new TeamStoreService({ teamsDir: libraryDir });
+      const listed = await store.list();
+      expect(listed).toEqual([
+        expect.objectContaining({ slug: LIBRARY_TEAM, name: 'Figures team' }),
+      ]);
+      const { team } = await store.get(LIBRARY_TEAM);
+      const run = await db.em.fork().findOneOrFail(Run, { id: TEAM });
+      expect(teamSnapshotOf(team)).toBe(run.teamSnapshot);
+    });
+
+    it('is replaced by a second seed rather than listed twice', async () => {
+      await seed(['waterfall-figures']);
+      await seed(['waterfall-figures']);
+
+      expect(
+        await new TeamStoreService({ teamsDir: libraryDir }).list(),
+      ).toHaveLength(1);
+    });
+  });
+
   describe('worked time of a chat and a team run with a card held', () => {
     beforeEach(async () => {
       await seed(['waterfall-figures']);
@@ -633,8 +718,8 @@ describe('StandScenariosSeeder', () => {
       ).toEqual(
         expect.arrayContaining([
           ['lead', 95],
-          ['builder', 90],
-          ['reviewer', 40],
+          ['builder', 110],
+          ['reviewer', 50],
         ]),
       );
       expect(
@@ -648,6 +733,25 @@ describe('StandScenariosSeeder', () => {
             nodes.find((node) => node.memberId === lane.memberId)?.workedMs,
           ]),
         ),
+      );
+    });
+
+    it('serves its statistics for its slug after the boot sweep: this run, member by member as the lanes show', async () => {
+      const wire = await teamStatsOf(db.em.fork()).read(LIBRARY_TEAM);
+
+      expect(wire.runs).toBe(1);
+      expect(minutesOf(wire.workedMs)).toBe(255);
+      expect(
+        wire.byMember.map((member) => [
+          member.memberId,
+          minutesOf(member.workedMs),
+        ]),
+      ).toEqual(
+        expect.arrayContaining([
+          ['lead', 95],
+          ['builder', 110],
+          ['reviewer', 50],
+        ]),
       );
     });
 

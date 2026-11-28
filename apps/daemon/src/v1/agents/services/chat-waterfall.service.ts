@@ -33,6 +33,7 @@ import {
   closedCards,
   heldMs,
   holdsWithin,
+  workedByAgent,
   workedNetOfCards,
 } from '../utils/card-holds';
 import { asBoolean, asNumber, asRecord, asString } from '../utils/json-util';
@@ -327,6 +328,7 @@ export class ChatWaterfallService {
     const lanes = foldLanes({
       spend: spendByMember(payloadRows, agentKinds, pollsSpend),
       warmed: warmupsByMember(isChat ? [] : nodeStates),
+      worked: workedByAgent(payloadRows, cards),
       spine,
       delegated,
       turnStarts: laneTurnStarts(payloadRows),
@@ -1459,6 +1461,8 @@ function foldLanes(input: {
   spend: ReadonlyMap<string | null, MemberSpend>;
   /** Per lane, the prompt-cache warm-ups its member's node recorded. */
   warmed: ReadonlyMap<string | null, readonly PromptCacheWarmupSpent[]>;
+  /** Per lane, its CLI-timed usage rows less card holds ({@link workedByAgent}). */
+  worked: ReadonlyMap<string | null, number>;
 }): RunWaterfallLane[] {
   const {
     spine,
@@ -1469,6 +1473,7 @@ function foldLanes(input: {
     polledByNode,
     spend,
     warmed,
+    worked,
   } = input;
   type LaneCounts = {
     toolCalls: number;
@@ -1523,9 +1528,6 @@ function foldLanes(input: {
   return (
     [...lanes.entries()]
       .map(([memberId, lane]) => {
-        const timed = turns.filter(
-          (turn) => turn.memberId === memberId && turn.timingSource === 'cli',
-        );
         const memberSpend = spend.get(memberId);
         const priced = addPromptCacheWarmupSpend(
           {
@@ -1555,13 +1557,10 @@ function foldLanes(input: {
           turns: Math.max(lane.turnRows, turnStarts.get(memberId) ?? 0),
           toolCalls: lane.toolCalls,
           delegateToolCalls: lane.delegateToolCalls,
-          // The CLI's OWN time only, less the cards that held each turn. A
-          // derived span is drawn so the lane is visible; summing it here would
-          // report a measurement nobody made.
-          workedMs:
-            timed.length === 0
-              ? null
-              : timed.reduce((sum, turn) => sum + turn.workedMs, 0),
+          // The CLI's OWN time only — failed and stopped turns included — less
+          // the cards that held each turn. A derived span is drawn so the lane
+          // is visible; summing it here would report a measurement nobody made.
+          workedMs: worked.get(memberId) ?? null,
         } satisfies RunWaterfallLane;
       })
       // A lane survives on EVIDENCE OF WORK — a tool call, or a turn that can

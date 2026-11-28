@@ -799,7 +799,7 @@ export class ChatMetricsService implements OnModuleInit {
       workedMs: servedWorkedMs(
         totals.workedMs,
         await this.wallTurns.runSum(runId, em),
-        heldMs,
+        { heldMs },
       ),
     };
   }

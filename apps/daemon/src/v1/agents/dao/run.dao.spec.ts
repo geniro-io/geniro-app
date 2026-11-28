@@ -1486,6 +1486,7 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(await dao.readWork(run.id)).toEqual({
         workedMs: 500,
         heldMs: null,
+        unfinishedMs: null,
         toolCalls: 3,
         promptCacheExpiresAt: null,
         promptCacheTtlMs: null,
@@ -1502,6 +1503,7 @@ describe('RunDao (in-memory sqlite)', () => {
       expect(await dao.readWork(run.id)).toEqual({
         workedMs: null,
         heldMs: null,
+        unfinishedMs: null,
         toolCalls: null,
         promptCacheExpiresAt: null,
         promptCacheTtlMs: null,
@@ -1851,20 +1853,45 @@ describe('RunDao (in-memory sqlite)', () => {
     });
   });
 
-  describe('rememberHeld', () => {
+  describe('rememberAdjustments', () => {
     it('raises the card-held time and never lowers it', async () => {
       await dao.create({ id: 'held-run', teamId: null });
 
-      await dao.rememberHeld('held-run', 7_200_000);
-      await dao.rememberHeld('held-run', 1_800_000);
+      await dao.rememberAdjustments('held-run', {
+        heldMs: 7_200_000,
+        unfinishedMs: 0,
+      });
+      await dao.rememberAdjustments('held-run', {
+        heldMs: 1_800_000,
+        unfinishedMs: 0,
+      });
       expect(
         (await new RunDao(orm.em.fork()).getById('held-run'))!.heldMs,
       ).toBe(7_200_000);
 
-      await dao.rememberHeld('held-run', 9_000_000);
+      await dao.rememberAdjustments('held-run', {
+        heldMs: 9_000_000,
+        unfinishedMs: 0,
+      });
       expect(
         (await new RunDao(orm.em.fork()).getById('held-run'))!.heldMs,
       ).toBe(9_000_000);
+    });
+
+    it("raises a failed or stopped turn's time on its own, leaving the other figure", async () => {
+      await dao.create({ id: 'held-run', teamId: null });
+
+      await dao.rememberAdjustments('held-run', {
+        heldMs: 0,
+        unfinishedMs: 600_000,
+      });
+      await dao.rememberAdjustments('held-run', {
+        heldMs: 0,
+        unfinishedMs: 300_000,
+      });
+      const row = (await new RunDao(orm.em.fork()).getById('held-run'))!;
+      expect(row.unfinishedMs).toBe(600_000);
+      expect(row.heldMs).toBeNull();
     });
   });
 });

@@ -268,7 +268,7 @@ import {
   unanswerablePayload,
   unansweredRequests,
 } from '../utils/unanswerable';
-import { cliTurnDurationMs } from '../utils/wall-worked';
+import { cliTurnDurationMs, endsCliTimedTurn } from '../utils/wall-worked';
 import { ActionBroker } from './action.broker';
 import { ActionPublishService } from './action-publish.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
@@ -5151,10 +5151,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             }
           : mapped.payload,
       );
-      if (
-        event.type === 'turn_complete' &&
-        cliTurnDurationMs({ usage: event.usage }) !== null
-      ) {
+      if (endsCliTimedTurn(event)) {
         await this.catchUpHeldWork(runId);
       }
       // Main thread only, exactly as in the in-turn path above: the tail holds
@@ -8617,9 +8614,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // see the turn end, and BEFORE the settle below, whose announce
               // reads the served figure back.
               await this.catchUpWallWork(runId);
-            } else if (event.type === 'turn_complete') {
-              // Same placement, for the CLI-timed turn: the card time inside it
-              // is read off rows written by now, and the settle reads it back.
+            } else if (endsCliTimedTurn(event)) {
+              // Same placement, for a CLI-timed turn however it ended: the
+              // card time inside it, and a failed or stopped turn's own time,
+              // are read off rows written by now, and the settle reads them.
               await this.catchUpHeldWork(runId);
             }
             if (status) {

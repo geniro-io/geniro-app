@@ -97,6 +97,10 @@ export class NodeState extends TimestampsEntity {
   @Property({ type: 'integer', nullable: true })
   heldMs: number | null = null;
 
+  /** `Run.unfinishedMs`'s twin for a member. */
+  @Property({ type: 'integer', nullable: true })
+  unfinishedMs: number | null = null;
+
   @Property({ type: 'integer', nullable: true })
   toolCalls: number | null = null;
 

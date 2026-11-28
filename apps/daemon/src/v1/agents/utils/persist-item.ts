@@ -258,7 +258,7 @@ export function runToWire(
     contextTokens: run.contextTokens,
     contextEstimated: run.contextEstimated === true,
     contextWindowTokens: run.contextWindowTokens,
-    workedMs: servedWorkedMs(run.workedMs, wallWorkedMs, run.heldMs),
+    workedMs: servedWorkedMs(run.workedMs, wallWorkedMs, run),
     toolCalls: run.toolCalls,
     promptCacheExpiresAt: run.promptCacheExpiresAt?.toISOString() ?? null,
     promptCacheTtlMs: run.promptCacheTtlMs,

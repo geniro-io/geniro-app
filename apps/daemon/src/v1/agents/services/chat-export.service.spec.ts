@@ -10,6 +10,7 @@ import {
 } from '../chat.types';
 import type { NodeStateDao } from '../dao/node-state.dao';
 import type { RunDao } from '../dao/run.dao';
+import type { WallTurnDao } from '../dao/wall-turn.dao';
 import type { ChatService } from './chat.service';
 import { ChatExportService } from './chat-export.service';
 import type { ChatMetricsService } from './chat-metrics.service';
@@ -73,6 +74,7 @@ function build(
     lastMetricsReading?: string | null;
     modelParameters?: string | null;
     nodes?: unknown[];
+    wallByNode?: Map<string, number>;
   } = {},
 ) {
   const getHistory = vi.fn().mockResolvedValue(ITEMS);
@@ -146,6 +148,9 @@ function build(
     {
       readTotals: () => Promise.resolve(TOTALS),
     } as unknown as ChatMetricsService,
+    {
+      nodeSums: () => Promise.resolve(opts.wallByNode ?? new Map()),
+    } as unknown as WallTurnDao,
   );
   return { service, getHistory };
 }
@@ -164,6 +169,31 @@ describe('ChatExportService', () => {
     expect(doc.items).toHaveLength(3);
     expect(doc.totals).toEqual(TOTALS);
     expect(doc.nodes[0]?.agentSessionId).toBe('sess-1');
+  });
+
+  it("serves each member's worked time as the nodes route does: CLI time plus failed turns, less card time, plus the wall clock", async () => {
+    const { service } = build({
+      nodes: [
+        {
+          memberId: 'builder',
+          status: 'completed',
+          agentKind: AgentKind.Claude,
+          model: null,
+          agentSessionId: null,
+          startedAt: 1,
+          endedAt: 2,
+          error: null,
+          workedMs: 5_400_000,
+          heldMs: 1_800_000,
+          unfinishedMs: 1_200_000,
+        },
+      ],
+      wallByNode: new Map([['builder', 60_000]]),
+    });
+
+    const doc = await service.export('run-1');
+
+    expect(doc.nodes[0]?.workedMs).toBe(4_860_000);
   });
 
   it('asks for the transcript UNWINDOWED', async () => {

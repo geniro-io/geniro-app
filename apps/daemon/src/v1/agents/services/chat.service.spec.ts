@@ -525,6 +525,7 @@ class FakeRunDao {
     return {
       workedMs: run.workedMs ?? null,
       heldMs: run.heldMs ?? null,
+      unfinishedMs: run.unfinishedMs ?? null,
       toolCalls: run.toolCalls ?? null,
       promptCacheExpiresAt: run.promptCacheExpiresAt ?? null,
       promptCacheTtlMs: run.promptCacheTtlMs ?? null,
@@ -7258,6 +7259,22 @@ describe('ChatService', () => {
       await drain();
 
       expect(catchUpRun).not.toHaveBeenCalled();
+    });
+
+    it('catches up a failed turn its CLI timed, so its own time counts too', async () => {
+      const { catchUpRun, held } = heldWorkDouble();
+      const { service, claude } = setup({ heldWork: held });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'one');
+      claude.emit({
+        type: 'error',
+        message: 'the model refused',
+        usage: timedTurn(4_000).usage,
+      });
+      claude.finish();
+      await drain();
+
+      expect(catchUpRun).toHaveBeenCalledWith(run.id);
     });
 
     it('catches up a CLI-timed turn that lands between turns', async () => {

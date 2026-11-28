@@ -24,7 +24,7 @@ import { payloadNumber, payloadString } from './transcript-payload';
  * the part worth testing directly, and the renderer is one `join`.
  */
 
-/** Per-agent spend and worked time, summed over that agent's own turns. */
+/** Per-agent spend, summed over that agent's own turns, and its worked time. */
 export interface ExportAgentTotals {
   /** The node id, or the chat's own agent label for a 1:1 conversation. */
   agent: string;
@@ -32,6 +32,7 @@ export interface ExportAgentTotals {
   costUsd: number | null;
   /** Of {@link costUsd}, the part geniro priced itself; null when none. */
   estimatedCostUsd: number | null;
+  /** The daemon's figure for the agent (`chatExportSummary`'s `workedByAgent`). */
   workedMs: number | null;
 }
 
@@ -140,6 +141,12 @@ function outcomeOf(payload: unknown): string {
 export function chatExportSummary(
   items: readonly ItemDto[],
   mainAgent: string = MAIN_AGENT,
+  /**
+   * Each agent's worked time as the daemon serves it, by the label its rows
+   * fold under — never summed from the rows here: a turn's own duration counts
+   * the time a card held it, which only the daemon takes out.
+   */
+  workedByAgent: ReadonlyMap<string, number | null> = new Map(),
 ): ChatExportSummary {
   const agentOf = (item: ItemDto): string => item.memberId ?? mainAgent;
   const agents = new Map<string, ExportAgentTotals>();
@@ -176,10 +183,6 @@ export function chatExportSummary(
       totals.costUsd = addFigure(totals.costUsd, usageNumber(item, 'costUsd'));
       const estimated = usageNumber(item, 'estimatedCostUsd');
       totals.estimatedCostUsd = addFigure(totals.estimatedCostUsd, estimated);
-      totals.workedMs = addFigure(
-        totals.workedMs,
-        usageNumber(item, 'durationMs'),
-      );
       // A callee's turn also belongs to its CALL, which is what makes a per-call
       // cost answerable at all — the executor stamps the id on the row.
       const callId = payloadString(item.payload, 'callId');
@@ -248,7 +251,10 @@ export function chatExportSummary(
   }
 
   return {
-    agents: [...agents.values()],
+    agents: [...agents.values()].map((totals) => ({
+      ...totals,
+      workedMs: workedByAgent.get(totals.agent) ?? null,
+    })),
     calls: [...calls.values()],
     errors,
     compactions,

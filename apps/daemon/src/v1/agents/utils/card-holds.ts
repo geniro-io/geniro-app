@@ -202,17 +202,33 @@ export function turnHolds(
 }
 
 /**
- * The agent time of these rows: each usage row's own CLI-timed duration, less
- * the time a card of its conversation held it. Null when no row carried a
- * timing.
+ * Each agent's time over these rows: every CLI-timed usage row — a finished
+ * turn, a failed one or a stopped one — less the time a card of its
+ * conversation held it. An agent none of whose rows carried a timing has no
+ * entry.
  */
+export function workedByAgent(
+  rows: readonly CardRow[],
+  cards: CardTime,
+): Map<string | null, number> {
+  const out = new Map<string | null, number>();
+  for (const turn of turnHolds(rows, cards).values()) {
+    out.set(
+      turn.memberId,
+      (out.get(turn.memberId) ?? 0) +
+        Math.max(0, turn.durationMs - turn.heldMs),
+    );
+  }
+  return out;
+}
+
+/** {@link workedByAgent} summed over every agent; null when no row was timed. */
 export function workedNetOfCards(
   rows: readonly CardRow[],
   cards: CardTime,
 ): number | null {
-  let total: number | null = null;
-  for (const turn of turnHolds(rows, cards).values()) {
-    total = (total ?? 0) + Math.max(0, turn.durationMs - turn.heldMs);
-  }
-  return total;
+  const byAgent = workedByAgent(rows, cards);
+  return byAgent.size === 0
+    ? null
+    : [...byAgent.values()].reduce((sum, ms) => sum + ms, 0);
 }

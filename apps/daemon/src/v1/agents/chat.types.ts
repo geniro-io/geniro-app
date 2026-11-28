@@ -6920,6 +6920,12 @@ export const ChatExportNodeSchema = z
     startedAt: z.number().nullable(),
     endedAt: z.number().nullable(),
     error: z.string().nullable(),
+    workedMs: z
+      .number()
+      .nullable()
+      .describe(
+        "The member's worked time as the nodes route serves it: its CLI's own time of every turn, less what cards held, plus the wall clock's for turns no CLI timed; null when nothing measured it",
+      ),
   })
   .meta({ id: 'ChatExportNode' });
 export type ChatExportNodeWire = z.infer<typeof ChatExportNodeSchema>;
@@ -8131,6 +8137,8 @@ export interface SettleFigures {
   workedMs: number | null;
   /** `Run.heldMs`: what `servedWorkedMs` takes out of {@link workedMs}. */
   heldMs: number | null;
+  /** `Run.unfinishedMs`: what `servedWorkedMs` adds to {@link workedMs}. */
+  unfinishedMs: number | null;
   toolCalls: number | null;
   promptCacheExpiresAt: Date | null;
   promptCacheTtlMs: number | null;

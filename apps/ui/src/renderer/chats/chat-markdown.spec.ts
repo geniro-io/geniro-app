@@ -633,6 +633,49 @@ describe('chatToMarkdown', () => {
     );
   });
 
+  it("states each agent's worked time as the daemon served it, not as its turns' durations", () => {
+    // A turn's own duration counts the time a card held it; the export reads
+    // the figure the chat header shows, with that time already taken out.
+    const chat = doc([
+      row('turn_complete', { usage: { costUsd: 0.42, durationMs: 9_000 } }),
+    ]);
+    const out = chatToMarkdown({
+      ...chat,
+      totals: { ...chat.totals, workedMs: 3_000 },
+    });
+
+    expect(out).toContain('| claude | 1 | $0.42 | 3s |');
+  });
+
+  it("states a team member's worked time from its node", () => {
+    const team = doc([
+      row('turn_complete', {
+        usage: { costUsd: 1, durationMs: 9_000 },
+      }),
+    ]);
+    const items = team.items.map((item) => ({ ...item, memberId: 'builder' }));
+    const out = chatToMarkdown({
+      ...team,
+      run: { ...team.run, teamId: 'crew' },
+      items,
+      nodes: [
+        {
+          memberId: 'builder',
+          status: 'completed',
+          agentKind: 'claude',
+          model: null,
+          agentSessionId: null,
+          startedAt: null,
+          endedAt: null,
+          error: null,
+          workedMs: 4_000,
+        },
+      ],
+    });
+
+    expect(out).toContain('| builder | 1 | $1.00 | 4s |');
+  });
+
   it('omits a summary section that would have no rows, and the heading with them', () => {
     // An `### Errors` heading over nothing reads as a rendering failure, and
     // every one of the four is legitimately empty on an ordinary chat.

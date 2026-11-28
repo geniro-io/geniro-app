@@ -2460,9 +2460,9 @@ export class ItemDao extends BaseDao<Item> {
     );
   }
 
-  /** Every run holding a row of `kind`, read off the `kind` index. */
-  async runIdsWithKind(
-    kind: ItemKind,
+  /** Every run holding a row of one of `kinds`, read off the `kind` index. */
+  async runIdsWithKinds(
+    kinds: readonly ItemKind[],
     txEm?: EntityManager,
   ): Promise<string[]> {
     const rows = await (txEm ?? this.em.fork())
@@ -2470,7 +2470,7 @@ export class ItemDao extends BaseDao<Item> {
       .selectFrom('items')
       .select('run_id')
       .distinct()
-      .where('kind', '=', kind)
+      .where('kind', 'in', [...kinds])
       .where('deleted_at', 'is', null)
       .execute();
     return rows.map((row) => row.run_id);

@@ -21,8 +21,12 @@ import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
 import type { ItemKind } from '../../v1/runs/runs.types';
+import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
+import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
+import { TeamLedgerService } from '../../v1/stats/services/team-ledger.service';
+import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { TeamSchema } from '../../v1/teams/teams.types';
 import {
   readTeamSnapshot,
@@ -53,7 +57,11 @@ export const STAND_SCENARIO_NAMES = [
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
-export type StandScenariosContext = { scenarios: readonly StandScenarioName[] };
+/** `teamsDir` is the team library the scenarios write to; unset, it is the profile's own. */
+export type StandScenariosContext = {
+  scenarios: readonly StandScenarioName[];
+  teamsDir?: string;
+};
 
 /**
  * The scenarios `GENIRO_SEED_SCENARIOS` names, in the order they are known.
@@ -106,6 +114,11 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     }
     await em.flush();
     await replayLiveFigures(em);
+    await em.flush();
+    await stampTeamRunVersions(em);
+    if (context.scenarios.includes('waterfall-figures')) {
+      await saveWaterfallTeam(context.teamsDir);
+    }
   }
 }
 
@@ -122,7 +135,10 @@ async function replayLiveFigures(em: EntityManager): Promise<void> {
   const runDao = new RunDao(em);
   const nodeStateDao = new NodeStateDao(em);
   const usageDao = new UsageEventDao(em);
+  const activityDao = new UsageActivityDao(em);
   for (const run of runs) {
+    await activityDao.insertThreadOnce(run.id, run.createdAt, em);
+    await activityDao.markMetricsMeasured(run.id, em);
     const states = await em.find(NodeState, { runId: run.id });
     const agentOf = new Map(
       states.map((state) => [state.memberId, state.agentKind]),
@@ -172,6 +188,30 @@ async function replayLiveFigures(em: EntityManager): Promise<void> {
       }
     }
   }
+}
+
+/**
+ * The ledger's boot sweep: it stamps each team run's thread row with its team and
+ * version and records the version, as a run's creation does on a live profile. Its
+ * bus and change log serve only that live path.
+ */
+async function stampTeamRunVersions(em: EntityManager): Promise<void> {
+  await new TeamLedgerService(
+    em,
+    {} as never,
+    new RunDao(em),
+    new UsageActivityDao(em),
+    new TeamVersionDao(em),
+    {} as never,
+  ).sweep();
+}
+
+/** Puts the waterfall team in the library, the document its run's snapshot holds. */
+async function saveWaterfallTeam(teamsDir: string | undefined): Promise<void> {
+  await new TeamStoreService({ teamsDir }).save(
+    WATERFALL_TEAM_ID,
+    WATERFALL_TEAM,
+  );
 }
 
 type Scenario = (em: EntityManager, cwd: string) => void;
@@ -338,6 +378,36 @@ const WATERFALL_RUN_MINUTES_AGO = 480;
 
 const WATERFALL_TEAM_ID = 'stand-waterfall-team';
 
+const WATERFALL_TEAM = TeamSchema.parse({
+  name: 'Figures team',
+  mode: 'lead',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Runs the work and answers the user',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'builder',
+      name: 'Builder',
+      role: 'Makes the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'reviewer',
+      name: 'Reviewer',
+      role: 'Reviews the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
 /**
  * One team run that puts every figure of the "Where the run went" popup on
  * screen: the lead's turns with approval cards open inside them and between
@@ -354,37 +424,7 @@ function writeWaterfallFigures(em: EntityManager, cwd: string): void {
     cwd,
     team: {
       teamId: WATERFALL_TEAM_ID,
-      snapshot: teamSnapshotOf(
-        TeamSchema.parse({
-          name: 'Figures team',
-          mode: 'lead',
-          members: [
-            {
-              id: 'lead',
-              name: 'Lead',
-              role: 'Runs the work and answers the user',
-              agent: 'claude',
-              approval: 'auto',
-            },
-            {
-              id: 'builder',
-              name: 'Builder',
-              role: 'Makes the change',
-              agent: 'claude',
-              approval: 'auto',
-            },
-            {
-              id: 'reviewer',
-              name: 'Reviewer',
-              role: 'Reviews the change',
-              agent: 'claude',
-              approval: 'auto',
-            },
-          ],
-          triggers: [{ kind: 'first-message', member: 'lead' }],
-          instructionBlocks: [],
-        }),
-      ),
+      snapshot: teamSnapshotOf(WATERFALL_TEAM),
       members: [
         {
           id: 'lead',

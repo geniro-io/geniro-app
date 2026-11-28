@@ -9,8 +9,11 @@ import { ItemDao } from '../../agents/dao/item.dao';
 import { HeldWorkService } from '../../agents/services/held-work.service';
 import { UsageEventDao } from '../dao/usage-event.dao';
 
-/** Bumped to have the boot sweep run again over every run that holds a card. */
-export const HELD_WORK_VERSION = 1;
+/**
+ * Bumped to have the boot sweep run again. 2: failed and stopped turns' own
+ * time (`unfinishedMs`) is filed too.
+ */
+export const HELD_WORK_VERSION = 2;
 
 /**
  * Retires the boot sweep once it has run to the end — a file in the userData
@@ -20,11 +23,11 @@ export const HELD_WORK_VERSION = 1;
 export const HELD_WORK_MARKER_FILE = 'held-work-measured';
 
 /**
- * Files how long cards held the CLI-timed turns that ended before card time was
- * recorded: each such run's per-agent totals (`HeldWorkService.catchUpRun`)
- * and its ledger rows' `heldMs`, which only fills rows holding none. Only runs
- * that still have their rows can be measured; a deleted run's ledger rows keep
- * no hold.
+ * Files, for the turns that ended before it was recorded, how long cards held
+ * each CLI-timed turn and how long failed and stopped turns worked: each such
+ * run's per-agent figures (`HeldWorkService.catchUpRun`) and its ledger rows'
+ * `heldMs`, which only fills rows holding none. Only runs that still have
+ * their rows can be measured; a deleted run's ledger rows keep no hold.
  */
 @Injectable()
 export class HeldWorkSweepService {
@@ -56,7 +59,8 @@ export class HeldWorkSweepService {
   }
 
   /**
-   * The boot entry point: every run that ever raised a card, once. Never
+   * The boot entry point: every run that ever raised a card or ended a turn in
+   * an `error` or a Stop, once. Never
    * throws. A run that fails is logged and skipped, and keeps the marker
    * unwritten so the next launch tries again; both writes only ever raise a
    * hold to the one measured, so a re-run changes nothing already filed.
@@ -66,8 +70,8 @@ export class HeldWorkSweepService {
       if ((await this.sweptVersion()) === HELD_WORK_VERSION) {
         return;
       }
-      const runIds = await this.itemDao.runIdsWithKind(
-        'approval_request',
+      const runIds = await this.itemDao.runIdsWithKinds(
+        ['approval_request', 'error', 'turn_cancelled'],
         this.em.fork(),
       );
       let failed = 0;

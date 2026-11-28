@@ -190,14 +190,17 @@ describe('HeldWorkService (in-memory sqlite)', () => {
     expect(await heldOf('chat-1')).toBe(3 * HOUR);
   });
 
-  it('files only the holds of turns that completed, as the run total', async () => {
+  it("files a failed turn's own CLI time as unfinished, and its card time as held", async () => {
     await runs.create({ id: 'chat-1', teamId: null });
     await card(0.5, 2.5, 'c1');
     await write('error', 3.5, { usage: { durationMs: 3 * HOUR } });
+    await write('turn_cancelled', 5, { usage: { durationMs: HOUR } });
 
     await heldWork.catchUpRun('chat-1');
 
-    expect(await heldOf('chat-1')).toBeNull();
+    const run = await new RunDao(orm.em.fork()).getById('chat-1');
+    expect(run?.heldMs).toBe(2 * HOUR);
+    expect(run?.unfinishedMs).toBe(4 * HOUR);
   });
 
   it('returns only the CLI-timed turns a card held', async () => {

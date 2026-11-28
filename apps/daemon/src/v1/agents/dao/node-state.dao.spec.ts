@@ -532,16 +532,24 @@ describe('NodeStateDao (in-memory sqlite)', () => {
     });
   });
 
-  describe('rememberHeld', () => {
-    it("raises a member's card-held time and never lowers it", async () => {
+  describe('rememberAdjustments', () => {
+    it("raises a member's card-held and unfinished time and never lowers them", async () => {
       await dao.createPending('run-1', 'eng');
 
-      await dao.rememberHeld('run-1', 'eng', 7_200_000);
-      await dao.rememberHeld('run-1', 'eng', 1_800_000);
-      expect(
-        (await new NodeStateDao(orm.em.fork()).getByRunNode('run-1', 'eng'))!
-          .heldMs,
-      ).toBe(7_200_000);
+      await dao.rememberAdjustments('run-1', 'eng', {
+        heldMs: 7_200_000,
+        unfinishedMs: 600_000,
+      });
+      await dao.rememberAdjustments('run-1', 'eng', {
+        heldMs: 1_800_000,
+        unfinishedMs: 100_000,
+      });
+      const row = (await new NodeStateDao(orm.em.fork()).getByRunNode(
+        'run-1',
+        'eng',
+      ))!;
+      expect(row.heldMs).toBe(7_200_000);
+      expect(row.unfinishedMs).toBe(600_000);
     });
   });
 });

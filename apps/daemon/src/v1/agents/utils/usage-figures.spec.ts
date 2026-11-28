@@ -7,6 +7,7 @@ import {
   type UsageFigures,
   usageFiguresFrom,
   usageFiguresFromRaw,
+  workedMsOf,
 } from './usage-figures';
 
 /**
@@ -281,6 +282,44 @@ describe('addUsage', () => {
     const totals = emptyTotals();
 
     addUsage(totals, figures({ durationMs: null }));
+
+    expect(totals.workedMs).toBeNull();
+  });
+});
+
+describe('workedMsOf', () => {
+  it("takes a turn's card time out of its CLI duration", () => {
+    expect(workedMsOf({ durationMs: 10_000, heldMs: 4_000 })).toBe(6_000);
+  });
+
+  it('clamps at zero when the card time exceeds the CLI duration', () => {
+    expect(workedMsOf({ durationMs: 1_000, heldMs: 4_000 })).toBe(0);
+  });
+
+  it('counts the CLI duration whole when no card time is given', () => {
+    expect(workedMsOf({ durationMs: 10_000 })).toBe(10_000);
+    expect(workedMsOf({ durationMs: 10_000, heldMs: null })).toBe(10_000);
+  });
+
+  it('is null when the CLI timed nothing, whatever the card time', () => {
+    expect(workedMsOf({ durationMs: null, heldMs: 4_000 })).toBeNull();
+  });
+});
+
+describe('addUsage with card time', () => {
+  it('adds each turn at its worked time, less its card time', () => {
+    const totals = emptyTotals();
+
+    addUsage(totals, { ...figures({ durationMs: 10_000 }), heldMs: 4_000 });
+    addUsage(totals, figures({ durationMs: 2_000 }));
+
+    expect(totals.workedMs).toBe(8_000);
+  });
+
+  it('leaves worked time null when no turn timed its work', () => {
+    const totals = emptyTotals();
+
+    addUsage(totals, { ...figures({ durationMs: null }), heldMs: 4_000 });
 
     expect(totals.workedMs).toBeNull();
   });

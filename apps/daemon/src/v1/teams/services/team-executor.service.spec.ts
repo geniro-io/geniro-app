@@ -111,6 +111,7 @@ import {
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
+import type { HeldWorkService } from '../../agents/services/held-work.service';
 import { HostWakeBus } from '../../agents/services/host-wake.bus';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import type { McpHarvestStore } from '../../agents/services/mcp-harvest.store';
@@ -1396,6 +1397,8 @@ function setup(
     goalWriters?: GoalWritersBroker;
     /** The lead's `save_plugin` gate, when a test reads it. */
     pluginCards?: PluginProposalBroker;
+    /** How long cards held a member's CLI-timed turns, when a test drives it. */
+    heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
     /** Wakes for members' commands that end after their turn, when a test drives them. */
     commandEndWakes?: CommandEndWakeService;
     /** geniro's own `ask_user_question`, when a test drives it. */
@@ -1971,6 +1974,7 @@ function setup(
     opts.pluginCards,
     opts.contextRecorder as FreshSessionContextRecorder | undefined,
     questionAttachments,
+    opts.heldWork as HeldWorkService | undefined,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -20233,6 +20237,110 @@ describe('TeamExecutorService — a member’s context reading', () => {
     await drain();
 
     expect(note).toHaveBeenCalledWith(run.id, refused);
+  });
+
+  describe('the card-held time of a member turn', () => {
+    const ONE_NODE: Team = teamOf([member('a')], { name: 'one' });
+
+    /** A turn the CLI timed at `durationMs`. */
+    const timedTurn = (durationMs: number) => ({
+      type: 'turn_complete' as const,
+      usage: { ...NO_USAGE, durationMs },
+      stopReason: 'end_turn' as const,
+      finalText: null,
+    });
+
+    /** A held-time double that records each catch-up it is asked for. */
+    function heldWorkDouble(
+      onCatchUp: (runId: string) => void = () => undefined,
+    ) {
+      const catchUpRun = vi.fn(async (runId: string) => {
+        onCatchUp(runId);
+        return new Map();
+      });
+      return {
+        catchUpRun,
+        held: { catchUpRun } as unknown as Pick<HeldWorkService, 'catchUpRun'>,
+      };
+    }
+
+    it('catches up a CLI-timed turn once its row is written', async () => {
+      const rowsAtCatchUp: number[] = [];
+      let itemRows: FakeItemDao | null = null;
+      const { catchUpRun, held } = heldWorkDouble((runId) => {
+        rowsAtCatchUp.push(
+          (itemRows?.items ?? []).filter(
+            (row) => row.runId === runId && row.kind === 'turn_complete',
+          ).length,
+        );
+      });
+      const { service, claude, itemDao } = setup(undefined, { heldWork: held });
+      itemRows = itemDao;
+      const run = await service.startRun({
+        slug: 'one',
+        team: ONE_NODE,
+        cwd: dir,
+        prompt: 'task',
+      });
+      await drain();
+      claude.starts[0]!.emit({ type: 'text', text: 'done' });
+      claude.starts[0]!.emit(timedTurn(5_000));
+      claude.starts[0]!.finish();
+      await drain();
+
+      expect(catchUpRun).toHaveBeenCalledTimes(1);
+      expect(catchUpRun.mock.calls[0]?.[0]).toBe(run.id);
+      expect(rowsAtCatchUp).toEqual([1]);
+    });
+
+    it('leaves a member turn the CLI did not time to the wall clock', async () => {
+      const { catchUpRun, held } = heldWorkDouble();
+      const { service, claude } = setup(undefined, { heldWork: held });
+      await service.startRun({
+        slug: 'one',
+        team: ONE_NODE,
+        cwd: dir,
+        prompt: 'task',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+
+      expect(catchUpRun).not.toHaveBeenCalled();
+    });
+
+    it('catches up a CLI-timed continuation of a callee between turns', async () => {
+      const { catchUpRun, held } = heldWorkDouble();
+      const { service, claude, callBroker } = setup(undefined, {
+        heldWork: held,
+      });
+      const run = await service.startRun({
+        slug: 'bg',
+        team: CALL_TEAM,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const call = callBroker.callAgent(run.id, 'a', {
+        title: 'why',
+        agent: 'callee',
+        message: 'start the build',
+      });
+      await drain();
+      claude.starts[1]!.emit({ type: 'session', sessionId: 'sess-callee' });
+      completeTurn(claude.starts[1]!, 'build launched');
+      await call;
+      await drain();
+      expect(catchUpRun).not.toHaveBeenCalled();
+
+      claude.starts[1]!.emitOffTurn(timedTurn(7_000));
+      await drain();
+
+      expect(catchUpRun).toHaveBeenCalledTimes(1);
+      expect(catchUpRun.mock.calls[0]?.[0]).toBe(run.id);
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
   });
 
   describe('the wall-clock ledger of a member turn its CLI did not time', () => {

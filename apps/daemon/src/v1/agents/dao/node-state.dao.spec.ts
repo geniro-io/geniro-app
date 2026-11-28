@@ -531,4 +531,17 @@ describe('NodeStateDao (in-memory sqlite)', () => {
       expect(row?.workedMs).toBe(800);
     });
   });
+
+  describe('rememberHeld', () => {
+    it("raises a member's card-held time and never lowers it", async () => {
+      await dao.createPending('run-1', 'eng');
+
+      await dao.rememberHeld('run-1', 'eng', 7_200_000);
+      await dao.rememberHeld('run-1', 'eng', 1_800_000);
+      expect(
+        (await new NodeStateDao(orm.em.fork()).getByRunNode('run-1', 'eng'))!
+          .heldMs,
+      ).toBe(7_200_000);
+    });
+  });
 });

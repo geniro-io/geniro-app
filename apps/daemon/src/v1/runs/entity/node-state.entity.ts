@@ -93,6 +93,10 @@ export class NodeState extends TimestampsEntity {
   @Property({ type: 'integer', nullable: true })
   workedMs: number | null = null;
 
+  /** Of {@link workedMs}, what cards held — `Run.heldMs`'s twin for a member. */
+  @Property({ type: 'integer', nullable: true })
+  heldMs: number | null = null;
+
   @Property({ type: 'integer', nullable: true })
   toolCalls: number | null = null;
 

@@ -453,7 +453,7 @@ export function modelFigures(runs: readonly FoldedRun[]): ModelFigures[] {
       row.runningTurns += turn.outcome === 'running' ? 1 : 0;
       if (timed(turn)) {
         row.timedTurns += 1;
-        row.durationMs += turn.durationMs;
+        row.durationMs += turn.workedMs;
       }
       row.toolCalls += turn.toolCalls;
       row.inputTokens = plus(row.inputTokens, turn.inputTokens);

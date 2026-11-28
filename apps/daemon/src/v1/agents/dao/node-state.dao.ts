@@ -387,6 +387,23 @@ export class NodeStateDao extends BaseDao<NodeState> {
       .execute();
   }
 
+  /** {@link RunDao.rememberHeld} for one member's `NodeState.heldMs`. */
+  async rememberHeld(
+    runId: string,
+    memberId: string,
+    heldMs: number,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      {
+        runId,
+        memberId,
+        $or: [{ heldMs: null }, { heldMs: { $lt: heldMs } }],
+      },
+      { heldMs },
+    );
+  }
+
   async addPromptCacheWarmup(
     runId: string,
     memberId: string,

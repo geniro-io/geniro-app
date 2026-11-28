@@ -1519,6 +1519,7 @@ export interface FoldedRun {
     | 'member'
     | 'outcome'
     | 'durationMs'
+    | 'workedMs'
     | 'toolCalls'
     | 'inputTokens'
     | 'outputTokens'
@@ -8128,6 +8129,8 @@ export interface RunStatusEvent {
  */
 export interface SettleFigures {
   workedMs: number | null;
+  /** `Run.heldMs`: what `servedWorkedMs` takes out of {@link workedMs}. */
+  heldMs: number | null;
   toolCalls: number | null;
   promptCacheExpiresAt: Date | null;
   promptCacheTtlMs: number | null;

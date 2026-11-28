@@ -1120,7 +1120,10 @@ export class ItemDao extends BaseDao<Item> {
     since?: Date,
     txEm?: EntityManager,
   ): Promise<
-    Pick<Item, 'runId' | 'memberId' | 'seq' | 'payload' | 'createdAt'>[]
+    Pick<
+      Item,
+      'runId' | 'memberId' | 'seq' | 'kind' | 'payload' | 'createdAt'
+    >[]
   > {
     return this.getRepo(txEm).find(
       {
@@ -1131,7 +1134,7 @@ export class ItemDao extends BaseDao<Item> {
         ...(since === undefined ? {} : { createdAt: { $gte: since } }),
       },
       {
-        fields: ['runId', 'memberId', 'seq', 'payload', 'createdAt'],
+        fields: ['runId', 'memberId', 'seq', 'kind', 'payload', 'createdAt'],
         disableIdentityMap: true,
       },
     );
@@ -2455,6 +2458,22 @@ export class ItemDao extends BaseDao<Item> {
         disableIdentityMap: true,
       },
     );
+  }
+
+  /** Every run holding a row of `kind`, read off the `kind` index. */
+  async runIdsWithKind(
+    kind: ItemKind,
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    const rows = await (txEm ?? this.em.fork())
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('run_id')
+      .distinct()
+      .where('kind', '=', kind)
+      .where('deleted_at', 'is', null)
+      .execute();
+    return rows.map((row) => row.run_id);
   }
 
   /** Every kind of row one run holds, read off the `(run_id, kind, seq)` index. */

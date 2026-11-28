@@ -1,5 +1,10 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
 
 import type { Run } from '../../runs/entity/run.entity';
@@ -77,6 +82,7 @@ import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { ConfigDirPinService } from './config-dir-pin.service';
+import { HeldWorkService } from './held-work.service';
 import { PolledSpendService } from './polled-spend.service';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 
@@ -204,6 +210,7 @@ export class ChatMetricsService implements OnModuleInit {
     private readonly wallTurns: WallTurnDao,
     private readonly kindRows: RunKindRowsCache,
     private readonly callContextDao: CallContextDao,
+    @Optional() private readonly heldWork?: HeldWorkService,
   ) {}
 
   /**
@@ -771,9 +778,10 @@ export class ChatMetricsService implements OnModuleInit {
   }
 
   /**
-   * The run's totals with its worked time made whole: the CLIs' own time plus
-   * what the daemon measured for turns a CLI timed nothing of (`wall_turns`),
-   * so the figure is the same however much of the history a client holds.
+   * The run's totals with its worked time made whole: the CLIs' own time less
+   * what cards held of it, plus what the daemon measured for turns a CLI timed
+   * nothing of (`wall_turns`), so the figure is the same however much of the
+   * history a client holds.
    */
   private async totalsOf(
     runId: string,
@@ -781,11 +789,17 @@ export class ChatMetricsService implements OnModuleInit {
     em: EntityManager,
   ): Promise<ChatTotalsWire> {
     const totals = await this.cliTotalsOf(runId, run, em);
+    let heldMs = 0;
+    for (const turn of (await this.heldWork?.turnHoldsOf(runId))?.values() ??
+      []) {
+      heldMs += turn.heldMs;
+    }
     return {
       ...totals,
       workedMs: servedWorkedMs(
         totals.workedMs,
         await this.wallTurns.runSum(runId, em),
+        heldMs,
       ),
     };
   }

@@ -52,6 +52,7 @@ import { systemAnalysisTurn } from '../utils/analysed-runs';
 import { hostMcpServerName } from '../utils/host-question';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { ChatWaterfallService } from './chat-waterfall.service';
+import type { HeldWorkService } from './held-work.service';
 import type { ItemCallIndexService } from './item-call-index.service';
 import type { PolledSpendService } from './polled-spend.service';
 import type {
@@ -137,7 +138,10 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     await orm.close(true);
   });
 
-  function newReader(lives?: PullRequestAfterDoneService): ThreadReaderService {
+  function newReader(
+    lives?: PullRequestAfterDoneService,
+    held?: Pick<HeldWorkService, 'turnHoldsOf'>,
+  ): ThreadReaderService {
     const em = orm.em.fork();
     itemDao = new ItemDao(em);
     wallTurns = new WallTurnDao(em);
@@ -191,6 +195,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       new GoalDao(em),
       lives,
       new AgentFlagDao(em),
+      held as HeldWorkService | undefined,
     );
   }
 
@@ -1027,6 +1032,64 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
 
     expect(spans.map((span) => [span.ms, span.workedMs])).toEqual([
       [6_000, 4_000],
+      [4_000, 2_500],
+    ]);
+  });
+
+  it('states the time a callee worked net of the card time that held its turn', async () => {
+    reader = newReader(undefined, {
+      turnHoldsOf: async () =>
+        new Map([
+          [
+            2,
+            {
+              memberId: null,
+              kind: 'turn_complete',
+              durationMs: 4_000,
+              heldMs: 1_000,
+            },
+          ],
+        ]),
+    });
+    const started = (callId: string): Record<string, unknown> => ({
+      callId,
+      callerMemberId: 'lead',
+      calleeMemberId: 'dev',
+      mode: 'sync',
+    });
+    await insert(1, 'call_started', started('call-1'), 0);
+    await insert(
+      2,
+      'turn_complete',
+      { callId: 'call-1', usage: { durationMs: 4_000 } },
+      5,
+    );
+    await insert(3, 'call_result', { callId: 'call-1', status: 'ok' }, 6);
+    await insert(4, 'call_started', started('call-2'), 7);
+    await insert(
+      5,
+      'turn_complete',
+      { callId: 'call-2', usage: { costUsd: 0.1 } },
+      10,
+    );
+    await insert(6, 'call_result', { callId: 'call-2', status: 'ok' }, 11);
+    await insert(
+      7,
+      'turn_complete',
+      { callId: 'call-2', usage: { durationMs: 9_000 } },
+      12,
+    );
+    await wallTurns.record('source', [{ seq: 5, memberId: 'dev', ms: 2_500 }]);
+
+    const spans = (
+      await reader.read(
+        { sourceRunId: 'source', snapshotSeq: 6, sourceWorking: false },
+        { view: 'spans', kinds: ['call'] },
+      )
+    ).spans as Record<string, unknown>[];
+
+    expect(spans.map((span) => [span.ms, span.workedMs])).toEqual([
+      [6_000, 3_000],
       [4_000, 2_500],
     ]);
   });

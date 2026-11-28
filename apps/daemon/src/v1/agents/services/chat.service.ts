@@ -300,6 +300,7 @@ import { ConfigDirPinService } from './config-dir-pin.service';
 import { EffortsService } from './efforts.service';
 import { FlagBroker } from './flag.broker';
 import { GalleryBroker } from './gallery.broker';
+import { HeldWorkService } from './held-work.service';
 import { failedInside, type HostSinkUnavailable } from './host-sink.broker';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
@@ -978,6 +979,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     /** The pages a question card is about. Optional for the positional specs. */
     @Optional()
     private readonly questionAttachments?: QuestionAttachmentsService,
+    @Optional() private readonly heldWork?: HeldWorkService,
   ) {}
 
   /**
@@ -5149,6 +5151,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             }
           : mapped.payload,
       );
+      if (
+        event.type === 'turn_complete' &&
+        cliTurnDurationMs({ usage: event.usage }) !== null
+      ) {
+        await this.catchUpHeldWork(runId);
+      }
       // Main thread only, exactly as in the in-turn path above: the tail holds
       // the main agent's words, so a delegate's durable message must not take
       // them away.
@@ -8609,6 +8617,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // see the turn end, and BEFORE the settle below, whose announce
               // reads the served figure back.
               await this.catchUpWallWork(runId);
+            } else if (event.type === 'turn_complete') {
+              // Same placement, for the CLI-timed turn: the card time inside it
+              // is read off rows written by now, and the settle reads it back.
+              await this.catchUpHeldWork(runId);
             }
             if (status) {
               // What the settle SAYS, for whoever is not looking at this chat.
@@ -9852,6 +9864,19 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     await this.wallWork.catchUpChat(runId).catch((err: unknown) => {
       this.logger.warn(
         `run ${runId}: wall work not measured: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+  }
+
+  /**
+   * Record how long cards held this chat's CLI-timed turns
+   * (`HeldWorkService.catchUpRun`). Bookkeeping, logged and never thrown, as
+   * {@link catchUpWallWork} is.
+   */
+  private async catchUpHeldWork(runId: string): Promise<void> {
+    await this.heldWork?.catchUpRun(runId).catch((err: unknown) => {
+      this.logger.warn(
+        `run ${runId}: card-held time not measured: ${err instanceof Error ? err.message : String(err)}`,
       );
     });
   }

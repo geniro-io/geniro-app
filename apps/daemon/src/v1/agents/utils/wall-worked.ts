@@ -141,18 +141,22 @@ export function cliTurnDurationMs(payload: unknown): number | null {
 }
 
 /**
- * The worked time a reader is served: the CLI-reported total plus the wall
- * ledger's sum. Null only when neither measured anything — null is "never
- * measured", never zero.
+ * The worked time a reader is served: the CLI-reported total less the time
+ * cards held those turns (`HeldWorkService`), plus the wall ledger's sum,
+ * which parks cards by itself. Null only when neither measured anything — null
+ * is "never measured", never zero.
  */
 export function servedWorkedMs(
   cliMs: number | null,
   wallMs: number | null | undefined,
+  heldMs?: number | null,
 ): number | null {
+  const cliWorked =
+    typeof cliMs === 'number' ? Math.max(0, cliMs - (heldMs ?? 0)) : null;
   if (!positive(wallMs)) {
-    return cliMs;
+    return cliWorked;
   }
-  return (cliMs ?? 0) + wallMs;
+  return (cliWorked ?? 0) + wallMs;
 }
 
 interface ConversationClock {

@@ -107,6 +107,7 @@ import { GalleryImageService } from './services/gallery-image.service';
 import { GlobalChatSearchService } from './services/global-chat-search.service';
 import { GoalWritersBroker } from './services/goal-writers.broker';
 import { GoalsService } from './services/goals.service';
+import { HeldWorkService } from './services/held-work.service';
 import { HostToolResultLedger } from './services/host-tool-result.ledger';
 import { HostWakeBus } from './services/host-wake.bus';
 import { HostWakeChatDelivery } from './services/host-wake-chat-delivery.service';
@@ -637,6 +638,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     SubagentRecoveryService,
     ItemCallIndexService,
     WallWorkService,
+    HeldWorkService,
     PayloadRefsSweepService,
     RunKindRowsCache,
     MessageSendService,
@@ -854,6 +856,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // Exported for the team executor, which catches a member's wall-clock work
     // up after each turn its CLI did not time, and for the boot sweep.
     WallWorkService,
+    HeldWorkService,
     // Exported for the team executor and the handoff, which read usage rows and call records through it.
     RunKindRowsCache,
     MessageSendService,

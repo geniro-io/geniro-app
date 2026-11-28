@@ -5,15 +5,29 @@ import {
   HOST_QUESTION_TOOL,
   type HostQuestion,
 } from '../../v1/agents/chat.types';
+import { NodeStateDao } from '../../v1/agents/dao/node-state.dao';
+import { RunDao } from '../../v1/agents/dao/run.dao';
 import {
   hostCardQuestions,
   hostQuestionCardInput,
 } from '../../v1/agents/utils/host-question';
 import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
+import {
+  carriesUsage,
+  usageFiguresFrom,
+} from '../../v1/agents/utils/usage-figures';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { Item } from '../../v1/runs/entity/item.entity';
+import { NodeState } from '../../v1/runs/entity/node-state.entity';
+import { Run } from '../../v1/runs/entity/run.entity';
 import type { ItemKind } from '../../v1/runs/runs.types';
+import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
+import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { TeamSchema } from '../../v1/teams/teams.types';
-import { teamSnapshotOf } from '../../v1/teams/utils/team-snapshot';
+import {
+  readTeamSnapshot,
+  teamSnapshotOf,
+} from '../../v1/teams/utils/team-snapshot';
 import {
   clearFixtureRuns,
   FIXTURE_ID_PREFIX,
@@ -85,9 +99,77 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     context: StandScenariosContext,
   ): Promise<void> {
     await clearFixtureRuns(em, STAND_PREFIX);
+    await em.nativeDelete(UsageEvent, { runId: { $like: `${STAND_PREFIX}%` } });
     const cwd = seedCwd();
     for (const name of context.scenarios) {
       SCENARIOS[name](em, cwd);
+    }
+    await em.flush();
+    await replayLiveFigures(em);
+  }
+}
+
+/**
+ * Writes the figures the live writers keep, read back off the rows just seeded.
+ *
+ * A turn's CLI time goes onto its run or member, as the chat path and the team
+ * executor add it, and a turn's usage goes into the spend ledger, as the usage
+ * recorder projects it. A stand then holds the figures a real profile would,
+ * and the boot sweep reads them the same way.
+ */
+async function replayLiveFigures(em: EntityManager): Promise<void> {
+  const runs = await em.find(Run, { id: { $like: `${STAND_PREFIX}%` } });
+  const runDao = new RunDao(em);
+  const nodeStateDao = new NodeStateDao(em);
+  const usageDao = new UsageEventDao(em);
+  for (const run of runs) {
+    const states = await em.find(NodeState, { runId: run.id });
+    const agentOf = new Map(
+      states.map((state) => [state.memberId, state.agentKind]),
+    );
+    const teamName = readTeamSnapshot(run.teamSnapshot)?.name ?? null;
+    const rows = await em.find(
+      Item,
+      { runId: run.id },
+      { orderBy: { seq: 'asc' } },
+    );
+    for (const row of rows) {
+      const figures = usageFiguresFrom(JSON.parse(row.payload));
+      if (figures === null) {
+        continue;
+      }
+      if (row.kind === 'turn_complete') {
+        if (run.teamId === null) {
+          await runDao.rememberWork(run.id, figures.durationMs, null, em);
+        } else if (row.memberId !== null) {
+          await nodeStateDao.rememberWork(
+            run.id,
+            row.memberId,
+            figures.durationMs,
+            null,
+            em,
+          );
+        }
+      }
+      if (carriesUsage(row.kind)) {
+        await usageDao.recordOnce(
+          {
+            runId: run.id,
+            memberId: row.memberId,
+            seq: row.seq,
+            occurredAt: row.createdAt,
+            agentKind:
+              row.memberId === null
+                ? run.agentKind
+                : (agentOf.get(row.memberId) ?? null),
+            model: null,
+            cwd: run.cwd,
+            teamName,
+            ...figures,
+          },
+          em,
+        );
+      }
     }
   }
 }
@@ -260,7 +342,9 @@ const WATERFALL_TEAM_ID = 'stand-waterfall-team';
  * One team run that puts every figure of the "Where the run went" popup on
  * screen: the lead's turns with approval cards open inside them and between
  * them, two builder conversations running side by side, a failed attempt, a
- * cancelled reviewer turn and a prompt-cache warm-up.
+ * cancelled reviewer turn and a prompt-cache warm-up. The same scenario also
+ * writes a single-agent chat whose question card is held inside a CLI-timed
+ * turn.
  */
 function writeWaterfallFigures(em: EntityManager, cwd: string): void {
   writeChat(em, {
@@ -313,6 +397,13 @@ function writeWaterfallFigures(em: EntityManager, cwd: string): void {
       ],
     },
     items: waterfallTimeline(),
+  });
+  writeChat(em, {
+    id: 'stand-waterfall-chat',
+    title: 'One chat with a question held',
+    minutesAgo: WATERFALL_RUN_MINUTES_AGO,
+    cwd,
+    items: waterfallChatTimeline(),
   });
 }
 
@@ -637,6 +728,64 @@ function waterfallTimeline(): SeedItem[] {
   return [...lead, ...builder, ...reviewer, ...results]
     .sort((a, b) => a.at - b.at)
     .map((row) => row.item);
+}
+
+/**
+ * A single-agent chat: a 20-minute turn, then a 3-hour CLI-timed turn with a
+ * question card open for 2 h 30 m inside it. That card is the only hold, so the
+ * chat's worked time is 50 minutes of a 3 h 20 m CLI total.
+ */
+function waterfallChatTimeline(): SeedItem[] {
+  const rows: LandedRow[] = [
+    landed(
+      0,
+      null,
+      'message',
+      { text: 'Walk me through the first figure.' },
+      'user',
+    ),
+    landed(0, null, 'status', { status: 'running' }),
+    landed(
+      20,
+      null,
+      'message',
+      { text: 'The first figure is in.' },
+      'assistant',
+    ),
+    landed(20, null, 'turn_complete', {
+      usage: { ...spendOf(0.3, 20), ...tokensOf(20_000, 4_000, 300_000) },
+    }),
+    landed(
+      30,
+      null,
+      'message',
+      { text: 'Now the second figure, with a question.' },
+      'user',
+    ),
+    landed(30, null, 'status', { status: 'running' }),
+    landed(40, null, 'approval_request', {
+      id: 'stand-chat-card',
+      toolName: 'ask_user_question',
+      requiresUserInteraction: true,
+      input: askUserInput('Keep the reviewer notes in the card?'),
+    }),
+    landed(190, null, 'approval_verdict', {
+      id: 'stand-chat-card',
+      allow: true,
+      answer: 'Keep them',
+    }),
+    landed(
+      209,
+      null,
+      'message',
+      { text: 'The second figure is in.' },
+      'assistant',
+    ),
+    landed(210, null, 'turn_complete', {
+      usage: { ...spendOf(2.5, 180), ...tokensOf(120_000, 30_000, 2_000_000) },
+    }),
+  ];
+  return rows.sort((a, b) => a.at - b.at).map((row) => row.item);
 }
 
 function longReply(step: number): string {

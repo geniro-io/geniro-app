@@ -153,7 +153,10 @@ export function emptyTotals(): ChatTotalsWire {
  * some turn actually reported that figure, and one CLI's silence never dilutes
  * another's measurement.
  */
-export function addUsage(totals: ChatTotalsWire, figures: UsageFigures): void {
+export function addUsage(
+  totals: ChatTotalsWire,
+  figures: UsageFigures & HeldFigure,
+): void {
   totals.turns += 1;
   // Counted separately from `turns` so an average spend has a denominator that
   // matches its numerator: a turn whose CLI reported no cost contributed
@@ -172,7 +175,24 @@ export function addUsage(totals: ChatTotalsWire, figures: UsageFigures): void {
   // The CLI's OWN working time where it reports one, and NO wall-clock
   // fallback: the renderer already owns that substitution for the per-turn row,
   // and a total mixing the two would be a figure with no single meaning.
-  add(totals, 'workedMs', figures.durationMs);
+  add(totals, 'workedMs', workedMsOf(figures));
+}
+
+/** A ledger row's card hold (`UsageEvent.heldMs`); a payload carries none. */
+export interface HeldFigure {
+  heldMs?: number | null;
+}
+
+/**
+ * A turn's worked time: the CLI's own duration less the time a card of its
+ * conversation held it. Null when the CLI timed nothing.
+ */
+export function workedMsOf(
+  figures: Pick<UsageFigures, 'durationMs'> & HeldFigure,
+): number | null {
+  return figures.durationMs === null
+    ? null
+    : Math.max(0, figures.durationMs - (figures.heldMs ?? 0));
 }
 
 /**

@@ -912,6 +912,22 @@ export class RunDao extends BaseDao<Run> {
   }
 
   /**
+   * Raise the chat's card-held time (`Run.heldMs`) to `heldMs` when it holds
+   * less — never lower it: `HeldWorkService` recomputes the whole run each
+   * time, so the larger figure is always the newer one.
+   */
+  async rememberHeld(
+    runId: string,
+    heldMs: number,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { id: runId, $or: [{ heldMs: null }, { heldMs: { $lt: heldMs } }] },
+      { heldMs },
+    );
+  }
+
+  /**
    * Move this chat's prompt-cache expiry on to `at` plus the cache's lifetime,
    * as one of its turns ends.
    *
@@ -983,6 +999,7 @@ export class RunDao extends BaseDao<Run> {
     }
     return {
       workedMs: row.workedMs,
+      heldMs: row.heldMs,
       toolCalls: row.toolCalls,
       // Moved by every turn's ending, so it rides the same read: the settle is
       // the only moment it changes, and nothing else refreshes a client's row.

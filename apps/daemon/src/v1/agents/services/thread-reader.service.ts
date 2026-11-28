@@ -75,6 +75,7 @@ import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import { sizedUserInstructionFiles } from '../utils/user-instruction-files';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { goalIdOf } from './goals.service';
+import { HeldWorkService } from './held-work.service';
 import {
   PullRequestAfterDoneService,
   type RunAtSnapshot,
@@ -337,6 +338,7 @@ export class ThreadReaderService {
     @Optional() private readonly goalDao?: GoalDao,
     @Optional() private readonly pullRequestLives?: PullRequestAfterDoneService,
     @Optional() private readonly flagDao?: AgentFlagDao,
+    @Optional() private readonly heldWork?: HeldWorkService,
   ) {}
 
   /**
@@ -382,6 +384,7 @@ export class ThreadReaderService {
       await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS),
       await this.wallTurns.nodeTurnsBySeq(runId, em),
       throughSeq,
+      await this.heldWork?.turnHoldsOf(runId),
     );
   }
 

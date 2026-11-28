@@ -1,30 +1,110 @@
+import {
+  defineConfig,
+  type EntityManager,
+  MikroORM,
+  UnderscoreNamingStrategy,
+} from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
+import { CallContextDao } from '../../v1/agents/dao/call-context.dao';
+import { GoalDao } from '../../v1/agents/dao/goal.dao';
 import { ItemDao } from '../../v1/agents/dao/item.dao';
 import { NodeStateDao } from '../../v1/agents/dao/node-state.dao';
 import { RunDao } from '../../v1/agents/dao/run.dao';
+import { WallTurnDao } from '../../v1/agents/dao/wall-turn.dao';
+import { AgentAdapterRegistry } from '../../v1/agents/services/agent-adapter.registry';
+import { ChatMetricsService } from '../../v1/agents/services/chat-metrics.service';
 import { ChatWaterfallService } from '../../v1/agents/services/chat-waterfall.service';
+import { HeldWorkService } from '../../v1/agents/services/held-work.service';
 import type { PolledSpendService } from '../../v1/agents/services/polled-spend.service';
 import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.cache';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
-import { commandCenterDb } from '../../v1/command-center/__tests__/command-center-db';
+import { CommandCenterDoneDismissal } from '../../v1/command-center/entity/command-center-done-dismissal.entity';
+import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { CommandCenterThreadStart } from '../../v1/command-center/entity/command-center-thread-start.entity';
+import { Project } from '../../v1/projects/entity/project.entity';
+import { ProjectRootsService } from '../../v1/projects/services/project-roots.service';
+import { CallContext } from '../../v1/runs/entity/call-context.entity';
+import { Goal } from '../../v1/runs/entity/goal.entity';
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
+import { ThreadMessage } from '../../v1/runs/entity/thread-message.entity';
+import { WallTurn } from '../../v1/runs/entity/wall-turn.entity';
+import { LineBaselineDao } from '../../v1/stats/dao/line-baseline.dao';
+import { MetricLedgerDao } from '../../v1/stats/dao/metric-ledger.dao';
+import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
+import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
+import { LineBaseline } from '../../v1/stats/entity/line-baseline.entity';
+import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
+import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
+import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
+import { HeldWorkSweepService } from '../../v1/stats/services/held-work-sweep.service';
+import { StatsService } from '../../v1/stats/services/stats.service';
+import { UsageEventBus } from '../../v1/stats/services/usage-events.bus';
+import { Task } from '../../v1/tasks/entity/task.entity';
+import { TeamExecutorService } from '../../v1/teams/services/team-executor.service';
 import { readTeamSnapshot } from '../../v1/teams/utils/team-snapshot';
+import mikroOrmConfig from '../mikro-orm.config';
+import { GENIRO_ORM_RUNTIME } from '../sqlite.driver';
 import {
   type StandScenarioName,
   standScenariosFrom,
   StandScenariosSeeder,
 } from './stand-scenarios.seeder';
 
-type Db = Awaited<ReturnType<typeof commandCenterDb>>;
+/**
+ * The stand scenarios' database: the command center's tables plus the spend
+ * ledger and the executor's own tables, on the production schema. The shared
+ * `commandCenterDb` has no ledger, and the scenarios write one.
+ */
+async function standFixtureDb() {
+  const orm = await MikroORM.init(
+    defineConfig({
+      ...GENIRO_ORM_RUNTIME,
+      dbName: ':memory:',
+      entities: [
+        Run,
+        Item,
+        NodeState,
+        Task,
+        ThreadMessage,
+        CallContext,
+        WallTurn,
+        UsageActivity,
+        UsageEvent,
+        LineBaseline,
+        ToolCallEvent,
+        Goal,
+        Project,
+        CommandCenterRosterEntry,
+        CommandCenterThreadStart,
+        CommandCenterNotice,
+        CommandCenterDoneDismissal,
+      ],
+      allowGlobalContext: true,
+      namingStrategy: UnderscoreNamingStrategy,
+      discovery: { checkDuplicateFieldNames: false },
+      schemaGenerator: mikroOrmConfig.schemaGenerator,
+    }),
+  );
+  await orm.schema.update({ safe: true });
+  return { orm, em: orm.em };
+}
+
+type Db = Awaited<ReturnType<typeof standFixtureDb>>;
 
 const PREFIX = 'seed-fixture-stand-';
 const THREAD = `${PREFIX}waiting-thread`;
 const MANAGER = `${PREFIX}command-center`;
 const LONG = `${PREFIX}long-transcript`;
+const TEAM = `${PREFIX}waterfall`;
+const CHAT = `${PREFIX}waterfall-chat`;
+
+const minutesOf = (ms: number | null | undefined): number | null =>
+  ms === null || ms === undefined ? null : ms / 60_000;
 
 function textOf(item: Item): string {
   return (JSON.parse(item.payload) as { text: string }).text;
@@ -72,7 +152,7 @@ describe('StandScenariosSeeder', () => {
   let db: Db;
 
   beforeEach(async () => {
-    db = await commandCenterDb();
+    db = await standFixtureDb();
   });
 
   afterEach(async () => {
@@ -94,6 +174,116 @@ describe('StandScenariosSeeder', () => {
 
   async function itemsOf(runId: string): Promise<Item[]> {
     return db.em.fork().find(Item, { runId }, { orderBy: { seq: 'asc' } });
+  }
+
+  /** The kind-row cache over this database, serving item rows as the readers read them. */
+  function kindRowsOf(): RunKindRowsCache {
+    const rowsFor = async (runId: string, kinds: readonly string[]) =>
+      (await itemsOf(runId)).filter((row) => kinds.includes(row.kind));
+    return {
+      rowsOf: (runId: string, kinds: readonly string[]) =>
+        rowsFor(runId, kinds),
+      rowsOfView: (runId: string, view: { kinds: readonly string[] }) =>
+        rowsFor(runId, view.kinds),
+    } as unknown as RunKindRowsCache;
+  }
+
+  async function waterfallOf(runId: string) {
+    return new ChatWaterfallService(
+      db.em,
+      new ItemDao(db.em),
+      new NodeStateDao(db.em),
+      new RunDao(db.em),
+      { pollsSpend: () => false } as unknown as PolledSpendService,
+      kindRowsOf(),
+    ).read(runId);
+  }
+
+  function chatMetricsOf(em: EntityManager): ChatMetricsService {
+    return new ChatMetricsService(
+      em,
+      new RunDao(em),
+      new ItemDao(em),
+      new NodeStateDao(em),
+      {} as never,
+      new AgentAdapterRegistry([]),
+      {} as never,
+      {
+        runHoldsPolledSpend: async () => false,
+        refresh: async () => {},
+      } as never,
+      {} as never,
+      new WallTurnDao(em),
+      kindRowsOf(),
+      new CallContextDao(em),
+      heldWorkOf(em),
+    );
+  }
+
+  function heldWorkOf(em: EntityManager): HeldWorkService {
+    return new HeldWorkService(
+      kindRowsOf(),
+      new RunDao(em),
+      new NodeStateDao(em),
+    );
+  }
+
+  /**
+   * The executor, built for its node-state reading. `getNodeStates` reads the
+   * collaborators it is given for real; every other one is never reached by it
+   * and is an inert placeholder.
+   */
+  function teamExecutorOf(em: EntityManager): TeamExecutorService {
+    const inert = {} as never;
+    return new TeamExecutorService(
+      em,
+      new RunDao(em),
+      inert, // pullRequests
+      new ItemDao(em),
+      inert, // messageSends
+      new NodeStateDao(em),
+      new CallContextDao(em),
+      inert, // bus
+      inert, // registry
+      inert, // sessions
+      inert, // approvals
+      new AgentAdapterRegistry([]),
+      inert, // callTokens
+      inert, // callBroker
+      inert, // skillHarvest
+      inert, // mcpHarvest
+      inert, // store
+      inert, // runTeams
+      inert, // teardown
+      inert, // groups
+      inert, // runtime
+      inert, // partials
+      inert, // attachments
+      inert, // seqs
+      { ensureIndexed: async () => undefined } as never, // calls
+      inert, // wallWork
+      new WallTurnDao(em),
+      kindRowsOf(),
+      inert, // memory
+      inert, // knowledge
+      inert, // projectScope
+      inert, // overlays
+    );
+  }
+
+  function statsServiceOf(em: EntityManager): StatsService {
+    return new StatsService(
+      em,
+      new UsageEventDao(em),
+      new AgentAdapterRegistry([new ClaudeAdapter({})]),
+      new ProjectRootsService(em),
+      new RunDao(em),
+      new UsageActivityDao(em),
+      new UsageEventBus(),
+      new LineBaselineDao(em),
+      new MetricLedgerDao(em),
+      new GoalDao(em),
+    );
   }
 
   it('writes no stand row when no scenario is named', async () => {
@@ -322,26 +512,7 @@ describe('StandScenariosSeeder', () => {
     it('folds into the spans the popup draws', async () => {
       await seed(['waterfall-figures']);
 
-      const waterfall = new ChatWaterfallService(
-        db.em,
-        new ItemDao(db.em),
-        new NodeStateDao(db.em),
-        new RunDao(db.em),
-        { pollsSpend: () => false } as unknown as PolledSpendService,
-        {
-          rowsOf: async (runId: string, kinds: readonly string[]) =>
-            (await itemsOf(runId))
-              .filter((row) => kinds.includes(row.kind))
-              .map((row) => ({
-                seq: row.seq,
-                kind: row.kind,
-                memberId: row.memberId,
-                payload: row.payload,
-                createdAt: row.createdAt,
-              })),
-        } as unknown as RunKindRowsCache,
-      );
-      const wire = await waterfall.read(RUN);
+      const wire = await waterfallOf(RUN);
 
       expect(
         wire.waits.map((wait) => [wait.memberId, wait.durationMs / 60_000]),
@@ -420,6 +591,98 @@ describe('StandScenariosSeeder', () => {
 
       expect(await db.em.fork().count(NodeState, { runId: RUN })).toBe(3);
       expect((await itemsOf(RUN)).length).toBe(rowsAfterFirst);
+    });
+  });
+
+  describe('worked time of a chat and a team run with a card held', () => {
+    beforeEach(async () => {
+      await seed(['waterfall-figures']);
+      await bootSweep();
+    });
+
+    /** The stand's boot sweep, run once per seeded run as on a fresh profile. */
+    async function bootSweep(): Promise<void> {
+      const em = db.em.fork();
+      const sweep = new HeldWorkSweepService(
+        heldWorkOf(em),
+        new UsageEventDao(em),
+        new ItemDao(em),
+        em,
+      );
+      for (const runId of await standRunIds()) {
+        await sweep.sweepRun(runId);
+      }
+    }
+
+    it('the chat totals its worked time net of the card, as its waterfall does: 50 of 3 h 20 m CLI time', async () => {
+      const run = await db.em.fork().findOneOrFail(Run, { id: CHAT });
+      const figures = await waterfallOf(CHAT);
+      const totals = await chatMetricsOf(db.em.fork()).readTotals(CHAT);
+
+      expect(run.workedMs).toBe(12_000_000);
+      expect(minutesOf(figures.totals.workedMs)).toBe(50);
+      expect(totals.workedMs).toBe(figures.totals.workedMs);
+    });
+
+    it('each member of the team run serves the worked time its lane shows', async () => {
+      const figures = await waterfallOf(TEAM);
+      const nodes = await teamExecutorOf(db.em.fork()).getNodeStates(TEAM);
+
+      expect(
+        figures.lanes.map((lane) => [lane.memberId, minutesOf(lane.workedMs)]),
+      ).toEqual(
+        expect.arrayContaining([
+          ['lead', 95],
+          ['builder', 90],
+          ['reviewer', 40],
+        ]),
+      );
+      expect(
+        Object.fromEntries(
+          figures.lanes.map((lane) => [lane.memberId, lane.workedMs]),
+        ),
+      ).toEqual(
+        Object.fromEntries(
+          figures.lanes.map((lane) => [
+            lane.memberId,
+            nodes.find((node) => node.memberId === lane.memberId)?.workedMs,
+          ]),
+        ),
+      );
+    });
+
+    it("a card of one parallel call takes nothing out of its sibling call's turn", async () => {
+      const rows = await itemsOf(TEAM);
+      const seqOfTurn = (callId: string): number =>
+        rows.find(
+          (row) =>
+            row.kind === 'turn_complete' &&
+            (JSON.parse(row.payload) as { callId?: string }).callId === callId,
+        )?.seq ?? -1;
+      const ledgerOf = (callId: string) =>
+        db.em
+          .fork()
+          .findOneOrFail(UsageEvent, { runId: TEAM, seq: seqOfTurn(callId) });
+
+      expect((await ledgerOf('call-1')).heldMs ?? 0).toBe(0);
+      expect((await ledgerOf('call-2')).heldMs).toBe(30 * 60_000);
+    });
+
+    it('the Stats period totals both runs to the minutes their waterfalls show', async () => {
+      const day = 24 * 60 * 60_000;
+      const usage = await statsServiceOf(db.em.fork()).usage(
+        new Date(Date.now() - day).toISOString(),
+        new Date(Date.now() + day).toISOString(),
+      );
+      const waterfalls = [await waterfallOf(CHAT), await waterfallOf(TEAM)];
+
+      expect(usage.totals.workedMs).toBe(
+        waterfalls.reduce(
+          (sum, figures) => sum + (figures.totals.workedMs ?? 0),
+          0,
+        ),
+      );
+      expect(minutesOf(usage.totals.workedMs)).toBe(305);
     });
   });
 });

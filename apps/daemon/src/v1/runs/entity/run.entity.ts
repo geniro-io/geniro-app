@@ -250,6 +250,14 @@ export class Run extends TimestampsEntity {
   @Property({ type: 'integer', nullable: true })
   workedMs: number | null = null;
 
+  /**
+   * Of {@link workedMs}, the time an answered approval card of the chat's own
+   * conversation held its CLI-timed turns (`utils/card-holds.ts`), which the
+   * CLI counts as work. Set by `HeldWorkService`; null holds nothing.
+   */
+  @Property({ type: 'integer', nullable: true })
+  heldMs: number | null = null;
+
   @Property({ type: 'integer', nullable: true })
   toolCalls: number | null = null;
 

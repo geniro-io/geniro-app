@@ -1485,6 +1485,7 @@ describe('RunDao (in-memory sqlite)', () => {
 
       expect(await dao.readWork(run.id)).toEqual({
         workedMs: 500,
+        heldMs: null,
         toolCalls: 3,
         promptCacheExpiresAt: null,
         promptCacheTtlMs: null,
@@ -1500,6 +1501,7 @@ describe('RunDao (in-memory sqlite)', () => {
 
       expect(await dao.readWork(run.id)).toEqual({
         workedMs: null,
+        heldMs: null,
         toolCalls: null,
         promptCacheExpiresAt: null,
         promptCacheTtlMs: null,
@@ -1846,6 +1848,23 @@ describe('RunDao (in-memory sqlite)', () => {
         teamOrigin: null,
         agentKind: 'claude',
       });
+    });
+  });
+
+  describe('rememberHeld', () => {
+    it('raises the card-held time and never lowers it', async () => {
+      await dao.create({ id: 'held-run', teamId: null });
+
+      await dao.rememberHeld('held-run', 7_200_000);
+      await dao.rememberHeld('held-run', 1_800_000);
+      expect(
+        (await new RunDao(orm.em.fork()).getById('held-run'))!.heldMs,
+      ).toBe(7_200_000);
+
+      await dao.rememberHeld('held-run', 9_000_000);
+      expect(
+        (await new RunDao(orm.em.fork()).getById('held-run'))!.heldMs,
+      ).toBe(9_000_000);
     });
   });
 });

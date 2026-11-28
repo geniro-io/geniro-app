@@ -109,6 +109,7 @@ import {
 import { FlagBroker } from '../../agents/services/flag.broker';
 import { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
+import { HeldWorkService } from '../../agents/services/held-work.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
@@ -1116,6 +1117,7 @@ export class TeamExecutorService
     /** The pages a question card is about, optional on `artifacts`' terms. */
     @Optional()
     private readonly questionAttachments?: QuestionAttachmentsService,
+    @Optional() private readonly heldWork?: HeldWorkService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -4531,7 +4533,11 @@ export class TeamExecutorService
       ),
       mainTotals: mainTotals.get(row.memberId) ?? emptyTotals(),
       promptCacheExpiresAt: cacheExpiryOf(mainCache.get(row.memberId)),
-      workedMs: servedWorkedMs(row.workedMs, wallByNode.get(row.memberId)),
+      workedMs: servedWorkedMs(
+        row.workedMs,
+        wallByNode.get(row.memberId),
+        row.heldMs,
+      ),
       toolCalls: row.toolCalls,
       startedAt: row.startedAt,
       endedAt: row.endedAt,
@@ -5808,6 +5814,15 @@ export class TeamExecutorService
           `wall work for team run ${runId} member ${memberId} not measured: ${err instanceof Error ? err.message : String(err)}`,
         );
       });
+
+    /** How long cards held the run's CLI-timed turns (`HeldWorkService`), on the same terms. */
+    const catchUpHeldWork = async (): Promise<void> => {
+      await this.heldWork?.catchUpRun(runId, em).catch((err: unknown) => {
+        this.logger.warn(
+          `card-held time for team run ${runId} not measured: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    };
 
     /**
      * Drop one member's pending approvals NOW and hand back the work that
@@ -7758,6 +7773,9 @@ export class TeamExecutorService
             // `turn_complete` row, which the fold needs to see the turn end.
             if (cliTurnDurationMs({ usage: event.usage }) === null) {
               enqueue(() => catchUpWallWork(node.id));
+            } else {
+              // Same placement, for the card time inside a CLI-timed turn.
+              enqueue(catchUpHeldWork);
             }
           }
           if (event.type === 'error') {
@@ -8370,11 +8388,10 @@ export class TeamExecutorService
           }
           // A continuation the CLI did not time is wall work like an in-turn
           // one, and its row is durable by now (written just above).
-          if (
-            event.type === 'turn_complete' &&
-            cliTurnDurationMs({ usage: event.usage }) === null
-          ) {
-            await catchUpWallWork(node.id);
+          if (event.type === 'turn_complete') {
+            await (cliTurnDurationMs({ usage: event.usage }) === null
+              ? catchUpWallWork(node.id)
+              : catchUpHeldWork());
           }
           // AFTER the terminal row, which is the continuation ENDING: the badge
           // goes back to whatever this stretch took it from.

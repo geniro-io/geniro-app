@@ -606,6 +606,7 @@ function folded(runId: string): FoldedRun {
         member: null,
         outcome: 'completed',
         durationMs: 1_000,
+        workedMs: 1_000,
         toolCalls: 1,
         inputTokens: null,
         outputTokens: null,

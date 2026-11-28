@@ -1,5 +1,6 @@
 import {
   defineConfig,
+  type EntityManager,
   EntityRepository,
   MikroORM,
   UnderscoreNamingStrategy,
@@ -20,6 +21,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import type { HeldWorkService } from '../../agents/services/held-work.service';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
@@ -47,6 +49,7 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
   let nodeStateDao: NodeStateDao;
   let usageDao: UsageEventDao;
   let activityDao: UsageActivityDao;
+  let em: EntityManager;
 
   const USAGE = {
     usage: {
@@ -83,7 +86,7 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
 
   beforeEach(async () => {
     await orm.schema.clear();
-    const em = orm.em.fork();
+    em = orm.em.fork();
     itemDao = new ItemDao(em);
     runDao = new RunDao(em);
     nodeStateDao = new NodeStateDao(em);
@@ -138,6 +141,36 @@ describe('UsageBackfillService (in-memory sqlite)', () => {
       costUsd: 0.4,
       inputTokens: 800,
     });
+  });
+
+  it('recovers a missing turn with the card time that held it', async () => {
+    const heldOfTurn = vi.fn(async (_runId: string, _row: unknown) => 1_500);
+    service = new UsageBackfillService(
+      em,
+      itemDao,
+      runDao,
+      nodeStateDao,
+      usageDao,
+      activityDao,
+      undefined,
+      { heldOfTurn } as unknown as HeldWorkService,
+    );
+    await runDao.create({
+      id: 'run-a',
+      agentKind: 'claude',
+      model: 'claude-opus-5',
+      cwd: '/work/project',
+    });
+    await turn('run-a', 1);
+
+    await service.backfill();
+
+    const [row] = await usageDao.getAll({});
+    expect(row?.heldMs).toBe(1_500);
+    expect(heldOfTurn).toHaveBeenCalledWith(
+      'run-a',
+      expect.objectContaining({ seq: 1, kind: 'turn_complete' }),
+    );
   });
 
   it('leaves the runs it reads exactly as they were', async () => {

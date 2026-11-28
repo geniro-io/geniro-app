@@ -248,6 +248,23 @@ describe('servedWorkedMs', () => {
     expect(servedWorkedMs(5_000, undefined)).toBe(5_000);
     expect(servedWorkedMs(null, null)).toBeNull();
   });
+
+  it('takes the card time out of the CLI total before adding the wall sum', () => {
+    expect(servedWorkedMs(5_000, 3_000, 2_000)).toBe(6_000);
+    expect(servedWorkedMs(5_000, undefined, 2_000)).toBe(3_000);
+    expect(servedWorkedMs(null, 3_000, 2_000)).toBe(3_000);
+  });
+
+  it('never goes below zero when the card time exceeds the CLI total', () => {
+    expect(servedWorkedMs(1_000, undefined, 4_000)).toBe(0);
+    expect(servedWorkedMs(1_000, 500, 4_000)).toBe(500);
+  });
+
+  it('is unchanged when no card time is given', () => {
+    expect(servedWorkedMs(5_000, 3_000, undefined)).toBe(8_000);
+    expect(servedWorkedMs(5_000, 3_000, null)).toBe(8_000);
+    expect(servedWorkedMs(null, null, 2_000)).toBeNull();
+  });
 });
 
 describe('cliTurnDurationMs', () => {

@@ -442,6 +442,60 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     );
   });
 
+  it("serves each member's worked time summed over its parallel conversations beside its wall time in turns", async () => {
+    const fork = orm.em.fork();
+    const run = await fork.findOneOrFail(Run, 'source');
+    run.teamId = 'team';
+    run.agentKind = null;
+    await fork.flush();
+    await insert(0, 'message', { text: 'go' }, 0);
+    for (const [seq, callId] of [
+      [1, 'call-1'],
+      [2, 'call-2'],
+    ] as const) {
+      await insert(
+        seq,
+        'turn_complete',
+        { callId, usage: { durationMs: 60_000 } },
+        70,
+        'dev',
+      );
+    }
+
+    const answer = await reader.read(
+      { sourceRunId: 'source', snapshotSeq: 2, sourceWorking: false },
+      { view: 'overview' },
+    );
+
+    expect(answer.nodes).toEqual([
+      expect.objectContaining({
+        node: 'dev',
+        workedMs: 120_000,
+        inTurnsMs: 60_000,
+      }),
+    ]);
+  });
+
+  it("adds a chat's wall-measured turns through the snapshot to its worked time", async () => {
+    await insert(0, 'message', { text: 'go' }, 0);
+    await insert(1, 'turn_complete', { usage: { durationMs: 95_000 } }, 96);
+    await insert(2, 'turn_complete', { usage: { costUsd: 0.1 } }, 120);
+    await insert(3, 'turn_complete', { usage: { costUsd: 0.1 } }, 150);
+    await wallTurns.record('source', [
+      { seq: 2, memberId: null, ms: 20_000 },
+      { seq: 3, memberId: null, ms: 7_000 },
+    ]);
+
+    const answer = await reader.read(
+      { sourceRunId: 'source', snapshotSeq: 2, sourceWorking: false },
+      { view: 'overview' },
+    );
+
+    expect(answer.nodes).toEqual([
+      expect.objectContaining({ workedMs: 115_000 }),
+    ]);
+  });
+
   async function flag(
     runId: string,
     seq: number,

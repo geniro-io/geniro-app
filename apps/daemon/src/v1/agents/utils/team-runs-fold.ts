@@ -156,11 +156,13 @@ function timed(turn: FoldedRun['turns'][number]): boolean {
 }
 
 /** A lane's working time: its CLI's own, plus the wall clock's for the rest. */
-function workedOf(
-  run: FoldedRun,
-  lane: FoldedRun['lanes'][number],
+export function laneWorkedMs(
+  lane: Pick<FoldedRun['lanes'][number], 'memberId' | 'workedMs'> | undefined,
+  wallWorkedMs: FoldedRun['wallWorkedMs'],
 ): number | null {
-  return servedWorkedMs(lane.workedMs, run.wallWorkedMs.get(lane.memberId));
+  return lane === undefined
+    ? null
+    : servedWorkedMs(lane.workedMs, wallWorkedMs.get(lane.memberId));
 }
 
 function outcomes(turns: FoldedRun['turns']): {
@@ -221,7 +223,7 @@ export function runNodeFigures(run: FoldedRun): RunNodeFigures[] {
         agent: lane.agentKind,
         turns: lane.turns,
         ...outcomes(turns),
-        workedMs: workedOf(run, lane),
+        workedMs: laneWorkedMs(lane, run.wallWorkedMs),
         busyMs: time === undefined ? null : Math.round(time.busyMs),
         waitingOnCalleeMs:
           time === undefined ? null : Math.round(time.waitingOnCalleeMs),
@@ -321,7 +323,7 @@ export function nodeFigures(runs: readonly FoldedRun[]): NodeFigures[] {
       row.turns += lane.turns;
       row.failedTurns += own.failedTurns;
       row.cancelledTurns += own.cancelledTurns;
-      row.workedMs = plus(row.workedMs, workedOf(run, lane));
+      row.workedMs = plus(row.workedMs, laneWorkedMs(lane, run.wallWorkedMs));
       row.toolCalls += lane.toolCalls;
       row.costUsd = plus(row.costUsd, lane.costUsd);
       if (lane.costUsd !== null) {

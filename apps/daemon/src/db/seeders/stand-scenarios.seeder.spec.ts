@@ -355,10 +355,21 @@ describe('StandScenariosSeeder', () => {
       expect(
         wire.turns
           .filter((turn) => turn.outcome !== 'completed')
-          .map((turn) => [turn.memberId, turn.callId, turn.outcome]),
+          .map((turn) => [
+            turn.memberId,
+            turn.callId,
+            turn.outcome,
+            turn.costUsd,
+          ]),
       ).toEqual([
-        ['builder', 'call-3', 'failed'],
-        ['reviewer', null, 'cancelled'],
+        ['builder', 'call-3', 'failed', 0.7],
+        ['reviewer', null, 'cancelled', 0.3],
+      ]);
+      expect(wire.calls.map((call) => [call.callId, call.status])).toEqual([
+        ['call-1', 'ok'],
+        ['call-2', 'ok'],
+        ['call-4', 'ok'],
+        ['call-3', 'error'],
       ]);
       expect(wire.lanes.map((lane) => [lane.memberId, lane.turns])).toEqual(
         expect.arrayContaining([

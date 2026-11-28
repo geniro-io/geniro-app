@@ -612,22 +612,26 @@ function waterfallTimeline(): SeedItem[] {
     landed(120, 'lead', 'call_result', {
       callId: 'call-1',
       calleeNodeId: 'builder',
-      status: 'completed',
+      status: 'ok',
+      result: 'Edited the waterfall fold.',
     }),
     landed(120, 'lead', 'call_result', {
       callId: 'call-2',
       calleeNodeId: 'builder',
-      status: 'completed',
+      status: 'ok',
+      result: 'Added the new fixture.',
     }),
     landed(160, 'lead', 'call_result', {
       callId: 'call-4',
       calleeNodeId: 'reviewer',
-      status: 'completed',
+      status: 'ok',
+      result: 'No findings.',
     }),
     landed(170, 'lead', 'call_result', {
       callId: 'call-3',
       calleeNodeId: 'builder',
-      status: 'failed',
+      status: 'error',
+      error: 'Weekly usage limit reached before the attempt finished.',
     }),
   ];
   return [...lead, ...builder, ...reviewer, ...results]

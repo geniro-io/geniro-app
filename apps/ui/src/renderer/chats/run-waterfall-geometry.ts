@@ -281,6 +281,27 @@ export function callFailed(call: RunWaterfallCall): boolean {
 }
 
 /**
+ * Which turns answered a call: the ones naming it. A run whose turns name no
+ * call at all falls back to the callee's turns overlapping the call's window.
+ */
+export function answersCall(
+  data: RunWaterfallDto,
+): (call: RunWaterfallCall, turn: RunWaterfallTurn) => boolean {
+  const named = data.turns.some((turn) => turn.callId !== null);
+  return (call, turn) => {
+    if (named) {
+      return turn.callId === call.callId;
+    }
+    const from = Date.parse(call.startedAt);
+    return (
+      turn.memberId === call.calleeMemberId &&
+      Date.parse(turn.startedAt) < from + call.durationMs &&
+      endOf(turn) > from
+    );
+  };
+}
+
+/**
  * What one turn says about itself on hover.
  *
  * A figure the CLI never reported is LEFT OUT rather than drawn as a dash: this

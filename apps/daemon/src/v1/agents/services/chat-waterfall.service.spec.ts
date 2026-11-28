@@ -520,6 +520,44 @@ describe('ChatWaterfallService', () => {
       });
     });
 
+    it('prices a failed turn with what its own usage rows spent, and carries none into the next', async () => {
+      const result = await build(
+        [
+          engineerStatus(0, 'running', 10),
+          row(
+            1,
+            'error',
+            {
+              message: 'limit',
+              callId: 'call-4',
+              usage: {
+                durationMs: 10_000,
+                costUsd: 0.7,
+                estimatedCostUsd: 0.2,
+              },
+            },
+            20,
+            'engineer',
+          ),
+          engineerStatus(2, 'failed', 30),
+          engineerStatus(3, 'running', 40),
+          engineerStatus(4, 'failed', 50),
+        ],
+        { teamId: 'dev-team' },
+      ).read('run-a');
+
+      expect(
+        result.turns.map((turn) => [
+          turn.outcome,
+          turn.costUsd,
+          turn.estimatedCostUsd,
+        ]),
+      ).toEqual([
+        ['failed', 0.7, 0.2],
+        ['failed', null, null],
+      ]);
+    });
+
     it('names the pool member that ran a turn, from its own usage rows, a failed one included', async () => {
       const result = await build(
         [
@@ -717,6 +755,17 @@ describe('ChatWaterfallService', () => {
       expect(result.turns.map((turn) => turn.outcome)).toEqual([
         'completed',
         'failed',
+      ]);
+    });
+
+    it("prices a chat's cancelled turn with what its cancel row spent", async () => {
+      const result = await build([
+        row(0, 'message', { role: 'user' }, 0),
+        row(1, 'turn_cancelled', { usage: { costUsd: 0.3 } }, 10),
+      ]).read('run-a');
+
+      expect(result.turns.map((turn) => [turn.outcome, turn.costUsd])).toEqual([
+        ['cancelled', 0.3],
       ]);
     });
 

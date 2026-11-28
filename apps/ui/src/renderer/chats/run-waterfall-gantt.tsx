@@ -35,6 +35,7 @@ import {
   markEstimate,
 } from './agent-activity';
 import {
+  answersCall,
   blocksCaller,
   BY_SUB_AGENTS,
   callFailed,
@@ -1409,7 +1410,7 @@ function CallLinks({
         bottom: r.bottom - origin.top,
       };
     };
-    const named = data.turns.some((turn) => turn.callId !== null);
+    const answers = answersCall(data);
     // The caller's turn under way at an instant — where its line leaves from.
     const turnAt = (memberId: string | null, at: number): number => {
       let found = -1;
@@ -1434,13 +1435,7 @@ function CallLinks({
       const to = from + call.durationMs;
       const answering = data.turns
         .map((turn, at) => ({ turn, at }))
-        .filter(({ turn }) =>
-          named
-            ? turn.callId === call.callId
-            : turn.memberId === call.calleeMemberId &&
-              Date.parse(turn.startedAt) < to &&
-              endOf(turn) > from,
-        );
+        .filter(({ turn }) => answers(call, turn));
       const first = answering[0];
       const last = answering[answering.length - 1];
       if (first === undefined || last === undefined) {

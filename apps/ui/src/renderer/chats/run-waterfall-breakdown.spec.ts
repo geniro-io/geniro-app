@@ -118,6 +118,33 @@ describe('breakdownRows', () => {
     expect(rows.find((row) => row.key === 'mgr')?.withCalleesUsd).toBe(3);
   });
 
+  it("counts every turn that answered a lane's calls, a failed one included, and none of the callee's own conversation", () => {
+    const data = wfDto(100, {
+      lanes: [wfLane('mgr', { costUsd: 1 }), wfLane('eng', { costUsd: 3 })],
+      turns: [
+        wfTurn('mgr', 0, 10, { costUsd: 1 }),
+        wfTurn('eng', 20, 50, { callId: 'c1', costUsd: 2 }),
+        wfTurn('eng', 50, 60, {
+          callId: 'c2',
+          outcome: 'failed',
+          costUsd: 0.7,
+        }),
+        wfTurn('eng', 70, 80, { outcome: 'cancelled', costUsd: 0.3 }),
+      ],
+      calls: [
+        wfCall('mgr', 'eng', 10, 90, { callId: 'c1' }),
+        wfCall('mgr', 'eng', 45, 60, { callId: 'c2', status: 'error' }),
+      ],
+    });
+
+    const rows = breakdownRows(data, whole(100), 'agent', undefined);
+
+    expect(rows.find((row) => row.key === 'mgr')?.withCalleesUsd).toBeCloseTo(
+      3.7,
+      5,
+    );
+  });
+
   it('reads the cache share only off turns that reported both figures', () => {
     // The second turn reported a cache read but no input: it would drag the
     // share toward 100% on a figure nobody measured.

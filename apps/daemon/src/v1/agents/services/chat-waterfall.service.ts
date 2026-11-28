@@ -52,6 +52,7 @@ import {
   turnAgentKindOf,
   turnMemberOf,
   USAGE_ITEM_KINDS,
+  type UsageFigures,
   usageFiguresFrom,
 } from '../utils/usage-figures';
 import { PolledSpendService } from './polled-spend.service';
@@ -246,7 +247,7 @@ export class ChatWaterfallService {
     const finished = foldTurns(payloadRows, laneRows(spine), pooled);
     const unfinished =
       run.teamId === null
-        ? foldUnfinishedChatTurns(spine, working, to)
+        ? foldUnfinishedChatTurns(spine, payloadRows, working, to)
         : foldUnfinishedNodeTurns(
             [...payloadRows, ...handOffs].sort((a, b) => a.seq - b.seq),
             finished.ends,
@@ -642,9 +643,34 @@ function turnKey(memberId: string | null, callId: string | null): string {
 }
 
 /**
- * A turn bracketed by rows rather than reported by its CLI: a span and an
- * outcome, and no figure — the CLI states those only on the `turn_complete`
- * this turn never wrote.
+ * What the usage rows ending a bracketed turn spent — its `error` or its
+ * `turn_cancelled`, the rows the lane is priced from too.
+ */
+interface TurnSpend {
+  costUsd: number | null;
+  estimatedCostUsd: number | null;
+}
+
+function addSpend(
+  spend: TurnSpend | undefined,
+  figures: UsageFigures | null,
+): TurnSpend | undefined {
+  if (figures === null) {
+    return spend;
+  }
+  return {
+    costUsd: addMeasured(spend?.costUsd ?? null, figures.costUsd),
+    estimatedCostUsd: addMeasured(
+      spend?.estimatedCostUsd ?? null,
+      figures.estimatedCostUsd,
+    ),
+  };
+}
+
+/**
+ * A turn bracketed by rows rather than reported by its CLI: a span, an
+ * outcome and what its own usage rows spent — the CLI states its other figures
+ * only on the `turn_complete` this turn never wrote.
  *
  * Null for a span past what the card will draw, on `foldTurns`' own bound.
  */
@@ -657,6 +683,7 @@ function bracketedTurn(
   seq: number,
   member: TurnMember | null,
   callId: string | null,
+  spent: TurnSpend | null,
 ): RunWaterfallTurn | null {
   const durationMs = Math.max(0, endMs - startMs);
   if (durationMs > MAX_SPAN_MS) {
@@ -678,8 +705,8 @@ function bracketedTurn(
     ttftMs: null,
     timeToRequestMs: null,
     numTurns: null,
-    costUsd: null,
-    estimatedCostUsd: null,
+    costUsd: spent?.costUsd ?? null,
+    estimatedCostUsd: spent?.estimatedCostUsd ?? null,
     modelCosts: null,
     model: null,
     member,
@@ -724,6 +751,7 @@ function foldUnfinishedNodeTurns(
   // ended without a `turn_complete`.
   const members = new Map<string, TurnMember | null>();
   const handedTo = new Map<string, TurnMember | null>();
+  const spent = new Map<string, TurnSpend>();
   const out: RunWaterfallTurn[] = [];
   const settle = (
     key: string,
@@ -736,6 +764,8 @@ function foldUnfinishedNodeTurns(
     endMs: number,
     outcome: RunWaterfallTurn['outcome'],
   ): void => {
+    const spend = spent.get(key) ?? null;
+    spent.delete(key);
     const reported = (ends.get(key) ?? []).some(
       (ended) => ended >= started.startMs && ended <= endMs,
     );
@@ -750,6 +780,7 @@ function foldUnfinishedNodeTurns(
       started.seq,
       members.get(key) ?? null,
       started.callId,
+      spend,
     );
     if (turn !== null) {
       out.push(turn);
@@ -788,6 +819,10 @@ function foldUnfinishedNodeTurns(
         const key = turnKey(row.memberId, asString(body?.callId));
         if (open.has(key)) {
           members.set(key, poolMemberOf(pooled, row.memberId, body));
+          const spend = addSpend(spent.get(key), usageFiguresFrom(body));
+          if (spend !== undefined) {
+            spent.set(key, spend);
+          }
         }
       }
       continue;
@@ -829,6 +864,7 @@ function foldUnfinishedNodeTurns(
     ) {
       settle(key, started, atMs, status);
     }
+    spent.delete(key);
   }
   if (working) {
     for (const [key, started] of open) {
@@ -849,12 +885,22 @@ function foldUnfinishedNodeTurns(
  */
 function foldUnfinishedChatTurns(
   spine: readonly SpineRow[],
+  payloadRows: readonly PayloadRow[],
   working: boolean,
   to: number,
 ): RunWaterfallTurn[] {
+  const usageAt = new Map(
+    payloadRows
+      .filter((row) => carriesUsage(row.kind))
+      .map((row) => [row.seq, usageFiguresFrom(parsed(row.payload))]),
+  );
   const out: RunWaterfallTurn[] = [];
   let open: { atMs: number; seq: number } | null = null;
-  const close = (endMs: number, outcome: RunWaterfallTurn['outcome']): void => {
+  const close = (
+    endMs: number,
+    outcome: RunWaterfallTurn['outcome'],
+    closingSeq: number | null,
+  ): void => {
     if (open === null) {
       return;
     }
@@ -866,6 +912,9 @@ function foldUnfinishedChatTurns(
       open.seq,
       null,
       null,
+      closingSeq === null
+        ? null
+        : (addSpend(undefined, usageAt.get(closingSeq) ?? null) ?? null),
     );
     if (turn !== null) {
       out.push(turn);
@@ -881,12 +930,12 @@ function foldUnfinishedChatTurns(
     } else if (row.kind === 'turn_complete') {
       open = null;
     } else if (row.kind === 'error' || row.kind === 'turn_cancelled') {
-      close(atMs, row.kind === 'error' ? 'failed' : 'cancelled');
+      close(atMs, row.kind === 'error' ? 'failed' : 'cancelled', row.seq);
       open = null;
     }
   }
   if (working) {
-    close(to, 'running');
+    close(to, 'running', null);
   }
   return out;
 }

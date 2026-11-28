@@ -201,7 +201,7 @@ const fanOut: RunWaterfallDto = {
   calls: [
     call('engineer', 50, 345, { mode: 'sync', callId: 'call-engineer' }),
     call('researcher', 52, 305, { callId: 'call-researcher' }),
-    call('reviewer', 55, 410, { status: 'failed', callId: 'call-reviewer' }),
+    call('reviewer', 55, 410, { status: 'error', callId: 'call-reviewer' }),
     call('researcher', 266, 300, {
       mode: 'sync',
       callId: 'call-engineer-researcher',

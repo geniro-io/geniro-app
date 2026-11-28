@@ -101,7 +101,11 @@ describe('useThreadArchived', () => {
     expect(latest?.get('a')).toBe('2026-11-20T10:00:00Z');
     expect(latest?.get('b')).toBeNull();
     expect(listChats).toHaveBeenCalledTimes(2);
-    expect(listChats).toHaveBeenCalledWith({ scope: 'all', runId: 'a' });
+    expect(listChats).toHaveBeenCalledWith({
+      scope: 'all',
+      runId: 'a',
+      includeSystem: 'true',
+    });
 
     await render(apis, client, ['b', 'a']);
     expect(listChats).toHaveBeenCalledTimes(2);

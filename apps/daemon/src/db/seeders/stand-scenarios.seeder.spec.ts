@@ -367,6 +367,38 @@ describe('StandScenariosSeeder', () => {
           ['reviewer', 2],
         ]),
       );
+
+      const minutes = (ms: number | null | undefined): number | null =>
+        ms === null || ms === undefined ? null : ms / 60_000;
+      expect(wire.totals.costUsd).toBeCloseTo(7.05, 5);
+      expect(
+        wire.lanes.map((lane) => [lane.memberId, lane.costUsd?.toFixed(2)]),
+      ).toEqual(
+        expect.arrayContaining([
+          ['lead', '1.75'],
+          ['builder', '4.20'],
+          ['reviewer', '1.10'],
+        ]),
+      );
+      expect(minutes(wire.totals.workedMs)).toBe(255);
+      expect(minutes(wire.waitedOnUserMs)).toBe(275);
+      expect(
+        wire.turns.map((turn) => [
+          turn.memberId,
+          turn.callId,
+          minutes(turn.durationMs),
+          minutes(turn.workedMs),
+        ]),
+      ).toEqual(
+        expect.arrayContaining([
+          ['lead', null, 240, 45],
+          ['builder', 'call-1', 60, 60],
+          ['builder', 'call-2', 60, 30],
+          ['builder', 'call-3', 20, 20],
+          ['reviewer', 'call-4', 40, 40],
+          ['reviewer', null, 10, 10],
+        ]),
+      );
     });
 
     it('replaces its member rows on a second seed rather than doubling them', async () => {

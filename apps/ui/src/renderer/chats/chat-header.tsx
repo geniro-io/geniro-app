@@ -661,9 +661,10 @@ export function ChatHeader({
               type="button"
               title={`Open ${systemSource.label}`}
               onClick={systemSource.onOpen}
-              className="max-w-56 shrink max-sm:max-w-28">
+              aria-label={`${systemSource.prefix}: ${systemSource.label}`}
+              className="max-w-56 shrink">
               <Sparkles aria-hidden />
-              <span className="min-w-0 truncate">
+              <span className="min-w-0 truncate max-sm:sr-only">
                 {systemSource.prefix}: {systemSource.label}
               </span>
               <ArrowUpRight aria-hidden />

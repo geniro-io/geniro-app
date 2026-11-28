@@ -31,6 +31,7 @@ import {
   turnCacheShare,
   turnContextFill,
   type WaterfallMark,
+  workedWithin,
 } from './run-waterfall-geometry';
 import { formatDuration as formatTurnDuration } from './turn-duration';
 
@@ -205,9 +206,7 @@ function describe(
           overlapMs(Date.parse(turn.startedAt), endOf(turn), { from, to }) > 0,
       );
       const worked = answering.reduce(
-        (sum, turn) =>
-          sum +
-          overlapMs(Date.parse(turn.startedAt), endOf(turn), { from, to }),
+        (sum, turn) => sum + workedWithin(turn, { from, to }),
         0,
       );
       const priced = answering.filter((turn) => turn.costUsd !== null);
@@ -383,7 +382,7 @@ function describeTurn(
       })),
       {
         label: turn.outcome === 'running' ? 'so far' : 'worked',
-        value: formatTurnDuration(turn.durationMs),
+        value: formatTurnDuration(turn.workedMs),
       },
       turn.apiMs === null
         ? null

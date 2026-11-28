@@ -12,6 +12,7 @@ import type {
 import type { DaemonApis } from '../daemon-api';
 import { AgentsApiContext } from './agents-api-context';
 import { RunWaterfallDialog } from './run-waterfall-dialog';
+import { formatDuration as formatTurnDuration } from './turn-duration';
 
 stubResizeObserver();
 
@@ -61,6 +62,8 @@ function turn(over: Partial<RunWaterfallTurn> = {}): RunWaterfallTurn {
     cacheReadTokens: null,
     contextTokens: null,
     contextWindowTokens: null,
+    workedMs: over.durationMs ?? 60_000,
+    holds: [],
     ...over,
   };
 }
@@ -743,6 +746,27 @@ describe('RunWaterfallDialog', () => {
       expect(detail()).toContain('opus-5');
       // 3,000 of 4,000 prompt tokens came from cache.
       expect(detail()).toContain('75%');
+    });
+
+    it('says a held turn worked its span less the card that held it', () => {
+      const view = show(
+        dto({
+          turns: [
+            turn({
+              durationMs: 3_600_000,
+              workedMs: 600_000,
+              holds: [{ startedAt: FROM, durationMs: 3_000_000 }],
+            }),
+          ],
+        }),
+      );
+      const detail = (): string =>
+        view.querySelector('[data-slot="waterfall-detail"]')?.textContent ?? '';
+
+      press(view.querySelector('[data-slot="waterfall-turn"]'));
+
+      expect(detail()).toContain(`worked${formatTurnDuration(600_000)}`);
+      expect(detail()).not.toContain(formatTurnDuration(3_600_000));
     });
 
     it('opens the selected turn in the chat by its own seq, closing the view first', () => {

@@ -1021,6 +1021,105 @@ describe('ChatWaterfallService', () => {
         result.lanes.find((lane) => lane.memberId === 'lead')?.workedMs,
       ).toBe(2_400_000);
     });
+    it('gives a held turn its worked time and the stretches its card held it', async () => {
+      const result = await build(
+        [
+          row(
+            0,
+            'approval_request',
+            { id: 'a', toolName: 'Bash' },
+            300,
+            'lead',
+          ),
+          row(1, 'approval_verdict', { id: 'a', allow: true }, 3300, 'lead'),
+          row(
+            2,
+            'turn_complete',
+            { usage: { durationMs: 3_600_000 } },
+            3600,
+            'lead',
+          ),
+        ],
+        {
+          teamId: 'wf',
+          nodeStates: [{ memberId: 'lead', agentKind: 'claude' }],
+        },
+      ).read('run-a');
+
+      const turn = result.turns.find((each) => each.memberId === 'lead');
+      expect(turn?.durationMs).toBe(3_600_000);
+      expect(turn?.workedMs).toBe(600_000);
+      expect(turn?.holds).toEqual([
+        { startedAt: iso(300), durationMs: 3_000_000 },
+      ]);
+    });
+
+    it('leaves a parallel instance of the same member whole when a card of another call held its twin', async () => {
+      // A card row is filed in its caller's flow (inCall ''), so the call that
+      // raised it is the `callId` it carries, as a turn's row does.
+      const inCall = (stored: StoredRow, call: string): StoredRow => ({
+        ...stored,
+        inCall: call,
+      });
+      const result = await build(
+        [
+          inCall(
+            row(
+              0,
+              'approval_request',
+              { id: 'a', toolName: 'Bash', callId: 'call-2' },
+              300,
+              'builder',
+            ),
+            '',
+          ),
+          inCall(
+            row(
+              1,
+              'approval_verdict',
+              { id: 'a', allow: true, callId: 'call-2' },
+              3300,
+              'builder',
+            ),
+            '',
+          ),
+          inCall(
+            row(
+              2,
+              'turn_complete',
+              { callId: 'call-1', usage: { durationMs: 3_600_000 } },
+              3600,
+              'builder',
+            ),
+            'call-1',
+          ),
+          inCall(
+            row(
+              3,
+              'turn_complete',
+              { callId: 'call-2', usage: { durationMs: 3_600_000 } },
+              3600,
+              'builder',
+            ),
+            'call-2',
+          ),
+        ],
+        {
+          teamId: 'wf',
+          nodeStates: [{ memberId: 'builder', agentKind: 'claude' }],
+        },
+      ).read('run-a');
+
+      const byCall = (callId: string) =>
+        result.turns.find((turn) => turn.callId === callId);
+      expect(byCall('call-1')?.workedMs).toBe(3_600_000);
+      expect(byCall('call-1')?.holds).toEqual([]);
+      expect(byCall('call-2')?.workedMs).toBe(600_000);
+      expect(result.totals.workedMs).toBe(4_200_000);
+      expect(
+        result.lanes.find((lane) => lane.memberId === 'builder')?.workedMs,
+      ).toBe(4_200_000);
+    });
   });
 
   describe('paired spans', () => {

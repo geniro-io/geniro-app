@@ -55,6 +55,34 @@ describe('breakdownRows', () => {
     expect(row?.workedMs).toBe(30_000);
   });
 
+  it('leaves the time a card held a turn out of the time it worked in the window', () => {
+    // The turn runs 0–100s and a card held it 20–60s; the window 40–100 holds
+    // 60s of the turn, 20s of it held.
+    const held = {
+      startedAt: new Date(WATERFALL_FROM + 20_000).toISOString(),
+      durationMs: 40_000,
+    };
+    const data = wfDto(100, {
+      lanes: [wfLane('eng', { costUsd: 1 })],
+      turns: [
+        wfTurn('eng', 0, 100, {
+          workedMs: 60_000,
+          holds: [held],
+          model: 'opus-5',
+        }),
+      ],
+    });
+
+    const [agent] = breakdownRows(data, between(40, 100), 'agent', undefined);
+    const [model] = breakdownRows(data, between(40, 100), 'model', undefined);
+
+    expect(agent?.workedMs).toBe(40_000);
+    expect(model?.workedMs).toBe(40_000);
+    expect(
+      breakdownRows(data, whole(100), 'agent', undefined)[0]?.workedMs,
+    ).toBe(60_000);
+  });
+
   it('adds what callees priced while answering a lane, once per turn', () => {
     // Two overlapping calls to the same engineer must not count its turn twice.
     const data = wfDto(100, {

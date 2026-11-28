@@ -114,6 +114,22 @@ export function endOf(span: { startedAt: string; durationMs: number }): number {
   return Date.parse(span.startedAt) + span.durationMs;
 }
 
+/** How long a turn worked inside a window: its overlap less the cards that held it there. */
+export function workedWithin(
+  turn: Pick<RunWaterfallTurn, 'startedAt' | 'durationMs' | 'holds'>,
+  window: ClockWindow,
+): number {
+  const held = turn.holds.reduce(
+    (sum, hold) =>
+      sum + overlapMs(Date.parse(hold.startedAt), endOf(hold), window),
+    0,
+  );
+  return Math.max(
+    0,
+    overlapMs(Date.parse(turn.startedAt), endOf(turn), window) - held,
+  );
+}
+
 /**
  * Whether a call held its caller still until it was answered.
  *

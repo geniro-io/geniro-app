@@ -254,15 +254,19 @@ export class ChatWaterfallService {
             to,
             pooled,
           );
-    const turns = withToolCounts(
-      [...finished.turns, ...unfinished].sort(
-        (a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt),
+    const waits = foldWaits(payloadRows);
+    const cards = cardTimeOf(waits, payloadRows);
+    const turns = withHolds(
+      withToolCounts(
+        [...finished.turns, ...unfinished].sort(
+          (a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt),
+        ),
+        spine,
+        delegated,
       ),
-      spine,
-      delegated,
+      cards,
     );
     const calls = foldCalls(payloadRows, working, to);
-    const waits = foldWaits(payloadRows);
     const delegates = foldDelegates(payloadRows);
     // A CHAT is decided by the run, never by the emptiness of `nodeStates` —
     // and that distinction is the whole of a defect this shipped with.
@@ -309,7 +313,6 @@ export class ChatWaterfallService {
       }
     }
 
-    const cards = cardTimeByMember(waits);
     const lanes = foldLanes({
       spend: spendByMember(payloadRows, agentKinds, pollsSpend),
       warmed: warmupsByMember(isChat ? [] : nodeStates),
@@ -319,7 +322,6 @@ export class ChatWaterfallService {
       turns,
       agentKinds,
       polledByNode,
-      cards,
     });
 
     const waitedMs = waits.reduce((sum, wait) => sum + wait.durationMs, 0);
@@ -545,6 +547,8 @@ function foldTurns(
       toolCalls: 0,
       delegateToolCalls: 0,
       durationMs,
+      workedMs: durationMs,
+      holds: [],
       apiMs: asNumber(usage.apiMs),
       ttftMs: asNumber(usage.ttftMs),
       timeToRequestMs: asNumber(usage.timeToRequestMs),
@@ -668,6 +672,8 @@ function bracketedTurn(
     toolCalls: 0,
     delegateToolCalls: 0,
     durationMs,
+    workedMs: durationMs,
+    holds: [],
     apiMs: null,
     ttftMs: null,
     timeToRequestMs: null,
@@ -1385,64 +1391,113 @@ interface CardStretch {
   endMs: number;
 }
 
-/** Per member, the stretches its approval cards were open, merged so no moment counts twice. */
-type CardTime = ReadonlyMap<string | null, readonly CardStretch[]>;
+/**
+ * A closed approval card, with the conversation that raised it: `null` for the
+ * member's own, a call id for a call's — the `callId` its row carries, as a
+ * turn's does. Not `inCall`: a card is filed in its caller's flow.
+ */
+interface Card extends CardStretch {
+  conversation: string | null;
+}
 
-function cardTimeByMember(waits: readonly RunWaterfallWait[]): CardTime {
-  const byMember = new Map<string | null, CardStretch[]>();
+/** Per member, the approval cards it raised. */
+type CardTime = ReadonlyMap<string | null, readonly Card[]>;
+
+/** The conversation a usage or card row names. */
+function conversationOf(payload: string): string | null {
+  return boundedLabel(asString(parsed(payload)?.callId));
+}
+
+function cardTimeOf(
+  waits: readonly RunWaterfallWait[],
+  rows: readonly PayloadRow[],
+): CardTime {
+  const conversations = new Map(
+    rows
+      .filter((row) => row.kind === 'approval_request')
+      .map((row) => [row.seq, conversationOf(row.payload)]),
+  );
+  const byMember = new Map<string | null, Card[]>();
   for (const wait of waits) {
     const startMs = Date.parse(wait.startedAt);
-    const stretch = { startMs, endMs: startMs + wait.durationMs };
-    const own = byMember.get(wait.memberId);
-    if (own === undefined) {
-      byMember.set(wait.memberId, [stretch]);
-    } else {
-      own.push(stretch);
-    }
+    const card = {
+      startMs,
+      endMs: startMs + wait.durationMs,
+      conversation: conversations.get(wait.seq) ?? null,
+    };
+    byMember.set(wait.memberId, [...(byMember.get(wait.memberId) ?? []), card]);
   }
-  const merged: Map<string | null, CardStretch[]> = new Map();
-  for (const [memberId, stretches] of byMember) {
-    const union: CardStretch[] = [];
-    for (const stretch of [...stretches].sort(
-      (a, b) => a.startMs - b.startMs,
-    )) {
-      const last = union[union.length - 1];
-      if (last !== undefined && stretch.startMs <= last.endMs) {
-        last.endMs = Math.max(last.endMs, stretch.endMs);
-      } else {
-        union.push({ ...stretch });
-      }
+  return byMember;
+}
+
+/**
+ * The stretches of `[startMs, endMs]` a card of this member's conversation was
+ * open, merged so no moment counts twice. A card of another conversation — a
+ * parallel instance of the same member answering another call — takes nothing
+ * out.
+ */
+function holdsWithin(
+  cards: CardTime,
+  memberId: string | null,
+  conversation: string | null,
+  startMs: number,
+  endMs: number,
+): CardStretch[] {
+  const clipped = (cards.get(memberId) ?? [])
+    .filter((card) => card.conversation === conversation)
+    .map((card) => ({
+      startMs: Math.max(card.startMs, startMs),
+      endMs: Math.min(card.endMs, endMs),
+    }))
+    .filter((stretch) => stretch.endMs > stretch.startMs)
+    .sort((a, b) => a.startMs - b.startMs);
+  const merged: CardStretch[] = [];
+  for (const stretch of clipped) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && stretch.startMs <= last.endMs) {
+      last.endMs = Math.max(last.endMs, stretch.endMs);
+    } else {
+      merged.push({ ...stretch });
     }
-    merged.set(memberId, union);
   }
   return merged;
 }
 
-/**
- * A span of a member's turn, less the time that member's approval cards were
- * open inside it. A card of another member, or one open while none of this
- * member's turns ran, takes nothing out.
- */
-function workedMsOutsideCards(
+function heldMs(stretches: readonly CardStretch[]): number {
+  return stretches.reduce(
+    (sum, stretch) => sum + stretch.endMs - stretch.startMs,
+    0,
+  );
+}
+
+/** Each turn's card stretches, and its span less them as the time it worked. */
+function withHolds(
+  turns: readonly RunWaterfallTurn[],
   cards: CardTime,
-  memberId: string | null,
-  startMs: number,
-  durationMs: number,
-): number {
-  const endMs = startMs + durationMs;
-  let held = 0;
-  for (const card of cards.get(memberId) ?? []) {
-    held += Math.max(
-      0,
-      Math.min(card.endMs, endMs) - Math.max(card.startMs, startMs),
+): RunWaterfallTurn[] {
+  return turns.map((turn) => {
+    const startMs = Date.parse(turn.startedAt);
+    const holds = holdsWithin(
+      cards,
+      turn.memberId,
+      turn.callId,
+      startMs,
+      startMs + turn.durationMs,
     );
-  }
-  return Math.max(0, durationMs - held);
+    return {
+      ...turn,
+      workedMs: Math.max(0, turn.durationMs - heldMs(holds)),
+      holds: holds.map((stretch) => ({
+        startedAt: new Date(stretch.startMs).toISOString(),
+        durationMs: stretch.endMs - stretch.startMs,
+      })),
+    };
+  });
 }
 
 /**
  * The run's agent time: each usage row's own CLI-timed duration, less the time
- * its member's approval cards were open inside it. Null when no row carried a
+ * a card of its conversation was open inside it. Null when no row carried a
  * timing.
  */
 function agentTimeNetOfCards(
@@ -1459,13 +1514,21 @@ function agentTimeNetOfCards(
     if (durationMs === null) {
       continue;
     }
+    const endMs = row.createdAt.getTime();
     total =
       (total ?? 0) +
-      workedMsOutsideCards(
-        cards,
-        row.memberId,
-        row.createdAt.getTime() - durationMs,
-        durationMs,
+      Math.max(
+        0,
+        durationMs -
+          heldMs(
+            holdsWithin(
+              cards,
+              row.memberId,
+              conversationOf(row.payload),
+              endMs - durationMs,
+              endMs,
+            ),
+          ),
       );
   }
   return total;
@@ -1494,7 +1557,6 @@ function foldLanes(input: {
   spend: ReadonlyMap<string | null, MemberSpend>;
   /** Per lane, the prompt-cache warm-ups its member's node recorded. */
   warmed: ReadonlyMap<string | null, readonly PromptCacheWarmupSpent[]>;
-  cards: CardTime;
 }): RunWaterfallLane[] {
   const {
     spine,
@@ -1505,7 +1567,6 @@ function foldLanes(input: {
     polledByNode,
     spend,
     warmed,
-    cards,
   } = input;
   type LaneCounts = {
     toolCalls: number;
@@ -1592,23 +1653,13 @@ function foldLanes(input: {
           turns: Math.max(lane.turnRows, turnStarts.get(memberId) ?? 0),
           toolCalls: lane.toolCalls,
           delegateToolCalls: lane.delegateToolCalls,
-          // The CLI's OWN time only, less the time its approval cards were open
-          // inside each turn. A derived span is drawn so the lane is visible;
-          // summing it here would report a measurement nobody made.
+          // The CLI's OWN time only, less the cards that held each turn. A
+          // derived span is drawn so the lane is visible; summing it here would
+          // report a measurement nobody made.
           workedMs:
             timed.length === 0
               ? null
-              : timed.reduce(
-                  (sum, turn) =>
-                    sum +
-                    workedMsOutsideCards(
-                      cards,
-                      memberId,
-                      Date.parse(turn.startedAt),
-                      turn.durationMs,
-                    ),
-                  0,
-                ),
+              : timed.reduce((sum, turn) => sum + turn.workedMs, 0),
         } satisfies RunWaterfallLane;
       })
       // A lane survives on EVIDENCE OF WORK — a tool call, or a turn that can

@@ -16598,6 +16598,25 @@ export interface RunWaterfallDto {
 /**
  * 
  * @export
+ * @interface RunWaterfallHold
+ */
+export interface RunWaterfallHold {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunWaterfallHold
+     */
+    startedAt: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunWaterfallHold
+     */
+    durationMs: number;
+}
+/**
+ * 
+ * @export
  * @interface RunWaterfallLane
  */
 export interface RunWaterfallLane {
@@ -16762,6 +16781,18 @@ export interface RunWaterfallTurn {
      * @memberof RunWaterfallTurn
      */
     durationMs: number;
+    /**
+     * of durationMs, the time the agent worked: its span less the stretches in `holds`
+     * @type {number}
+     * @memberof RunWaterfallTurn
+     */
+    workedMs: number;
+    /**
+     * the stretches of the turn's span an approval card of its own conversation was open — the turn held, waiting on the user
+     * @type {Array<RunWaterfallHold>}
+     * @memberof RunWaterfallTurn
+     */
+    holds: Array<RunWaterfallHold>;
     /**
      * 
      * @type {number}

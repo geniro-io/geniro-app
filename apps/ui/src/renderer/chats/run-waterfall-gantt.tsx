@@ -1614,7 +1614,7 @@ export function turnRows(
     })),
     {
       label: turn.outcome === 'running' ? 'so far' : 'worked',
-      value: formatTurnDuration(turn.durationMs),
+      value: formatTurnDuration(turn.workedMs),
     },
     {
       label: 'at',

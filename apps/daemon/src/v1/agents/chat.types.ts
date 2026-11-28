@@ -3836,6 +3836,14 @@ export type RunWaterfallModelCost = z.infer<typeof RunWaterfallModelCostSchema>;
  * rows; a chat's user message and its `error`/`turn_cancelled`), is always
  * `derived`, and carries no figures — the CLI reports those only at the end.
  */
+export const RunWaterfallHoldSchema = z
+  .object({
+    startedAt: z.string(),
+    durationMs: z.number(),
+  })
+  .meta({ id: 'RunWaterfallHold' });
+export type RunWaterfallHold = z.infer<typeof RunWaterfallHoldSchema>;
+
 export const RunWaterfallTurnSchema = z
   .object({
     memberId: z.string().nullable(),
@@ -3881,6 +3889,16 @@ export const RunWaterfallTurnSchema = z
     // than cost the single span it describes. The fold's posture is to degrade,
     // and a schema stricter than the fold undoes it.
     durationMs: z.number(),
+    workedMs: z
+      .number()
+      .describe(
+        'of durationMs, the time the agent worked: its span less the stretches in `holds`',
+      ),
+    holds: z
+      .array(RunWaterfallHoldSchema)
+      .describe(
+        "the stretches of the turn's span an approval card of its own conversation was open — the turn held, waiting on the user",
+      ),
     apiMs: z
       .number()
       .nullable()

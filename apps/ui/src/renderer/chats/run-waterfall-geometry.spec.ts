@@ -49,6 +49,8 @@ function turn(over: Partial<RunWaterfallTurn> = {}): RunWaterfallTurn {
     cacheReadTokens: null,
     contextTokens: null,
     contextWindowTokens: null,
+    workedMs: over.durationMs ?? 60_000,
+    holds: [],
     ...over,
   };
 }

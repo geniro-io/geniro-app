@@ -1,4 +1,4 @@
 ### Fixed
 
 - The "Where the run went" member costs now add up to the run's total, counting a member's failed attempts and its prompt-cache warm-up spend
-- "Agent time" and "parallel" in "Where the run went" no longer count the time a run spent waiting on your answers inside a turn
+- "Where the run went" no longer counts the time a run spent waiting on your answers inside a turn as work: "agent time", "parallel", a turn's "worked", the "in turns" column and the time a callee worked on a call all leave it out

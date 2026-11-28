@@ -67,6 +67,8 @@ function turn(
     contextTokens: null,
     contextWindowTokens: null,
     modelCosts: null,
+    workedMs: over.durationMs ?? (end - start) * SECOND,
+    holds: [],
     ...over,
   };
 }

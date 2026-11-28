@@ -9,6 +9,7 @@ import {
   endOf,
   overlapMs,
   turnContextFill,
+  workedWithin,
 } from './run-waterfall-geometry';
 
 /**
@@ -36,7 +37,7 @@ export interface BreakdownRow {
   /** The lane a row is about — set on agent rows only, for focus and colour. */
   memberId?: string | null;
   turns: number;
-  /** Time inside turns, clipped to the window. */
+  /** Time the turns worked inside the window, less the cards that held them. */
   workedMs: number;
   /** What its own turns cost; null when none of them priced anything. */
   costUsd: number | null;
@@ -201,8 +202,7 @@ export function breakdownRows(
           // reconciled figure, and a turn its CLI never timed has no span.
           turns: whole ? lane.turns : turns.length,
           workedMs: turns.reduce(
-            (sum, turn) =>
-              sum + overlapMs(Date.parse(turn.startedAt), endOf(turn), window),
+            (sum, turn) => sum + workedWithin(turn, window),
             0,
           ),
           costUsd: own,
@@ -233,11 +233,7 @@ export function breakdownRows(
     key: key === '' ? 'unknown model' : key,
     agentKind: key === '' ? null : kindOf(turns[0]!),
     turns: turns.length,
-    workedMs: turns.reduce(
-      (sum, turn) =>
-        sum + overlapMs(Date.parse(turn.startedAt), endOf(turn), window),
-      0,
-    ),
+    workedMs: turns.reduce((sum, turn) => sum + workedWithin(turn, window), 0),
     costUsd: sumPriced(turns.filter((turn) => endsIn(turn, window))),
     estimatedCostUsd: sumEstimated(
       turns.filter((turn) => endsIn(turn, window)),

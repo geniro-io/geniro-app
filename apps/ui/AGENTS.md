@@ -144,6 +144,7 @@ The rules live in `.claude/rules/renderer-*.md`; start from `renderer-components
 - `placeRun` re-files a row on archive or unarchive, and `dropRun` is for permanent delete only.
 - Row actions read `run.archivedAt`, never the scope.
 - A scope switch keeps the open thread only if the new scope lists it.
+- System chats — analyses, team builder and project chats — are listed with `includeSystem` and drawn in one System section after every group and the loose list; they never join a group. Rules: `.claude/rules/ui-chats-calls.md` → System chats.
 - An archived chat is inert (`RUN_ARCHIVED`), but it can still be read: its row and the agents panel offer Analyze thread as on a live one. Archiving a running chat asks first, because it cancels the turn.
 - Groups: the auto-file rule matches the longest `autoCwd`, segment-wise, and a team claim outranks any folder claim. Adding a rule does not sweep existing chats.
 - Deleting a group releases its chats (asked first).

@@ -348,12 +348,22 @@ describe('GET /v1/chats', () => {
       listChatsQuerySchema.parse({ includeSystem: 'false' }),
     );
 
-    expect(listChats).toHaveBeenNthCalledWith(1, 'active', {}, {
-      includeSystem: true,
-    });
-    expect(listChats).toHaveBeenNthCalledWith(2, 'active', {}, {
-      includeSystem: false,
-    });
+    expect(listChats).toHaveBeenNthCalledWith(
+      1,
+      'active',
+      {},
+      {
+        includeSystem: true,
+      },
+    );
+    expect(listChats).toHaveBeenNthCalledWith(
+      2,
+      'active',
+      {},
+      {
+        includeSystem: false,
+      },
+    );
   });
 });
 

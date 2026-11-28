@@ -276,7 +276,6 @@ export function Projects({
                       project={shown}
                       projects={projects}
                       apis={apis}
-                      handle={handle}
                       client={client}
                       sources={sources}
                       queue={queues.get(shown.id) ?? null}

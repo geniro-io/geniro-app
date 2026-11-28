@@ -5041,7 +5041,13 @@ export type AgentFlagRunKind = z.infer<typeof AgentFlagRunKindSchema>;
 
 /** The kinds of system chat the Chats list shows in its System section. */
 export const SystemChatKindSchema = z
-  .enum(['thread_analysis', 'team_analysis', 'system_analysis', 'builder', 'project'])
+  .enum([
+    'thread_analysis',
+    'team_analysis',
+    'system_analysis',
+    'builder',
+    'project',
+  ])
   .meta({ id: 'SystemChatKind' });
 export type SystemChatKind = z.infer<typeof SystemChatKindSchema>;
 

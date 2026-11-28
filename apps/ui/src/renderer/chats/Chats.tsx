@@ -143,11 +143,11 @@ import {
   type AnalysisSubject,
   AnalyzeThreadDialog,
 } from './analyze-thread-dialog';
-import { useBeforeSendGuards } from './before-send-guards';
 import { appendDraft } from './append-draft';
 import { ApprovalCard, imagesAttachedNote } from './approval-card';
 import { arrivalMarks } from './arrival-marks';
 import { artifactsFrom } from './artifact-payload';
+import { useBeforeSendGuards } from './before-send-guards';
 import { BranchSelect } from './branch-select';
 import { BrowserColumn } from './browser/browser-column';
 import { BrowserGrid } from './browser/browser-grid';
@@ -240,7 +240,6 @@ import { type GroupCommand, GroupHeader } from './group-header';
 import { isCallRow, mergeAnchorRows, withAnchors } from './history-anchors';
 import type { FinishedThreadLine, HostedThread } from './hosted-thread';
 import { openChangeChat } from './improvement-chat-setup';
-import { readRunById } from './read-run';
 import { foldsHolding } from './jump-folds';
 import { jumpAnchorProps } from './jump-target';
 import { JumpToLatest } from './jump-to-latest';
@@ -295,6 +294,7 @@ import {
   type QuestionPlacement,
 } from './question-placement';
 import { QueuedStrip } from './queued-strip';
+import { readRunById } from './read-run';
 import { holdReadingPlace } from './reading-anchor';
 import type {
   RecommendationsApplier,
@@ -374,6 +374,16 @@ import { SkillMenu } from './skill-menu';
 import { SubagentDetail } from './subagent-block';
 import type { AgentSubagentGroup } from './subagent-list';
 import { subagentIdOf } from './subagent-payload';
+import {
+  isSystemChat,
+  openSystemChat,
+  rememberSystemChatSetup,
+  systemChatKindOf,
+  type SystemChatSource,
+  systemChatSubjectOf,
+  systemKindLabelOf,
+} from './system-chat';
+import { SystemChatActions } from './system-chat-actions';
 import { TargetSelect } from './target-select';
 import type { AgentTaskGroup } from './task-list';
 import {
@@ -489,16 +499,6 @@ import { useRunTeamNotes } from './use-run-team-notes';
 import { useRunWaterfall } from './use-run-waterfall';
 import { useRunWorkFolders } from './use-run-work-folders';
 import type { SurfaceHost } from './use-surface';
-import {
-  isSystemChat,
-  openSystemChat,
-  rememberSystemChatSetup,
-  type SystemChatSource,
-  systemChatKindOf,
-  systemChatSubjectOf,
-  systemKindLabelOf,
-} from './system-chat';
-import { SystemChatActions } from './system-chat-actions';
 import { useThreadAnalysis } from './use-thread-analysis';
 import { useThreadArchived } from './use-thread-archived';
 import {
@@ -2518,8 +2518,8 @@ export function Chats({
             : {
                 prefix: 'Project',
                 label:
-                  projects.find((project) => project.id === projectId)
-                    ?.name ?? 'the project',
+                  projects.find((project) => project.id === projectId)?.name ??
+                  'the project',
                 onOpen: () => onOpenProject?.(projectId),
               };
         }
@@ -2533,7 +2533,14 @@ export function Chats({
           return null;
       }
     },
-    [activateRun, teamNames, projects, onOpenTeam, onOpenProject, onOpenSettings],
+    [
+      activateRun,
+      teamNames,
+      projects,
+      onOpenTeam,
+      onOpenProject,
+      onOpenSettings,
+    ],
   );
 
   /** What the Analyze setup dialog is open for (null = closed). */
@@ -10401,288 +10408,294 @@ export function Chats({
                           </li>
                         ) : (
                           <>
-                            {sections.map(({ group, system, runs: sectionRuns }) => {
-                              // From the statuses the ROWS are showing, never from
-                              // the daemon column: a header computed from the row
-                              // would contradict its own children in exactly the
-                              // cases that matter (a live turn under a stale
-                              // `completed`, a parked question).
-                              const summary = runGroupSummary(
-                                sectionRuns.map(sidebarRunStatus),
-                              );
-                              const sectionId = group?.id ?? null;
-                              const sectionKey = system
-                                ? 'system'
-                                : (sectionId ?? 'loose');
-                              const isDropTarget =
-                                !system &&
-                                drag?.kind === 'run' &&
-                                dropSectionId === sectionId;
-                              // A long section is folded to its WORKING set — the
-                              // threads that are running or waiting on the user,
-                              // plus the one that is open — and the rest go behind
-                              // "Show all". A group of a hundred finished chats
-                              // otherwise pushed every group below it off the
-                              // screen, so the next group could only be reached by
-                              // scrolling past conversations nobody was returning
-                              // to. The header's count stays the section's TOTAL,
-                              // so what the fold holds back is never in doubt.
-                              // The PINNED band leads the section and the fold is
-                              // computed over what is left. Two reasons it is
-                              // taken out first rather than kept and `keep`-ed
-                              // through: the fold preserves the caller's order, so
-                              // a pinned row would sit wherever activity had put
-                              // it — pinned and third — and `Show all` could
-                              // otherwise hide one, which is the one thing a pin
-                              // is a promise against.
-                              const { pinned, rest } =
-                                splitPinnedRuns(sectionRuns);
-                              const folded = previewSectionRuns(rest, {
-                                keep: (run) => {
-                                  if (run.id === activeRunId) {
-                                    return true;
-                                  }
-                                  const status = sidebarRunStatus(run);
-                                  return (
-                                    status === 'running' ||
-                                    status === 'needs-input'
-                                  );
-                                },
-                              });
-                              const showingAll =
-                                expandedSections.has(sectionKey);
-                              const rows = [
-                                ...pinned,
-                                ...(showingAll ? rest : folded.visible),
-                              ].map((run) => (
-                                <ChatListItem
-                                  key={run.id}
-                                  runId={run.id}
-                                  active={run.id === activeRunId}
-                                  unseen={unseen.has(run.id)}
-                                  naming={namingRunIds.has(run.id)}
-                                  label={runLabel(run, teamNames)}
-                                  isTeam={
-                                    run.teamId !== null &&
-                                    run.teamId !== undefined
-                                  }
-                                  teamName={
-                                    run.teamId
-                                      ? (teamNames.get(run.teamId) ?? null)
-                                      : null
-                                  }
-                                  chatTeamSize={run.chatTeamSize}
-                                  status={sidebarRunStatus(run)}
-                                  lastMessage={run.lastMessage}
-                                  lastActivityAt={lastActivityOf(run)}
-                                  createdAt={run.createdAt}
-                                  archivedAt={run.archivedAt ?? null}
-                                  activity={activities.get(run.id) ?? null}
-                                  awaiting={
-                                    run.awaiting ??
-                                    (heldRunIds.has(run.id) ? 'continue' : null)
-                                  }
-                                  monitors={run.monitorsOpen}
-                                  systemKind={systemKindLabelOf(run)}
-                                  agentKind={run.agentKind}
-                                  taskIdentifier={run.taskIdentifier}
-                                  pullRequest={
-                                    rowPullRequestByRun.get(run.id) ?? null
-                                  }
-                                  dragging={
-                                    drag?.kind === 'run' && drag.id === run.id
-                                  }
-                                  onActivate={handleActivateRun}
-                                  onRename={handleRenameRun}
-                                  onDelete={handleDeleteRun}
-                                  // Read off the ROW, never off the scope: under
-                                  // `Show all` both kinds of row are listed
-                                  // together, so a view-wide flag would offer
-                                  // Unarchive on a live thread and Archive on a
-                                  // shelved one, in the same list.
-                                  archived={
-                                    run.archivedAt !== null &&
-                                    run.archivedAt !== undefined
-                                  }
-                                  // Both kinds. It was chats only for a release,
-                                  // which left a finished team run with Delete
-                                  // as its one row action — the thread whose
-                                  // history is most worth keeping had no way off
-                                  // the desk but destroying it.
-                                  onArchive={handleArchiveRun}
-                                  onUnarchive={handleUnarchiveRun}
-                                  // A system chat is not itself analysed.
-                                  onAnalyze={
-                                    !isSystemChat(run)
-                                      ? handleAnalyzeRun
-                                      : undefined
-                                  }
-                                  onReflect={
-                                    !isSystemChat(run) && !isHosted
-                                      ? handleReflectRun
-                                      : undefined
-                                  }
-                                  readLessonsMark={readLessonsMark}
-                                  // Read off the ROW, like `archived` above and
-                                  // for its reason: under `Show all` the band and
-                                  // the rest are one list, so a flag derived from
-                                  // where the row was drawn would offer Unpin to
-                                  // whatever happened to come first.
-                                  pinned={run.pinnedPosition !== null}
-                                  notes={run.notes}
-                                  onSetPinned={handleSetRunPinned}
-                                  color={run.color}
-                                  onSetColor={handleSetRunColor}
-                                  onDragStartRun={handleRunDragStart}
-                                  onDragOverRun={handleRunDragOver}
-                                  onDragEndRun={handleDragEnd}
-                                />
-                              ));
-                              // Only when the fold is actually holding something
-                              // back — a short section shows every row and needs no
-                              // control saying so. It rides INSIDE the row list so
-                              // it sits against the group's rail, where it reads as
-                              // the end of these chats rather than as a stray
-                              // sidebar action.
-                              const foldRow =
-                                folded.hidden > 0 ? (
-                                  <li key="fold" className="list-none">
-                                    <button
-                                      type="button"
-                                      data-slot="section-fold"
-                                      className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                                      onClick={() =>
-                                        handleToggleSectionAll(sectionKey)
-                                      }>
-                                      {showingAll
-                                        ? 'Show fewer'
-                                        : `Show all ${sectionRuns.length}`}
-                                    </button>
-                                  </li>
-                                ) : null;
-                              return (
-                                // The WHOLE section is the drop zone — its header, its
-                                // rail, its rows and the space between them. Hanging
-                                // the target off the header alone left the body of an
-                                // expanded group inert: a chat dragged into it lit
-                                // nothing up and landed nowhere, which is the reported
-                                // "gets selected, but doesn't drag". `dragover`
-                                // bubbles, so one handler here covers every child and
-                                // the rows need none of their own.
-                                <li
-                                  key={group?.id ?? sectionKey}
-                                  data-slot="group-section"
-                                  data-section-id={group?.id ?? sectionKey}
-                                  className={cn(
-                                    // The bottom padding is PERMANENT, not part of
-                                    // the highlight: it is what keeps the colour rail
-                                    // from running flush into the edge below it, and
-                                    // adding it only while a drag hovers would shift
-                                    // every row down at the moment the user is aiming
-                                    // at one.
-                                    'list-none rounded-lg pb-1.5',
-                                    // Soft and NEUTRAL: `muted` rather than `accent`,
-                                    // which is the palette's warm caramel and read as
-                                    // a coloured state rather than as a destination —
-                                    // and a hairline rather than a 2px ring, since a
-                                    // heavy outline on a block this size in a 260px
-                                    // sidebar reads as an error.
-                                    isDropTarget &&
-                                      'bg-muted/70 ring-1 ring-border',
-                                  )}
-                                  onDragOver={(event) => {
-                                    // A system chat belongs to no group, so its
-                                    // section takes no drop.
-                                    if (system) {
-                                      return;
+                            {sections.map(
+                              ({ group, system, runs: sectionRuns }) => {
+                                // From the statuses the ROWS are showing, never from
+                                // the daemon column: a header computed from the row
+                                // would contradict its own children in exactly the
+                                // cases that matter (a live turn under a stale
+                                // `completed`, a parked question).
+                                const summary = runGroupSummary(
+                                  sectionRuns.map(sidebarRunStatus),
+                                );
+                                const sectionId = group?.id ?? null;
+                                const sectionKey = system
+                                  ? 'system'
+                                  : (sectionId ?? 'loose');
+                                const isDropTarget =
+                                  !system &&
+                                  drag?.kind === 'run' &&
+                                  dropSectionId === sectionId;
+                                // A long section is folded to its WORKING set — the
+                                // threads that are running or waiting on the user,
+                                // plus the one that is open — and the rest go behind
+                                // "Show all". A group of a hundred finished chats
+                                // otherwise pushed every group below it off the
+                                // screen, so the next group could only be reached by
+                                // scrolling past conversations nobody was returning
+                                // to. The header's count stays the section's TOTAL,
+                                // so what the fold holds back is never in doubt.
+                                // The PINNED band leads the section and the fold is
+                                // computed over what is left. Two reasons it is
+                                // taken out first rather than kept and `keep`-ed
+                                // through: the fold preserves the caller's order, so
+                                // a pinned row would sit wherever activity had put
+                                // it — pinned and third — and `Show all` could
+                                // otherwise hide one, which is the one thing a pin
+                                // is a promise against.
+                                const { pinned, rest } =
+                                  splitPinnedRuns(sectionRuns);
+                                const folded = previewSectionRuns(rest, {
+                                  keep: (run) => {
+                                    if (run.id === activeRunId) {
+                                      return true;
                                     }
-                                    // Without preventDefault this is not a drop
-                                    // target at all, and the cursor shows the
-                                    // no-entry glyph over the whole list.
-                                    event.preventDefault();
-                                    if (dragRef.current?.kind === 'run') {
-                                      event.dataTransfer.dropEffect = 'move';
-                                      handleSectionDragOver(sectionId);
-                                    } else if (group !== null) {
-                                      handleGroupDragOver(group.id);
+                                    const status = sidebarRunStatus(run);
+                                    return (
+                                      status === 'running' ||
+                                      status === 'needs-input'
+                                    );
+                                  },
+                                });
+                                const showingAll =
+                                  expandedSections.has(sectionKey);
+                                const rows = [
+                                  ...pinned,
+                                  ...(showingAll ? rest : folded.visible),
+                                ].map((run) => (
+                                  <ChatListItem
+                                    key={run.id}
+                                    runId={run.id}
+                                    active={run.id === activeRunId}
+                                    unseen={unseen.has(run.id)}
+                                    naming={namingRunIds.has(run.id)}
+                                    label={runLabel(run, teamNames)}
+                                    isTeam={
+                                      run.teamId !== null &&
+                                      run.teamId !== undefined
                                     }
-                                  }}
-                                  onDrop={(event) => {
-                                    if (system) {
-                                      return;
+                                    teamName={
+                                      run.teamId
+                                        ? (teamNames.get(run.teamId) ?? null)
+                                        : null
                                     }
-                                    event.preventDefault();
-                                    handleDropInSection(sectionId);
-                                  }}>
-                                  {group ? (
-                                    <GroupHeader
-                                      group={group}
-                                      summary={summary}
-                                      unseen={sectionRuns.some((run) =>
-                                        unseen.has(run.id),
-                                      )}
-                                      dragging={
-                                        drag?.kind === 'group' &&
-                                        drag.id === group.id
+                                    chatTeamSize={run.chatTeamSize}
+                                    status={sidebarRunStatus(run)}
+                                    lastMessage={run.lastMessage}
+                                    lastActivityAt={lastActivityOf(run)}
+                                    createdAt={run.createdAt}
+                                    archivedAt={run.archivedAt ?? null}
+                                    activity={activities.get(run.id) ?? null}
+                                    awaiting={
+                                      run.awaiting ??
+                                      (heldRunIds.has(run.id)
+                                        ? 'continue'
+                                        : null)
+                                    }
+                                    monitors={run.monitorsOpen}
+                                    systemKind={systemKindLabelOf(run)}
+                                    agentKind={run.agentKind}
+                                    taskIdentifier={run.taskIdentifier}
+                                    pullRequest={
+                                      rowPullRequestByRun.get(run.id) ?? null
+                                    }
+                                    dragging={
+                                      drag?.kind === 'run' && drag.id === run.id
+                                    }
+                                    onActivate={handleActivateRun}
+                                    onRename={handleRenameRun}
+                                    onDelete={handleDeleteRun}
+                                    // Read off the ROW, never off the scope: under
+                                    // `Show all` both kinds of row are listed
+                                    // together, so a view-wide flag would offer
+                                    // Unarchive on a live thread and Archive on a
+                                    // shelved one, in the same list.
+                                    archived={
+                                      run.archivedAt !== null &&
+                                      run.archivedAt !== undefined
+                                    }
+                                    // Both kinds. It was chats only for a release,
+                                    // which left a finished team run with Delete
+                                    // as its one row action — the thread whose
+                                    // history is most worth keeping had no way off
+                                    // the desk but destroying it.
+                                    onArchive={handleArchiveRun}
+                                    onUnarchive={handleUnarchiveRun}
+                                    // A system chat is not itself analysed.
+                                    onAnalyze={
+                                      !isSystemChat(run)
+                                        ? handleAnalyzeRun
+                                        : undefined
+                                    }
+                                    onReflect={
+                                      !isSystemChat(run) && !isHosted
+                                        ? handleReflectRun
+                                        : undefined
+                                    }
+                                    readLessonsMark={readLessonsMark}
+                                    // Read off the ROW, like `archived` above and
+                                    // for its reason: under `Show all` the band and
+                                    // the rest are one list, so a flag derived from
+                                    // where the row was drawn would offer Unpin to
+                                    // whatever happened to come first.
+                                    pinned={run.pinnedPosition !== null}
+                                    notes={run.notes}
+                                    onSetPinned={handleSetRunPinned}
+                                    color={run.color}
+                                    onSetColor={handleSetRunColor}
+                                    onDragStartRun={handleRunDragStart}
+                                    onDragOverRun={handleRunDragOver}
+                                    onDragEndRun={handleDragEnd}
+                                  />
+                                ));
+                                // Only when the fold is actually holding something
+                                // back — a short section shows every row and needs no
+                                // control saying so. It rides INSIDE the row list so
+                                // it sits against the group's rail, where it reads as
+                                // the end of these chats rather than as a stray
+                                // sidebar action.
+                                const foldRow =
+                                  folded.hidden > 0 ? (
+                                    <li key="fold" className="list-none">
+                                      <button
+                                        type="button"
+                                        data-slot="section-fold"
+                                        className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                                        onClick={() =>
+                                          handleToggleSectionAll(sectionKey)
+                                        }>
+                                        {showingAll
+                                          ? 'Show fewer'
+                                          : `Show all ${sectionRuns.length}`}
+                                      </button>
+                                    </li>
+                                  ) : null;
+                                return (
+                                  // The WHOLE section is the drop zone — its header, its
+                                  // rail, its rows and the space between them. Hanging
+                                  // the target off the header alone left the body of an
+                                  // expanded group inert: a chat dragged into it lit
+                                  // nothing up and landed nowhere, which is the reported
+                                  // "gets selected, but doesn't drag". `dragover`
+                                  // bubbles, so one handler here covers every child and
+                                  // the rows need none of their own.
+                                  <li
+                                    key={group?.id ?? sectionKey}
+                                    data-slot="group-section"
+                                    data-section-id={group?.id ?? sectionKey}
+                                    className={cn(
+                                      // The bottom padding is PERMANENT, not part of
+                                      // the highlight: it is what keeps the colour rail
+                                      // from running flush into the edge below it, and
+                                      // adding it only while a drag hovers would shift
+                                      // every row down at the moment the user is aiming
+                                      // at one.
+                                      'list-none rounded-lg pb-1.5',
+                                      // Soft and NEUTRAL: `muted` rather than `accent`,
+                                      // which is the palette's warm caramel and read as
+                                      // a coloured state rather than as a destination —
+                                      // and a hairline rather than a 2px ring, since a
+                                      // heavy outline on a block this size in a 260px
+                                      // sidebar reads as an error.
+                                      isDropTarget &&
+                                        'bg-muted/70 ring-1 ring-border',
+                                    )}
+                                    onDragOver={(event) => {
+                                      // A system chat belongs to no group, so its
+                                      // section takes no drop.
+                                      if (system) {
+                                        return;
                                       }
-                                      autoFocusName={namingGroupId === group.id}
-                                      onNameFocused={clearNamingGroup}
-                                      onToggle={handleToggleGroup}
-                                      onRename={handleRenameGroup}
-                                      onCommand={handleGroupCommand}
-                                      teams={teams}
-                                      onDragStart={handleGroupDragStart}
-                                      onDragEnd={handleDragEnd}
-                                    />
-                                  ) : system ? (
-                                    <p
-                                      data-slot="system-label"
-                                      className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                                      System
-                                    </p>
-                                  ) : groups.length > 0 &&
-                                    sectionRuns.length > 0 ? (
-                                    // Only once a group exists: with none, this label
-                                    // would restate the panel heading directly above
-                                    // it. The loose runs need a name of their own the
-                                    // moment anything sits above them.
-                                    <p
-                                      data-slot="ungrouped-label"
-                                      className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                                      Ungrouped
-                                    </p>
-                                  ) : null}
-                                  {group === null ? (
-                                    <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                                      {rows}
-                                      {foldRow}
-                                    </ul>
-                                  ) : // An EMPTY group draws no rail: the container
-                                  // exists to enclose rows, and with none it rendered
-                                  // as a 4px orphan tick under the header. The
-                                  // section is the drop target either way, so an
-                                  // empty group can still be dropped into.
-                                  group.collapsed ||
-                                    rows.length === 0 ? null : (
-                                    // The group's chats are ENCLOSED: indented, and
-                                    // hung off a rail in the group's own colour, so
-                                    // where one group's threads end and the next
-                                    // begins is visible without counting. Without it
-                                    // an expanded group ran straight into the one
-                                    // below and the whole list read as flat.
-                                    <ul
-                                      data-slot="group-runs"
-                                      className={cn(
-                                        'm-0 ml-3 flex list-none flex-col gap-1 border-l-2 py-1 pl-2',
-                                        GROUP_RAIL_CLASS[group.color],
-                                      )}>
-                                      {rows}
-                                      {foldRow}
-                                    </ul>
-                                  )}
-                                </li>
-                              );
-                            })}
+                                      // Without preventDefault this is not a drop
+                                      // target at all, and the cursor shows the
+                                      // no-entry glyph over the whole list.
+                                      event.preventDefault();
+                                      if (dragRef.current?.kind === 'run') {
+                                        event.dataTransfer.dropEffect = 'move';
+                                        handleSectionDragOver(sectionId);
+                                      } else if (group !== null) {
+                                        handleGroupDragOver(group.id);
+                                      }
+                                    }}
+                                    onDrop={(event) => {
+                                      if (system) {
+                                        return;
+                                      }
+                                      event.preventDefault();
+                                      handleDropInSection(sectionId);
+                                    }}>
+                                    {group ? (
+                                      <GroupHeader
+                                        group={group}
+                                        summary={summary}
+                                        unseen={sectionRuns.some((run) =>
+                                          unseen.has(run.id),
+                                        )}
+                                        dragging={
+                                          drag?.kind === 'group' &&
+                                          drag.id === group.id
+                                        }
+                                        autoFocusName={
+                                          namingGroupId === group.id
+                                        }
+                                        onNameFocused={clearNamingGroup}
+                                        onToggle={handleToggleGroup}
+                                        onRename={handleRenameGroup}
+                                        onCommand={handleGroupCommand}
+                                        teams={teams}
+                                        onDragStart={handleGroupDragStart}
+                                        onDragEnd={handleDragEnd}
+                                      />
+                                    ) : system ? (
+                                      <p
+                                        data-slot="system-label"
+                                        className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                        System
+                                      </p>
+                                    ) : groups.length > 0 &&
+                                      sectionRuns.length > 0 ? (
+                                      // Only once a group exists: with none, this label
+                                      // would restate the panel heading directly above
+                                      // it. The loose runs need a name of their own the
+                                      // moment anything sits above them.
+                                      <p
+                                        data-slot="ungrouped-label"
+                                        className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                        Ungrouped
+                                      </p>
+                                    ) : null}
+                                    {group === null ? (
+                                      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                                        {rows}
+                                        {foldRow}
+                                      </ul>
+                                    ) : // An EMPTY group draws no rail: the container
+                                    // exists to enclose rows, and with none it rendered
+                                    // as a 4px orphan tick under the header. The
+                                    // section is the drop target either way, so an
+                                    // empty group can still be dropped into.
+                                    group.collapsed ||
+                                      rows.length === 0 ? null : (
+                                      // The group's chats are ENCLOSED: indented, and
+                                      // hung off a rail in the group's own colour, so
+                                      // where one group's threads end and the next
+                                      // begins is visible without counting. Without it
+                                      // an expanded group ran straight into the one
+                                      // below and the whole list read as flat.
+                                      <ul
+                                        data-slot="group-runs"
+                                        className={cn(
+                                          'm-0 ml-3 flex list-none flex-col gap-1 border-l-2 py-1 pl-2',
+                                          GROUP_RAIL_CLASS[group.color],
+                                        )}>
+                                        {rows}
+                                        {foldRow}
+                                      </ul>
+                                    )}
+                                  </li>
+                                );
+                              },
+                            )}
                             {runs.length === 0 ? (
                               <li className="px-2 py-1.5 text-sm text-muted-foreground">
                                 {chatScope === 'archived'
@@ -11074,9 +11087,7 @@ export function Chats({
                         <ChatHeader
                           label={runLabel(activeRun, teamNames)}
                           systemKind={
-                            isHosted
-                              ? null
-                              : systemKindLabelOf(activeRun)
+                            isHosted ? null : systemKindLabelOf(activeRun)
                           }
                           systemSource={systemSourceOf(activeRun)}
                           actions={

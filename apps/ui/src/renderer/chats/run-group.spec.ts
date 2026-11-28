@@ -72,7 +72,11 @@ describe('runGroupSections', () => {
       [
         { id: 'builder', groupId: 'a', systemKind: 'builder' as const },
         { id: 'chat', groupId: null, systemKind: null },
-        { id: 'analysis', groupId: null, systemKind: 'thread_analysis' as const },
+        {
+          id: 'analysis',
+          groupId: null,
+          systemKind: 'thread_analysis' as const,
+        },
         { id: 'filed', groupId: 'a', systemKind: null },
       ],
     );

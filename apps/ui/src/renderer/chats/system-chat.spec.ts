@@ -51,9 +51,11 @@ describe('openSystemChat', () => {
       { id: 'shelved', archivedAt: '2026-11-01T00:00:00.000Z' },
       (runId) => opened.push(runId),
     );
-    await openSystemChat({ unarchiveChat }, { id: 'live', archivedAt: null }, (
-      runId,
-    ) => opened.push(runId));
+    await openSystemChat(
+      { unarchiveChat },
+      { id: 'live', archivedAt: null },
+      (runId) => opened.push(runId),
+    );
 
     expect(unarchiveChat).toHaveBeenCalledTimes(1);
     expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'shelved' });

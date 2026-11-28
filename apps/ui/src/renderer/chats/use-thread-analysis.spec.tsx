@@ -139,4 +139,3 @@ describe('useThreadAnalysis', () => {
     expect(h.mark()).toBe('none');
   });
 });
-

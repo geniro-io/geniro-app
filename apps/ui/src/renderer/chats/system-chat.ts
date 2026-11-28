@@ -58,9 +58,7 @@ export function systemChatSubjectOf(run: SystemFields): string | null {
     case 'builder':
       return run.editsTeamSlug ? teamChatSubject(run.editsTeamSlug) : null;
     case 'project':
-      return run.editsProjectId
-        ? projectChatSubject(run.editsProjectId)
-        : null;
+      return run.editsProjectId ? projectChatSubject(run.editsProjectId) : null;
     default:
       return null;
   }

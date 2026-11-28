@@ -118,7 +118,9 @@ export function runGroupSections<
       runs: byGroup.get(group.id) ?? [],
     })),
     { group: null, system: false, runs: loose },
-    ...(system.length === 0 ? [] : [{ group: null, system: true, runs: system }]),
+    ...(system.length === 0
+      ? []
+      : [{ group: null, system: true, runs: system }]),
   ];
 }
 

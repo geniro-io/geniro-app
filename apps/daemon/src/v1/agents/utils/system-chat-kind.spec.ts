@@ -15,7 +15,10 @@ const PLAIN = {
 describe('systemChatKindOf', () => {
   it.each([
     [{ analysisSourceRunId: 'src' }, 'thread_analysis'],
-    [{ analysisSourceRunId: 'src', analysisPurpose: 'review' }, 'thread_analysis'],
+    [
+      { analysisSourceRunId: 'src', analysisPurpose: 'review' },
+      'thread_analysis',
+    ],
     [{ analysisTeamSlug: 'dev-team' }, 'team_analysis'],
     [{ analysisPurpose: 'system' }, 'system_analysis'],
     [{ editsTeamSlug: 'dev-team' }, 'builder'],

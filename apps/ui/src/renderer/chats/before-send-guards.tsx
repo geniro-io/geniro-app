@@ -34,7 +34,9 @@ export function createBeforeSendGuards(): BeforeSendGuards {
       if (subject === null) {
         return;
       }
-      await Promise.all([...(guards.get(subject) ?? [])].map((guard) => guard()));
+      await Promise.all(
+        [...(guards.get(subject) ?? [])].map((guard) => guard()),
+      );
     },
   };
 }

@@ -1,5 +1,6 @@
 import { Check, CircleAlert, CirclePause, LoaderCircle } from 'lucide-react';
 
+import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import type { AutosaveState } from './use-autosave';
 
@@ -54,6 +55,7 @@ export function BuilderStatusBar({
   message,
   saveState,
   pausedReason = null,
+  onOpenChat = null,
 }: {
   memberCount: number;
   stageCount: number;
@@ -62,6 +64,8 @@ export function BuilderStatusBar({
   saveState: AutosaveState;
   /** Why held edits are not being written, shown beside a `paused` state. */
   pausedReason?: string | null;
+  /** Open the chat that holds the edits back, shown beside its reason. */
+  onOpenChat?: (() => void) | null;
 }): React.JSX.Element {
   return (
     <footer className="flex shrink-0 items-center gap-3 border-t border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
@@ -90,6 +94,17 @@ export function BuilderStatusBar({
           ? `${SAVE_LABEL.paused} — ${pausedReason}`
           : SAVE_LABEL[saveState]}
       </span>
+      {onOpenChat === null ? null : (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          data-slot="open-held-chat"
+          className="h-auto shrink-0 px-1 py-0 text-xs"
+          onClick={onOpenChat}>
+          Open chat
+        </Button>
+      )}
     </footer>
   );
 }

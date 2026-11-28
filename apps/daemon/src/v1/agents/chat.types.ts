@@ -5039,6 +5039,12 @@ export const AgentFlagRunKindSchema = z
   .meta({ id: 'AgentFlagRunKind' });
 export type AgentFlagRunKind = z.infer<typeof AgentFlagRunKindSchema>;
 
+/** The kinds of system chat the Chats list shows in its System section. */
+export const SystemChatKindSchema = z
+  .enum(['thread_analysis', 'team_analysis', 'system_analysis', 'builder', 'project'])
+  .meta({ id: 'SystemChatKind' });
+export type SystemChatKind = z.infer<typeof SystemChatKindSchema>;
+
 export const AGENT_FLAG_SUMMARY_MAX = 300;
 export const AGENT_FLAG_DETAIL_MAX = 2000;
 export const AGENT_FLAG_MINUTES_MAX = 600;
@@ -8895,6 +8901,21 @@ export const RunWireSchema = z.object({
     .describe(
       "What an analysis chat is for — the user's own review, a hidden lessons reflection or its check, or the system analysis started from Settings (which names neither source); null for every chat that is not an analysis, and for a review written before purposes",
     ),
+  systemKind: SystemChatKindSchema.nullable().describe(
+    'Which system chat this is — a thread, team or system analysis, a team builder chat or a project chat; null for an ordinary chat or team run, the command center and the hidden lessons reflections',
+  ),
+  editsTeamSlug: z
+    .string()
+    .nullable()
+    .describe(
+      'The library team this chat edits ("Change with chat" on a team); null for every other chat',
+    ),
+  editsProjectId: z
+    .string()
+    .nullable()
+    .describe(
+      'The project this chat is the own chat of ("Change with chat" on a project); null for every other chat',
+    ),
   /**
    * Where this run sits in the pinned band at the top of its own group (or of
    * the loose list, when it belongs to none); null while it is not pinned.
@@ -9077,6 +9098,17 @@ export const ThreadAnalysisWireSchema = z.object({
   ),
 });
 export type ThreadAnalysisWire = z.infer<typeof ThreadAnalysisWireSchema>;
+
+/**
+ * A team's builder chat or a project's own chat, looked up without creating
+ * one: the chat, archived ones included, or null when there is none.
+ */
+export const SystemChatLookupWireSchema = z.object({
+  chat: RunWireSchema.nullable().describe(
+    'The chat, archived or not, or null when none was opened yet',
+  ),
+});
+export type SystemChatLookupWire = z.infer<typeof SystemChatLookupWireSchema>;
 
 /**
  * The reads a thread is opened with, by the name `GET /v1/chats/:runId/overview`

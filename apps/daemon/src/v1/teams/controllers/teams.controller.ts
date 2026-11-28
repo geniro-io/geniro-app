@@ -25,6 +25,7 @@ import type {
   ReviewSendWire,
   RunWire,
   SurfaceWire,
+  SystemChatLookupWire,
   ThreadAnalysisWire,
 } from '../../agents/chat.types';
 import {
@@ -40,6 +41,7 @@ import {
   SendMessageDto,
   SendReviewDto,
   SurfaceDto,
+  SystemChatLookupDto,
   ThreadAnalysisDto,
 } from '../../agents/dto/chat.dto';
 import { runListPageOf } from '../../agents/utils/run-list-page';
@@ -575,6 +577,17 @@ export class TeamsController {
     @Body() dto: StartTeamChatDto,
   ): Promise<RunWire> {
     return this.teamChats.open(slug, dto);
+  }
+
+  /**
+   * This team's builder chat as it stands — archived ones included — or
+   * `chat: null` while none was opened. Never creates one; `POST` does.
+   */
+  @Get(':slug/chat')
+  @ApiOperation({ operationId: 'getTeamChat' })
+  @ZodResponse({ status: 200, type: SystemChatLookupDto })
+  async getChat(@Param('slug') slug: string): Promise<SystemChatLookupWire> {
+    return { chat: await this.teamChats.find(slug) };
   }
 
   /**

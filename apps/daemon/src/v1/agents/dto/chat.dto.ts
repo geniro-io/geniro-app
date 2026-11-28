@@ -59,6 +59,7 @@ import {
   SurfaceMediaDataSchema,
   SurfacePressBodySchema,
   SurfaceWireSchema,
+  SystemChatLookupWireSchema,
   THREAD_OVERVIEW_PARTS,
   ThreadAnalysisWireSchema,
   ThreadOverviewWireSchema,
@@ -524,6 +525,12 @@ export const listChatsQuerySchema = z
      * client takes in a row it was never handed.
      */
     runId: z.string().min(1).max(200).optional(),
+    /**
+     * `true` lists the system chats too — analyses, team builder chats and
+     * project chats, for the Chats screen's System section. Absent or `false`
+     * is the listing of ordinary chats every other reader keeps.
+     */
+    includeSystem: z.enum(['true', 'false']).optional(),
     ...ActivityWindowFields,
   })
   .refine(
@@ -574,6 +581,10 @@ export class RunDto extends createZodDto(RunWireSchema) {}
 
 /** A thread's analysis, or null when it has none — see `ThreadAnalysisWireSchema`. */
 export class ThreadAnalysisDto extends createZodDto(ThreadAnalysisWireSchema) {}
+/** A team's builder chat or a project's own chat, or null — see `SystemChatLookupWireSchema`. */
+export class SystemChatLookupDto extends createZodDto(
+  SystemChatLookupWireSchema,
+) {}
 
 /**
  * Which of a thread's opening reads to answer, comma-separated

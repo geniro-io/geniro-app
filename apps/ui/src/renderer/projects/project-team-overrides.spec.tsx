@@ -168,7 +168,7 @@ async function mountWith(
   root = createRoot(container);
   await act(async () => {
     root!.render(
-      <ProjectPageSlotsContext.Provider value={{ sheet, dock: null }}>
+      <ProjectPageSlotsContext.Provider value={{ sheet }}>
         <ProjectTeamOverrides
           projectId="p1"
           projectName="Billing API"

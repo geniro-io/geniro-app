@@ -58,38 +58,34 @@ export class RunDao extends BaseDao<Run> {
    * predicate SQL cannot use an index for, and one that a nullable column
    * makes easy to get subtly wrong.
    *
-   * **A team-editing chat is NOT a chat of the sidebar's kind** and is
-   * excluded on every scope. It is the builder's "Change with chat" panel: the
-   * user never opened it, never named it, and cannot get back to the team
-   * it is about from a sidebar row — it belongs to that one page, and the panel
-   * finds it through {@link listEditingTeam} rather than through this
-   * listing. REPORTED as "этот тред здесь быть не должен! Он должен быть только
-   * там, на той странице, то есть это special тред."
-   *
-   * **A thread's analysis is hidden for the same reason** ("I should not see
-   * this thread in shared list - same as for thread with changing team"):
-   * it belongs to the thread it reads, opens in that thread's popup, and is
-   * found through {@link listAnalysesOf}. A team's analysis is hidden on
-   * the same terms and found through {@link listTeamAnalyses}, and so is a
-   * project's own chat, found through {@link listEditingProject}, and the
-   * command center's manager, found through {@link listCommandCenterChats}.
-   * Nothing else is hidden by kind.
+   * **System chats are listed only on request** (`includeSystem`): a thread's
+   * or a team's analysis, the system analysis, a team builder's chat and a
+   * project's own chat. The Chats screen asks for them and draws them in its
+   * System section; every other reader — the command center's board among
+   * them — keeps the listing of ordinary chats. The command center's manager
+   * and the hidden lessons reflections are never listed.
    */
   async listChats(
     scope: ChatListScope,
     txEm?: EntityManager,
     page: RunListPage = {},
+    { includeSystem = false }: { includeSystem?: boolean } = {},
   ): Promise<Run[]> {
+    const kind: FilterQuery<Run> = includeSystem
+      ? NOT_LESSONS_REFLECTION
+      : {
+          editsTeamSlug: null,
+          editsProjectId: null,
+          analysisSourceRunId: null,
+          analysisTeamSlug: null,
+          ...NOT_SYSTEM_ANALYSIS,
+        };
     return this.listPage(
       {
-        teamId: null,
-        editsTeamSlug: null,
-        editsProjectId: null,
-        analysisSourceRunId: null,
-        analysisTeamSlug: null,
-        ...NOT_SYSTEM_ANALYSIS,
-        commandCenter: null,
-        ...scopeFilter(scope),
+        $and: [
+          { teamId: null, commandCenter: null, ...scopeFilter(scope) },
+          kind,
+        ],
       },
       page,
       txEm,
@@ -1911,6 +1907,14 @@ export type DigestRunFacts = Pick<Run, (typeof DIGEST_RUN_FIELDS)[number]>;
  */
 export const NOT_SYSTEM_ANALYSIS = {
   $or: [{ analysisPurpose: null }, { analysisPurpose: { $ne: 'system' } }],
+} satisfies FilterQuery<Run>;
+
+/** Not a hidden lessons reflection or its check. NULL-safe, like {@link NOT_SYSTEM_ANALYSIS}. */
+export const NOT_LESSONS_REFLECTION = {
+  $or: [
+    { analysisPurpose: null },
+    { analysisPurpose: { $nin: ['lessons', 'lessons_check'] } },
+  ],
 } satisfies FilterQuery<Run>;
 
 /** An analysis that is the user's own review, not a lessons reflection. */

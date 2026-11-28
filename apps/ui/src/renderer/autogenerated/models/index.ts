@@ -3834,6 +3834,24 @@ export interface CommandCenterCardRun {
     analysisPurpose: CommandCenterCardRunAnalysisPurposeEnum | null;
     /**
      * 
+     * @type {SystemChatKind}
+     * @memberof CommandCenterCardRun
+     */
+    systemKind: SystemChatKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    editsTeamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    editsProjectId: string | null;
+    /**
+     * 
      * @type {number}
      * @memberof CommandCenterCardRun
      */
@@ -15304,6 +15322,24 @@ export interface RunDto {
     analysisPurpose: RunDtoAnalysisPurposeEnum | null;
     /**
      * 
+     * @type {SystemChatKind}
+     * @memberof RunDto
+     */
+    systemKind: SystemChatKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    editsTeamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    editsProjectId: string | null;
+    /**
+     * 
      * @type {number}
      * @memberof RunDto
      */
@@ -19667,6 +19703,33 @@ export interface SystemApplyResultDtoApply {
 }
 
 
+
+/**
+ * 
+ * @export
+ */
+export const SystemChatKind = {
+    ThreadAnalysis: 'thread_analysis',
+    TeamAnalysis: 'team_analysis',
+    SystemAnalysis: 'system_analysis',
+    Builder: 'builder',
+    Project: 'project'
+} as const;
+export type SystemChatKind = typeof SystemChatKind[keyof typeof SystemChatKind];
+
+/**
+ * 
+ * @export
+ * @interface SystemChatLookupDto
+ */
+export interface SystemChatLookupDto {
+    /**
+     * 
+     * @type {ThreadOverviewDtoAnalysisAnalysis}
+     * @memberof SystemChatLookupDto
+     */
+    chat: ThreadOverviewDtoAnalysisAnalysis | null;
+}
 /**
  * 
  * @export
@@ -21996,6 +22059,24 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     analysisPurpose: ThreadOverviewDtoAnalysisAnalysisAnalysisPurposeEnum | null;
+    /**
+     * 
+     * @type {SystemChatKind}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    systemKind: SystemChatKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    editsTeamSlug: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    editsProjectId: string | null;
     /**
      * 
      * @type {number}

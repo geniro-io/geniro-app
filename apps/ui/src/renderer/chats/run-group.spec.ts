@@ -55,7 +55,7 @@ describe('runGroupSections', () => {
     // it did nothing.
     const sections = runGroupSections([group('a', 0)], [run('r1', 'a')]);
     expect(sections).toHaveLength(2);
-    expect(sections[1]).toEqual({ group: null, runs: [] });
+    expect(sections[1]).toEqual({ group: null, system: false, runs: [] });
   });
 
   it('files a run whose group no longer exists into the loose list', () => {
@@ -64,6 +64,32 @@ describe('runGroupSections', () => {
     const sections = runGroupSections([group('a', 0)], [run('r1', 'ghost')]);
     expect(sections[0]!.runs).toEqual([]);
     expect(sections[1]!.runs.map((r) => r.id)).toEqual(['r1']);
+  });
+
+  it('puts every system chat in a System section after the loose list, whatever group it names, and draws none without one', () => {
+    const sections = runGroupSections(
+      [group('a', 0)],
+      [
+        { id: 'builder', groupId: 'a', systemKind: 'builder' as const },
+        { id: 'chat', groupId: null, systemKind: null },
+        { id: 'analysis', groupId: null, systemKind: 'thread_analysis' as const },
+        { id: 'filed', groupId: 'a', systemKind: null },
+      ],
+    );
+    expect(
+      sections.map((section) => [
+        section.group?.id ?? null,
+        section.system,
+        section.runs.map((r) => r.id),
+      ]),
+    ).toEqual([
+      ['a', false, ['filed']],
+      [null, false, ['chat']],
+      [null, true, ['builder', 'analysis']],
+    ]);
+    expect(
+      runGroupSections([], [{ id: 'chat', groupId: null, systemKind: null }]),
+    ).toHaveLength(1);
   });
 
   it('preserves the incoming run order inside a section', () => {

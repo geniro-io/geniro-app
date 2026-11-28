@@ -138,6 +138,11 @@ export class TeamChatService implements OnModuleInit {
     return this.schemaPath;
   }
 
+  /** The team's builder chat, archived ones included, or null — never creates one. */
+  find(slug: string): Promise<RunWire | null> {
+    return this.chats.findTeamChat(slug);
+  }
+
   /**
    * The chat for one team: the one that already exists, or a new one.
    *

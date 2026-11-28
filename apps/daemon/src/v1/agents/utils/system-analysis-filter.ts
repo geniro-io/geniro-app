@@ -11,3 +11,17 @@ export function notSystemAnalysis<DB, TB extends keyof DB>(
 ) {
   return eb.or([eb(purpose, 'is', null), eb(purpose, '!=', 'system')]);
 }
+
+/**
+ * The typed-builder twin of `NOT_LESSONS_REFLECTION` (`run.dao.ts`): a run
+ * that is not a hidden lessons reflection or its check. NULL-safe.
+ */
+export function notLessonsReflection<DB, TB extends keyof DB>(
+  eb: ExpressionBuilder<DB, TB>,
+  purpose: Expression<string | null>,
+) {
+  return eb.or([
+    eb(purpose, 'is', null),
+    eb(purpose, 'not in', ['lessons', 'lessons_check']),
+  ]);
+}

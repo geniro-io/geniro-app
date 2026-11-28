@@ -174,15 +174,23 @@ describe('ChatSearchIndexDao (in-memory sqlite)', () => {
     expect(await ids('foo bar OR baz')).toEqual(['t0', 't2']);
   });
 
-  it('applies run, folder, archive, builder, analysis and soft-delete scopes before the limit', async () => {
+  it('applies run, folder, archive, lessons and soft-delete scopes before the limit, and reaches every system chat', async () => {
     await db.run(RUN_A, { cwd: '/one' });
     await db.run(RUN_B, { cwd: '/two', archivedAt: new Date() });
     await db.run('gone', { deletedAt: new Date() });
     await db.run('builder', { editsTeamSlug: 'dev-team' });
-    // An analysis quotes its source, so it would answer the same words.
     await db.run('analysis', { analysisSourceRunId: RUN_A });
     await db.run('wf-analysis', { analysisTeamSlug: 'dev-team' });
     await db.run('system', { analysisPurpose: 'system' });
+    await db.run('project', { editsProjectId: 'p1' });
+    await db.run('lessons', {
+      analysisSourceRunId: RUN_A,
+      analysisPurpose: 'lessons',
+    });
+    await db.run('lessons-check', {
+      analysisSourceRunId: RUN_A,
+      analysisPurpose: 'lessons_check',
+    });
     await db.item('a', { runId: RUN_A, payload: said('shared word') });
     await db.item('b', { runId: RUN_B, payload: said('shared word') });
     await db.item('c', { runId: 'gone', payload: said('shared word') });
@@ -190,6 +198,12 @@ describe('ChatSearchIndexDao (in-memory sqlite)', () => {
     await db.item('f', { runId: 'analysis', payload: said('shared word') });
     await db.item('g', { runId: 'wf-analysis', payload: said('shared word') });
     await db.item('h', { runId: 'system', payload: said('shared word') });
+    await db.item('i', { runId: 'project', payload: said('shared word') });
+    await db.item('j', { runId: 'lessons', payload: said('shared word') });
+    await db.item('k', {
+      runId: 'lessons-check',
+      payload: said('shared word'),
+    });
     await db.item('d', {
       runId: RUN_A,
       seq: 2,
@@ -198,8 +212,23 @@ describe('ChatSearchIndexDao (in-memory sqlite)', () => {
     });
     await db.ensureIndex();
 
-    expect(await ids('shared')).toEqual(['a', 'b']);
-    expect(await ids('shared', { includeArchived: false })).toEqual(['a']);
+    expect((await ids('shared')).sort()).toEqual([
+      'a',
+      'b',
+      'e',
+      'f',
+      'g',
+      'h',
+      'i',
+    ]);
+    expect((await ids('shared', { includeArchived: false })).sort()).toEqual([
+      'a',
+      'e',
+      'f',
+      'g',
+      'h',
+      'i',
+    ]);
     expect(await ids('shared', { runId: RUN_B })).toEqual(['b']);
     expect(await ids('shared', { cwd: '/one' })).toEqual(['a']);
   });
@@ -323,12 +352,17 @@ describe('ChatSearchIndexDao (in-memory sqlite)', () => {
     await db.run('builder', { editsTeamSlug: 'dev-team' });
     await db.run('analysis', { analysisSourceRunId: RUN_A });
     await db.run('wf-analysis', { analysisTeamSlug: 'dev-team' });
+    await db.run('lessons', {
+      analysisSourceRunId: RUN_A,
+      analysisPurpose: 'lessons',
+    });
     const dao = db.dao();
 
     expect((await dao.run(RUN_A))?.id).toBe(RUN_A);
-    expect(await dao.run('builder')).toBeUndefined();
-    expect(await dao.run('analysis')).toBeUndefined();
-    expect(await dao.run('wf-analysis')).toBeUndefined();
+    expect((await dao.run('builder'))?.id).toBe('builder');
+    expect((await dao.run('analysis'))?.id).toBe('analysis');
+    expect((await dao.run('wf-analysis'))?.id).toBe('wf-analysis');
+    expect(await dao.run('lessons')).toBeUndefined();
   });
 
   it('reads neighbours nearest first, words only, breaking a seq tie by id', async () => {

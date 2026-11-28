@@ -40,6 +40,7 @@ export function Projects({
   onOpenBoard,
   onOpenTeam,
   onOpenKnowledge,
+  onOpenThread,
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
@@ -53,6 +54,8 @@ export function Projects({
   onOpenTeam: (slug: string) => void;
   /** Open Knowledge with this project picked. */
   onOpenKnowledge: (projectId: string) => void;
+  /** Open a chat on the Chats screen — a project's own chat. */
+  onOpenThread?: (runId: string) => void;
 }): React.JSX.Element {
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
@@ -67,11 +70,7 @@ export function Projects({
   );
   const [created, setCreated] = useState<ProjectDto | null>(null);
   const [sheetSlot, setSheetSlot] = useState<HTMLElement | null>(null);
-  const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null);
-  const slots = useMemo(
-    () => ({ sheet: sheetSlot, dock: dockSlot }),
-    [sheetSlot, dockSlot],
-  );
+  const slots = useMemo(() => ({ sheet: sheetSlot }), [sheetSlot]);
   const [gone, setGone] = useState<ReadonlySet<string>>(NO_IDS);
   const [creating, setCreating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -286,16 +285,12 @@ export function Projects({
                       onOpenBoard={onOpenBoard}
                       onOpenTeam={onOpenTeam}
                       onOpenKnowledge={onOpenKnowledge}
+                      onOpenThread={onOpenThread}
                       onDeleted={deleted}
                     />
                   )}
                 </div>
               </div>
-              <div
-                ref={setDockSlot}
-                data-slot="project-page-dock"
-                className="contents"
-              />
             </div>
             <div
               ref={setSheetSlot}

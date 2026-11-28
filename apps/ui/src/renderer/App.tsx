@@ -6,6 +6,10 @@ import { AgentIdentityContext, agentShortName } from './agent-identity';
 import { CHANGELOG } from './changelog/changelog-data';
 import { useWhatsNew } from './changelog/use-whats-new';
 import { WhatsNewDialog } from './changelog/whats-new-dialog';
+import {
+  BeforeSendGuardsContext,
+  createBeforeSendGuards,
+} from './chats/before-send-guards';
 import { Chats } from './chats/Chats';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
@@ -208,6 +212,9 @@ export function App(): React.JSX.Element {
   const [openRunId, setOpenRunId] = useState<string | null>(() =>
     initialRoute?.view === 'chats' ? initialRoute.runId : null,
   );
+  /** What `threadRequest`'s thread opens with in its composer, when it has nothing there. */
+  const [threadDraft, setThreadDraft] = useState<string | null>(null);
+  const [beforeSendGuards] = useState(createBeforeSendGuards);
   /** Inbound and one-shot, like `threadRequest`: open this thread's processes. */
   const [processesRequest, setProcessesRequest] = useState<string | null>(null);
   /** Inbound and one-shot, like `threadRequest`; `shownProjectId` is its outbound twin. */
@@ -641,6 +648,15 @@ export function App(): React.JSX.Element {
     setThreadRequest(runId);
     setView('chats');
   }, []);
+  /** Open a chat on the Chats screen from another page, with `draft` in its composer when it has none. */
+  const openThreadFromPage = useLatestCallback(
+    (runId: string, draft?: string): void => {
+      setThreadDraft(draft ?? null);
+      setThreadRequest(runId);
+      setView('chats');
+    },
+    [],
+  );
   const openMemoryConflicts = useLatestCallback((): void => {
     setMemoryConflictsRequest(true);
     setSettingsSection('memory');
@@ -788,6 +804,7 @@ export function App(): React.JSX.Element {
     <CapabilitiesContext.Provider value={capabilities}>
       <AgentIdentityContext.Provider value={agentIdentities}>
         <AvatarImageLoaderContext.Provider value={loadAvatarImage}>
+          <BeforeSendGuardsContext.Provider value={beforeSendGuards}>
           <div className="flex h-full flex-col">
             {/* ONE band across the window, above the columns — see `title-bar.tsx`
           for why it is not three rows in three columns any more. */}
@@ -989,8 +1006,10 @@ export function App(): React.JSX.Element {
                       onWaitingChange={setWaiting}
                       phoneHomeSignal={chatsHomeSignal}
                       openRunId={threadRequest}
+                      openRunDraft={threadDraft}
                       onRunOpened={() => {
                         setThreadRequest(null);
+                        setThreadDraft(null);
                       }}
                       processesRequest={processesRequest}
                       onProcessesOpened={() => {
@@ -1027,6 +1046,7 @@ export function App(): React.JSX.Element {
                           setProjectRequest({ projectId });
                           setView('projects');
                         }}
+                        onOpenThread={openThreadFromPage}
                       />
                     ) : null}
                   </div>
@@ -1081,6 +1101,7 @@ export function App(): React.JSX.Element {
                           });
                           setView('knowledge');
                         }}
+                        onOpenThread={openThreadFromPage}
                       />
                     </div>
                   ) : null}
@@ -1143,6 +1164,7 @@ export function App(): React.JSX.Element {
                         }
                         memoryWaiting={memoryWaiting}
                         onClisDetected={cliAttention.adopt}
+                        onOpenThread={openThreadFromPage}
                         onOpenOnboarding={
                           isRemoteRuntime()
                             ? undefined
@@ -1237,6 +1259,7 @@ export function App(): React.JSX.Element {
               />
             </div>
           ) : null}
+          </BeforeSendGuardsContext.Provider>
         </AvatarImageLoaderContext.Provider>
       </AgentIdentityContext.Provider>
     </CapabilitiesContext.Provider>

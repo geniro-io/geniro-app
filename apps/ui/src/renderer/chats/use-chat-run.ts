@@ -105,6 +105,9 @@ function patchKeptRow(
  */
 const NO_OFF_SCOPE_RUNS: readonly ChatRun[] = [];
 
+/** The Chats screen lists the system chats too, for its System section. */
+const WITH_SYSTEM = { includeSystem: 'true' } as const;
+
 /**
  * How many transcript items one fetch brings back by DEFAULT — the user picks
  * the size in Settings (`Settings.historyPageSize`), and each request reads it
@@ -1586,8 +1589,13 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       // so the common request is the one the daemon reads with no query at all.
       chatApi.listChats(
         chatWanted === null
-          ? { ...windowQuery(window) }
-          : { scope, limit: probeLimit(chatWanted), ...windowQuery(window) },
+          ? { ...windowQuery(window), ...WITH_SYSTEM }
+          : {
+              scope,
+              limit: probeLimit(chatWanted),
+              ...windowQuery(window),
+              ...WITH_SYSTEM,
+            },
       ),
       // The SAME scope to both halves, and the same omit-the-default rule.
       // Team runs used to be excluded from `archived` outright, on the
@@ -1722,7 +1730,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     loadingOlderRunsRef.current = true;
     setLoadingOlderRuns(true);
     void Promise.all([
-      pageOf(pages.chats, (query) => chatApi.listChats(query)),
+      pageOf(pages.chats, (query) =>
+        chatApi.listChats({ ...query, ...WITH_SYSTEM }),
+      ),
       pageOf(pages.runs, (query) => teamApi.listTeamRuns(query)),
     ])
       .then(([chats, teamRuns]) => {
@@ -1787,7 +1797,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         return;
       }
       const askedAfter = liveAnnounceCountRef.current;
-      void readRunById(chatApi, teamApi, runId)
+      void readRunById(chatApi, teamApi, runId, { includeSystem: true })
         .then((row) => {
           if (row === undefined || deletedRunIdsRef.current.has(runId)) {
             return;

@@ -140,7 +140,7 @@ export interface SystemAnalysisPageProps {
   cliDetections: readonly CliDetection[] | null;
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
-  /** Opens a run's report in the analysis popup. */
+  /** Opens a run's report — its chat on the Chats screen. */
   onOpenReport: (run: CommandCenterCardRun) => void;
   /** A paired device reads the history but starts nothing: the analysis runs on the Mac. */
   remote?: boolean;
@@ -204,7 +204,7 @@ export function SystemAnalysisPage({
         icon={<Sparkles />}
         title="Run an analysis"
         description="Reads the threads of a period that have something to learn from, and writes one report."
-        hint="The analysis reads the threads where agents raised a flag, a tool failed, a goal was left unmet, or you corrected an agent, and the threads geniro itself analysed or reflected on. It runs in a hidden chat, and its report opens in a window when it starts.">
+        hint="The analysis reads the threads where agents raised a flag, a tool failed, a goal was left unmet, or you corrected an agent, and the threads geniro itself analysed or reflected on. It runs in a chat of the System section in Chats, which opens when it starts.">
         {running === null ? null : (
           <RunningAnalysis row={running} onOpen={onOpenReport} />
         )}

@@ -321,9 +321,38 @@ describe('GET /v1/chats', () => {
       }),
     );
 
-    expect(listChats).toHaveBeenCalledWith('archived', {
-      limit: 50,
-      before: { createdAt: new Date('2026-10-01T10:00:00.000Z'), id: 'run-9' },
+    expect(listChats).toHaveBeenCalledWith(
+      'archived',
+      {
+        limit: 50,
+        before: {
+          createdAt: new Date('2026-10-01T10:00:00.000Z'),
+          id: 'run-9',
+        },
+      },
+      { includeSystem: false },
+    );
+  });
+
+  it('asks for the system chats only when the query says includeSystem=true', async () => {
+    const listChats = vi.fn(async () => []);
+    const controller = Object.create(
+      ChatController.prototype,
+    ) as ChatController;
+    Object.assign(controller, { chatService: { listChats } });
+
+    await controller.listChats(
+      listChatsQuerySchema.parse({ includeSystem: 'true' }),
+    );
+    await controller.listChats(
+      listChatsQuerySchema.parse({ includeSystem: 'false' }),
+    );
+
+    expect(listChats).toHaveBeenNthCalledWith(1, 'active', {}, {
+      includeSystem: true,
+    });
+    expect(listChats).toHaveBeenNthCalledWith(2, 'active', {}, {
+      includeSystem: false,
     });
   });
 });

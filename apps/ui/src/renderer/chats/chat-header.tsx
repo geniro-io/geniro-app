@@ -29,6 +29,7 @@ import {
   RunStatusBadge,
   type RunStatusKind,
 } from './run-status';
+import type { SystemChatSource } from './system-chat';
 import {
   clockMs,
   formatDuration,
@@ -458,20 +459,23 @@ export function ChatHeader({
   openTurns = EMPTY_OPEN_TURNS,
   activeSpans = null,
   pausedSpans = EMPTY_SPANS,
-  analysisSource = null,
+  systemKind = null,
+  systemSource = null,
   actions = null,
 }: {
   label: string;
   /**
-   * Controls of the surface the thread is drawn in — the team dock's Hide and
-   * New conversation, an analysis popup's New analysis — at the row's end.
+   * Controls at the row's end — a hosted surface's own, or a system chat's New
+   * analysis or Start over.
    */
   actions?: React.ReactNode;
+  /** A system chat's kind as the list names it ("Team builder"); null on every other chat. */
+  systemKind?: string | null;
   /**
-   * The thread this chat analyses, and how to open it — an analysis chat's
-   * header chip ("Analyzing: <source> ↗"); null on every other chat.
+   * What a system chat is about, and how to open it — its header chip
+   * ("Analyzing: <thread> ↗", "Team: <name> ↗"); null on every other chat.
    */
-  analysisSource?: { label: string; onOpen: () => void } | null;
+  systemSource?: SystemChatSource | null;
   isTeam: boolean;
   /**
    * The CLI driving a single-agent chat. It lives HERE rather than in the
@@ -644,16 +648,23 @@ export function ChatHeader({
             · {awaitingPhrase(awaiting)}
           </span>
         ) : null}
-        {analysisSource === null ? null : (
-          <Chip asChild interactive data-slot="analysis-source-chip">
+        {systemKind === null ? null : (
+          <span
+            data-slot="system-chat-kind"
+            className="shrink-0 text-xs text-muted-foreground">
+            System · {systemKind}
+          </span>
+        )}
+        {systemSource === null ? null : (
+          <Chip asChild interactive data-slot="system-source-chip">
             <button
               type="button"
-              title={`Open the analysed thread: ${analysisSource.label}`}
-              onClick={analysisSource.onOpen}
+              title={`Open ${systemSource.label}`}
+              onClick={systemSource.onOpen}
               className="max-w-56">
               <Sparkles aria-hidden />
               <span className="min-w-0 truncate">
-                Analyzing: {analysisSource.label}
+                {systemSource.prefix}: {systemSource.label}
               </span>
               <ArrowUpRight aria-hidden />
             </button>

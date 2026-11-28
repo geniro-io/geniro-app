@@ -139,8 +139,11 @@ import {
   type InstanceTaskList,
 } from './agent-instances';
 import { AgentsPanel, type AgentsPanelPopup } from './agents-panel';
-import { AnalysisDialog } from './analysis-dialog';
-import { AnalyzeThreadDialog } from './analyze-thread-dialog';
+import {
+  type AnalysisSubject,
+  AnalyzeThreadDialog,
+} from './analyze-thread-dialog';
+import { useBeforeSendGuards } from './before-send-guards';
 import { appendDraft } from './append-draft';
 import { ApprovalCard, imagesAttachedNote } from './approval-card';
 import { arrivalMarks } from './arrival-marks';
@@ -236,6 +239,8 @@ import type { RunGoals } from './goals-section';
 import { type GroupCommand, GroupHeader } from './group-header';
 import { isCallRow, mergeAnchorRows, withAnchors } from './history-anchors';
 import type { FinishedThreadLine, HostedThread } from './hosted-thread';
+import { openChangeChat } from './improvement-chat-setup';
+import { readRunById } from './read-run';
 import { foldsHolding } from './jump-folds';
 import { jumpAnchorProps } from './jump-target';
 import { JumpToLatest } from './jump-to-latest';
@@ -484,7 +489,17 @@ import { useRunTeamNotes } from './use-run-team-notes';
 import { useRunWaterfall } from './use-run-waterfall';
 import { useRunWorkFolders } from './use-run-work-folders';
 import type { SurfaceHost } from './use-surface';
-import { isAnalysisRun, useThreadAnalysis } from './use-thread-analysis';
+import {
+  isSystemChat,
+  openSystemChat,
+  rememberSystemChatSetup,
+  type SystemChatSource,
+  systemChatKindOf,
+  systemChatSubjectOf,
+  systemKindLabelOf,
+} from './system-chat';
+import { SystemChatActions } from './system-chat-actions';
+import { useThreadAnalysis } from './use-thread-analysis';
 import { useThreadArchived } from './use-thread-archived';
 import {
   lessonsMarkOf,
@@ -830,6 +845,7 @@ export function Chats({
   onFirstLaunchHandled,
   transcriptPageCap,
   hosted = null,
+  openRunDraft = null,
 }: {
   client: DaemonClient;
   handle: DaemonHandle;
@@ -886,6 +902,8 @@ export function Chats({
   openRunId?: string | null;
   /** Told once the request above has been honoured, so the caller can drop it. */
   onRunOpened?: () => void;
+  /** Put in the requested thread's composer when it opens with none of its own. */
+  openRunDraft?: string | null;
   /**
    * A thread whose processes popup to open once that thread is the open one —
    * one-shot like {@link openRunId}, and told back through
@@ -1476,19 +1494,38 @@ export function Chats({
 
   const [activityPreset, setActivityPreset] = useState<ActivityPreset>('any');
 
+  const beforeSendGuards = useBeforeSendGuards();
+  /**
+   * What the page a builder or project chat belongs to holds unsaved, written
+   * before a turn of that chat starts here — see `BeforeSendGuards`.
+   */
+  const runPageGuard = useLatestCallback(
+    async (runId: string | null): Promise<void> => {
+      const run =
+        runId === null
+          ? undefined
+          : runsRef.current.find((row) => row.id === runId);
+      await beforeSendGuards.run(
+        run === undefined ? null : systemChatSubjectOf(run),
+      );
+    },
+    [beforeSendGuards],
+  );
+
   /**
    * Every turn a hosted conversation starts other than a typed send (a
    * button, an Apply, a Retry) runs the surface's step first and reports the
    * conversation working at once, as a send does; `refuseHostedTurn` takes
-   * that back when the daemon refuses the start.
+   * that back when the daemon refuses the start. On the chat screen itself it
+   * runs the page guard of a builder or project chat.
    */
   const startHostedTurn = useLatestCallback(
     async (runId: string | null): Promise<boolean> => {
       const surface = hostedRef.current;
       if (surface === null) {
+        await runPageGuard(runId);
         return false;
       }
-      await surface.onBeforeSend?.();
       if (
         runId === null ||
         runId !== activeRunIdRef.current ||
@@ -2020,7 +2057,8 @@ export function Chats({
       over === undefined ||
       moved.pinnedPosition === null ||
       over.pinnedPosition === null ||
-      moved.groupId !== over.groupId
+      moved.groupId !== over.groupId ||
+      isSystemChat(moved) !== isSystemChat(over)
     ) {
       return;
     }
@@ -2069,7 +2107,8 @@ export function Chats({
       setDropSectionId(undefined);
       setDrag(null);
       const run = runsRef.current.find((r) => r.id === dragging.id);
-      if (run === undefined || run.groupId === groupId) {
+      // A system chat stays in the System section whatever group it is dropped on.
+      if (run === undefined || run.groupId === groupId || isSystemChat(run)) {
         return;
       }
       handleSetRunGroupRef.current(dragging.id, groupId);
@@ -2443,44 +2482,73 @@ export function Chats({
     [apis, projects],
   );
 
-  /** An analysis chat's header chip: the thread it reads, one press away. */
-  const analysisSourceOf = useLatestCallback(
-    (run: ChatRun): { label: string; onOpen: () => void } | null => {
+  /** A system chat's header chip: what it is about, one press away. */
+  const systemSourceOf = useLatestCallback(
+    (run: ChatRun): SystemChatSource | null => {
       if (isHosted) {
         return null;
       }
-      const teamSlug = run.analysisTeamSlug;
-      if (teamSlug !== null && teamSlug !== undefined) {
-        return {
-          label: `team ${teamNames.get(teamSlug) ?? teamSlug}`,
-          onOpen: () => onOpenTeam?.(teamSlug),
-        };
+      const teamSlug = run.analysisTeamSlug ?? run.editsTeamSlug ?? null;
+      switch (systemChatKindOf(run)) {
+        case 'thread_analysis': {
+          const sourceId = run.analysisSourceRunId;
+          if (sourceId === null || sourceId === undefined) {
+            return null;
+          }
+          const source = runsRef.current.find((r) => r.id === sourceId);
+          return {
+            prefix: 'Analyzing',
+            label: source ? runLabel(source, teamNames) : 'the analysed thread',
+            onOpen: () => void activateRun(sourceId),
+          };
+        }
+        case 'team_analysis':
+        case 'builder':
+          return teamSlug === null
+            ? null
+            : {
+                prefix: 'Team',
+                label: teamNames.get(teamSlug) ?? teamSlug,
+                onOpen: () => onOpenTeam?.(teamSlug),
+              };
+        case 'project': {
+          const projectId = run.editsProjectId ?? null;
+          return projectId === null
+            ? null
+            : {
+                prefix: 'Project',
+                label:
+                  projects.find((project) => project.id === projectId)
+                    ?.name ?? 'the project',
+                onOpen: () => onOpenProject?.(projectId),
+              };
+        }
+        case 'system_analysis':
+          return {
+            prefix: 'Settings',
+            label: 'System analysis',
+            onOpen: () => onOpenSettings?.('system-analysis'),
+          };
+        default:
+          return null;
       }
-      const sourceId = run.analysisSourceRunId;
-      if (sourceId === null || sourceId === undefined) {
-        return null;
-      }
-      const source = runsRef.current.find((r) => r.id === sourceId);
-      return {
-        label: source ? runLabel(source, teamNames) : 'the analysed thread',
-        onOpen: () => void activateRun(sourceId),
-      };
     },
-    [activateRun, teamNames, onOpenTeam],
+    [activateRun, teamNames, projects, onOpenTeam, onOpenProject, onOpenSettings],
   );
 
-  /** The thread the Analyze thread dialog is open for (null = closed). */
-  const [analyzingRun, setAnalyzingRun] = useState<ChatRun | null>(null);
-  /** The thread whose analysis popup is open (null = closed). */
-  const [analysisOf, setAnalysisOf] = useState<ChatRun | null>(null);
-  /**
-   * Bumped when an analysis starts and when its popup closes: a new analysis
-   * is a new conversation for the popup, and the Analyze button re-reads.
-   */
+  /** What the Analyze setup dialog is open for (null = closed). */
+  const [analysisSetup, setAnalysisSetup] = useState<{
+    subject: AnalysisSubject;
+    /** The subject already has an analysis, which starting this one replaces. */
+    replaces: boolean;
+    label: string;
+  } | null>(null);
+  /** Bumped when an analysis starts, so the Analyze button re-reads. */
   const [analysisGeneration, setAnalysisGeneration] = useState(0);
   /**
-   * Analyze on a thread: its analysis's popup when it has one, else the setup
-   * dialog. The analysis is never on the sidebar — the popup is where it is.
+   * Analyze on a thread: its analysis, opened here as a chat of the System
+   * section, when it has one — brought back from the archive first — else the
+   * setup dialog.
    */
   const handleAnalyzeRun = useLatestCallback(
     (runId: string): void => {
@@ -2490,16 +2558,84 @@ export function Chats({
       }
       void chatApi
         .getThreadAnalysis({ runId })
-        .then(({ analysis }) => {
+        .then(async ({ analysis }) => {
           if (analysis === null || analysis === undefined) {
-            setAnalyzingRun(run);
-          } else {
-            setAnalysisOf(run);
+            setAnalysisSetup({
+              subject: { kind: 'thread', run },
+              replaces: false,
+              label: runLabel(run, teamNames),
+            });
+            return;
           }
+          await openSystemChat(chatApi, analysis, handleActivateRun);
         })
         .catch((err: unknown) => setError(describeDaemonError(err)));
     },
-    [chatApi, setError],
+    [chatApi, teamNames, handleActivateRun, setError],
+  );
+
+  /** A system chat header's New analysis: the setup dialog for what it analyses. */
+  const handleNewAnalysis = useLatestCallback(
+    (run: ChatRun): void => {
+      const teamSlug = run.analysisTeamSlug;
+      if (teamSlug !== null && teamSlug !== undefined) {
+        const name = teamNames.get(teamSlug) ?? teamSlug;
+        setAnalysisSetup({
+          subject: { kind: 'team', slug: teamSlug, name, api: teamApi },
+          replaces: true,
+          label: name,
+        });
+        return;
+      }
+      const sourceId = run.analysisSourceRunId;
+      if (sourceId === null || sourceId === undefined) {
+        return;
+      }
+      void (async () => {
+        const source =
+          runsRef.current.find((r) => r.id === sourceId) ??
+          (await readRunById(chatApi, teamApi, sourceId, {
+            includeSystem: true,
+          }));
+        if (source === undefined) {
+          setError('The analysed thread is gone.');
+          return;
+        }
+        setAnalysisSetup({
+          subject: { kind: 'thread', run: source },
+          replaces: true,
+          label: runLabel(source, teamNames),
+        });
+      })().catch((err: unknown) => setError(describeDaemonError(err)));
+    },
+    [chatApi, teamApi, teamNames, setError],
+  );
+
+  /** A builder or project chat header's Start over: a new conversation in its place. */
+  const handleStartOver = useLatestCallback(
+    (run: ChatRun): void => {
+      const slug = run.editsTeamSlug ?? null;
+      const projectId = run.editsProjectId ?? null;
+      void (async () => {
+        let fresh: ChatRun;
+        if (systemChatKindOf(run) === 'builder' && slug !== null) {
+          await teamApi.discardTeamChat({ slug });
+          fresh = await openChangeChat((startTeamChatDto) =>
+            teamApi.openTeamChat({ slug, startTeamChatDto }),
+          );
+        } else if (systemChatKindOf(run) === 'project' && projectId !== null) {
+          await apis.projects.discardProjectChat({ projectId });
+          fresh = await openChangeChat((startProjectChatDto) =>
+            apis.projects.openProjectChat({ projectId, startProjectChatDto }),
+          );
+        } else {
+          return;
+        }
+        addRun(fresh);
+        handleActivateRun(fresh.id);
+      })().catch((err: unknown) => setError(describeDaemonError(err)));
+    },
+    [apis, teamApi, addRun, handleActivateRun, setError],
   );
 
   // Moved by each "Reflect now" the user starts, so the panel's button
@@ -3800,7 +3936,7 @@ export function Chats({
         setRuns((prev) =>
           prev.map((run) => (run.id === updated.id ? updated : run)),
         );
-        void hostedRef.current?.onRunSettingsChanged?.(updated);
+        void rememberSystemChatSetup(updated);
       } catch (err) {
         // The daemon writes a sentence for each refusal here — a RUN_BUSY
         // approval change mid-turn, a setting the chat's CLI session fixed, a
@@ -4387,9 +4523,12 @@ export function Chats({
         forgetThread(runId);
         dropRun(runId, newChat);
         // A deleted thread's analysis went with it (the daemon's cascade), so
-        // neither its popup nor its setup dialog has a subject left.
-        setAnalysisOf((open) => (open?.id === runId ? null : open));
-        setAnalyzingRun((open) => (open?.id === runId ? null : open));
+        // its setup dialog has no subject left.
+        setAnalysisSetup((open) =>
+          open?.subject.kind === 'thread' && open.subject.run.id === runId
+            ? null
+            : open,
+        );
       }),
     [client, dropRun, newChat, forgetContextReading],
   );
@@ -4453,7 +4592,7 @@ export function Chats({
       clientMessageId = randomId(),
       queueTerms?: QueueSendTerms,
     ): Promise<void> => {
-      await hostedRef.current?.onBeforeSend?.();
+      await runPageGuard(runId);
       // The live plane belongs to the chat that is ON SCREEN. A background
       // drain (see the `run_status` handler) starts a real turn in a thread
       // the user is not looking at — clearing THIS chat's error banner and
@@ -5121,7 +5260,7 @@ export function Chats({
         );
         return;
       }
-      await hostedRef.current?.onBeforeSend?.();
+      await runPageGuard(activeRunIdRef.current);
     },
     [startHostedTurn],
   );
@@ -5157,6 +5296,13 @@ export function Chats({
     }
     pressRaisedWorkingRef.current = false;
   }, []);
+  // A builder or project chat's page writes its unsaved edits before a press
+  // here starts a turn, as a hosted surface's step does.
+  const pressGuarded =
+    isHosted ||
+    runs.some(
+      (run) => run.id === activeRunId && systemChatSubjectOf(run) !== null,
+    );
   const surfaceHost = useMemo<SurfaceHost | null>(
     () =>
       activeRunId === null
@@ -5167,8 +5313,8 @@ export function Chats({
             teamPress: activeTeamId === null ? null : teamApi,
             versions: surfaceVersions,
             turnOpen: runState.turnStartedAt !== null,
-            beforePress: isHosted ? hostedSurfacePress : null,
-            pressSettled: isHosted ? hostedSurfaceSettled : null,
+            beforePress: pressGuarded ? hostedSurfacePress : null,
+            pressSettled: pressGuarded ? hostedSurfaceSettled : null,
           },
     [
       activeRunId,
@@ -5177,12 +5323,12 @@ export function Chats({
       teamApi,
       surfaceVersions,
       runState.turnStartedAt,
-      isHosted,
+      pressGuarded,
       hostedSurfacePress,
       hostedSurfaceSettled,
     ],
   );
-  const pressHooks: PressHooks = isHosted
+  const pressHooks: PressHooks = pressGuarded
     ? {
         beforePress: beforeHostedPress,
         onPressSettled: hostedPressSettled,
@@ -5318,14 +5464,9 @@ export function Chats({
   );
 
   const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
+  const activeSystemKind =
+    activeRun === null || isHosted ? null : systemChatKindOf(activeRun);
 
-  useEffect(() => {
-    hostedRef.current?.onWorkingChange?.(streaming);
-  }, [streaming]);
-  const hostedAwaiting = activeRun?.awaiting ?? null;
-  useEffect(() => {
-    hostedRef.current?.onAwaitingChange?.(hostedAwaiting);
-  }, [hostedAwaiting]);
   // A turn whose ending reached this screen only as a replay (the socket was
   // down when it ended) is reported when the working state comes down.
   const wasStreamingRef = useRef(streaming);
@@ -5338,17 +5479,6 @@ export function Chats({
     }
     wasStreamingRef.current = streaming;
   }, [streaming]);
-  const initialDraftUsedRef = useRef(false);
-  useEffect(() => {
-    const initial = hostedRef.current?.initialDraft ?? '';
-    if (activeRunId === null || initialDraftUsedRef.current) {
-      return;
-    }
-    initialDraftUsedRef.current = true;
-    if (initial !== '' && composerText.get() === '') {
-      setInput(initial);
-    }
-  }, [activeRunId, composerText, setInput]);
   // A hosted surface shows one conversation; a queue left under any other run
   // (one thrown away, an analysis replaced) can never be drawn or sent.
   const { forgetRun, queues: queuedByRun } = messageQueue;
@@ -5385,14 +5515,14 @@ export function Chats({
   const analysisMark = useThreadAnalysis({
     chatApi,
     client,
-    sourceRunId: activeRun && !isAnalysisRun(activeRun) ? activeRun.id : null,
+    sourceRunId: activeRun && !isSystemChat(activeRun) ? activeRun.id : null,
     refreshKey: analysisGeneration,
   });
   // The open thread's lessons state, for its Reflect now button.
   const lessonsMark = useThreadLessons({
     lessonsApi: apis.lessons,
     client,
-    sourceRunId: activeRun && !isAnalysisRun(activeRun) ? activeRun.id : null,
+    sourceRunId: activeRun && !isSystemChat(activeRun) ? activeRun.id : null,
     refreshKey: lessonsGeneration,
   });
   // The repository a TASK run's worktree was cut from, for the header chip —
@@ -9712,9 +9842,16 @@ export function Chats({
     if (openRunId === null) {
       return;
     }
+    if (
+      openRunDraft !== null &&
+      openRunDraft !== '' &&
+      !draftsRef.current.has(openRunId)
+    ) {
+      draftsRef.current.set(openRunId, { text: openRunDraft, images: [] });
+    }
     handleActivateRun(openRunId);
     onRunOpened?.();
-  }, [openRunId, handleActivateRun, onRunOpened]);
+  }, [openRunId, openRunDraft, handleActivateRun, onRunOpened]);
 
   // The outbound half, keyed on the state that actually says which thread is
   // open rather than on the request that asked for one.
@@ -10264,7 +10401,7 @@ export function Chats({
                           </li>
                         ) : (
                           <>
-                            {sections.map(({ group, runs: sectionRuns }) => {
+                            {sections.map(({ group, system, runs: sectionRuns }) => {
                               // From the statuses the ROWS are showing, never from
                               // the daemon column: a header computed from the row
                               // would contradict its own children in exactly the
@@ -10274,8 +10411,11 @@ export function Chats({
                                 sectionRuns.map(sidebarRunStatus),
                               );
                               const sectionId = group?.id ?? null;
-                              const sectionKey = sectionId ?? 'loose';
+                              const sectionKey = system
+                                ? 'system'
+                                : (sectionId ?? 'loose');
                               const isDropTarget =
+                                !system &&
                                 drag?.kind === 'run' &&
                                 dropSectionId === sectionId;
                               // A long section is folded to its WORKING set — the
@@ -10343,6 +10483,7 @@ export function Chats({
                                     (heldRunIds.has(run.id) ? 'continue' : null)
                                   }
                                   monitors={run.monitorsOpen}
+                                  systemKind={systemKindLabelOf(run)}
                                   agentKind={run.agentKind}
                                   taskIdentifier={run.taskIdentifier}
                                   pullRequest={
@@ -10370,14 +10511,14 @@ export function Chats({
                                   // the desk but destroying it.
                                   onArchive={handleArchiveRun}
                                   onUnarchive={handleUnarchiveRun}
-                                  // An analysis is not itself analysed.
+                                  // A system chat is not itself analysed.
                                   onAnalyze={
-                                    !isAnalysisRun(run)
+                                    !isSystemChat(run)
                                       ? handleAnalyzeRun
                                       : undefined
                                   }
                                   onReflect={
-                                    !isAnalysisRun(run) && !isHosted
+                                    !isSystemChat(run) && !isHosted
                                       ? handleReflectRun
                                       : undefined
                                   }
@@ -10429,9 +10570,9 @@ export function Chats({
                                 // bubbles, so one handler here covers every child and
                                 // the rows need none of their own.
                                 <li
-                                  key={group?.id ?? 'loose'}
+                                  key={group?.id ?? sectionKey}
                                   data-slot="group-section"
-                                  data-section-id={sectionId ?? 'loose'}
+                                  data-section-id={group?.id ?? sectionKey}
                                   className={cn(
                                     // The bottom padding is PERMANENT, not part of
                                     // the highlight: it is what keeps the colour rail
@@ -10450,6 +10591,11 @@ export function Chats({
                                       'bg-muted/70 ring-1 ring-border',
                                   )}
                                   onDragOver={(event) => {
+                                    // A system chat belongs to no group, so its
+                                    // section takes no drop.
+                                    if (system) {
+                                      return;
+                                    }
                                     // Without preventDefault this is not a drop
                                     // target at all, and the cursor shows the
                                     // no-entry glyph over the whole list.
@@ -10462,6 +10608,9 @@ export function Chats({
                                     }
                                   }}
                                   onDrop={(event) => {
+                                    if (system) {
+                                      return;
+                                    }
                                     event.preventDefault();
                                     handleDropInSection(sectionId);
                                   }}>
@@ -10485,6 +10634,12 @@ export function Chats({
                                       onDragStart={handleGroupDragStart}
                                       onDragEnd={handleDragEnd}
                                     />
+                                  ) : system ? (
+                                    <p
+                                      data-slot="system-label"
+                                      className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                      System
+                                    </p>
                                   ) : groups.length > 0 &&
                                     sectionRuns.length > 0 ? (
                                     // Only once a group exists: with none, this label
@@ -10918,14 +11073,31 @@ export function Chats({
                       {activeRun && hosted?.hideHeader !== true ? (
                         <ChatHeader
                           label={runLabel(activeRun, teamNames)}
-                          analysisSource={analysisSourceOf(activeRun)}
+                          systemKind={
+                            isHosted
+                              ? null
+                              : systemKindLabelOf(activeRun)
+                          }
+                          systemSource={systemSourceOf(activeRun)}
                           actions={
-                            hosted?.headerActions?.({
-                              discard:
-                                hosted.discard === undefined
-                                  ? null
-                                  : discardHosted,
-                            }) ?? null
+                            hosted === null ? (
+                              activeSystemKind === null ? null : (
+                                <SystemChatActions
+                                  kind={activeSystemKind}
+                                  onNewAnalysis={() =>
+                                    handleNewAnalysis(activeRun)
+                                  }
+                                  onStartOver={() => handleStartOver(activeRun)}
+                                />
+                              )
+                            ) : (
+                              (hosted.headerActions?.({
+                                discard:
+                                  hosted.discard === undefined
+                                    ? null
+                                    : discardHosted,
+                              }) ?? null)
+                            )
                           }
                           isTeam={
                             activeRun.teamId !== null &&
@@ -11990,13 +12162,13 @@ export function Chats({
                             : undefined
                         }
                         onAnalyzeThread={
-                          activeRun && !isAnalysisRun(activeRun) && !isHosted
+                          activeRun && !isSystemChat(activeRun) && !isHosted
                             ? () => handleAnalyzeRun(activeRun.id)
                             : undefined
                         }
                         analysisMark={analysisMark}
                         onReflectLessons={
-                          activeRun && !isAnalysisRun(activeRun) && !isHosted
+                          activeRun && !isSystemChat(activeRun) && !isHosted
                             ? () => handleReflectRun(activeRun.id)
                             : undefined
                         }
@@ -12271,37 +12443,10 @@ export function Chats({
                     onReorder={reorderRunConfigs}
                     onClose={() => setRunConfigPickerOpen(false)}
                   />
-                  <AnalysisDialog
-                    key={`${analysisOf?.id ?? ''}:${analysisGeneration}`}
-                    subject={
-                      analysisOf ? { kind: 'thread', run: analysisOf } : null
-                    }
-                    sourceLabel={
-                      analysisOf ? runLabel(analysisOf, teamNames) : ''
-                    }
-                    apis={apis}
-                    renderThread={(thread) => (
-                      <Chats client={client} handle={handle} hosted={thread} />
-                    )}
-                    onNewAnalysis={() => setAnalyzingRun(analysisOf)}
-                    onClose={() => {
-                      setAnalysisOf(null);
-                      setAnalysisGeneration((n) => n + 1);
-                    }}
-                  />
                   <AnalyzeThreadDialog
-                    subject={
-                      analyzingRun
-                        ? { kind: 'thread', run: analyzingRun }
-                        : null
-                    }
-                    replaces={
-                      analyzingRun !== null &&
-                      analysisOf?.id === analyzingRun.id
-                    }
-                    sourceLabel={
-                      analyzingRun ? runLabel(analyzingRun, teamNames) : ''
-                    }
+                    subject={analysisSetup?.subject ?? null}
+                    replaces={analysisSetup?.replaces ?? false}
+                    sourceLabel={analysisSetup?.label ?? ''}
                     chatApi={chatApi}
                     agentsApi={agentsApi}
                     cliDetections={cliDetections}
@@ -12325,13 +12470,11 @@ export function Chats({
                     configDirReasonFor={configDirReasonFor}
                     approvalCapabilityFor={approvalCapabilityFor}
                     runSettings={currentRunSettings}
-                    onClose={() => setAnalyzingRun(null)}
-                    onStarted={() => {
-                      // Opened in its popup over the thread, never as a sidebar
-                      // chat; the bump makes it a new conversation there.
-                      setAnalysisOf(analyzingRun);
-                      setAnalyzingRun(null);
+                    onClose={() => setAnalysisSetup(null)}
+                    onStarted={(run) => {
+                      setAnalysisSetup(null);
                       setAnalysisGeneration((n) => n + 1);
+                      handleActivateRun(run.id);
                     }}
                   />
                   <GlobalChatSearchDialog

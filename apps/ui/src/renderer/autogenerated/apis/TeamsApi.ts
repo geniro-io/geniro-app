@@ -52,6 +52,7 @@ import type {
   StageMoveResultDto,
   StartTeamChatDto,
   SurfaceDto,
+  SystemChatLookupDto,
   TeamAvatarDataDto,
   TeamAvatarIdDto,
   TeamChatsDiscardedDto,
@@ -140,6 +141,10 @@ export interface TeamsApiGetTeamAvatarRequest {
     id: string;
 }
 
+export interface TeamsApiGetTeamChatRequest {
+    slug: string;
+}
+
 export interface TeamsApiGetTeamOverlayRequest {
     slug: string;
     projectId: string;
@@ -171,6 +176,7 @@ export interface TeamsApiListTeamRunsRequest {
     beforeCreatedAt?: string;
     beforeId?: string;
     runId?: string;
+    includeSystem?: ListTeamRunsIncludeSystemEnum;
     activeSince?: string;
     activeUntil?: string;
 }
@@ -1068,6 +1074,51 @@ export class TeamsApi extends runtime.BaseAPI {
     /**
      * 
      */
+    async getTeamChatRaw(requestParameters: TeamsApiGetTeamChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SystemChatLookupDto>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling getTeamChat().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/{slug}/chat`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async getTeamChat(requestParameters: TeamsApiGetTeamChatRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SystemChatLookupDto> {
+        const response = await this.getTeamChatRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
     async getTeamOverlayRaw(requestParameters: TeamsApiGetTeamOverlayRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TeamOverlayDto>> {
         if (requestParameters['slug'] == null) {
             throw new runtime.RequiredError(
@@ -1406,6 +1457,10 @@ export class TeamsApi extends runtime.BaseAPI {
 
         if (requestParameters['runId'] != null) {
             queryParameters['runId'] = requestParameters['runId'];
+        }
+
+        if (requestParameters['includeSystem'] != null) {
+            queryParameters['includeSystem'] = requestParameters['includeSystem'];
         }
 
         if (requestParameters['activeSince'] != null) {
@@ -2428,6 +2483,14 @@ export const ListTeamRunsScopeEnum = {
     Archived: 'archived'
 } as const;
 export type ListTeamRunsScopeEnum = typeof ListTeamRunsScopeEnum[keyof typeof ListTeamRunsScopeEnum];
+/**
+ * @export
+ */
+export const ListTeamRunsIncludeSystemEnum = {
+    True: 'true',
+    False: 'false'
+} as const;
+export type ListTeamRunsIncludeSystemEnum = typeof ListTeamRunsIncludeSystemEnum[keyof typeof ListTeamRunsIncludeSystemEnum];
 /**
  * @export
  */

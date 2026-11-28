@@ -419,9 +419,8 @@ describe('DaemonClient', () => {
     expect(mocks.emit).not.toHaveBeenCalledWith('join', { runId: 'r1' });
   });
 
-  // The team dock and an analysis popup follow their run over the same socket
-  // as the chat screen; one surface letting go must not take the room from
-  // the other.
+  // A hosted dock follows its run over the same socket as the chat screen;
+  // one surface letting go must not take the room from the other.
   it('keeps a room two surfaces joined until both have left it', async () => {
     const client = new DaemonClient(handle, {});
     client.connect();

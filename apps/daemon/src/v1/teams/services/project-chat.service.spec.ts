@@ -187,6 +187,15 @@ describe('ProjectChatService', () => {
     expect(brief()).not.toContain('never here');
   });
 
+  it('looks the project chat up without opening one', async () => {
+    expect(await service.find('p1')).toBeNull();
+    chats.findProjectChat.mockResolvedValue(runWire('existing', folder));
+
+    expect((await service.find('p1'))?.id).toBe('existing');
+    expect(chats.findProjectChat).toHaveBeenCalledWith('p1');
+    expect(chats.createChat).not.toHaveBeenCalled();
+  });
+
   it('re-briefs the open chat instead of starting a second one', async () => {
     chats.findProjectChat.mockResolvedValue(runWire('existing', folder));
 

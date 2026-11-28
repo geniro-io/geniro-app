@@ -37,7 +37,9 @@ export function useThreadArchived(
       void Promise.all(
         ids.map(async (id): Promise<[string, string | null] | null> => {
           try {
-            const run = await readRunById(apis.chats, apis.teams, id);
+            const run = await readRunById(apis.chats, apis.teams, id, {
+              includeSystem: true,
+            });
             return [id, run?.archivedAt ?? null];
           } catch {
             return null;

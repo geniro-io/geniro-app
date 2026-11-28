@@ -153,6 +153,7 @@ export const ChatListItem = memo(function ChatListItem({
   activity = null,
   awaiting = null,
   monitors = 0,
+  systemKind = null,
   agentKind = null,
   taskIdentifier = null,
   pullRequest = null,
@@ -228,6 +229,8 @@ export const ChatListItem = memo(function ChatListItem({
   awaiting?: RowAwaiting | null;
   /** How many monitors the run has running — the run row's `monitorsOpen`. */
   monitors?: number;
+  /** A system chat's kind, as its row in the System section names it ("Team builder"); null for any other run. */
+  systemKind?: string | null;
   /**
    * Which CLI drives this thread — the daemon's own spelling, or null for a run
    * that recorded none. Ignored for a team, whose agents are per node; see
@@ -887,6 +890,14 @@ export const ChatListItem = memo(function ChatListItem({
             title={`Working the board card ${taskIdentifier}`}
             className="px-1.5 py-0 font-mono font-normal">
             {taskIdentifier}
+          </Badge>
+        )}
+        {systemKind === null ? null : (
+          <Badge
+            data-slot="system-kind"
+            variant="muted"
+            className="shrink-0 px-1.5 py-0 font-normal">
+            {systemKind}
           </Badge>
         )}
         {pullRequest ? <PullRequestBadge pullRequest={pullRequest} /> : null}

@@ -139,12 +139,15 @@ import {
   type InstanceTaskList,
 } from './agent-instances';
 import { AgentsPanel, type AgentsPanelPopup } from './agents-panel';
-import { AnalysisDialog } from './analysis-dialog';
-import { AnalyzeThreadDialog } from './analyze-thread-dialog';
+import {
+  type AnalysisSubject,
+  AnalyzeThreadDialog,
+} from './analyze-thread-dialog';
 import { appendDraft } from './append-draft';
 import { ApprovalCard, imagesAttachedNote } from './approval-card';
 import { arrivalMarks } from './arrival-marks';
 import { artifactsFrom } from './artifact-payload';
+import { useBeforeSendGuards } from './before-send-guards';
 import { BranchSelect } from './branch-select';
 import { BrowserColumn } from './browser/browser-column';
 import { BrowserGrid } from './browser/browser-grid';
@@ -236,6 +239,7 @@ import type { RunGoals } from './goals-section';
 import { type GroupCommand, GroupHeader } from './group-header';
 import { isCallRow, mergeAnchorRows, withAnchors } from './history-anchors';
 import type { FinishedThreadLine, HostedThread } from './hosted-thread';
+import { openChangeChat } from './improvement-chat-setup';
 import { foldsHolding } from './jump-folds';
 import { jumpAnchorProps } from './jump-target';
 import { JumpToLatest } from './jump-to-latest';
@@ -290,6 +294,7 @@ import {
   type QuestionPlacement,
 } from './question-placement';
 import { QueuedStrip } from './queued-strip';
+import { readRunById } from './read-run';
 import { holdReadingPlace } from './reading-anchor';
 import type {
   RecommendationsApplier,
@@ -369,6 +374,16 @@ import { SkillMenu } from './skill-menu';
 import { SubagentDetail } from './subagent-block';
 import type { AgentSubagentGroup } from './subagent-list';
 import { subagentIdOf } from './subagent-payload';
+import {
+  isSystemChat,
+  openSystemChat,
+  rememberSystemChatSetup,
+  systemChatKindOf,
+  type SystemChatSource,
+  systemChatSubjectOf,
+  systemKindLabelOf,
+} from './system-chat';
+import { SystemChatActions } from './system-chat-actions';
 import { TargetSelect } from './target-select';
 import type { AgentTaskGroup } from './task-list';
 import {
@@ -484,7 +499,7 @@ import { useRunTeamNotes } from './use-run-team-notes';
 import { useRunWaterfall } from './use-run-waterfall';
 import { useRunWorkFolders } from './use-run-work-folders';
 import type { SurfaceHost } from './use-surface';
-import { isAnalysisRun, useThreadAnalysis } from './use-thread-analysis';
+import { useThreadAnalysis } from './use-thread-analysis';
 import { useThreadArchived } from './use-thread-archived';
 import {
   lessonsMarkOf,
@@ -830,12 +845,13 @@ export function Chats({
   onFirstLaunchHandled,
   transcriptPageCap,
   hosted = null,
+  openRunDraft = null,
 }: {
   client: DaemonClient;
   handle: DaemonHandle;
   /**
-   * Draw ONE conversation the sidebar never lists, inside another surface:
-   * the thread alone, with no list, no new-chat composer and nothing that
+   * Draw ONE conversation inside another surface — the command center's
+   * manager, a thread card's chat: the thread alone, with no list, no new-chat composer and nothing that
    * belongs to the whole app (notifications, the archive sweep, global search).
    */
   hosted?: HostedThread | null;
@@ -886,6 +902,8 @@ export function Chats({
   openRunId?: string | null;
   /** Told once the request above has been honoured, so the caller can drop it. */
   onRunOpened?: () => void;
+  /** Put in the requested thread's composer when it opens with none of its own. */
+  openRunDraft?: string | null;
   /**
    * A thread whose processes popup to open once that thread is the open one —
    * one-shot like {@link openRunId}, and told back through
@@ -1476,19 +1494,38 @@ export function Chats({
 
   const [activityPreset, setActivityPreset] = useState<ActivityPreset>('any');
 
+  const beforeSendGuards = useBeforeSendGuards();
+  /**
+   * What the page a builder or project chat belongs to holds unsaved, written
+   * before a turn of that chat starts here — see `BeforeSendGuards`.
+   */
+  const runPageGuard = useLatestCallback(
+    async (runId: string | null): Promise<void> => {
+      const run =
+        runId === null
+          ? undefined
+          : runsRef.current.find((row) => row.id === runId);
+      await beforeSendGuards.run(
+        run === undefined ? null : systemChatSubjectOf(run),
+      );
+    },
+    [beforeSendGuards],
+  );
+
   /**
    * Every turn a hosted conversation starts other than a typed send (a
    * button, an Apply, a Retry) runs the surface's step first and reports the
    * conversation working at once, as a send does; `refuseHostedTurn` takes
-   * that back when the daemon refuses the start.
+   * that back when the daemon refuses the start. On the chat screen itself it
+   * runs the page guard of a builder or project chat.
    */
   const startHostedTurn = useLatestCallback(
     async (runId: string | null): Promise<boolean> => {
       const surface = hostedRef.current;
       if (surface === null) {
+        await runPageGuard(runId);
         return false;
       }
-      await surface.onBeforeSend?.();
       if (
         runId === null ||
         runId !== activeRunIdRef.current ||
@@ -2020,7 +2057,8 @@ export function Chats({
       over === undefined ||
       moved.pinnedPosition === null ||
       over.pinnedPosition === null ||
-      moved.groupId !== over.groupId
+      moved.groupId !== over.groupId ||
+      isSystemChat(moved) !== isSystemChat(over)
     ) {
       return;
     }
@@ -2069,7 +2107,8 @@ export function Chats({
       setDropSectionId(undefined);
       setDrag(null);
       const run = runsRef.current.find((r) => r.id === dragging.id);
-      if (run === undefined || run.groupId === groupId) {
+      // A system chat stays in the System section whatever group it is dropped on.
+      if (run === undefined || run.groupId === groupId || isSystemChat(run)) {
         return;
       }
       handleSetRunGroupRef.current(dragging.id, groupId);
@@ -2443,44 +2482,80 @@ export function Chats({
     [apis, projects],
   );
 
-  /** An analysis chat's header chip: the thread it reads, one press away. */
-  const analysisSourceOf = useLatestCallback(
-    (run: ChatRun): { label: string; onOpen: () => void } | null => {
+  /** A system chat's header chip: what it is about, one press away. */
+  const systemSourceOf = useLatestCallback(
+    (run: ChatRun): SystemChatSource | null => {
       if (isHosted) {
         return null;
       }
-      const teamSlug = run.analysisTeamSlug;
-      if (teamSlug !== null && teamSlug !== undefined) {
-        return {
-          label: `team ${teamNames.get(teamSlug) ?? teamSlug}`,
-          onOpen: () => onOpenTeam?.(teamSlug),
-        };
+      const teamSlug = run.analysisTeamSlug ?? run.editsTeamSlug ?? null;
+      switch (systemChatKindOf(run)) {
+        case 'thread_analysis': {
+          const sourceId = run.analysisSourceRunId;
+          if (sourceId === null || sourceId === undefined) {
+            return null;
+          }
+          const source = runsRef.current.find((r) => r.id === sourceId);
+          return {
+            prefix: 'Analyzing',
+            label: source ? runLabel(source, teamNames) : 'the analysed thread',
+            onOpen: () => void activateRun(sourceId),
+          };
+        }
+        case 'team_analysis':
+        case 'builder':
+          return teamSlug === null
+            ? null
+            : {
+                prefix: 'Team',
+                label: teamNames.get(teamSlug) ?? teamSlug,
+                onOpen: () => onOpenTeam?.(teamSlug),
+              };
+        case 'project': {
+          const projectId = run.editsProjectId ?? null;
+          return projectId === null
+            ? null
+            : {
+                prefix: 'Project',
+                label:
+                  projects.find((project) => project.id === projectId)?.name ??
+                  'the project',
+                onOpen: () => onOpenProject?.(projectId),
+              };
+        }
+        case 'system_analysis':
+          return {
+            prefix: 'Settings',
+            label: 'System analysis',
+            onOpen: () => onOpenSettings?.('system-analysis'),
+          };
+        default:
+          return null;
       }
-      const sourceId = run.analysisSourceRunId;
-      if (sourceId === null || sourceId === undefined) {
-        return null;
-      }
-      const source = runsRef.current.find((r) => r.id === sourceId);
-      return {
-        label: source ? runLabel(source, teamNames) : 'the analysed thread',
-        onOpen: () => void activateRun(sourceId),
-      };
     },
-    [activateRun, teamNames, onOpenTeam],
+    [
+      activateRun,
+      teamNames,
+      projects,
+      onOpenTeam,
+      onOpenProject,
+      onOpenSettings,
+    ],
   );
 
-  /** The thread the Analyze thread dialog is open for (null = closed). */
-  const [analyzingRun, setAnalyzingRun] = useState<ChatRun | null>(null);
-  /** The thread whose analysis popup is open (null = closed). */
-  const [analysisOf, setAnalysisOf] = useState<ChatRun | null>(null);
-  /**
-   * Bumped when an analysis starts and when its popup closes: a new analysis
-   * is a new conversation for the popup, and the Analyze button re-reads.
-   */
+  /** What the Analyze setup dialog is open for (null = closed). */
+  const [analysisSetup, setAnalysisSetup] = useState<{
+    subject: AnalysisSubject;
+    /** The subject already has an analysis, which starting this one replaces. */
+    replaces: boolean;
+    label: string;
+  } | null>(null);
+  /** Bumped when an analysis starts, so the Analyze button re-reads. */
   const [analysisGeneration, setAnalysisGeneration] = useState(0);
   /**
-   * Analyze on a thread: its analysis's popup when it has one, else the setup
-   * dialog. The analysis is never on the sidebar — the popup is where it is.
+   * Analyze on a thread: its analysis, opened here as a chat of the System
+   * section, when it has one — brought back from the archive first — else the
+   * setup dialog.
    */
   const handleAnalyzeRun = useLatestCallback(
     (runId: string): void => {
@@ -2490,16 +2565,84 @@ export function Chats({
       }
       void chatApi
         .getThreadAnalysis({ runId })
-        .then(({ analysis }) => {
+        .then(async ({ analysis }) => {
           if (analysis === null || analysis === undefined) {
-            setAnalyzingRun(run);
-          } else {
-            setAnalysisOf(run);
+            setAnalysisSetup({
+              subject: { kind: 'thread', run },
+              replaces: false,
+              label: runLabel(run, teamNames),
+            });
+            return;
           }
+          await openSystemChat(chatApi, analysis, handleActivateRun);
         })
         .catch((err: unknown) => setError(describeDaemonError(err)));
     },
-    [chatApi, setError],
+    [chatApi, teamNames, handleActivateRun, setError],
+  );
+
+  /** A system chat header's New analysis: the setup dialog for what it analyses. */
+  const handleNewAnalysis = useLatestCallback(
+    (run: ChatRun): void => {
+      const teamSlug = run.analysisTeamSlug;
+      if (teamSlug !== null && teamSlug !== undefined) {
+        const name = teamNames.get(teamSlug) ?? teamSlug;
+        setAnalysisSetup({
+          subject: { kind: 'team', slug: teamSlug, name, api: teamApi },
+          replaces: true,
+          label: name,
+        });
+        return;
+      }
+      const sourceId = run.analysisSourceRunId;
+      if (sourceId === null || sourceId === undefined) {
+        return;
+      }
+      void (async () => {
+        const source =
+          runsRef.current.find((r) => r.id === sourceId) ??
+          (await readRunById(chatApi, teamApi, sourceId, {
+            includeSystem: true,
+          }));
+        if (source === undefined) {
+          setError('The analysed thread is gone.');
+          return;
+        }
+        setAnalysisSetup({
+          subject: { kind: 'thread', run: source },
+          replaces: true,
+          label: runLabel(source, teamNames),
+        });
+      })().catch((err: unknown) => setError(describeDaemonError(err)));
+    },
+    [chatApi, teamApi, teamNames, setError],
+  );
+
+  /** A builder or project chat header's Start over: a new conversation in its place. */
+  const handleStartOver = useLatestCallback(
+    (run: ChatRun): void => {
+      const slug = run.editsTeamSlug ?? null;
+      const projectId = run.editsProjectId ?? null;
+      void (async () => {
+        let fresh: ChatRun;
+        if (systemChatKindOf(run) === 'builder' && slug !== null) {
+          await teamApi.discardTeamChat({ slug });
+          fresh = await openChangeChat((startTeamChatDto) =>
+            teamApi.openTeamChat({ slug, startTeamChatDto }),
+          );
+        } else if (systemChatKindOf(run) === 'project' && projectId !== null) {
+          await apis.projects.discardProjectChat({ projectId });
+          fresh = await openChangeChat((startProjectChatDto) =>
+            apis.projects.openProjectChat({ projectId, startProjectChatDto }),
+          );
+        } else {
+          return;
+        }
+        addRun(fresh);
+        handleActivateRun(fresh.id);
+      })().catch((err: unknown) => setError(describeDaemonError(err)));
+    },
+    [apis, teamApi, addRun, handleActivateRun, setError],
   );
 
   // Moved by each "Reflect now" the user starts, so the panel's button
@@ -3800,7 +3943,7 @@ export function Chats({
         setRuns((prev) =>
           prev.map((run) => (run.id === updated.id ? updated : run)),
         );
-        void hostedRef.current?.onRunSettingsChanged?.(updated);
+        void rememberSystemChatSetup(updated);
       } catch (err) {
         // The daemon writes a sentence for each refusal here — a RUN_BUSY
         // approval change mid-turn, a setting the chat's CLI session fixed, a
@@ -4387,9 +4530,12 @@ export function Chats({
         forgetThread(runId);
         dropRun(runId, newChat);
         // A deleted thread's analysis went with it (the daemon's cascade), so
-        // neither its popup nor its setup dialog has a subject left.
-        setAnalysisOf((open) => (open?.id === runId ? null : open));
-        setAnalyzingRun((open) => (open?.id === runId ? null : open));
+        // its setup dialog has no subject left.
+        setAnalysisSetup((open) =>
+          open?.subject.kind === 'thread' && open.subject.run.id === runId
+            ? null
+            : open,
+        );
       }),
     [client, dropRun, newChat, forgetContextReading],
   );
@@ -4453,7 +4599,7 @@ export function Chats({
       clientMessageId = randomId(),
       queueTerms?: QueueSendTerms,
     ): Promise<void> => {
-      await hostedRef.current?.onBeforeSend?.();
+      await runPageGuard(runId);
       // The live plane belongs to the chat that is ON SCREEN. A background
       // drain (see the `run_status` handler) starts a real turn in a thread
       // the user is not looking at — clearing THIS chat's error banner and
@@ -5121,7 +5267,7 @@ export function Chats({
         );
         return;
       }
-      await hostedRef.current?.onBeforeSend?.();
+      await runPageGuard(activeRunIdRef.current);
     },
     [startHostedTurn],
   );
@@ -5157,6 +5303,13 @@ export function Chats({
     }
     pressRaisedWorkingRef.current = false;
   }, []);
+  // A builder or project chat's page writes its unsaved edits before a press
+  // here starts a turn, as a hosted surface's step does.
+  const pressGuarded =
+    isHosted ||
+    runs.some(
+      (run) => run.id === activeRunId && systemChatSubjectOf(run) !== null,
+    );
   const surfaceHost = useMemo<SurfaceHost | null>(
     () =>
       activeRunId === null
@@ -5167,8 +5320,8 @@ export function Chats({
             teamPress: activeTeamId === null ? null : teamApi,
             versions: surfaceVersions,
             turnOpen: runState.turnStartedAt !== null,
-            beforePress: isHosted ? hostedSurfacePress : null,
-            pressSettled: isHosted ? hostedSurfaceSettled : null,
+            beforePress: pressGuarded ? hostedSurfacePress : null,
+            pressSettled: pressGuarded ? hostedSurfaceSettled : null,
           },
     [
       activeRunId,
@@ -5177,12 +5330,12 @@ export function Chats({
       teamApi,
       surfaceVersions,
       runState.turnStartedAt,
-      isHosted,
+      pressGuarded,
       hostedSurfacePress,
       hostedSurfaceSettled,
     ],
   );
-  const pressHooks: PressHooks = isHosted
+  const pressHooks: PressHooks = pressGuarded
     ? {
         beforePress: beforeHostedPress,
         onPressSettled: hostedPressSettled,
@@ -5318,14 +5471,9 @@ export function Chats({
   );
 
   const activeRun = runs.find((run) => run.id === activeRunId) ?? null;
+  const activeSystemKind =
+    activeRun === null || isHosted ? null : systemChatKindOf(activeRun);
 
-  useEffect(() => {
-    hostedRef.current?.onWorkingChange?.(streaming);
-  }, [streaming]);
-  const hostedAwaiting = activeRun?.awaiting ?? null;
-  useEffect(() => {
-    hostedRef.current?.onAwaitingChange?.(hostedAwaiting);
-  }, [hostedAwaiting]);
   // A turn whose ending reached this screen only as a replay (the socket was
   // down when it ended) is reported when the working state comes down.
   const wasStreamingRef = useRef(streaming);
@@ -5338,17 +5486,6 @@ export function Chats({
     }
     wasStreamingRef.current = streaming;
   }, [streaming]);
-  const initialDraftUsedRef = useRef(false);
-  useEffect(() => {
-    const initial = hostedRef.current?.initialDraft ?? '';
-    if (activeRunId === null || initialDraftUsedRef.current) {
-      return;
-    }
-    initialDraftUsedRef.current = true;
-    if (initial !== '' && composerText.get() === '') {
-      setInput(initial);
-    }
-  }, [activeRunId, composerText, setInput]);
   // A hosted surface shows one conversation; a queue left under any other run
   // (one thrown away, an analysis replaced) can never be drawn or sent.
   const { forgetRun, queues: queuedByRun } = messageQueue;
@@ -5385,14 +5522,14 @@ export function Chats({
   const analysisMark = useThreadAnalysis({
     chatApi,
     client,
-    sourceRunId: activeRun && !isAnalysisRun(activeRun) ? activeRun.id : null,
+    sourceRunId: activeRun && !isSystemChat(activeRun) ? activeRun.id : null,
     refreshKey: analysisGeneration,
   });
   // The open thread's lessons state, for its Reflect now button.
   const lessonsMark = useThreadLessons({
     lessonsApi: apis.lessons,
     client,
-    sourceRunId: activeRun && !isAnalysisRun(activeRun) ? activeRun.id : null,
+    sourceRunId: activeRun && !isSystemChat(activeRun) ? activeRun.id : null,
     refreshKey: lessonsGeneration,
   });
   // The repository a TASK run's worktree was cut from, for the header chip —
@@ -9712,9 +9849,16 @@ export function Chats({
     if (openRunId === null) {
       return;
     }
+    if (
+      openRunDraft !== null &&
+      openRunDraft !== '' &&
+      !draftsRef.current.has(openRunId)
+    ) {
+      draftsRef.current.set(openRunId, { text: openRunDraft, images: [] });
+    }
     handleActivateRun(openRunId);
     onRunOpened?.();
-  }, [openRunId, handleActivateRun, onRunOpened]);
+  }, [openRunId, openRunDraft, handleActivateRun, onRunOpened]);
 
   // The outbound half, keyed on the state that actually says which thread is
   // open rather than on the request that asked for one.
@@ -10264,270 +10408,294 @@ export function Chats({
                           </li>
                         ) : (
                           <>
-                            {sections.map(({ group, runs: sectionRuns }) => {
-                              // From the statuses the ROWS are showing, never from
-                              // the daemon column: a header computed from the row
-                              // would contradict its own children in exactly the
-                              // cases that matter (a live turn under a stale
-                              // `completed`, a parked question).
-                              const summary = runGroupSummary(
-                                sectionRuns.map(sidebarRunStatus),
-                              );
-                              const sectionId = group?.id ?? null;
-                              const sectionKey = sectionId ?? 'loose';
-                              const isDropTarget =
-                                drag?.kind === 'run' &&
-                                dropSectionId === sectionId;
-                              // A long section is folded to its WORKING set — the
-                              // threads that are running or waiting on the user,
-                              // plus the one that is open — and the rest go behind
-                              // "Show all". A group of a hundred finished chats
-                              // otherwise pushed every group below it off the
-                              // screen, so the next group could only be reached by
-                              // scrolling past conversations nobody was returning
-                              // to. The header's count stays the section's TOTAL,
-                              // so what the fold holds back is never in doubt.
-                              // The PINNED band leads the section and the fold is
-                              // computed over what is left. Two reasons it is
-                              // taken out first rather than kept and `keep`-ed
-                              // through: the fold preserves the caller's order, so
-                              // a pinned row would sit wherever activity had put
-                              // it — pinned and third — and `Show all` could
-                              // otherwise hide one, which is the one thing a pin
-                              // is a promise against.
-                              const { pinned, rest } =
-                                splitPinnedRuns(sectionRuns);
-                              const folded = previewSectionRuns(rest, {
-                                keep: (run) => {
-                                  if (run.id === activeRunId) {
-                                    return true;
-                                  }
-                                  const status = sidebarRunStatus(run);
-                                  return (
-                                    status === 'running' ||
-                                    status === 'needs-input'
-                                  );
-                                },
-                              });
-                              const showingAll =
-                                expandedSections.has(sectionKey);
-                              const rows = [
-                                ...pinned,
-                                ...(showingAll ? rest : folded.visible),
-                              ].map((run) => (
-                                <ChatListItem
-                                  key={run.id}
-                                  runId={run.id}
-                                  active={run.id === activeRunId}
-                                  unseen={unseen.has(run.id)}
-                                  naming={namingRunIds.has(run.id)}
-                                  label={runLabel(run, teamNames)}
-                                  isTeam={
-                                    run.teamId !== null &&
-                                    run.teamId !== undefined
-                                  }
-                                  teamName={
-                                    run.teamId
-                                      ? (teamNames.get(run.teamId) ?? null)
-                                      : null
-                                  }
-                                  chatTeamSize={run.chatTeamSize}
-                                  status={sidebarRunStatus(run)}
-                                  lastMessage={run.lastMessage}
-                                  lastActivityAt={lastActivityOf(run)}
-                                  createdAt={run.createdAt}
-                                  archivedAt={run.archivedAt ?? null}
-                                  activity={activities.get(run.id) ?? null}
-                                  awaiting={
-                                    run.awaiting ??
-                                    (heldRunIds.has(run.id) ? 'continue' : null)
-                                  }
-                                  monitors={run.monitorsOpen}
-                                  agentKind={run.agentKind}
-                                  taskIdentifier={run.taskIdentifier}
-                                  pullRequest={
-                                    rowPullRequestByRun.get(run.id) ?? null
-                                  }
-                                  dragging={
-                                    drag?.kind === 'run' && drag.id === run.id
-                                  }
-                                  onActivate={handleActivateRun}
-                                  onRename={handleRenameRun}
-                                  onDelete={handleDeleteRun}
-                                  // Read off the ROW, never off the scope: under
-                                  // `Show all` both kinds of row are listed
-                                  // together, so a view-wide flag would offer
-                                  // Unarchive on a live thread and Archive on a
-                                  // shelved one, in the same list.
-                                  archived={
-                                    run.archivedAt !== null &&
-                                    run.archivedAt !== undefined
-                                  }
-                                  // Both kinds. It was chats only for a release,
-                                  // which left a finished team run with Delete
-                                  // as its one row action — the thread whose
-                                  // history is most worth keeping had no way off
-                                  // the desk but destroying it.
-                                  onArchive={handleArchiveRun}
-                                  onUnarchive={handleUnarchiveRun}
-                                  // An analysis is not itself analysed.
-                                  onAnalyze={
-                                    !isAnalysisRun(run)
-                                      ? handleAnalyzeRun
-                                      : undefined
-                                  }
-                                  onReflect={
-                                    !isAnalysisRun(run) && !isHosted
-                                      ? handleReflectRun
-                                      : undefined
-                                  }
-                                  readLessonsMark={readLessonsMark}
-                                  // Read off the ROW, like `archived` above and
-                                  // for its reason: under `Show all` the band and
-                                  // the rest are one list, so a flag derived from
-                                  // where the row was drawn would offer Unpin to
-                                  // whatever happened to come first.
-                                  pinned={run.pinnedPosition !== null}
-                                  notes={run.notes}
-                                  onSetPinned={handleSetRunPinned}
-                                  color={run.color}
-                                  onSetColor={handleSetRunColor}
-                                  onDragStartRun={handleRunDragStart}
-                                  onDragOverRun={handleRunDragOver}
-                                  onDragEndRun={handleDragEnd}
-                                />
-                              ));
-                              // Only when the fold is actually holding something
-                              // back — a short section shows every row and needs no
-                              // control saying so. It rides INSIDE the row list so
-                              // it sits against the group's rail, where it reads as
-                              // the end of these chats rather than as a stray
-                              // sidebar action.
-                              const foldRow =
-                                folded.hidden > 0 ? (
-                                  <li key="fold" className="list-none">
-                                    <button
-                                      type="button"
-                                      data-slot="section-fold"
-                                      className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                                      onClick={() =>
-                                        handleToggleSectionAll(sectionKey)
-                                      }>
-                                      {showingAll
-                                        ? 'Show fewer'
-                                        : `Show all ${sectionRuns.length}`}
-                                    </button>
-                                  </li>
-                                ) : null;
-                              return (
-                                // The WHOLE section is the drop zone — its header, its
-                                // rail, its rows and the space between them. Hanging
-                                // the target off the header alone left the body of an
-                                // expanded group inert: a chat dragged into it lit
-                                // nothing up and landed nowhere, which is the reported
-                                // "gets selected, but doesn't drag". `dragover`
-                                // bubbles, so one handler here covers every child and
-                                // the rows need none of their own.
-                                <li
-                                  key={group?.id ?? 'loose'}
-                                  data-slot="group-section"
-                                  data-section-id={sectionId ?? 'loose'}
-                                  className={cn(
-                                    // The bottom padding is PERMANENT, not part of
-                                    // the highlight: it is what keeps the colour rail
-                                    // from running flush into the edge below it, and
-                                    // adding it only while a drag hovers would shift
-                                    // every row down at the moment the user is aiming
-                                    // at one.
-                                    'list-none rounded-lg pb-1.5',
-                                    // Soft and NEUTRAL: `muted` rather than `accent`,
-                                    // which is the palette's warm caramel and read as
-                                    // a coloured state rather than as a destination —
-                                    // and a hairline rather than a 2px ring, since a
-                                    // heavy outline on a block this size in a 260px
-                                    // sidebar reads as an error.
-                                    isDropTarget &&
-                                      'bg-muted/70 ring-1 ring-border',
-                                  )}
-                                  onDragOver={(event) => {
-                                    // Without preventDefault this is not a drop
-                                    // target at all, and the cursor shows the
-                                    // no-entry glyph over the whole list.
-                                    event.preventDefault();
-                                    if (dragRef.current?.kind === 'run') {
-                                      event.dataTransfer.dropEffect = 'move';
-                                      handleSectionDragOver(sectionId);
-                                    } else if (group !== null) {
-                                      handleGroupDragOver(group.id);
+                            {sections.map(
+                              ({ group, system, runs: sectionRuns }) => {
+                                // From the statuses the ROWS are showing, never from
+                                // the daemon column: a header computed from the row
+                                // would contradict its own children in exactly the
+                                // cases that matter (a live turn under a stale
+                                // `completed`, a parked question).
+                                const summary = runGroupSummary(
+                                  sectionRuns.map(sidebarRunStatus),
+                                );
+                                const sectionId = group?.id ?? null;
+                                const sectionKey = system
+                                  ? 'system'
+                                  : (sectionId ?? 'loose');
+                                const isDropTarget =
+                                  !system &&
+                                  drag?.kind === 'run' &&
+                                  dropSectionId === sectionId;
+                                // A long section is folded to its WORKING set — the
+                                // threads that are running or waiting on the user,
+                                // plus the one that is open — and the rest go behind
+                                // "Show all". A group of a hundred finished chats
+                                // otherwise pushed every group below it off the
+                                // screen, so the next group could only be reached by
+                                // scrolling past conversations nobody was returning
+                                // to. The header's count stays the section's TOTAL,
+                                // so what the fold holds back is never in doubt.
+                                // The PINNED band leads the section and the fold is
+                                // computed over what is left. Two reasons it is
+                                // taken out first rather than kept and `keep`-ed
+                                // through: the fold preserves the caller's order, so
+                                // a pinned row would sit wherever activity had put
+                                // it — pinned and third — and `Show all` could
+                                // otherwise hide one, which is the one thing a pin
+                                // is a promise against.
+                                const { pinned, rest } =
+                                  splitPinnedRuns(sectionRuns);
+                                const folded = previewSectionRuns(rest, {
+                                  keep: (run) => {
+                                    if (run.id === activeRunId) {
+                                      return true;
                                     }
-                                  }}
-                                  onDrop={(event) => {
-                                    event.preventDefault();
-                                    handleDropInSection(sectionId);
-                                  }}>
-                                  {group ? (
-                                    <GroupHeader
-                                      group={group}
-                                      summary={summary}
-                                      unseen={sectionRuns.some((run) =>
-                                        unseen.has(run.id),
-                                      )}
-                                      dragging={
-                                        drag?.kind === 'group' &&
-                                        drag.id === group.id
+                                    const status = sidebarRunStatus(run);
+                                    return (
+                                      status === 'running' ||
+                                      status === 'needs-input'
+                                    );
+                                  },
+                                });
+                                const showingAll =
+                                  expandedSections.has(sectionKey);
+                                const rows = [
+                                  ...pinned,
+                                  ...(showingAll ? rest : folded.visible),
+                                ].map((run) => (
+                                  <ChatListItem
+                                    key={run.id}
+                                    runId={run.id}
+                                    active={run.id === activeRunId}
+                                    unseen={unseen.has(run.id)}
+                                    naming={namingRunIds.has(run.id)}
+                                    label={runLabel(run, teamNames)}
+                                    isTeam={
+                                      run.teamId !== null &&
+                                      run.teamId !== undefined
+                                    }
+                                    teamName={
+                                      run.teamId
+                                        ? (teamNames.get(run.teamId) ?? null)
+                                        : null
+                                    }
+                                    chatTeamSize={run.chatTeamSize}
+                                    status={sidebarRunStatus(run)}
+                                    lastMessage={run.lastMessage}
+                                    lastActivityAt={lastActivityOf(run)}
+                                    createdAt={run.createdAt}
+                                    archivedAt={run.archivedAt ?? null}
+                                    activity={activities.get(run.id) ?? null}
+                                    awaiting={
+                                      run.awaiting ??
+                                      (heldRunIds.has(run.id)
+                                        ? 'continue'
+                                        : null)
+                                    }
+                                    monitors={run.monitorsOpen}
+                                    systemKind={systemKindLabelOf(run)}
+                                    agentKind={run.agentKind}
+                                    taskIdentifier={run.taskIdentifier}
+                                    pullRequest={
+                                      rowPullRequestByRun.get(run.id) ?? null
+                                    }
+                                    dragging={
+                                      drag?.kind === 'run' && drag.id === run.id
+                                    }
+                                    onActivate={handleActivateRun}
+                                    onRename={handleRenameRun}
+                                    onDelete={handleDeleteRun}
+                                    // Read off the ROW, never off the scope: under
+                                    // `Show all` both kinds of row are listed
+                                    // together, so a view-wide flag would offer
+                                    // Unarchive on a live thread and Archive on a
+                                    // shelved one, in the same list.
+                                    archived={
+                                      run.archivedAt !== null &&
+                                      run.archivedAt !== undefined
+                                    }
+                                    // Both kinds. It was chats only for a release,
+                                    // which left a finished team run with Delete
+                                    // as its one row action — the thread whose
+                                    // history is most worth keeping had no way off
+                                    // the desk but destroying it.
+                                    onArchive={handleArchiveRun}
+                                    onUnarchive={handleUnarchiveRun}
+                                    // A system chat is not itself analysed.
+                                    onAnalyze={
+                                      !isSystemChat(run)
+                                        ? handleAnalyzeRun
+                                        : undefined
+                                    }
+                                    onReflect={
+                                      !isSystemChat(run) && !isHosted
+                                        ? handleReflectRun
+                                        : undefined
+                                    }
+                                    readLessonsMark={readLessonsMark}
+                                    // Read off the ROW, like `archived` above and
+                                    // for its reason: under `Show all` the band and
+                                    // the rest are one list, so a flag derived from
+                                    // where the row was drawn would offer Unpin to
+                                    // whatever happened to come first.
+                                    pinned={run.pinnedPosition !== null}
+                                    notes={run.notes}
+                                    onSetPinned={handleSetRunPinned}
+                                    color={run.color}
+                                    onSetColor={handleSetRunColor}
+                                    onDragStartRun={handleRunDragStart}
+                                    onDragOverRun={handleRunDragOver}
+                                    onDragEndRun={handleDragEnd}
+                                  />
+                                ));
+                                // Only when the fold is actually holding something
+                                // back — a short section shows every row and needs no
+                                // control saying so. It rides INSIDE the row list so
+                                // it sits against the group's rail, where it reads as
+                                // the end of these chats rather than as a stray
+                                // sidebar action.
+                                const foldRow =
+                                  folded.hidden > 0 ? (
+                                    <li key="fold" className="list-none">
+                                      <button
+                                        type="button"
+                                        data-slot="section-fold"
+                                        className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                                        onClick={() =>
+                                          handleToggleSectionAll(sectionKey)
+                                        }>
+                                        {showingAll
+                                          ? 'Show fewer'
+                                          : `Show all ${sectionRuns.length}`}
+                                      </button>
+                                    </li>
+                                  ) : null;
+                                return (
+                                  // The WHOLE section is the drop zone — its header, its
+                                  // rail, its rows and the space between them. Hanging
+                                  // the target off the header alone left the body of an
+                                  // expanded group inert: a chat dragged into it lit
+                                  // nothing up and landed nowhere, which is the reported
+                                  // "gets selected, but doesn't drag". `dragover`
+                                  // bubbles, so one handler here covers every child and
+                                  // the rows need none of their own.
+                                  <li
+                                    key={group?.id ?? sectionKey}
+                                    data-slot="group-section"
+                                    data-section-id={group?.id ?? sectionKey}
+                                    className={cn(
+                                      // The bottom padding is PERMANENT, not part of
+                                      // the highlight: it is what keeps the colour rail
+                                      // from running flush into the edge below it, and
+                                      // adding it only while a drag hovers would shift
+                                      // every row down at the moment the user is aiming
+                                      // at one.
+                                      'list-none rounded-lg pb-1.5',
+                                      // Soft and NEUTRAL: `muted` rather than `accent`,
+                                      // which is the palette's warm caramel and read as
+                                      // a coloured state rather than as a destination —
+                                      // and a hairline rather than a 2px ring, since a
+                                      // heavy outline on a block this size in a 260px
+                                      // sidebar reads as an error.
+                                      isDropTarget &&
+                                        'bg-muted/70 ring-1 ring-border',
+                                    )}
+                                    onDragOver={(event) => {
+                                      // A system chat belongs to no group, so its
+                                      // section takes no drop.
+                                      if (system) {
+                                        return;
                                       }
-                                      autoFocusName={namingGroupId === group.id}
-                                      onNameFocused={clearNamingGroup}
-                                      onToggle={handleToggleGroup}
-                                      onRename={handleRenameGroup}
-                                      onCommand={handleGroupCommand}
-                                      teams={teams}
-                                      onDragStart={handleGroupDragStart}
-                                      onDragEnd={handleDragEnd}
-                                    />
-                                  ) : groups.length > 0 &&
-                                    sectionRuns.length > 0 ? (
-                                    // Only once a group exists: with none, this label
-                                    // would restate the panel heading directly above
-                                    // it. The loose runs need a name of their own the
-                                    // moment anything sits above them.
-                                    <p
-                                      data-slot="ungrouped-label"
-                                      className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                                      Ungrouped
-                                    </p>
-                                  ) : null}
-                                  {group === null ? (
-                                    <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                                      {rows}
-                                      {foldRow}
-                                    </ul>
-                                  ) : // An EMPTY group draws no rail: the container
-                                  // exists to enclose rows, and with none it rendered
-                                  // as a 4px orphan tick under the header. The
-                                  // section is the drop target either way, so an
-                                  // empty group can still be dropped into.
-                                  group.collapsed ||
-                                    rows.length === 0 ? null : (
-                                    // The group's chats are ENCLOSED: indented, and
-                                    // hung off a rail in the group's own colour, so
-                                    // where one group's threads end and the next
-                                    // begins is visible without counting. Without it
-                                    // an expanded group ran straight into the one
-                                    // below and the whole list read as flat.
-                                    <ul
-                                      data-slot="group-runs"
-                                      className={cn(
-                                        'm-0 ml-3 flex list-none flex-col gap-1 border-l-2 py-1 pl-2',
-                                        GROUP_RAIL_CLASS[group.color],
-                                      )}>
-                                      {rows}
-                                      {foldRow}
-                                    </ul>
-                                  )}
-                                </li>
-                              );
-                            })}
+                                      // Without preventDefault this is not a drop
+                                      // target at all, and the cursor shows the
+                                      // no-entry glyph over the whole list.
+                                      event.preventDefault();
+                                      if (dragRef.current?.kind === 'run') {
+                                        event.dataTransfer.dropEffect = 'move';
+                                        handleSectionDragOver(sectionId);
+                                      } else if (group !== null) {
+                                        handleGroupDragOver(group.id);
+                                      }
+                                    }}
+                                    onDrop={(event) => {
+                                      if (system) {
+                                        return;
+                                      }
+                                      event.preventDefault();
+                                      handleDropInSection(sectionId);
+                                    }}>
+                                    {group ? (
+                                      <GroupHeader
+                                        group={group}
+                                        summary={summary}
+                                        unseen={sectionRuns.some((run) =>
+                                          unseen.has(run.id),
+                                        )}
+                                        dragging={
+                                          drag?.kind === 'group' &&
+                                          drag.id === group.id
+                                        }
+                                        autoFocusName={
+                                          namingGroupId === group.id
+                                        }
+                                        onNameFocused={clearNamingGroup}
+                                        onToggle={handleToggleGroup}
+                                        onRename={handleRenameGroup}
+                                        onCommand={handleGroupCommand}
+                                        teams={teams}
+                                        onDragStart={handleGroupDragStart}
+                                        onDragEnd={handleDragEnd}
+                                      />
+                                    ) : system ? (
+                                      <p
+                                        data-slot="system-label"
+                                        className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                        System
+                                      </p>
+                                    ) : groups.length > 0 &&
+                                      sectionRuns.length > 0 ? (
+                                      // Only once a group exists: with none, this label
+                                      // would restate the panel heading directly above
+                                      // it. The loose runs need a name of their own the
+                                      // moment anything sits above them.
+                                      <p
+                                        data-slot="ungrouped-label"
+                                        className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                        Ungrouped
+                                      </p>
+                                    ) : null}
+                                    {group === null ? (
+                                      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                                        {rows}
+                                        {foldRow}
+                                      </ul>
+                                    ) : // An EMPTY group draws no rail: the container
+                                    // exists to enclose rows, and with none it rendered
+                                    // as a 4px orphan tick under the header. The
+                                    // section is the drop target either way, so an
+                                    // empty group can still be dropped into.
+                                    group.collapsed ||
+                                      rows.length === 0 ? null : (
+                                      // The group's chats are ENCLOSED: indented, and
+                                      // hung off a rail in the group's own colour, so
+                                      // where one group's threads end and the next
+                                      // begins is visible without counting. Without it
+                                      // an expanded group ran straight into the one
+                                      // below and the whole list read as flat.
+                                      <ul
+                                        data-slot="group-runs"
+                                        className={cn(
+                                          'm-0 ml-3 flex list-none flex-col gap-1 border-l-2 py-1 pl-2',
+                                          GROUP_RAIL_CLASS[group.color],
+                                        )}>
+                                        {rows}
+                                        {foldRow}
+                                      </ul>
+                                    )}
+                                  </li>
+                                );
+                              },
+                            )}
                             {runs.length === 0 ? (
                               <li className="px-2 py-1.5 text-sm text-muted-foreground">
                                 {chatScope === 'archived'
@@ -10918,14 +11086,29 @@ export function Chats({
                       {activeRun && hosted?.hideHeader !== true ? (
                         <ChatHeader
                           label={runLabel(activeRun, teamNames)}
-                          analysisSource={analysisSourceOf(activeRun)}
+                          systemKind={
+                            isHosted ? null : systemKindLabelOf(activeRun)
+                          }
+                          systemSource={systemSourceOf(activeRun)}
                           actions={
-                            hosted?.headerActions?.({
-                              discard:
-                                hosted.discard === undefined
-                                  ? null
-                                  : discardHosted,
-                            }) ?? null
+                            hosted === null ? (
+                              activeSystemKind === null ? null : (
+                                <SystemChatActions
+                                  kind={activeSystemKind}
+                                  onNewAnalysis={() =>
+                                    handleNewAnalysis(activeRun)
+                                  }
+                                  onStartOver={() => handleStartOver(activeRun)}
+                                />
+                              )
+                            ) : (
+                              (hosted.headerActions?.({
+                                discard:
+                                  hosted.discard === undefined
+                                    ? null
+                                    : discardHosted,
+                              }) ?? null)
+                            )
                           }
                           isTeam={
                             activeRun.teamId !== null &&
@@ -11990,13 +12173,13 @@ export function Chats({
                             : undefined
                         }
                         onAnalyzeThread={
-                          activeRun && !isAnalysisRun(activeRun) && !isHosted
+                          activeRun && !isSystemChat(activeRun) && !isHosted
                             ? () => handleAnalyzeRun(activeRun.id)
                             : undefined
                         }
                         analysisMark={analysisMark}
                         onReflectLessons={
-                          activeRun && !isAnalysisRun(activeRun) && !isHosted
+                          activeRun && !isSystemChat(activeRun) && !isHosted
                             ? () => handleReflectRun(activeRun.id)
                             : undefined
                         }
@@ -12271,37 +12454,10 @@ export function Chats({
                     onReorder={reorderRunConfigs}
                     onClose={() => setRunConfigPickerOpen(false)}
                   />
-                  <AnalysisDialog
-                    key={`${analysisOf?.id ?? ''}:${analysisGeneration}`}
-                    subject={
-                      analysisOf ? { kind: 'thread', run: analysisOf } : null
-                    }
-                    sourceLabel={
-                      analysisOf ? runLabel(analysisOf, teamNames) : ''
-                    }
-                    apis={apis}
-                    renderThread={(thread) => (
-                      <Chats client={client} handle={handle} hosted={thread} />
-                    )}
-                    onNewAnalysis={() => setAnalyzingRun(analysisOf)}
-                    onClose={() => {
-                      setAnalysisOf(null);
-                      setAnalysisGeneration((n) => n + 1);
-                    }}
-                  />
                   <AnalyzeThreadDialog
-                    subject={
-                      analyzingRun
-                        ? { kind: 'thread', run: analyzingRun }
-                        : null
-                    }
-                    replaces={
-                      analyzingRun !== null &&
-                      analysisOf?.id === analyzingRun.id
-                    }
-                    sourceLabel={
-                      analyzingRun ? runLabel(analyzingRun, teamNames) : ''
-                    }
+                    subject={analysisSetup?.subject ?? null}
+                    replaces={analysisSetup?.replaces ?? false}
+                    sourceLabel={analysisSetup?.label ?? ''}
                     chatApi={chatApi}
                     agentsApi={agentsApi}
                     cliDetections={cliDetections}
@@ -12325,13 +12481,11 @@ export function Chats({
                     configDirReasonFor={configDirReasonFor}
                     approvalCapabilityFor={approvalCapabilityFor}
                     runSettings={currentRunSettings}
-                    onClose={() => setAnalyzingRun(null)}
-                    onStarted={() => {
-                      // Opened in its popup over the thread, never as a sidebar
-                      // chat; the bump makes it a new conversation there.
-                      setAnalysisOf(analyzingRun);
-                      setAnalyzingRun(null);
+                    onClose={() => setAnalysisSetup(null)}
+                    onStarted={(run) => {
+                      setAnalysisSetup(null);
                       setAnalysisGeneration((n) => n + 1);
+                      handleActivateRun(run.id);
                     }}
                   />
                   <GlobalChatSearchDialog

@@ -489,6 +489,7 @@ describe('EmbeddingIndexService', () => {
     });
 
     it('steps back a stored forward cursor that is past the newest message, so the messages below it are indexed', async () => {
+      process.meta.set('chat_reach', 'system-chats');
       process.meta.set('chats:gemma@rev-1:fwd', '82');
       process.meta.set('chats:gemma@rev-1:back', '0');
       chats.add(70, 'r1', 'late-1');
@@ -1268,6 +1269,7 @@ describe('EmbeddingIndexService', () => {
       chats.add(1, 'r1', 'old', now - 60 * DAY_MS);
       chats.add(2, 'r1', 'new', now - DAY_MS);
       process.meta.set('chat_window_days', '7');
+      process.meta.set('chat_reach', 'system-chats');
       process.meta.set('chats:gemma@rev-1:fwd', '2');
       process.meta.set('chats:gemma@rev-1:back', '0');
       process.chats.set('new', 'chat-new');
@@ -1278,6 +1280,40 @@ describe('EmbeddingIndexService', () => {
       await waitReady();
 
       expect(process.chats.has('old')).toBe(true);
+    });
+
+    it('walks every chat again once when the index was walked for a narrower reach, so chats that became searchable are embedded', async () => {
+      const now = Date.now();
+      chats.add(1, 'builder', 'builder-chat', now - DAY_MS);
+      chats.add(2, 'r1', 'new', now - DAY_MS);
+      process.meta.set('chats:gemma@rev-1:fwd', '2');
+      process.meta.set('chats:gemma@rev-1:back', '0');
+      process.chats.set('new', 'chat-new');
+      process.chatCreated.set('new', now - DAY_MS);
+      index.registerChats(chats);
+
+      await index.setConfig(ON);
+      await waitReady();
+
+      expect(process.chats.has('builder-chat')).toBe(true);
+      expect(process.meta.get('chat_reach')).toBe('system-chats');
+    });
+
+    it('keeps its cursors once the index was walked for the current reach', async () => {
+      const now = Date.now();
+      chats.add(1, 'r1', 'skipped', now - DAY_MS);
+      chats.add(2, 'r1', 'new', now - DAY_MS);
+      process.meta.set('chat_reach', 'system-chats');
+      process.meta.set('chats:gemma@rev-1:fwd', '2');
+      process.meta.set('chats:gemma@rev-1:back', '0');
+      process.chats.set('new', 'chat-new');
+      process.chatCreated.set('new', now - DAY_MS);
+      index.registerChats(chats);
+
+      await index.setConfig(ON);
+      await waitReady();
+
+      expect(process.chats.has('skipped')).toBe(false);
     });
 
     it('says which source search by meaning leaves to words, and nothing while it is off or covers all', async () => {

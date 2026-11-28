@@ -1618,7 +1618,7 @@ export class DaemonClient {
    * reconnect can re-join all of them.
    *
    * Several surfaces can follow runs at once — the chat screen stays mounted
-   * under the team dock and the analysis popups — and the socket is one, so a
+   * under the command center's manager dock — and the socket is one, so a
    * room is shared: the gateway's `leave` takes the socket out of it for
    * everyone. A count keeps the room until the last surface lets go.
    */

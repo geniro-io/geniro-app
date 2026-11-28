@@ -3966,9 +3966,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   async listChats(
     scope: ChatListScope = 'active',
     page: RunListPage = {},
+    reach: { includeSystem?: boolean } = {},
   ): Promise<RunWire[]> {
     const em = this.em.fork();
-    const runs = await this.runDao.listChats(scope, em, page);
+    const runs = await this.runDao.listChats(scope, em, page, reach);
     // Incremental and error-swallowing by construction, so this is a `max(seq)`
     // read per run in the steady state and can never fail the listing.
     await this.pullRequests.sync(runs, em);

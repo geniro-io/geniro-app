@@ -38,6 +38,11 @@ import type {
 } from '../daemon-client';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import type { SettingsSection } from '../settings/Settings';
+import {
+  type BeforeSendGuards,
+  BeforeSendGuardsContext,
+  createBeforeSendGuards,
+} from './before-send-guards';
 import type * as chatHeaderModule from './chat-header';
 import { Chats } from './Chats';
 import { COMPOSER_MAX_LINES } from './composer-card';
@@ -172,6 +177,8 @@ const teamApi = vi.hoisted(() => ({
   sendTeamRunMessage: vi.fn(),
   pressTeamAction: vi.fn(),
   dismissTeamAction: vi.fn(),
+  discardTeamChat: vi.fn(),
+  openTeamChat: vi.fn(),
 }));
 const capabilitiesApi = vi.hoisted(() => ({ getCapabilities: vi.fn() }));
 // There is no terminal panel to stub any more: the daemon resolves an
@@ -389,6 +396,9 @@ const run1: ChatRun = {
   analysisSourceSeq: null,
   analysisTeamSlug: null,
   analysisPurpose: null,
+  systemKind: null,
+  editsTeamSlug: null,
+  editsProjectId: null,
   awaiting: null,
   holdingFor: 0,
   awaitingCalls: 0,
@@ -5220,6 +5230,9 @@ describe('Chats team runs', () => {
     analysisSourceSeq: null,
     analysisTeamSlug: null,
     analysisPurpose: null,
+    systemKind: null,
+    editsTeamSlug: null,
+    editsProjectId: null,
     awaiting: null,
     holdingFor: 0,
     awaitingCalls: 0,
@@ -7900,6 +7913,9 @@ describe('Chats — handing a conversation to the user', () => {
       analysisSourceSeq: null,
       analysisTeamSlug: null,
       analysisPurpose: null,
+      systemKind: null,
+      editsTeamSlug: null,
+      editsProjectId: null,
       awaiting: null,
       holdingFor: 0,
       awaitingCalls: 0,
@@ -13767,6 +13783,7 @@ describe('Chats sidebar list', () => {
     expect(api.listChats).toHaveBeenCalledWith({
       scope: 'archived',
       limit: RUN_LIST_PAGE + 1,
+      includeSystem: 'true',
     });
 
     await pickScope(container, 'Active chats');
@@ -13811,6 +13828,7 @@ describe('Chats sidebar list', () => {
     expect(api.listChats).toHaveBeenLastCalledWith({
       scope: 'archived',
       limit: RUN_LIST_PAGE + 1,
+      includeSystem: 'true',
       beforeCreatedAt: fullPage[RUN_LIST_PAGE - 1]!.createdAt,
       beforeId: fullPage[RUN_LIST_PAGE - 1]!.id,
     });
@@ -13885,6 +13903,7 @@ describe('Chats sidebar list', () => {
     expect(api.listChats).toHaveBeenCalledWith({
       scope: 'all',
       limit: RUN_LIST_PAGE + 1,
+      includeSystem: 'true',
     });
     expect(container.textContent).toContain('My chat');
     expect(container.textContent).toContain('Shelved');
@@ -14712,6 +14731,7 @@ describe('Chats sidebar list', () => {
     expect(api.listChats).toHaveBeenLastCalledWith({
       scope: 'all',
       runId: run1.id,
+      includeSystem: 'true',
     });
   });
 
@@ -21856,20 +21876,80 @@ describe('Chats — sweeping the archive on the user’s own clock', () => {
   });
 });
 
-describe('Chats — a thread’s analysis lives in its popup', () => {
-  // REPORTED: "I should not see this thread in shared list - same as for
-  // thread with changing team. It should be just in different popup."
-  const ANALYSIS = {
+/** The Chats screen's own send: the text typed into its composer, then Enter. */
+async function typeAndSend(
+  container: HTMLElement,
+  text: string,
+): Promise<void> {
+  const textarea = container.querySelector('textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(textarea, text);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => {
+    textarea.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+  });
+}
+
+/** A plain button by its exact visible label, anywhere on the page. */
+function buttonNamed(
+  label: string,
+  other?: HTMLButtonElement,
+): HTMLButtonElement | undefined {
+  return [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
+    (button) => button !== other && button.textContent?.trim() === label,
+  );
+}
+
+describe('Chats — system chats', () => {
+  const ANALYSIS: ChatRun = {
     ...run1,
     id: 'analysis-1',
-    title: 'Analysis: My chat',
-    analysisSourceRunId: 'r1',
+    title: 'Analysis: Planning notes',
     status: 'completed',
-  } as ChatRun;
+    systemKind: 'thread_analysis',
+    analysisSourceRunId: 'r1',
+  };
+  const BUILDER: ChatRun = {
+    ...run1,
+    id: 'builder-1',
+    title: 'Dev Team change',
+    status: 'completed',
+    systemKind: 'builder',
+    editsTeamSlug: 'dev-team',
+  };
+  const PROJECT: ChatRun = {
+    ...run1,
+    id: 'project-1',
+    title: 'Project change',
+    status: 'completed',
+    systemKind: 'project',
+    editsProjectId: 'p1',
+  };
+  const LOOSE: ChatRun = {
+    ...run1,
+    id: 'r2',
+    title: 'Second chat',
+    status: 'completed',
+  };
+  const WORK: RunGroupDto = {
+    id: 'g1',
+    name: 'Work',
+    color: 'blue',
+    position: 0,
+    collapsed: false,
+    autoCwd: null,
+    autoTeamId: null,
+  };
 
   const analyzeButton = (container: HTMLElement): HTMLButtonElement | null =>
     container.querySelector<HTMLButtonElement>('button[data-analysis]');
-  /** What a reader of the button gets: its name, and whether the dot is drawn. */
+  /** What a reader of the thread's Analyze button gets: its name, and whether the dot is drawn. */
   const buttonReads = (
     container: HTMLElement,
   ): { label: string | null; dot: boolean } => {
@@ -21879,22 +21959,285 @@ describe('Chats — a thread’s analysis lives in its popup', () => {
       dot: (button?.querySelector('span[aria-hidden]') ?? null) !== null,
     };
   };
-  const pressButton = async (name: string): Promise<void> => {
+  function rowOf(
+    container: HTMLElement,
+    title: string,
+  ): HTMLElement | undefined {
+    return [
+      ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
+    ].find((row) => row.textContent?.includes(title));
+  }
+  function kindOf(container: HTMLElement, title: string): string | null {
+    return (
+      rowOf(container, title)?.querySelector('[data-slot="system-kind"]')
+        ?.textContent ?? null
+    );
+  }
+  function headerKind(container: HTMLElement): string | null {
+    return (
+      container.querySelector('[data-slot="system-chat-kind"]')?.textContent ??
+      null
+    );
+  }
+  function headerTitle(container: HTMLElement): string | null {
+    return (
+      container.querySelector('[data-slot="chat-header"] h2')?.textContent ??
+      null
+    );
+  }
+  /** The row's ⋯ menu, opened as a touch screen opens it: the options it offers. */
+  async function openRowMenu(
+    container: HTMLElement,
+    title: string,
+  ): Promise<string[]> {
+    const more = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="More actions for ' + title + '"]',
+    );
     await act(async () => {
-      [...document.querySelectorAll<HTMLButtonElement>('button')]
-        .find((b) => b.textContent?.includes(name))!
+      more!.click();
+    });
+    return [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
+      (option) => option.textContent?.trim() ?? '',
+    );
+  }
+
+  beforeEach(() => {
+    teamApi.discardTeamChat.mockReset();
+    teamApi.openTeamChat.mockReset();
+  });
+
+  it('draws the System section last, after the loose chats and the groups, each system chat with its kind', async () => {
+    groupApi.listRunGroups.mockResolvedValue([WORK]);
+    api.listChats.mockResolvedValue([
+      { ...run1, groupId: 'g1' },
+      LOOSE,
+      BUILDER,
+      PROJECT,
+      ANALYSIS,
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    const label = container.querySelector('[data-slot="system-label"]')!;
+    expect(label.textContent).toBe('System');
+    expect(
+      container
+        .querySelector('[data-group-id="g1"]')!
+        .compareDocumentPosition(label),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(
+      rowOf(container, 'Second chat')!.compareDocumentPosition(label),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(
+      label.compareDocumentPosition(rowOf(container, 'Dev Team change')!),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(kindOf(container, 'Dev Team change')).toBe('Team builder');
+    expect(kindOf(container, 'Project change')).toBe('Project chat');
+    expect(kindOf(container, 'Analysis: Planning notes')).toBe(
+      'Thread analysis',
+    );
+    expect(kindOf(container, 'Second chat')).toBeNull();
+  });
+
+  it('offers a system chat no Analyze thread and no Reflect, where an ordinary chat offers both', async () => {
+    api.listChats.mockResolvedValue([LOOSE, BUILDER]);
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    const system = await openRowMenu(container, 'Dev Team change');
+    expect(system.length).toBeGreaterThan(0);
+    expect(system.some((item) => item.startsWith('Analyze thread'))).toBe(
+      false,
+    );
+    expect(system.some((item) => item.startsWith('Reflect'))).toBe(false);
+
+    const ordinary = await openRowMenu(container, 'Second chat');
+    expect(ordinary.some((item) => item.startsWith('Analyze thread'))).toBe(
+      true,
+    );
+    expect(ordinary.some((item) => item.startsWith('Reflect'))).toBe(true);
+  });
+
+  it('does not file a system chat into a group when it is dropped on one, where a chat row files', async () => {
+    groupApi.listRunGroups.mockResolvedValue([WORK]);
+    api.listChats.mockResolvedValue([LOOSE, BUILDER]);
+    api.setRunGroup.mockResolvedValue({ ...LOOSE, groupId: 'g1' });
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    const transfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+    const fire = async (el: Element, type: string): Promise<void> => {
+      const event = new Event(type, { bubbles: true });
+      Object.defineProperty(event, 'dataTransfer', { value: transfer });
+      await act(async () => {
+        el.dispatchEvent(event);
+      });
+    };
+    const header = container.querySelector('[data-group-id="g1"]')!;
+
+    const system = rowOf(container, 'Dev Team change')!;
+    expect(system.getAttribute('draggable')).toBe('true');
+    await fire(system, 'dragstart');
+    await fire(header, 'dragover');
+    await fire(header, 'drop');
+    expect(api.setRunGroup).not.toHaveBeenCalled();
+
+    await fire(rowOf(container, 'Second chat')!, 'dragstart');
+    await fire(header, 'drop');
+    expect(api.setRunGroup).toHaveBeenCalledWith({
+      runId: 'r2',
+      setRunGroupDto: { groupId: 'g1' },
+    });
+  });
+
+  it('takes in a system chat another client started, into the System section', async () => {
+    api.listChats.mockImplementation(async (params?: { runId?: string }) =>
+      params?.runId === BUILDER.id ? [BUILDER] : [LOOSE],
+    );
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    expect(rowOf(container, 'Dev Team change')).toBeUndefined();
+
+    await act(async () => {
+      emitRunStatus({ runId: BUILDER.id, status: 'running' });
+    });
+
+    expect(api.listChats).toHaveBeenLastCalledWith({
+      scope: 'all',
+      runId: BUILDER.id,
+      includeSystem: 'true',
+    });
+    expect(kindOf(container, 'Dev Team change')).toBe('Team builder');
+    expect(
+      container
+        .querySelector('[data-slot="system-label"]')!
+        .compareDocumentPosition(rowOf(container, 'Dev Team change')!),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('names a builder chat’s kind and team in its header, and its chip opens the team', async () => {
+    api.listChats.mockResolvedValue([BUILDER]);
+    const onOpenTeam = vi.fn();
+    const { client } = makeClient();
+    const container = await mount(client, undefined, { onOpenTeam });
+    await clickRun(container, 'Dev Team change');
+
+    expect(headerKind(container)).toBe('System · Team builder');
+    const chip = container.querySelector<HTMLButtonElement>(
+      '[data-slot="system-source-chip"]',
+    )!;
+    expect(chip.textContent).toContain('Team:');
+    await act(async () => {
+      chip.click();
+    });
+    expect(onOpenTeam).toHaveBeenCalledWith('dev-team');
+  });
+
+  // Reached only by a direct link or the processes panel: its chip is the
+  // way back, and it is not analysed in turn.
+  it('leads a team analysis opened as a chat back to its team, and offers it no Analyze', async () => {
+    const TEAM_ANALYSIS: ChatRun = {
+      ...run1,
+      id: 'wf-analysis',
+      title: 'Analysis: Review Pair',
+      status: 'completed',
+      systemKind: 'team_analysis',
+      analysisTeamSlug: 'review-pair',
+    };
+    api.listChats.mockResolvedValue([TEAM_ANALYSIS]);
+    const onOpenTeam = vi.fn();
+    const { client } = makeClient();
+    const container = await mount(client, undefined, { onOpenTeam });
+    await clickRun(container, 'Analysis: Review Pair');
+
+    expect(headerKind(container)).toBe('System · Team analysis');
+    const chip = container.querySelector<HTMLButtonElement>(
+      '[data-slot="system-source-chip"]',
+    )!;
+    expect(chip.textContent).toContain('Team:');
+    await act(async () => {
+      chip.click();
+    });
+    expect(onOpenTeam).toHaveBeenCalledWith('review-pair');
+    expect(analyzeButton(container)).toBeNull();
+    expect(api.getThreadAnalysis).not.toHaveBeenCalledWith({
+      runId: 'wf-analysis',
+    });
+  });
+
+  it('opens a project chat’s project from its header chip', async () => {
+    api.listChats.mockResolvedValue([PROJECT]);
+    const onOpenProject = vi.fn();
+    const { client } = makeClient();
+    const container = await mount(client, undefined, { onOpenProject });
+    await clickRun(container, 'Project change');
+
+    expect(headerKind(container)).toBe('System · Project chat');
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="system-source-chip"]')!
         .click();
     });
-  };
+    expect(onOpenProject).toHaveBeenCalledWith('p1');
+  });
 
-  it('opens the existing analysis in its popup, and names it on the button', async () => {
-    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
-    api.getThreadAnalysis.mockResolvedValue({ analysis: ANALYSIS });
+  it('opens the Settings page of a system analysis from its header chip', async () => {
+    const SYSTEM_ANALYSIS: ChatRun = {
+      ...run1,
+      id: 'sys-analysis-1',
+      title: 'System analysis report',
+      status: 'completed',
+      systemKind: 'system_analysis',
+    };
+    api.listChats.mockResolvedValue([SYSTEM_ANALYSIS]);
+    const onOpenSettings = vi.fn();
+    const { client } = makeClient();
+    const container = await mount(client, onOpenSettings);
+    await clickRun(container, 'System analysis report');
+
+    expect(headerKind(container)).toBe('System · System analysis');
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="system-source-chip"]')!
+        .click();
+    });
+    expect(onOpenSettings).toHaveBeenCalledWith('system-analysis');
+  });
+
+  it('activates the analysed thread from a thread analysis’s header chip', async () => {
+    api.listChats.mockResolvedValue([run1, ANALYSIS]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Analysis: Planning notes');
+
+    expect(headerKind(container)).toBe('System · Thread analysis');
+    expect(headerTitle(container)).toBe('Analysis: Planning notes');
+    const chip = container.querySelector<HTMLButtonElement>(
+      '[data-slot="system-source-chip"]',
+    )!;
+    expect(chip.textContent).toContain('Analyzing:');
+    await act(async () => {
+      chip.click();
+    });
+    expect(headerTitle(container)).toBe('My chat');
+  });
+
+  it('opens an existing analysis of a thread as its System chat, bringing an archived one back first', async () => {
+    let archivedAt: string | null = '2026-11-20T10:00:00Z';
+    api.getThreadAnalysis.mockResolvedValue({
+      analysis: { ...ANALYSIS, archivedAt },
+    });
+    api.unarchiveChat.mockImplementation(async () => {
+      archivedAt = null;
+      return { ...ANALYSIS, archivedAt };
+    });
+    api.listChats.mockImplementation(async (params?: { runId?: string }) =>
+      params?.runId === ANALYSIS.id ? [{ ...ANALYSIS, archivedAt }] : [run1],
+    );
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    expect(analyzeButton(container)?.dataset.analysis).toBe('idle');
     expect(buttonReads(container)).toEqual({
       label: 'Open the analysis',
       dot: false,
@@ -21903,15 +22246,47 @@ describe('Chats — a thread’s analysis lives in its popup', () => {
       analyzeButton(container)!.click();
     });
 
-    expect(
-      document.querySelector('[data-slot="analysis-dialog"]'),
-    ).not.toBeNull();
-    // The setup dialog stays shut: there is an analysis to read.
+    expect(api.unarchiveChat).toHaveBeenCalledWith({ runId: ANALYSIS.id });
+    expect(headerKind(container)).toBe('System · Thread analysis');
+    expect(headerTitle(container)).toBe('Analysis: Planning notes');
     expect(document.querySelector('[data-slot="analyze-thread"]')).toBeNull();
   });
 
-  it('marks an analysis waiting on the user, and warns that New analysis replaces it', async () => {
-    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+  it('sets up an analysis when a thread has none, and starting it opens the new analysis as a System chat', async () => {
+    api.analyzeThread.mockResolvedValue({ ...ANALYSIS, status: 'running' });
+    api.listChats.mockImplementation(async (params?: { runId?: string }) =>
+      params?.runId === ANALYSIS.id
+        ? [{ ...ANALYSIS, status: 'running' }]
+        : [run1],
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(buttonReads(container)).toEqual({
+      label: 'Analyze thread',
+      dot: false,
+    });
+
+    await act(async () => {
+      analyzeButton(container)!.click();
+    });
+    expect(
+      document.querySelector('[data-slot="analyze-thread"]'),
+    ).not.toBeNull();
+    expect(document.querySelector('[data-slot="replaces-note"]')).toBeNull();
+
+    await act(async () => {
+      buttonNamed('Start analysis')!.click();
+    });
+
+    expect(api.analyzeThread).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'r1' }),
+    );
+    expect(headerKind(container)).toBe('System · Thread analysis');
+    expect(headerTitle(container)).toBe('Analysis: Planning notes');
+  });
+
+  it('marks a thread’s analysis waiting on the user on its Analyze button', async () => {
     api.getThreadAnalysis.mockResolvedValue({
       analysis: {
         ...ANALYSIS,
@@ -21927,82 +22302,6 @@ describe('Chats — a thread’s analysis lives in its popup', () => {
       label: 'Open the analysis (waiting on you)',
       dot: true,
     });
-    await act(async () => {
-      analyzeButton(container)!.click();
-    });
-    await pressButton('New analysis');
-
-    expect(
-      document.querySelector('[data-slot="replaces-note"]')?.textContent,
-    ).toContain('replaces');
-  });
-
-  it('sets up an analysis when there is none, then opens it in the popup, not the sidebar', async () => {
-    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
-    const { client } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
-    expect(analyzeButton(container)?.dataset.analysis).toBe('none');
-    expect(buttonReads(container)).toEqual({
-      label: 'Analyze thread',
-      dot: false,
-    });
-
-    await act(async () => {
-      analyzeButton(container)!.click();
-    });
-    expect(
-      document.querySelector('[data-slot="analyze-thread"]'),
-    ).not.toBeNull();
-    // Nothing to replace: the thread has no analysis yet.
-    expect(document.querySelector('[data-slot="replaces-note"]')).toBeNull();
-
-    api.analyzeThread.mockResolvedValue({ ...ANALYSIS, status: 'running' });
-    api.getThreadAnalysis.mockResolvedValue({
-      analysis: { ...ANALYSIS, status: 'running' },
-    });
-    await act(async () => {
-      [...document.querySelectorAll<HTMLButtonElement>('button')]
-        .find((b) => b.textContent?.includes('Start analysis'))!
-        .click();
-    });
-
-    expect(api.analyzeThread).toHaveBeenCalledWith(
-      expect.objectContaining({ runId: 'r1' }),
-    );
-    expect(
-      document.querySelector('[data-slot="analysis-dialog"]'),
-    ).not.toBeNull();
-    expect(
-      [...container.querySelectorAll<HTMLElement>('li[draggable="true"]')].map(
-        (row) => row.textContent ?? '',
-      ),
-    ).not.toContainEqual(expect.stringContaining('Analysis: My chat'));
-    expect(analyzeButton(container)?.dataset.analysis).toBe('working');
-    expect(buttonReads(container)).toEqual({
-      label: 'Open the analysis (working)',
-      dot: true,
-    });
-  });
-
-  it('closes the popup when its thread is deleted, the analysis having gone with it', async () => {
-    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
-    api.getThreadAnalysis.mockResolvedValue({ analysis: ANALYSIS });
-    const { client, emitRunDeleted } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
-    await act(async () => {
-      analyzeButton(container)!.click();
-    });
-    expect(
-      document.querySelector('[data-slot="analysis-dialog"]'),
-    ).not.toBeNull();
-
-    await act(async () => {
-      emitRunDeleted('r1');
-    });
-
-    expect(document.querySelector('[data-slot="analysis-dialog"]')).toBeNull();
   });
 
   it('says why when the thread’s analysis cannot be asked for', async () => {
@@ -22019,38 +22318,304 @@ describe('Chats — a thread’s analysis lives in its popup', () => {
     });
 
     expect(container.textContent).toContain('no run: r1');
-    expect(document.querySelector('[data-slot="analysis-dialog"]')).toBeNull();
     expect(document.querySelector('[data-slot="analyze-thread"]')).toBeNull();
   });
 
-  // Reached only by a direct link or the processes panel: its chip is the
-  // way back, and it is not analysed in turn.
-  it("leads a team's analysis opened as the thread back to its team", async () => {
-    api.listChats.mockResolvedValue([
-      {
-        ...run1,
-        id: 'wf-analysis',
-        title: 'Analysis: Review Pair',
-        analysisTeamSlug: 'review-pair',
-      },
-    ]);
-    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
-    const onOpenTeam = vi.fn();
+  it('sets up a new analysis from a thread analysis’s header, which warns that starting it replaces this one', async () => {
+    api.listChats.mockResolvedValue([run1, ANALYSIS]);
     const { client } = makeClient();
-    const container = await mount(client, undefined, { onOpenTeam });
-    await clickRun(container, 'Analysis: Review Pair');
+    const container = await mount(client);
+    await clickRun(container, 'Analysis: Planning notes');
 
-    const chip = container.querySelector<HTMLButtonElement>(
-      '[data-slot="analysis-source-chip"]',
-    );
-    expect(chip?.textContent).toContain('Analyzing: team review-pair');
     await act(async () => {
-      chip!.click();
+      buttonNamed('New analysis')!.click();
     });
-    expect(onOpenTeam).toHaveBeenCalledWith('review-pair');
-    expect(analyzeButton(container)).toBeNull();
-    expect(api.getThreadAnalysis).not.toHaveBeenCalledWith({
-      runId: 'wf-analysis',
+
+    expect(
+      document.querySelector('[data-slot="analyze-thread"]'),
+    ).not.toBeNull();
+    expect(
+      document.querySelector('[data-slot="replaces-note"]')?.textContent,
+    ).toContain('replaces');
+  });
+
+  it('asks before Start over throws a builder chat away, then opens the fresh one in its place', async () => {
+    const FRESH: ChatRun = {
+      ...BUILDER,
+      id: 'builder-2',
+      title: 'Fresh team change',
+    };
+    api.listChats.mockImplementation(async (params?: { runId?: string }) =>
+      params?.runId === FRESH.id ? [FRESH] : [BUILDER],
+    );
+    teamApi.openTeamChat.mockResolvedValue(FRESH);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Dev Team change');
+
+    const startOver = buttonNamed('Start over');
+    await act(async () => {
+      startOver!.click();
+    });
+    expect(teamApi.discardTeamChat).not.toHaveBeenCalled();
+    await act(async () => {
+      buttonNamed('Start over', startOver)!.click();
+    });
+
+    expect(teamApi.discardTeamChat).toHaveBeenCalledWith({ slug: 'dev-team' });
+    expect(teamApi.openTeamChat).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: 'dev-team' }),
+    );
+    expect(teamApi.discardTeamChat.mock.invocationCallOrder[0]!).toBeLessThan(
+      teamApi.openTeamChat.mock.invocationCallOrder[0]!,
+    );
+    expect(headerTitle(container)).toBe('Fresh team change');
+  });
+
+  it('keeps the builder chat when Start over is cancelled', async () => {
+    api.listChats.mockResolvedValue([BUILDER]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Dev Team change');
+
+    await act(async () => {
+      buttonNamed('Start over')!.click();
+    });
+    await act(async () => {
+      buttonNamed('Cancel')!.click();
+    });
+
+    expect(teamApi.discardTeamChat).not.toHaveBeenCalled();
+    expect(teamApi.openTeamChat).not.toHaveBeenCalled();
+    expect(headerTitle(container)).toBe('Dev Team change');
+  });
+
+  describe('on the plain screen, a turn in a system chat waits for its page', () => {
+    const RECOMMENDATIONS_CARD = {
+      id: 'h-card',
+      runId: 'builder-1',
+      memberId: null,
+      seq: 7,
+      kind: 'recommendations',
+      role: null,
+      payload: {
+        sourceRunId: 'source',
+        sourceKind: 'chat',
+        summary: 'the reply named no pull request',
+        timing: null,
+        items: [
+          {
+            id: 'R-1',
+            target: 'repo',
+            territory: 'process',
+            kind: 'ADD',
+            location: 'AGENTS.md',
+            title: 'Report every opened PR by URL',
+            change: 'WHEN a PR is opened → name its URL',
+            evidence: [{ seq: 2, quote: 'Done.' }],
+            rootCause: 'termination',
+            impact: {
+              minutesSaved: 1,
+              basis: 'one follow-up turn',
+              confidence: 2,
+            },
+            risk: { level: 'low', note: 'longer replies' },
+          },
+        ],
+      },
+      createdAt: '2026-10-15T00:00:07.000Z',
+    } as unknown as ChatItem;
+
+    /** A builder page whose guard holds until the test saves the page. */
+    function heldPage(): {
+      guards: BeforeSendGuards;
+      guard: ReturnType<typeof vi.fn>;
+      savePage: () => Promise<void>;
+    } {
+      const guards = createBeforeSendGuards();
+      let release: () => void = () => undefined;
+      const saved = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const guard = vi.fn(() => saved);
+      guards.register('team:dev-team', guard);
+      return { guards, guard, savePage: () => act(async () => release()) };
+    }
+
+    async function mountOver(
+      client: DaemonClient,
+      guards: BeforeSendGuards,
+    ): Promise<HTMLElement> {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      roots.push(root);
+      await act(async () => {
+        root.render(
+          <BeforeSendGuardsContext.Provider value={guards}>
+            <Chats client={client} handle={handle} />
+          </BeforeSendGuardsContext.Provider>,
+        );
+      });
+      return container;
+    }
+
+    /** An item of the builder chat's transcript, as the daemon would send it. */
+    const onBuilder = (item: ChatItem): ChatItem => ({
+      ...item,
+      id: 'b-' + item.id,
+      runId: 'builder-1',
+    });
+
+    it('holds a typed message until the builder page has saved', async () => {
+      const { guards, guard, savePage } = heldPage();
+      api.listChats.mockResolvedValue([BUILDER]);
+      api.sendChatMessage.mockResolvedValue(onBuilder(msg(2, 'user', 'go')));
+      const { client } = makeClient();
+      const container = await mountOver(client, guards);
+      await clickRun(container, 'Dev Team change');
+
+      await typeAndSend(container, 'go');
+
+      expect(guard).toHaveBeenCalledTimes(1);
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+      await savePage();
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      expect(guard.mock.invocationCallOrder[0]!).toBeLessThan(
+        api.sendChatMessage.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('holds an agent’s button press until the builder page has saved', async () => {
+      const { guards, guard, savePage } = heldPage();
+      api.listChats.mockResolvedValue([BUILDER]);
+      api.readRunState.mockResolvedValue({
+        ...emptyRunState(),
+        actions: [
+          {
+            seq: 5,
+            actionId: 'go-on',
+            memberId: null,
+            conversationId: null,
+            label: 'Go on',
+            once: true,
+            spec: { kind: 'message', text: 'go on' },
+            publisher: {
+              nodeId: null,
+              conversationId: null,
+              callId: null,
+              agentLabel: null,
+            },
+            pending: false,
+          },
+        ],
+      });
+      api.pressChatAction.mockResolvedValue({
+        outcome: {
+          actionSeq: 5,
+          actionId: 'go-on',
+          memberId: null,
+          conversationId: null,
+          state: 'succeeded',
+        },
+      });
+      const { client } = makeClient();
+      const container = await mountOver(client, guards);
+      await clickRun(container, 'Dev Team change');
+
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="chat-actions"] [data-slot="action-chip"]',
+          )!
+          .click();
+      });
+
+      expect(guard).toHaveBeenCalledTimes(1);
+      expect(api.pressChatAction).not.toHaveBeenCalled();
+      await savePage();
+      expect(api.pressChatAction).toHaveBeenCalledTimes(1);
+      expect(guard.mock.invocationCallOrder[0]!).toBeLessThan(
+        api.pressChatAction.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('holds an Apply until the builder page has saved', async () => {
+      const { guards, guard, savePage } = heldPage();
+      api.listChats.mockResolvedValue([BUILDER]);
+      api.listRunItems.mockResolvedValue([RECOMMENDATIONS_CARD]);
+      api.applyRecommendations.mockReset().mockResolvedValue(undefined);
+      const { client } = makeClient();
+      const container = await mountOver(client, guards);
+      await clickRun(container, 'Dev Team change');
+      const buttons = (): HTMLButtonElement[] => [
+        ...container.querySelectorAll<HTMLButtonElement>('button'),
+      ];
+
+      await act(async () => {
+        buttons()
+          .find((b) => b.textContent?.includes('R-1'))!
+          .click();
+      });
+      await act(async () => {
+        buttons()
+          .find((b) => b.textContent?.includes('Apply selected'))!
+          .click();
+      });
+
+      expect(guard).toHaveBeenCalledTimes(1);
+      expect(api.applyRecommendations).not.toHaveBeenCalled();
+      await savePage();
+      expect(api.applyRecommendations).toHaveBeenCalledWith({
+        runId: 'builder-1',
+        applyRecommendationsDto: expect.objectContaining({
+          cardSeq: 7,
+          ids: ['R-1'],
+        }),
+      });
+    });
+
+    it('holds a Retry until the builder page has saved', async () => {
+      const { guards, guard, savePage } = heldPage();
+      api.listChats.mockResolvedValue([{ ...BUILDER, status: 'failed' }]);
+      api.listRunItems.mockResolvedValue([
+        onBuilder(msg(0, 'user', 'go')),
+        {
+          ...onBuilder(msg(1, 'assistant', '')),
+          kind: 'error',
+          role: null,
+          payload: { message: 'the CLI exited' },
+        },
+      ]);
+      api.retryChat.mockReset().mockResolvedValue(undefined);
+      const { client } = makeClient();
+      const container = await mountOver(client, guards);
+      await clickRun(container, 'Dev Team change');
+
+      await act(async () => {
+        [...container.querySelectorAll('button')]
+          .find((b) => b.textContent?.trim() === 'Retry')!
+          .click();
+      });
+
+      expect(guard).toHaveBeenCalledTimes(1);
+      expect(api.retryChat).not.toHaveBeenCalled();
+      await savePage();
+      expect(api.retryChat).toHaveBeenCalledWith({ runId: 'builder-1' });
+    });
+
+    it('starts an ordinary chat’s turn with no page to wait for', async () => {
+      const { guards, guard } = heldPage();
+      api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);
+      api.sendChatMessage.mockResolvedValue(msg(2, 'user', 'go'));
+      const { client } = makeClient();
+      const container = await mountOver(client, guards);
+      await clickRun(container, 'My chat');
+
+      await typeAndSend(container, 'go');
+
+      expect(guard).not.toHaveBeenCalled();
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
     });
   });
 });
@@ -22672,6 +23237,7 @@ describe('Chats — searching every chat', () => {
     expect(api.listChats).toHaveBeenCalledWith({
       scope: 'all',
       limit: RUN_LIST_PAGE + 1,
+      includeSystem: 'true',
     });
   });
 
@@ -22685,6 +23251,7 @@ describe('Chats — searching every chat', () => {
     expect(api.listChats).toHaveBeenCalledWith({
       scope: 'all',
       limit: RUN_LIST_PAGE + 1,
+      includeSystem: 'true',
     });
   });
 
@@ -22722,7 +23289,7 @@ describe('Chats — searching every chat', () => {
 });
 
 /**
- * The team builder's chat dock and the analysis popups draw their one
+ * A hosted surface — the command center's manager dock — draws its one
  * conversation with this screen itself (`hosted`), so it reads, queues and
  * shows exactly as a thread does. What the surface is told back is pinned here.
  */
@@ -22750,25 +23317,6 @@ describe('Chats — one hosted conversation', () => {
       composerPlaceholder: 'Describe the change…',
       ...overrides,
     } as HostedThread & { open: ReturnType<typeof vi.fn> };
-  }
-
-  async function typeAndSend(
-    container: HTMLElement,
-    text: string,
-  ): Promise<void> {
-    const textarea = container.querySelector('textarea')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        'value',
-      )!.set!.call(textarea, text);
-      textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await act(async () => {
-      textarea.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
-      );
-    });
   }
 
   it('draws a Settings notice at its own row of the manager transcript, not after the conversation', async () => {
@@ -23046,32 +23594,11 @@ describe('Chats — one hosted conversation', () => {
     ).not.toBeNull();
   });
 
-  it('tells the surface a chip changed the conversation’s settings, and not a refused one', async () => {
-    const { client } = makeClient();
-    const onRunSettingsChanged = vi.fn();
-    const updated = { ...HOSTED, model: 'opus' };
-    api.updateChatSettings.mockResolvedValueOnce(updated);
-    const container = await mount(client, undefined, {
-      hosted: hostedThread({ onRunSettingsChanged }),
-    });
-
-    await pickSetting(container, 'Model', 'opus');
-
-    expect(onRunSettingsChanged).toHaveBeenCalledTimes(1);
-    expect(onRunSettingsChanged).toHaveBeenCalledWith(updated);
-
-    api.updateChatSettings.mockRejectedValueOnce(new Error('refused'));
-    await pickSetting(container, 'Model', 'default model');
-
-    expect(api.updateChatSettings).toHaveBeenCalledTimes(2);
-    expect(onRunSettingsChanged).toHaveBeenCalledTimes(1);
-  });
-
   it('says what an empty conversation is for, in the composer the surface names', async () => {
     const { client } = makeClient();
 
     const container = await mount(client, undefined, {
-      hosted: hostedThread({ initialDraft: 'Add a QA member' }),
+      hosted: hostedThread(),
     });
 
     expect(
@@ -23081,41 +23608,20 @@ describe('Chats — one hosted conversation', () => {
       'textarea[aria-label="Ask for a team change"]',
     );
     expect(textarea?.placeholder).toBe('Describe the change…');
-    expect(textarea?.value).toBe('Add a QA member');
   });
 
-  it('runs the surface’s step before a message goes out', async () => {
+  it('reports each turn’s end once per turn', async () => {
     api.sendChatMessage.mockResolvedValue(hostedRow(msg(0, 'user', 'go')));
-    const onBeforeSend = vi.fn(async () => true);
-    const { client } = makeClient();
-    const container = await mount(client, undefined, {
-      hosted: hostedThread({ onBeforeSend }),
-    });
-
-    await typeAndSend(container, 'go');
-
-    expect(onBeforeSend).toHaveBeenCalledTimes(1);
-    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
-    expect(onBeforeSend.mock.invocationCallOrder[0]!).toBeLessThan(
-      api.sendChatMessage.mock.invocationCallOrder[0]!,
-    );
-  });
-
-  it('reports each turn: working while it runs, and its end once per turn', async () => {
-    api.sendChatMessage.mockResolvedValue(hostedRow(msg(0, 'user', 'go')));
-    const onWorkingChange = vi.fn();
     const onTurnSettled = vi.fn();
     const { client, emitItem } = makeClient();
     const container = await mount(client, undefined, {
-      hosted: hostedThread({ onWorkingChange, onTurnSettled }),
+      hosted: hostedThread({ onTurnSettled }),
     });
 
     await typeAndSend(container, 'go');
-    expect(onWorkingChange).toHaveBeenLastCalledWith(true);
     await act(async () => {
       emitItem(hostedRow(terminal(1)));
     });
-    expect(onWorkingChange).toHaveBeenLastCalledWith(false);
     expect(onTurnSettled).toHaveBeenCalledTimes(1);
 
     api.sendChatMessage.mockResolvedValue(hostedRow(msg(2, 'user', 'again')));
@@ -23124,24 +23630,6 @@ describe('Chats — one hosted conversation', () => {
       emitItem(hostedRow(terminal(3)));
     });
     expect(onTurnSettled).toHaveBeenCalledTimes(2);
-  });
-
-  it('tells the surface what the agent is waiting on', async () => {
-    const onAwaitingChange = vi.fn();
-    const { client, emitRunStatus } = makeClient();
-    await mount(client, undefined, {
-      hosted: hostedThread({ onAwaitingChange }),
-    });
-
-    await act(async () => {
-      emitRunStatus({ runId: 'h1', status: null, awaiting: 'question' });
-    });
-    expect(onAwaitingChange).toHaveBeenLastCalledWith('question');
-
-    await act(async () => {
-      emitRunStatus({ runId: 'h1', status: null, awaiting: null });
-    });
-    expect(onAwaitingChange).toHaveBeenLastCalledWith(null);
   });
 
   it('queues a message typed while the agent works, as a thread does', async () => {
@@ -23356,166 +23844,6 @@ describe('Chats — one hosted conversation', () => {
     expect(onTurnSettled.mock.invocationCallOrder[0]!).toBeLessThan(
       api.sendChatMessage.mock.invocationCallOrder[0]!,
     );
-  });
-
-  it('runs the surface’s step before an agent’s button press reaches the daemon', async () => {
-    api.readRunState.mockResolvedValue({
-      ...emptyRunState(),
-      actions: [
-        {
-          seq: 5,
-          actionId: 'go-on',
-          memberId: null,
-          conversationId: null,
-          label: 'Go on',
-          once: true,
-          spec: { kind: 'message', text: 'go on' },
-          publisher: {
-            nodeId: null,
-            conversationId: null,
-            callId: null,
-            agentLabel: null,
-          },
-          pending: false,
-        },
-      ],
-    });
-    api.pressChatAction.mockResolvedValue({
-      outcome: {
-        actionSeq: 5,
-        actionId: 'go-on',
-        memberId: null,
-        conversationId: null,
-        state: 'succeeded',
-      },
-    });
-    const onBeforeSend = vi.fn(async () => true);
-    const onWorkingChange = vi.fn();
-    const { client } = makeClient();
-    const container = await mount(client, undefined, {
-      hosted: hostedThread({ onBeforeSend, onWorkingChange }),
-    });
-
-    const chip = container.querySelector<HTMLButtonElement>(
-      '[data-slot="chat-actions"] [data-slot="action-chip"]',
-    );
-    await act(async () => chip!.click());
-
-    expect(onBeforeSend).toHaveBeenCalledTimes(1);
-    expect(api.pressChatAction).toHaveBeenCalledTimes(1);
-    expect(onBeforeSend.mock.invocationCallOrder[0]!).toBeLessThan(
-      api.pressChatAction.mock.invocationCallOrder[0]!,
-    );
-    expect(onWorkingChange).toHaveBeenLastCalledWith(true);
-  });
-
-  const RECOMMENDATIONS_CARD = {
-    id: 'h-card',
-    runId: 'h1',
-    memberId: null,
-    seq: 7,
-    kind: 'recommendations',
-    role: null,
-    payload: {
-      sourceRunId: 'source',
-      sourceKind: 'chat',
-      summary: 'the reply named no pull request',
-      timing: null,
-      items: [
-        {
-          id: 'R-1',
-          target: 'repo',
-          territory: 'process',
-          kind: 'ADD',
-          location: 'AGENTS.md',
-          title: 'Report every opened PR by URL',
-          change: 'WHEN a PR is opened → name its URL',
-          evidence: [{ seq: 2, quote: 'Done.' }],
-          rootCause: 'termination',
-          impact: {
-            minutesSaved: 1,
-            basis: 'one follow-up turn',
-            confidence: 2,
-          },
-          risk: { level: 'low', note: 'longer replies' },
-        },
-      ],
-    },
-    createdAt: '2026-10-15T00:00:07.000Z',
-  } as unknown as ChatItem;
-
-  // An Apply starts a turn, so the surface's step runs before it as before a send.
-  it('applies the card’s selection for its run, after the surface’s step', async () => {
-    api.listRunItems.mockResolvedValue([RECOMMENDATIONS_CARD]);
-    api.applyRecommendations.mockReset().mockResolvedValue(undefined);
-    const onBeforeSend = vi.fn(async () => true);
-    const onWorkingChange = vi.fn();
-    const { client } = makeClient();
-    const container = await mount(client, undefined, {
-      hosted: hostedThread({ onBeforeSend, onWorkingChange }),
-    });
-    const buttons = (): HTMLButtonElement[] => [
-      ...container.querySelectorAll<HTMLButtonElement>('button'),
-    ];
-
-    await act(async () => {
-      buttons()
-        .find((b) => b.textContent?.includes('R-1'))!
-        .click();
-    });
-    await act(async () => {
-      buttons()
-        .find((b) => b.textContent?.includes('Apply selected'))!
-        .click();
-    });
-
-    expect(api.applyRecommendations).toHaveBeenCalledWith({
-      runId: 'h1',
-      applyRecommendationsDto: expect.objectContaining({
-        cardSeq: 7,
-        ids: ['R-1'],
-      }),
-    });
-    expect(onBeforeSend.mock.invocationCallOrder[0]!).toBeLessThan(
-      api.applyRecommendations.mock.invocationCallOrder[0]!,
-    );
-    expect(onWorkingChange).toHaveBeenLastCalledWith(true);
-  });
-
-  it('runs the surface’s step before a Retry reopens the conversation', async () => {
-    api.listRunItems.mockResolvedValue([
-      hostedRow(msg(0, 'user', 'go')),
-      {
-        ...hostedRow(msg(1, 'assistant', '')),
-        kind: 'error',
-        role: null,
-        payload: { message: 'the CLI exited' },
-      },
-    ]);
-    api.retryChat.mockReset().mockResolvedValue(undefined);
-    const onBeforeSend = vi.fn(async () => true);
-    const onWorkingChange = vi.fn();
-    const { client } = makeClient();
-    const container = await mount(client, undefined, {
-      hosted: hostedThread({
-        open: vi.fn(async () => ({ ...HOSTED, status: 'failed' as const })),
-        onBeforeSend,
-        onWorkingChange,
-      }),
-    });
-
-    const retry = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent?.trim() === 'Retry',
-    );
-    await act(async () => {
-      retry!.click();
-    });
-
-    expect(api.retryChat).toHaveBeenCalledWith({ runId: 'h1' });
-    expect(onBeforeSend.mock.invocationCallOrder[0]!).toBeLessThan(
-      api.retryChat.mock.invocationCallOrder[0]!,
-    );
-    expect(onWorkingChange).toHaveBeenLastCalledWith(true);
   });
 
   it('says why the conversation could not be opened, and asks again on Try again', async () => {

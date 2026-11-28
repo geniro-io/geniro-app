@@ -1,9 +1,9 @@
-import { Body, Controller, Delete, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
-import type { RunWire } from '../../agents/chat.types';
-import { RunDto } from '../../agents/dto/chat.dto';
+import type { RunWire, SystemChatLookupWire } from '../../agents/chat.types';
+import { RunDto, SystemChatLookupDto } from '../../agents/dto/chat.dto';
 import {
   ProjectChatsDiscardedDto,
   StartProjectChatDto,
@@ -28,6 +28,19 @@ export class ProjectChatController {
     @Body() dto: StartProjectChatDto,
   ): Promise<RunWire> {
     return this.chats.open(projectId, dto);
+  }
+
+  /**
+   * The project's own chat as it stands — archived ones included — or
+   * `chat: null` while none was opened. Never creates one; `POST` does.
+   */
+  @Get(':projectId/chat')
+  @ApiOperation({ operationId: 'getProjectChat' })
+  @ZodResponse({ status: 200, type: SystemChatLookupDto })
+  async find(
+    @Param('projectId') projectId: string,
+  ): Promise<SystemChatLookupWire> {
+    return { chat: await this.chats.find(projectId) };
   }
 
   /**

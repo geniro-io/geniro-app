@@ -84,6 +84,12 @@ function forwardCursorKey(model: EmbeddingModelRef): string {
 }
 
 const CHAT_WINDOW_KEY = 'chat_window_days';
+/**
+ * Which chats the index was last walked for. A new value walks every chat
+ * again once, so chats that became reachable get their vectors.
+ */
+const CHAT_REACH_KEY = 'chat_reach';
+const CHAT_REACH = 'system-chats';
 const ALL_TIME = 'all';
 
 function windowValue(days: number | null): string {
@@ -1048,6 +1054,26 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
     this.purgeDue = true;
   }
 
+  /** Walks the chats again from the newest, so messages the cursors had passed are embedded. */
+  private async rewalkChats(): Promise<void> {
+    this.forgetChatCursors();
+    for (const model of [this.config.model, this.config.pendingModel]) {
+      if (!model) {
+        continue;
+      }
+      for (const which of ['fwd', 'back'] as const) {
+        await this.process.request(
+          {
+            op: 'setMeta',
+            key: `chats:${keyOf(model)}:${which}`,
+            value: null,
+          },
+          EMBEDDING_CONTROL_TIMEOUT_MS,
+        );
+      }
+    }
+  }
+
   private forgetChatCursors(): void {
     for (const slot of SLOTS) {
       const progress = this.progress[slot];
@@ -1084,23 +1110,18 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
         { op: 'getMeta', key: CHAT_WINDOW_KEY },
         EMBEDDING_CONTROL_TIMEOUT_MS,
       )) ?? ALL_TIME;
-    if (widens(days, stored)) {
-      this.forgetChatCursors();
-      for (const model of [this.config.model, this.config.pendingModel]) {
-        if (!model) {
-          continue;
-        }
-        for (const which of ['fwd', 'back'] as const) {
-          await this.process.request(
-            {
-              op: 'setMeta',
-              key: `chats:${keyOf(model)}:${which}`,
-              value: null,
-            },
-            EMBEDDING_CONTROL_TIMEOUT_MS,
-          );
-        }
-      }
+    const reach = await this.process.request(
+      { op: 'getMeta', key: CHAT_REACH_KEY },
+      EMBEDDING_CONTROL_TIMEOUT_MS,
+    );
+    if (widens(days, stored) || reach !== CHAT_REACH) {
+      await this.rewalkChats();
+    }
+    if (reach !== CHAT_REACH) {
+      await this.process.request(
+        { op: 'setMeta', key: CHAT_REACH_KEY, value: CHAT_REACH },
+        EMBEDDING_CONTROL_TIMEOUT_MS,
+      );
     }
     const cutoff = this.chatCutoff();
     if (cutoff !== null) {

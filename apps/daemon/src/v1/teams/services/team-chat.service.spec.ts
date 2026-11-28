@@ -182,6 +182,15 @@ describe('TeamChatService', () => {
 
   // The panel is somewhere the user comes back to, so a second press must find
   // yesterday's conversation rather than strand it behind a fresh one.
+  it('looks the builder chat up without opening one', async () => {
+    expect(await service.find('reviewer')).toBeNull();
+    chats.findTeamChat.mockResolvedValue(runWire('existing-run'));
+
+    expect((await service.find('reviewer'))?.id).toBe('existing-run');
+    expect(chats.findTeamChat).toHaveBeenCalledWith('reviewer');
+    expect(chats.createChat).not.toHaveBeenCalled();
+  });
+
   it('returns the existing chat and creates nothing when one is already open', async () => {
     const { slug } = await store.create(WF);
     chats.findTeamChat.mockResolvedValue(runWire('existing-run'));

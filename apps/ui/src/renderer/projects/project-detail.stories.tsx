@@ -168,7 +168,6 @@ const meta = {
     project: BILLING,
     projects: [BILLING],
     apis: APIS,
-    handle: null,
     client: null,
     sources: SOURCES,
     queue: QUEUE,

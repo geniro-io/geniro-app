@@ -126,8 +126,8 @@ export function followUpDelivery(facts: FollowUpFacts): FollowUpDecision {
  * the head, where Send, Edit and Remove still reach it.
  *
  * Every drain on a settle asks this — the chat screen's live terminal item and
- * its replay, which is also what the builder's dock and the analysis popups
- * run, since they draw their conversation with the chat screen.
+ * its replay, which is also what a hosted conversation runs, since it is drawn
+ * with the chat screen.
  */
 export function settleReleasesQueue(status: RunDto['status'] | null): boolean {
   return status !== 'cancelled';

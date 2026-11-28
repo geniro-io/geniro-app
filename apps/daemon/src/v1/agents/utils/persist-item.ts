@@ -28,6 +28,7 @@ import { runProjectRefOf } from './run-project-ref';
 import { readRunResetWakes } from './run-reset-wakes';
 import { searchIndexText } from './searchable-text';
 import { readRunStageProgress } from './stage-progress';
+import { systemChatKindOf } from './system-chat-kind';
 import { readRunTaskList } from './task-list-fold';
 import { servedWorkedMs } from './wall-worked';
 
@@ -272,6 +273,9 @@ export function runToWire(
     analysisSourceSeq: run.analysisSourceSeq,
     analysisTeamSlug: run.analysisTeamSlug,
     analysisPurpose: run.analysisPurpose,
+    systemKind: systemChatKindOf(run),
+    editsTeamSlug: run.editsTeamSlug,
+    editsProjectId: run.editsProjectId,
     pinnedPosition: run.pinnedPosition,
     color: readRunColor(run.color),
     createdAt: run.createdAt.toISOString(),

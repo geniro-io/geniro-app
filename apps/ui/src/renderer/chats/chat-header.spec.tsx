@@ -81,28 +81,30 @@ describe('ChatHeader', () => {
     expect(el.textContent).not.toContain('/proj');
   });
 
-  it("names an analysis chat's source and opens it, and shows nothing on any other chat", () => {
+  it("names a system chat's kind and source and opens the source, and shows neither on any other chat", () => {
     const onOpen = vi.fn();
     const el = render(
       <ChatHeader
         {...baseProps}
-        analysisSource={{ label: 'Dev Team run', onOpen }}
+        systemKind="Team builder"
+        systemSource={{ prefix: 'Team', label: 'Dev Team', onOpen }}
       />,
     );
+    expect(
+      el.querySelector('[data-slot="system-chat-kind"]')?.textContent,
+    ).toBe('System · Team builder');
     const chip = el.querySelector<HTMLButtonElement>(
-      '[data-slot="analysis-source-chip"]',
+      '[data-slot="system-source-chip"]',
     );
-    expect(chip?.textContent).toContain('Analyzing: Dev Team run');
+    expect(chip?.textContent).toContain('Team: Dev Team');
     act(() => {
       chip!.click();
     });
     expect(onOpen).toHaveBeenCalledTimes(1);
 
-    expect(
-      render(<ChatHeader {...baseProps} />).querySelector(
-        '[data-slot="analysis-source-chip"]',
-      ),
-    ).toBeNull();
+    const plain = render(<ChatHeader {...baseProps} />);
+    expect(plain.querySelector('[data-slot="system-source-chip"]')).toBeNull();
+    expect(plain.querySelector('[data-slot="system-chat-kind"]')).toBeNull();
   });
 
   it('says what a thread waiting on the user waits for, and only then', () => {

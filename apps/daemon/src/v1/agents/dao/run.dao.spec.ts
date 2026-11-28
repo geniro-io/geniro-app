@@ -314,6 +314,93 @@ describe('RunDao (in-memory sqlite)', () => {
       ).toHaveLength(2);
     });
 
+    it('lists the five system chats only with includeSystem, never a lessons reflection, its check, the command center or a team run', async () => {
+      const chat = await dao.create({ createdAt: new Date(1_000) });
+      const threadAnalysis = await dao.create({
+        createdAt: new Date(2_000),
+        analysisSourceRunId: chat.id,
+      });
+      const teamAnalysis = await dao.create({
+        createdAt: new Date(3_000),
+        analysisTeamSlug: 'review-team',
+      });
+      const systemAnalysis = await dao.create({
+        createdAt: new Date(4_000),
+        analysisPurpose: 'system',
+      });
+      const builder = await dao.create({
+        createdAt: new Date(5_000),
+        editsTeamSlug: 'review-team',
+      });
+      const project = await dao.create({
+        createdAt: new Date(6_000),
+        editsProjectId: 'p1',
+        archivedAt: new Date(9_000),
+      });
+      const lessons = await dao.create({
+        createdAt: new Date(7_000),
+        analysisSourceRunId: chat.id,
+        analysisPurpose: 'lessons',
+      });
+      const lessonsCheck = await dao.create({
+        createdAt: new Date(8_000),
+        analysisSourceRunId: chat.id,
+        analysisPurpose: 'lessons_check',
+      });
+      const manager = await dao.create({
+        createdAt: new Date(8_500),
+        commandCenter: true,
+      });
+      const teamRun = await dao.create({
+        createdAt: new Date(8_700),
+        teamId: 'team-1',
+      });
+
+      const listed = (
+        await dao.listChats('all', undefined, {}, { includeSystem: true })
+      ).map((run) => run.id);
+      expect(listed).toEqual([
+        project.id,
+        builder.id,
+        systemAnalysis.id,
+        teamAnalysis.id,
+        threadAnalysis.id,
+        chat.id,
+      ]);
+      for (const hidden of [lessons, lessonsCheck, manager, teamRun]) {
+        expect(listed).not.toContain(hidden.id);
+      }
+      expect(
+        (
+          await dao.listChats('active', undefined, {}, { includeSystem: true })
+        ).map((run) => run.id),
+      ).not.toContain(project.id);
+      expect((await dao.listChats('all')).map((run) => run.id)).toEqual([
+        chat.id,
+      ]);
+      expect(
+        await dao.listChats('all', undefined, { runId: builder.id }),
+      ).toEqual([]);
+      expect(
+        (
+          await dao.listChats(
+            'all',
+            undefined,
+            { runId: builder.id },
+            { includeSystem: true },
+          )
+        ).map((run) => run.id),
+      ).toEqual([builder.id]);
+      expect(
+        await dao.listChats(
+          'all',
+          undefined,
+          { runId: lessons.id },
+          { includeSystem: true },
+        ),
+      ).toEqual([]);
+    });
+
     it('leaves a project’s own chat out of EVERY scope, and finds it by its project apart from a builder chat bound to one', async () => {
       const mine = await dao.create({ createdAt: new Date(1_000) });
       const own = await dao.create({

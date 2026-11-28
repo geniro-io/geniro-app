@@ -83,6 +83,11 @@ export class ProjectChatService
     this.subscription?.unsubscribe();
   }
 
+  /** The project's own chat, archived ones included, or null — never creates one. */
+  find(projectId: string): Promise<RunWire | null> {
+    return this.chats.findProjectChat(projectId);
+  }
+
   /**
    * The project's chat: the one that exists, or a new one in its folder.
    * The composer settings apply only to a chat being created.

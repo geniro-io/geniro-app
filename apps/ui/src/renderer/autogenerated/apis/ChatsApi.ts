@@ -186,6 +186,7 @@ export interface ChatsApiListChatsRequest {
     beforeCreatedAt?: string;
     beforeId?: string;
     runId?: string;
+    includeSystem?: ListChatsIncludeSystemEnum;
     activeSince?: string;
     activeUntil?: string;
 }
@@ -1495,6 +1496,10 @@ export class ChatsApi extends runtime.BaseAPI {
 
         if (requestParameters['runId'] != null) {
             queryParameters['runId'] = requestParameters['runId'];
+        }
+
+        if (requestParameters['includeSystem'] != null) {
+            queryParameters['includeSystem'] = requestParameters['includeSystem'];
         }
 
         if (requestParameters['activeSince'] != null) {
@@ -4045,6 +4050,14 @@ export const ListChatsScopeEnum = {
     Archived: 'archived'
 } as const;
 export type ListChatsScopeEnum = typeof ListChatsScopeEnum[keyof typeof ListChatsScopeEnum];
+/**
+ * @export
+ */
+export const ListChatsIncludeSystemEnum = {
+    True: 'true',
+    False: 'false'
+} as const;
+export type ListChatsIncludeSystemEnum = typeof ListChatsIncludeSystemEnum[keyof typeof ListChatsIncludeSystemEnum];
 /**
  * @export
  */

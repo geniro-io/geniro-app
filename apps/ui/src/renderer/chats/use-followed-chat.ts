@@ -48,6 +48,14 @@ export function useFollowedChat({
   const read = useLatestCallback(() => lookup(), []);
   const turnEnded = useLatestCallback(() => onTurnEnded?.(), []);
 
+  // With nothing to follow, a run first heard doing something may be the
+  // chat a Start over or another window just made: looked up once per run
+  // and lookup key.
+  const heardRef = useRef(new Set<string>());
+  useEffect(() => {
+    heardRef.current = new Set();
+  }, [lookupKey]);
+
   useEffect(() => {
     if (lookupKey === null) {
       return;
@@ -77,9 +85,6 @@ export function useFollowedChat({
   const statusRef = useRef(current?.status);
   statusRef.current = current?.status;
 
-  // With nothing to follow, a run first heard doing something may be the
-  // chat a Start over or another window just made: looked up once per run.
-  const heardRef = useRef(new Set<string>());
   useEffect(() => {
     if (client === null || lookupKey === null) {
       return;

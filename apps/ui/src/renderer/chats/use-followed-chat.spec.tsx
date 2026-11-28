@@ -196,6 +196,18 @@ describe('useFollowedChat', () => {
     expect(h.read).toHaveBeenCalledTimes(2);
   });
 
+  it('looks again for a run heard before under another lookup key', async () => {
+    const h = harness(async () => null);
+    await h.render('team-a');
+    await h.announce({ runId: 'r9', status: 'running' });
+    expect(h.read).toHaveBeenCalledTimes(2);
+
+    await h.render('team-b');
+    expect(h.read).toHaveBeenCalledTimes(3);
+    await h.announce({ runId: 'r9', status: 'running' });
+    expect(h.read).toHaveBeenCalledTimes(4);
+  });
+
   it('reads none when the chat cannot be looked up', async () => {
     const h = harness(async () => {
       throw new Error('daemon down');

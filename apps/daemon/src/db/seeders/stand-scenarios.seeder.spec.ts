@@ -18,6 +18,8 @@ import { NodeStateDao } from '../../v1/agents/dao/node-state.dao';
 import { RunDao } from '../../v1/agents/dao/run.dao';
 import { WallTurnDao } from '../../v1/agents/dao/wall-turn.dao';
 import { AgentAdapterRegistry } from '../../v1/agents/services/agent-adapter.registry';
+import type { ChatService } from '../../v1/agents/services/chat.service';
+import { ChatExportService } from '../../v1/agents/services/chat-export.service';
 import { ChatMetricsService } from '../../v1/agents/services/chat-metrics.service';
 import { ChatWaterfallService } from '../../v1/agents/services/chat-waterfall.service';
 import { HeldWorkService } from '../../v1/agents/services/held-work.service';
@@ -215,15 +217,32 @@ describe('StandScenariosSeeder', () => {
     } as unknown as RunKindRowsCache;
   }
 
-  async function waterfallOf(runId: string) {
+  function waterfallServiceOf(em: EntityManager): ChatWaterfallService {
     return new ChatWaterfallService(
-      db.em,
-      new ItemDao(db.em),
-      new NodeStateDao(db.em),
-      new RunDao(db.em),
+      em,
+      new ItemDao(em),
+      new NodeStateDao(em),
+      new RunDao(em),
       { pollsSpend: () => false } as unknown as PolledSpendService,
       kindRowsOf(),
-    ).read(runId);
+    );
+  }
+
+  async function waterfallOf(runId: string) {
+    return waterfallServiceOf(db.em).read(runId);
+  }
+
+  function chatExportOf(em: EntityManager): ChatExportService {
+    return new ChatExportService(
+      em,
+      new RunDao(em),
+      new NodeStateDao(em),
+      { getHistory: async () => [] } as unknown as ChatService,
+      chatMetricsOf(em),
+      new WallTurnDao(em),
+      waterfallServiceOf(em),
+      kindRowsOf(),
+    );
   }
 
   function chatMetricsOf(em: EntityManager): ChatMetricsService {
@@ -238,6 +257,7 @@ describe('StandScenariosSeeder', () => {
       {
         runHoldsPolledSpend: async () => false,
         refresh: async () => {},
+        pollsSpend: () => false,
       } as never,
       {} as never,
       new WallTurnDao(em),
@@ -860,6 +880,19 @@ describe('StandScenariosSeeder', () => {
         ),
       );
       expect(minutesOf(usage.totals.workedMs)).toBe(305);
+    });
+
+    it('the export of the team run serves the builder 3 turns and $4.20, and call-3 $0.70', async () => {
+      const exported = await chatExportOf(db.em.fork()).export(TEAM);
+      const builder = exported.nodes.find(
+        (node) => node.memberId === 'builder',
+      );
+
+      expect(builder?.turns).toBe(3);
+      expect(builder?.costUsd).toBeCloseTo(4.2);
+      expect(
+        exported.calls.find((call) => call.callId === 'call-3')?.costUsd,
+      ).toBeCloseTo(0.7);
     });
   });
 });

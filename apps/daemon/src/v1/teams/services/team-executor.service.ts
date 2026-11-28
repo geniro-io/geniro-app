@@ -178,6 +178,7 @@ import {
 import { withCarriedContext } from '../../agents/utils/carried-context';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
+import { foldConversationTotals } from '../../agents/utils/conversation-totals';
 import { effortListed } from '../../agents/utils/effort-listed';
 import {
   COMPACTING_ACTIVITY,
@@ -305,7 +306,6 @@ import {
 } from '../../agents/utils/unanswerable';
 import {
   addUsage,
-  addWallWork,
   carriesUsage,
   emptyTotals,
   turnMemberOf,
@@ -4244,19 +4244,7 @@ export class TeamExecutorService
     const poolChoices = this.poolChoices.get(runId);
     // Spend over EVERY turn the run wrote, per member, per call and per member's
     // own conversation — the figures a client's loaded window cannot sum.
-    const nodeTotals = new Map<string, ChatTotalsWire>();
-    // The part of each member's spend run on a CLI that prices its own turns —
-    // what a polled bill is added to (`withNodePolledSpend`).
-    const selfPriced = new Map<string, ChatTotalsWire>();
-    const callSelfPriced = new Map<string, ChatTotalsWire>();
-    const stampKinds = new Map(
-      rows.map((row) => [row.memberId, row.agentKind]),
-    );
-    const mainTotals = new Map<string, ChatTotalsWire>();
-    const callTotals = new Map<
-      string,
-      { memberId: string; totals: ChatTotalsWire }
-    >();
+    const usageRows = await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS);
     // Each turn's worked time on the chat totals' rule: the CLI's own time
     // less what a card held of it, plus what the daemon measured of a turn
     // its CLI timed nothing of.
@@ -4264,6 +4252,18 @@ export class TeamExecutorService
       (await this.heldWork?.turnHoldsOf(runId)) ??
       new Map<number, { heldMs: number }>();
     const wallBySeq = await this.wallTurns.nodeTurnsBySeq(runId, em);
+    const { byMember, byOwnConversation, byCall } = foldConversationTotals(
+      usageRows,
+      holds,
+      wallBySeq,
+    );
+    // The part of each member's spend run on a CLI that prices its own turns —
+    // what a polled bill is added to (`withNodePolledSpend`).
+    const selfPriced = new Map<string, ChatTotalsWire>();
+    const callSelfPriced = new Map<string, ChatTotalsWire>();
+    const stampKinds = new Map(
+      rows.map((row) => [row.memberId, row.agentKind]),
+    );
     // Each conversation's newest turn ending and the lifetime last stated for
     // it, per call and per member's own conversation — what its prompt-cache
     // expiry is read from.
@@ -4278,14 +4278,6 @@ export class TeamExecutorService
       map.set(key, totals);
       return totals;
     };
-    const callTotalsOf = (callId: string, memberId: string): ChatTotalsWire => {
-      const call = callTotals.get(callId) ?? {
-        memberId,
-        totals: emptyTotals(),
-      };
-      callTotals.set(callId, call);
-      return call.totals;
-    };
     const addTo = <K>(
       map: Map<K, ChatTotalsWire>,
       key: K,
@@ -4296,7 +4288,7 @@ export class TeamExecutorService
     // The newest model each member's turns named, on the transcript fold's rule:
     // a turn that named none says nothing about a switch.
     const models = new Map<string, string>();
-    for (const turn of await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS)) {
+    for (const turn of usageRows) {
       if (turn.memberId === null) {
         continue;
       }
@@ -4343,26 +4335,6 @@ export class TeamExecutorService
         nodeTtl.set(ttlKey, stated);
       }
       const figures = usageFiguresFrom(payload);
-      const wallMs = wallBySeq.get(turn.seq);
-      if (figures === null && wallMs === undefined) {
-        continue;
-      }
-      const conversation =
-        callId === null
-          ? totalsIn(mainTotals, turn.memberId)
-          : callTotalsOf(callId, turn.memberId);
-      for (const totals of [
-        totalsIn(nodeTotals, turn.memberId),
-        conversation,
-      ]) {
-        if (figures !== null) {
-          addUsage(totals, {
-            ...figures,
-            heldMs: holds.get(turn.seq)?.heldMs ?? null,
-          });
-        }
-        addWallWork(totals, wallMs);
-      }
       if (figures === null) {
         continue;
       }
@@ -4464,7 +4436,7 @@ export class TeamExecutorService
     for (const [callId, started] of starts) {
       callNodes.set(callId, started.memberId);
     }
-    for (const [callId, spent] of callTotals) {
+    for (const [callId, spent] of byCall) {
       if (!callNodes.has(callId)) {
         callNodes.set(callId, spent.memberId);
       }
@@ -4501,7 +4473,7 @@ export class TeamExecutorService
       forNode.push({
         callId,
         totals: withNodePolledSpend(
-          callTotals.get(callId)?.totals ?? emptyTotals(),
+          byCall.get(callId)?.totals ?? emptyTotals(),
           callSelfPriced.get(callId) ?? emptyTotals(),
           conversationsBill(
             ledgers.get(memberId) ?? new Map<string, ConversationSpend>(),
@@ -4555,7 +4527,7 @@ export class TeamExecutorService
       // A polled-spend member's turns carry no price; its polled bill stands for
       // them, beside whatever a self-pricing pool member's turns cost.
       totals: withNodePolledSpend(
-        nodeTotals.get(row.memberId) ?? emptyTotals(),
+        byMember.get(row.memberId) ?? emptyTotals(),
         selfPriced.get(row.memberId) ?? emptyTotals(),
         nodePolledSpend(
           row,
@@ -4563,7 +4535,7 @@ export class TeamExecutorService
           poolKinds.get(row.memberId),
         ),
       ),
-      mainTotals: mainTotals.get(row.memberId) ?? emptyTotals(),
+      mainTotals: byOwnConversation.get(row.memberId) ?? emptyTotals(),
       promptCacheExpiresAt: cacheExpiryOf(mainCache.get(row.memberId)),
       workedMs: servedWorkedMs(row.workedMs, wallByNode.get(row.memberId), row),
       toolCalls: row.toolCalls,

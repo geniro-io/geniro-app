@@ -2638,6 +2638,37 @@ export interface ChatDeletedDto {
 /**
  * 
  * @export
+ * @interface ChatExportCall
+ */
+export interface ChatExportCall {
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatExportCall
+     */
+    callId: string;
+    /**
+     * How many turns the call took, failed and stopped ones included
+     * @type {number}
+     * @memberof ChatExportCall
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatExportCall
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatExportCall
+     */
+    estimatedCostUsd: number | null;
+}
+/**
+ * 
+ * @export
  * @interface ChatExportDto
  */
 export interface ChatExportDto {
@@ -2677,6 +2708,12 @@ export interface ChatExportDto {
      * @memberof ChatExportDto
      */
     nodes: Array<ChatExportNode>;
+    /**
+     * Each agent-to-agent call's spend; empty for a 1:1 chat
+     * @type {Array<ChatExportCall>}
+     * @memberof ChatExportDto
+     */
+    calls: Array<ChatExportCall>;
     /**
      * The COMPLETE transcript in seq order — payloads parsed back from their stored JSON, so a tool_call and its tool_result survive verbatim
      * @type {Array<ChatHistoryDtoItemsInner>}
@@ -2744,6 +2781,24 @@ export interface ChatExportNode {
      * @memberof ChatExportNode
      */
     workedMs: number | null;
+    /**
+     * The member's lane of "Where the run went": how many turns it took, failed and stopped ones included
+     * @type {number}
+     * @memberof ChatExportNode
+     */
+    turns: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatExportNode
+     */
+    costUsd: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatExportNode
+     */
+    estimatedCostUsd: number | null;
 }
 
 

@@ -14,6 +14,8 @@ import type { WallTurnDao } from '../dao/wall-turn.dao';
 import type { ChatService } from './chat.service';
 import { ChatExportService } from './chat-export.service';
 import type { ChatMetricsService } from './chat-metrics.service';
+import type { ChatWaterfallService } from './chat-waterfall.service';
+import type { RunKindRowsCache } from './run-kind-rows.cache';
 
 const TOTALS: ChatTotalsWire = {
   turns: 2,
@@ -75,9 +77,13 @@ function build(
     modelParameters?: string | null;
     nodes?: unknown[];
     wallByNode?: Map<string, number>;
+    teamId?: string | null;
+    lanes?: unknown[];
+    usageRows?: unknown[];
   } = {},
 ) {
   const getHistory = vi.fn().mockResolvedValue(ITEMS);
+  const fold = vi.fn().mockResolvedValue({ lanes: opts.lanes ?? [] });
   const service = new ChatExportService(
     { fork: () => ({}) } as unknown as EntityManager,
     {
@@ -87,7 +93,7 @@ function build(
             ? null
             : {
                 id: 'run-1',
-                teamId: null,
+                teamId: opts.teamId ?? null,
                 status: 'completed',
                 title: 'A thread',
                 agentKind: AgentKind.Claude,
@@ -151,8 +157,12 @@ function build(
     {
       nodeSums: () => Promise.resolve(opts.wallByNode ?? new Map()),
     } as unknown as WallTurnDao,
+    { fold } as unknown as ChatWaterfallService,
+    {
+      rowsOf: () => Promise.resolve(opts.usageRows ?? []),
+    } as unknown as RunKindRowsCache,
   );
-  return { service, getHistory };
+  return { service, getHistory, fold };
 }
 
 describe('ChatExportService', () => {
@@ -260,6 +270,112 @@ describe('ChatExportService', () => {
     // the user that one field, never the export of the conversation around it.
     expect(doc.run.lastMetricsReading).toBeNull();
     expect(doc.items).toHaveLength(3);
+  });
+
+  it("takes each member's turns and spend from its waterfall lane, failed turns included", async () => {
+    const { service } = build({
+      teamId: 'crew',
+      nodes: [
+        {
+          memberId: 'builder',
+          status: 'completed',
+          agentKind: AgentKind.Claude,
+          model: null,
+          agentSessionId: null,
+          startedAt: 1,
+          endedAt: 2,
+          error: null,
+          workedMs: null,
+        },
+      ],
+      lanes: [
+        {
+          memberId: 'builder',
+          agentKind: AgentKind.Claude,
+          costUsd: 4.2,
+          estimatedCostUsd: null,
+          turns: 3,
+          toolCalls: 0,
+          delegateToolCalls: 0,
+          workedMs: null,
+        },
+      ],
+    });
+
+    const doc = await service.export('run-1');
+
+    expect(doc.nodes[0]).toMatchObject({
+      turns: 3,
+      costUsd: 4.2,
+      estimatedCostUsd: null,
+    });
+  });
+
+  it('gives a member with no lane no turns and no spend', async () => {
+    const { service } = build({
+      teamId: 'crew',
+      nodes: [
+        {
+          memberId: 'idle',
+          status: 'completed',
+          agentKind: AgentKind.Claude,
+          model: null,
+          agentSessionId: null,
+          startedAt: null,
+          endedAt: null,
+          error: null,
+          workedMs: null,
+        },
+      ],
+    });
+
+    const doc = await service.export('run-1');
+
+    expect(doc.nodes[0]).toMatchObject({
+      turns: 0,
+      costUsd: null,
+      estimatedCostUsd: null,
+    });
+  });
+
+  it("takes each call's spend from the daemon's turns, a failed one included", async () => {
+    const { service } = build({
+      teamId: 'crew',
+      usageRows: [
+        {
+          seq: 4,
+          memberId: 'engineer',
+          payload: JSON.stringify({
+            callId: 'call-3',
+            usage: { costUsd: 0.5, durationMs: 1_000 },
+          }),
+        },
+        {
+          seq: 5,
+          memberId: 'engineer',
+          payload: JSON.stringify({
+            callId: 'call-3',
+            usage: { costUsd: 0.2, durationMs: 500 },
+          }),
+        },
+      ],
+    });
+
+    const doc = await service.export('run-1');
+
+    expect(doc.calls).toHaveLength(1);
+    expect(doc.calls[0]).toMatchObject({ callId: 'call-3', turns: 2 });
+    expect(doc.calls[0]?.costUsd).toBeCloseTo(0.7);
+    expect(doc.calls[0]?.estimatedCostUsd).toBeNull();
+  });
+
+  it('reads no waterfall and carries no calls for a 1:1 chat', async () => {
+    const { service, fold } = build();
+
+    const doc = await service.export('run-1');
+
+    expect(fold).not.toHaveBeenCalled();
+    expect(doc.calls).toEqual([]);
   });
 
   it('404s on a run that does not exist', async () => {

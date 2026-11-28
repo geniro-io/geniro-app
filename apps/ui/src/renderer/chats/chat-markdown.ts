@@ -4,6 +4,8 @@ import { messageAttachments } from './attachment-payload';
 import {
   type ChatExportSummary,
   chatExportSummary,
+  type ExportAgentFigures,
+  type ExportCallSpend,
 } from './chat-export-summary';
 import { collapseImageBlocks } from './export-image-blocks';
 import { outcomeSegments } from './run-outcome';
@@ -568,16 +570,49 @@ function summarySections(summary: ChatExportSummary): string[] {
 }
 
 /**
- * Each agent's worked time as the daemon served it: a team member's from its
- * node, a 1:1 chat's agent from the thread's own total.
+ * Each agent's figures as the daemon serves them: a team member's from its node,
+ * whose turns and spend are its waterfall lane's, and a 1:1 chat's agent from
+ * the thread's own totals. An agent that took no turn, spent nothing and worked
+ * no time has no row.
  */
-function exportedWorkedByAgent(
+function exportedAgentFigures(
   doc: ChatExportDto,
   mainAgent: string,
-): Map<string, number | null> {
-  return doc.run.teamId === null
-    ? new Map([[mainAgent, doc.totals.workedMs]])
-    : new Map(doc.nodes.map((node) => [node.memberId, node.workedMs]));
+): Map<string, ExportAgentFigures> {
+  const entries: [string, ExportAgentFigures][] =
+    doc.run.teamId === null
+      ? [[mainAgent, figuresOf(doc.totals)]]
+      : doc.nodes.map((node): [string, ExportAgentFigures] => [
+          node.memberId,
+          figuresOf(node),
+        ]);
+  return new Map(
+    entries.filter(
+      ([, figures]) =>
+        figures.turns > 0 ||
+        figures.costUsd !== null ||
+        figures.workedMs !== null,
+    ),
+  );
+}
+
+function figuresOf(figures: ExportAgentFigures): ExportAgentFigures {
+  return {
+    turns: figures.turns,
+    costUsd: figures.costUsd,
+    estimatedCostUsd: figures.estimatedCostUsd,
+    workedMs: figures.workedMs,
+  };
+}
+
+/** Each call's spend as the daemon serves it, by call id. */
+function exportedCallSpend(doc: ChatExportDto): Map<string, ExportCallSpend> {
+  return new Map(
+    doc.calls.map((call): [string, ExportCallSpend] => [
+      call.callId,
+      { costUsd: call.costUsd, estimatedCostUsd: call.estimatedCostUsd },
+    ]),
+  );
 }
 
 /**
@@ -612,7 +647,11 @@ export function chatToMarkdown(doc: ChatExportDto): string {
     '---',
     '',
     ...summarySections(
-      chatExportSummary(doc.items, agent, exportedWorkedByAgent(doc, agent)),
+      chatExportSummary(
+        doc.items,
+        exportedAgentFigures(doc, agent),
+        exportedCallSpend(doc),
+      ),
     ),
     '## Transcript',
     '',

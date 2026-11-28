@@ -808,6 +808,101 @@ describe('ApprovalCard', () => {
     expect(scrollBoxOf(picture).matches(PICTURE_SELECTOR)).toBe(true);
   });
 
+  it('question card: a preview every option shares is drawn once, with no option label', () => {
+    const question = PLAN_QUESTION_INPUT.questions[0]!;
+    const shot = `![screen](${PICTURE_DATA_URL})`;
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              ...question,
+              options: [
+                { label: 'Accept', preview: shot },
+                { label: 'Accept later', preview: shot },
+              ],
+            },
+          ],
+        })}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const previews = el.querySelectorAll('[data-slot="option-preview"]');
+    expect(previews).toHaveLength(1);
+    expect(previews[0]!.getAttribute('aria-label')).toBe('Preview');
+    expect(previews[0]!.textContent).not.toContain('Accept');
+    expect(
+      previews[0]!.querySelector('img[data-slot="markdown-image"]'),
+    ).not.toBeNull();
+    expect(scrollBoxOf(previews[0]!).className).toContain('max-h-80');
+  });
+
+  it('question card: options sharing a preview draw it once under their labels, the others keep their own', () => {
+    const question = PLAN_QUESTION_INPUT.questions[0]!;
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              ...question,
+              options: [
+                { label: 'Accept', preview: 'Rewrite **step 2**' },
+                { label: 'Accept later', preview: 'Rewrite **step 2**' },
+                { label: 'Decline', preview: 'Drop the step' },
+              ],
+            },
+          ],
+        })}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const previews = el.querySelectorAll('[data-slot="option-preview"]');
+    expect(previews).toHaveLength(2);
+    const [shared, own] = [...previews];
+    expect(shared!.getAttribute('aria-label')).toBe(
+      'Preview: Accept · Accept later',
+    );
+    expect(shared!.querySelector('span')?.textContent).toBe(
+      'Accept · Accept later',
+    );
+    expect(own!.getAttribute('aria-label')).toBe('Preview: Decline');
+    expect(own!.querySelector('span')?.textContent).toBe('Decline');
+    expect(scrollBoxOf(shared!).className).toContain('max-h-40');
+    expect(scrollBoxOf(own!).className).toContain('max-h-40');
+  });
+
+  it('question card: a settled card draws a preview every option shares once too', () => {
+    const question = PLAN_QUESTION_INPUT.questions[0]!;
+    const shot = `![screen](${PICTURE_DATA_URL})`;
+    const settled = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              ...question,
+              options: [
+                { label: 'Accept', preview: shot },
+                { label: 'Accept later', preview: shot },
+              ],
+            },
+          ],
+        })}
+        verdict={true}
+        answer="Accept"
+        onRespond={vi.fn()}
+      />,
+    );
+    click(toggleOf(settled));
+    const previews = settled.querySelectorAll('[data-slot="option-preview"]');
+    expect(previews).toHaveLength(1);
+    expect(previews[0]!.getAttribute('aria-label')).toBe('Preview');
+  });
+
   it('question card: an option with no preview draws no preview box', () => {
     const el = render(
       <ApprovalCard

@@ -347,7 +347,7 @@ export const CLAUDE_QUESTION_TOOL_NAME = 'AskUserQuestion';
  * own reasoning instead, since the stream marks the two the same way.
  */
 export const CLAUDE_SUMMARIZED_LEAD_IN_NOTICE =
-  "(Geniro: of everything you wrote or thought before this question, the user saw only this summary: «%summary». Any picture you put there was not shown. Put what is needed to answer, pictures included, into the question text or an option's preview.)";
+  "(Geniro: of everything you wrote or thought before this question, the user saw only this summary: «%summary». Any picture you put there was not shown. Put what is needed to answer, pictures included, into the question text; an option's preview only for what that option alone shows.)";
 
 export const CLAUDE_SUMMARIZED_LEAD_IN_MAX_CHARS = 600;
 

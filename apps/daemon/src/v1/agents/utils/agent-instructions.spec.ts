@@ -136,7 +136,11 @@ describe('GENIRO_UI_PREAMBLE', () => {
       'A picture in such text is dropped from that summary and never reaches the user',
     );
     expect(GENIRO_UI_PREAMBLE).toContain(
-      "put a picture they need into the question text or an option's preview",
+      'put a picture they need into the question text, or into a message that ends your turn',
+    );
+    expect(GENIRO_UI_PREAMBLE).toContain('goes once, into the question text');
+    expect(GENIRO_UI_PREAMBLE).toContain(
+      'never give every option the same preview',
     );
   });
 

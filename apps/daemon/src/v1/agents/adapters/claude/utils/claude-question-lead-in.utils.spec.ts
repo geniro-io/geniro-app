@@ -49,7 +49,9 @@ describe('ClaudeQuestionLeadIn', () => {
       'the user saw only this summary: «Here is the frame from the stand: the tag is yellow.»',
     );
     expect(answer).toContain('Any picture you put there was not shown');
-    expect(answer).toContain("into the question text or an option's preview");
+    expect(answer).toContain(
+      "into the question text; an option's preview only for what that option alone shows",
+    );
   });
 
   it('quotes every summary chunk since the last visible text or tool call', () => {

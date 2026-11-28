@@ -72,8 +72,10 @@ interface ParsedQuestion {
    * one-line progress summary, while a tool's input is never summarized. A
    * card that dropped these lost the agent's only intact channel, twice over —
    * it moved a whole plan here after the summary ate it, and it vanished again.
+   * Identical markdown is one entry: `labels` names the options carrying it, and
+   * is empty when every option does.
    */
-  previews: { label: string; preview: string }[];
+  previews: { labels: string[]; preview: string }[];
   multiSelect: boolean;
   /**
    * The answer is a secret — a password, a token. Its field is masked, and the
@@ -347,7 +349,7 @@ function readQuestions(questions: unknown): ParsedQuestion[] {
     // position-matched `details` lines up with `options` by construction.
     const options: string[] = [];
     const details: (string | null)[] = [];
-    const previews: { label: string; preview: string }[] = [];
+    const previewed: { label: string; preview: string }[] = [];
     for (const o of Array.isArray(q.options) ? q.options : []) {
       if (!o || typeof o !== 'object') {
         continue;
@@ -376,7 +378,7 @@ function readQuestions(questions: unknown): ParsedQuestion[] {
         typeof option.preview === 'string' &&
         option.preview.trim().length > 0
       ) {
-        previews.push({ label, preview: option.preview });
+        previewed.push({ label, preview: option.preview });
       }
     }
     parsed.push({
@@ -389,12 +391,32 @@ function readQuestions(questions: unknown): ParsedQuestion[] {
           : null,
       options,
       details,
-      previews,
+      previews: groupPreviews(previewed, options.length),
       multiSelect: q.multiSelect === true,
       secret: q.secret === true,
     });
   }
   return parsed;
+}
+
+/**
+ * Options carrying the same markdown draw it once, under their labels in option
+ * order; when every option of the question carries it, it draws with no label.
+ */
+function groupPreviews(
+  previewed: { label: string; preview: string }[],
+  optionCount: number,
+): ParsedQuestion['previews'] {
+  const labelsByPreview = new Map<string, string[]>();
+  for (const { label, preview } of previewed) {
+    const labels = labelsByPreview.get(preview) ?? [];
+    labels.push(label);
+    labelsByPreview.set(preview, labels);
+  }
+  return [...labelsByPreview].map(([preview, labels]) => ({
+    labels: optionCount > 1 && labels.length === optionCount ? [] : labels,
+    preview,
+  }));
 }
 
 /**
@@ -407,7 +429,8 @@ function readQuestions(questions: unknown): ParsedQuestion[] {
  */
 /**
  * The markdown an agent attached to its options, each under the option it
- * belongs to.
+ * belongs to. Identical markdown is drawn once, under the labels of the options
+ * that share it, or with no label when every option does.
  *
  * ALWAYS drawn, never behind a hover or a focus the way the CLI's own terminal
  * picker reveals it: the reason this exists is that content the user could not
@@ -431,26 +454,31 @@ function OptionPreviews({
   const stacked = previews.length > 1;
   return (
     <div className="flex flex-col gap-1.5">
-      {previews.map(({ label, preview }, index) => (
-        <section
-          // Index-composite: one payload may repeat an option label.
-          key={`${index}-${label}`}
-          data-slot="option-preview"
-          aria-label={`Preview: ${label}`}
-          className="flex flex-col gap-1 rounded-md border border-border bg-muted/40 px-2.5 py-2">
-          <span className="text-xs font-medium text-muted-foreground">
-            {label}
-          </span>
-          <div
-            className={cn(
-              'overflow-y-auto text-sm',
-              stacked ? 'max-h-40' : 'max-h-80',
-              'has-[[data-slot=markdown-image]]:max-h-none',
-            )}>
-            <MarkdownContent content={preview} />
-          </div>
-        </section>
-      ))}
+      {previews.map(({ labels, preview }, index) => {
+        const names = labels.join(' · ');
+        return (
+          <section
+            // Index-composite: one payload may repeat an option label.
+            key={`${index}-${names}`}
+            data-slot="option-preview"
+            aria-label={labels.length > 0 ? `Preview: ${names}` : 'Preview'}
+            className="flex flex-col gap-1 rounded-md border border-border bg-muted/40 px-2.5 py-2">
+            {labels.length > 0 ? (
+              <span className="text-xs font-medium text-muted-foreground">
+                {names}
+              </span>
+            ) : null}
+            <div
+              className={cn(
+                'overflow-y-auto text-sm',
+                stacked ? 'max-h-40' : 'max-h-80',
+                'has-[[data-slot=markdown-image]]:max-h-none',
+              )}>
+              <MarkdownContent content={preview} />
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

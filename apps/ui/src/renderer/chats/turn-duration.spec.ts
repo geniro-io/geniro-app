@@ -752,6 +752,54 @@ describe('scanTurns over a TEAM run', () => {
     });
   });
 
+  it('stops a member’s open turn when its call ends under it — a stop, or the boot closing it', () => {
+    const inCall = (status: string, extra = {}) => ({
+      memberId: 'engineer',
+      payload: { nodeId: 'engineer', status, callId: 'call-1', ...extra },
+    });
+    const { open } = scanTurns(
+      [
+        item('status', '2026-08-14T10:00:00.000Z', inCall('running')),
+        nodeDone('engineer', '2026-08-14T10:01:00.000Z', 60_000),
+        item(
+          'status',
+          '2026-08-14T10:05:00.000Z',
+          inCall('running', { offTurn: true }),
+        ),
+        item(
+          'status',
+          '2026-08-14T10:09:00.000Z',
+          inCall('cancelled', { continues: true }),
+        ),
+      ],
+      { nodeScoped: true },
+    );
+
+    expect(open).toEqual([]);
+  });
+
+  it('keeps a member’s turn open when ANOTHER of its calls ends', () => {
+    const { open } = scanTurns(
+      [
+        item('status', '2026-08-14T10:00:00.000Z', {
+          memberId: 'engineer',
+          payload: { nodeId: 'engineer', status: 'running', callId: 'call-1' },
+        }),
+        item('status', '2026-08-14T10:01:00.000Z', {
+          memberId: 'engineer',
+          payload: {
+            nodeId: 'engineer',
+            status: 'completed',
+            callId: 'call-2',
+          },
+        }),
+      ],
+      { nodeScoped: true },
+    );
+
+    expect(open.map((turn) => turn.agentKey)).toEqual(['engineer']);
+  });
+
   it('leaves a CHAT run measured exactly as before', () => {
     // The default mode is the 1:1 one, and it must not have moved: a chat has
     // no `status` rows at all, and its turn still begins with the user.

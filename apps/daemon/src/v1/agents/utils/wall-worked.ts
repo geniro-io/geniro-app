@@ -42,7 +42,9 @@ import { usageFiguresFrom } from './usage-figures';
  *   the next turn starts — so without this the next turn was measured from the
  *   stretch's start, idle gap included. A normal turn writes its
  *   `turn_complete` before its ending status, so nothing it measures moves. A
- *   chat writes no status rows, so this has nothing to act on there.
+ *   chat writes no status rows, so this has nothing to act on there. The
+ *   renderer now closes a member's open turn the same way, but only on an
+ *   ending of the call that opened it, since its scan keys by member alone.
  * - Only a `turn_complete` is measured. A turn ending in `error` or
  *   `turn_cancelled` closes unmeasured, which is the CLI-timed path's rule for
  *   claude (only a `turn_complete` carries a duration to add).

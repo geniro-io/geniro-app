@@ -386,6 +386,7 @@ import {
   OPEN_WORK_KINDS,
   type OpenCall,
   openCalls,
+  type OpenNodeTurn,
   openNodeTurns,
   turnsLeftForContinuation,
 } from '../utils/open-call-work';
@@ -2090,8 +2091,10 @@ export class TeamExecutorService
       undefined,
       em,
     );
+    const openTurns = openNodeTurns(history);
     const closing =
-      openNodeTurns(history).length +
+      openTurns.length +
+      openTurns.filter((turn) => turn.stretchOpen).length +
       turnsLeftForContinuation(history).length +
       openCalls(history).length;
     await this.closeOpenMemberWork(
@@ -2103,6 +2106,7 @@ export class TeamExecutorService
         member: 'interrupted',
         call: `${CALLEE_INTERRUPTED_ERROR} — ${clause} before the call finished`,
       },
+      lastActivity,
     );
     await this.setRunStatus(em, runId, 'failed');
   }
@@ -4681,7 +4685,7 @@ export class TeamExecutorService
             run,
             history,
             seq,
-            { cause, held, owed },
+            { cause, held, owed, endedAt: lastActivity.get(run.id) },
           );
           if (kept !== null) {
             const message = `team run interrupted — ${interruptCauseClause(cause, detail)} while it was running — ${held ? 'it continues once you choose to continue it' : 'work continues'}`;
@@ -4723,10 +4727,17 @@ export class TeamExecutorService
           message,
           lastActivity.get(run.id),
         );
-        await this.closeOpenMemberWork(em, run.id, history, seq, {
-          member: 'interrupted',
-          call: `${CALLEE_INTERRUPTED_ERROR} — ${interruptCauseClause(cause, detail)} before the call finished`,
-        });
+        await this.closeOpenMemberWork(
+          em,
+          run.id,
+          history,
+          seq,
+          {
+            member: 'interrupted',
+            call: `${CALLEE_INTERRUPTED_ERROR} — ${interruptCauseClause(cause, detail)} before the call finished`,
+          },
+          lastActivity.get(run.id),
+        );
         await this.setRunStatus(em, run.id, 'failed');
         reconciled += 1;
       }
@@ -4769,10 +4780,13 @@ export class TeamExecutorService
       cause,
       held,
       owed,
+      endedAt,
     }: {
       cause: InterruptCause;
       held: boolean;
       owed: RestartContinuation | null;
+      /** The run's last row before the stop — where an open stretch ended. */
+      endedAt: Date | undefined;
     },
   ): Promise<number | null> {
     let seq = from;
@@ -4882,6 +4896,7 @@ export class TeamExecutorService
       );
     }
     const keptCalls = new Set(calls.map((call) => call.callId));
+    seq = await this.endOpenStretches(em, run.id, openTurns, seq, endedAt);
     for (const turn of openTurns) {
       const kept =
         turn.callId === null
@@ -4945,6 +4960,7 @@ export class TeamExecutorService
           member: 'its ending was not saved',
           call: 'CALLEE_FAILED: the call ended, but its result was not saved',
         },
+        (await this.itemDao.latestItemAtPerRun([run.id], em)).get(run.id),
       );
     }
     if (runs.length > 0) {
@@ -4952,6 +4968,45 @@ export class TeamExecutorService
         `settled the members of ${runs.length} ended team run(s) still shown as working`,
       );
     }
+  }
+
+  /**
+   * End each stretch a callee was running by itself inside its call when the
+   * daemon stopped, as a turn ends, at the run's last row: so the stretch is
+   * measured up to its last sign of work and the downtime is not. Answers the
+   * next free seq.
+   */
+  private async endOpenStretches(
+    em: EntityManager,
+    runId: string,
+    turns: readonly OpenNodeTurn[],
+    from: number,
+    endedAt: Date | undefined,
+  ): Promise<number> {
+    let seq = from;
+    for (const turn of turns) {
+      if (!turn.stretchOpen) {
+        continue;
+      }
+      await this.persist(
+        em,
+        runId,
+        turn.memberId,
+        seq++,
+        'turn_complete',
+        null,
+        { usage: null, nodeId: turn.memberId, callId: turn.callId },
+        endedAt,
+      );
+      await this.wallWork
+        .catchUpNode(runId, turn.memberId, em)
+        .catch((err: unknown) => {
+          this.logger.warn(
+            `wall work for team run ${runId} member ${turn.memberId} not measured: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+    }
+    return seq;
   }
 
   /**
@@ -4966,8 +5021,16 @@ export class TeamExecutorService
     history: readonly Item[],
     from: number,
     reason: { member: string; call: string },
+    /** The run's last row before the stop — where an open stretch ended. */
+    endedAt?: Date,
   ): Promise<number> {
-    let seq = from;
+    let seq = await this.endOpenStretches(
+      em,
+      runId,
+      openNodeTurns(history),
+      from,
+      endedAt,
+    );
     for (const turn of [
       ...openNodeTurns(history),
       ...turnsLeftForContinuation(history),
@@ -6418,9 +6481,9 @@ export class TeamExecutorService
       this.offTurnNodes.delete(sessionKey);
       if (held.restoreTo === null) {
         // A stretch with no `turn_complete` of its own (ACP late work, an
-        // error, the process closing, a wake starting) still ends as a turn
-        // does, so every clock closes it and `wall_turns` measures it; the
-        // call stays open.
+        // error, the process closing, a wake starting, the call ending) still
+        // ends as a turn does, so every clock closes it and `wall_turns`
+        // measures it; an ending status would close it unmeasured.
         if (!endedByRow) {
           await persistItem(held.memberId, 'turn_complete', null, {
             usage: null,
@@ -6442,6 +6505,27 @@ export class TeamExecutorService
         status: held.restoreTo,
         ...(held.callId ? { callId: held.callId } : {}),
       });
+    };
+
+    /** End `memberId`'s open stretch inside `callId` ahead of the call's own ending. */
+    const endStretchInCall = async (
+      memberId: string,
+      callId: string | null,
+    ): Promise<void> => {
+      if (callId === null) {
+        return;
+      }
+      const prefix = runSessionKeyPrefix(runId);
+      for (const [key, held] of [...this.offTurnNodes]) {
+        if (
+          key.startsWith(prefix) &&
+          held.restoreTo === null &&
+          held.memberId === memberId &&
+          held.callId === callId
+        ) {
+          await restoreOffTurnNodeBadge(key);
+        }
+      }
     };
 
     /**
@@ -9444,6 +9528,7 @@ export class TeamExecutorService
               },
               em,
             );
+            await endStretchInCall(callee.id, callId);
             await persistItem(callee.id, 'status', null, {
               nodeId: callee.id,
               status: outcome.status,
@@ -9612,6 +9697,7 @@ export class TeamExecutorService
             // the 'running' status item, and the renderer only balances it
             // against a terminal one — without this the agents panel counts
             // the callee as live for the rest of the run.
+            await endStretchInCall(callee.id, callId).catch(() => {});
             await persistItem(callee.id, 'status', null, {
               nodeId: callee.id,
               status: 'failed',
@@ -9797,6 +9883,7 @@ export class TeamExecutorService
                 },
                 em,
               );
+              await endStretchInCall(callee.id, callId);
               await persistItem(callee.id, 'status', null, {
                 nodeId: callee.id,
                 status: ending,
@@ -11347,6 +11434,7 @@ export class TeamExecutorService
     kind: ItemKind,
     role: string | null,
     payload: unknown,
+    createdAt?: Date,
   ): Promise<ItemWire> {
     return persistItemAndEmit(
       {
@@ -11363,6 +11451,7 @@ export class TeamExecutorService
         kind,
         role,
         payload,
+        createdAt,
       },
     );
   }

@@ -4,6 +4,7 @@ import type { ItemKind } from '../../runs/runs.types';
 /** The only kinds {@link openNodeTurns} and {@link openCalls} read. */
 export const OPEN_WORK_KINDS = [
   'status',
+  'turn_complete',
   'call_started',
   'call_result',
 ] as const satisfies readonly ItemKind[];
@@ -15,6 +16,8 @@ export const OPEN_WORK_KINDS = [
 export interface OpenNodeTurn {
   memberId: string;
   callId: string | null;
+  /** Its newest `running` is a stretch the callee runs by itself inside the call, and no `turn_complete` has ended it. */
+  stretchOpen: boolean;
 }
 
 /** A call the broker announced (`call_started`) and never settled (`call_result`). */
@@ -72,10 +75,22 @@ function stringField(
 export function openNodeTurns(items: readonly Item[]): OpenNodeTurn[] {
   const open = new Map<string, OpenNodeTurn>();
   for (const item of items) {
-    if (item.kind !== 'status' || item.memberId === null) {
+    if (item.memberId === null) {
       continue;
     }
     const payload = payloadOf(item);
+    if (item.kind === 'turn_complete') {
+      const turn = open.get(
+        JSON.stringify([item.memberId, stringField(payload, 'callId')]),
+      );
+      if (turn !== undefined) {
+        turn.stretchOpen = false;
+      }
+      continue;
+    }
+    if (item.kind !== 'status') {
+      continue;
+    }
     const status = stringField(payload, 'status');
     if (status === null) {
       continue;
@@ -83,7 +98,11 @@ export function openNodeTurns(items: readonly Item[]): OpenNodeTurn[] {
     const callId = stringField(payload, 'callId');
     const key = JSON.stringify([item.memberId, callId]);
     if (status === 'running') {
-      open.set(key, { memberId: item.memberId, callId });
+      open.set(key, {
+        memberId: item.memberId,
+        callId,
+        stretchOpen: callId !== null && payload?.offTurn === true,
+      });
     } else if (TERMINAL_STATUSES.has(status)) {
       open.delete(key);
     }
@@ -112,7 +131,7 @@ export function turnsLeftForContinuation(
     }
     const callId = stringField(payload, 'callId');
     last.set(JSON.stringify([item.memberId, callId]), {
-      turn: { memberId: item.memberId, callId },
+      turn: { memberId: item.memberId, callId, stretchOpen: false },
       continues: status !== 'running' && payload?.continues === true,
     });
   }

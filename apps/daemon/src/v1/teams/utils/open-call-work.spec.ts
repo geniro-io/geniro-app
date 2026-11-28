@@ -21,8 +21,8 @@ describe('openNodeTurns', () => {
     ]);
 
     expect(turns).toEqual([
-      { memberId: 'a', callId: null },
-      { memberId: 'b', callId: 'c1' },
+      { memberId: 'a', callId: null, stretchOpen: false },
+      { memberId: 'b', callId: 'c1', stretchOpen: false },
     ]);
   });
 
@@ -36,13 +36,39 @@ describe('openNodeTurns', () => {
     expect(turns).toEqual([]);
   });
 
+  it('names a stretch the callee runs by itself inside its call until a turn ending ends it', () => {
+    const stretch = row('status', 'b', {
+      nodeId: 'b',
+      status: 'running',
+      callId: 'c1',
+      offTurn: true,
+    });
+    const open = [
+      row('status', 'b', { nodeId: 'b', status: 'running', callId: 'c1' }),
+      row('turn_complete', 'b', { usage: null, callId: 'c1' }),
+      stretch,
+    ];
+
+    expect(openNodeTurns(open)).toEqual([
+      { memberId: 'b', callId: 'c1', stretchOpen: true },
+    ]);
+    expect(
+      openNodeTurns([
+        ...open,
+        row('turn_complete', 'b', { usage: null, callId: 'c1' }),
+      ]),
+    ).toEqual([{ memberId: 'b', callId: 'c1', stretchOpen: false }]);
+  });
+
   it('never lets a start-less terminal row settle a later turn', () => {
     const turns = openNodeTurns([
       row('status', 'a', { nodeId: 'a', status: 'skipped' }),
       row('status', 'a', { nodeId: 'a', status: 'running' }),
     ]);
 
-    expect(turns).toEqual([{ memberId: 'a', callId: null }]);
+    expect(turns).toEqual([
+      { memberId: 'a', callId: null, stretchOpen: false },
+    ]);
   });
 });
 
@@ -177,6 +203,13 @@ describe('OPEN_WORK_KINDS', () => {
         callerNodeId: 'a',
         calleeNodeId: 'b',
       }),
+      row('status', 'b', {
+        nodeId: 'b',
+        status: 'running',
+        callId: 'c3',
+        offTurn: true,
+      }),
+      row('turn_complete', 'b', { usage: null, callId: 'c3' }),
     ];
     const kinds: readonly string[] = OPEN_WORK_KINDS;
     const loaded = transcript.filter((item) => kinds.includes(item.kind));
@@ -185,7 +218,8 @@ describe('OPEN_WORK_KINDS', () => {
     expect(openCalls(loaded)).toEqual(openCalls(transcript));
     expect(openCalls(transcript).map((call) => call.callId)).toEqual(['c2']);
     expect(openNodeTurns(transcript)).toEqual([
-      { memberId: 'a', callId: null },
+      { memberId: 'a', callId: null, stretchOpen: false },
+      { memberId: 'b', callId: 'c3', stretchOpen: false },
     ]);
   });
 });

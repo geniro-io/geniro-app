@@ -55,6 +55,8 @@ export async function persistItemAndEmit(
     kind: ItemKind;
     role: string | null;
     payload: unknown;
+    /** When the row's event happened, for one written after the fact; now when absent. */
+    createdAt?: Date;
   },
 ): Promise<ItemWire> {
   let item: Item;
@@ -77,6 +79,7 @@ export async function persistItemAndEmit(
         // exists to avoid.
         searchText: searchIndexText(row.payload),
         inCall,
+        ...(row.createdAt !== undefined ? { createdAt: row.createdAt } : {}),
       },
       // A fork of its own: the insert flushes this row alone, never another
       // writer's pending change on the caller's manager.

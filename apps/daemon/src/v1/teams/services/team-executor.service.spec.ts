@@ -11081,6 +11081,35 @@ describe('TeamExecutorService — agent calls', () => {
         await drain();
       });
 
+      it('ends an open stretch measured ahead of the call’s ending when the run is stopped', async () => {
+        const { service, eng, itemDao, run } = await engineerDelegating();
+        completeTurn(eng, 'research dispatched');
+        await drain();
+        eng.emitOffTurn({ type: 'text', text: 'still checking' });
+        await drain();
+
+        await service.cancel(run.id);
+        await drain();
+
+        expect(engineerRows(itemDao)).toEqual([
+          'running call-1',
+          'turn_complete call-1',
+          'running off-turn call-1',
+          'turn_complete call-1',
+          'cancelled call-1',
+        ]);
+        eng.emitOffTurn({
+          type: 'turn_complete',
+          usage: null,
+          stopReason: 'end_turn',
+          finalText: 'late result',
+        });
+        await drain();
+        expect(engineerRows(itemDao).slice(5)).toEqual([
+          'turn_complete call-1',
+        ]);
+      });
+
       it('ends a stretch still open when a wake starts the call’s next turn', async () => {
         const { claude, eng, res, itemDao } = await engineerDelegating();
         completeTurn(eng, 'research dispatched');
@@ -19052,6 +19081,86 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
 
       expect(await ctx.service.cancel(ctx.run.id)).toEqual({ cancelled: true });
       expect(declined).toHaveBeenCalledWith(ctx.run.id);
+    });
+
+    it('ends a stretch the callee ran by itself inside its call, at the run’s last row, when the daemon stopped under it', async () => {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'bg',
+        team: CALL_TEAM,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await ctx.callBroker.callAgent(run.id, 'a', {
+        title: 'work',
+        agent: 'callee',
+        message: 'build it',
+        mode: 'async',
+      });
+      await drain();
+      completeTurn(ctx.claude.starts[1]!, 'half done');
+      completeTurn(ctx.claude.starts[0]!, 'waiting');
+      await drain();
+      while (ctx.registry.has(run.id)) {
+        completeTurn(ctx.claude.starts.at(-1)!, 'collected');
+        await drain();
+      }
+      const cutSeq = ctx.itemDao.items.find(
+        (i) => i.runId === run.id && i.kind === 'call_started',
+      )!.seq;
+      ctx.itemDao.items = ctx.itemDao.items.filter(
+        (i) =>
+          i.runId !== run.id ||
+          i.seq <= cutSeq ||
+          (i.kind === 'status' &&
+            (JSON.parse(i.payload) as { nodeId: string; status: string })
+              .nodeId === 'callee' &&
+            (JSON.parse(i.payload) as { status: string }).status === 'running'),
+      );
+      const append = async (
+        kind: string,
+        atMs: number,
+        payload: Record<string, unknown>,
+      ): Promise<void> => {
+        await ctx.itemDao.create({
+          runId: run.id,
+          memberId: 'callee',
+          seq: (await ctx.itemDao.maxSeq(run.id)) + 1,
+          kind: kind as Item['kind'],
+          createdAt: new Date(atMs),
+          payload: JSON.stringify({
+            nodeId: 'callee',
+            callId: 'call-1',
+            ...payload,
+          }),
+        });
+      };
+      await append('turn_complete', 10_000, { usage: null });
+      await append('status', 40_000, { status: 'running', offTurn: true });
+      await append('tool_call', 52_000, { id: 'toolu_1', name: 'Bash' });
+      ctx.runDao.runs.get(run.id)!.status = 'running';
+      ctx.callContextDao.sessions.set('call-1', ['sess-callee']);
+
+      await ctx.service.reconcileOrphanedRuns('crash');
+
+      const tail = ctx.itemDao.items
+        .filter(
+          (i) =>
+            i.runId === run.id &&
+            i.memberId === 'callee' &&
+            i.seq > cutSeq &&
+            (i.kind === 'status' || i.kind === 'turn_complete'),
+        )
+        .map((i) => ({
+          kind: i.kind,
+          at: i.createdAt.getTime(),
+          status: (JSON.parse(i.payload) as { status?: string }).status,
+        }));
+      expect(tail.slice(-2)).toEqual([
+        { kind: 'turn_complete', at: 52_000, status: undefined },
+        { kind: 'status', at: expect.any(Number), status: 'cancelled' },
+      ]);
     });
 
     it("marks the turns a crash keeps for the user's choice as held", async () => {

@@ -651,7 +651,7 @@ export function ChatHeader({
         {systemKind === null ? null : (
           <span
             data-slot="system-chat-kind"
-            className="shrink-0 text-xs text-muted-foreground">
+            className="shrink-0 text-xs text-muted-foreground max-sm:hidden">
             System · {systemKind}
           </span>
         )}
@@ -661,7 +661,7 @@ export function ChatHeader({
               type="button"
               title={`Open ${systemSource.label}`}
               onClick={systemSource.onOpen}
-              className="max-w-56">
+              className="max-w-56 shrink max-sm:max-w-28">
               <Sparkles aria-hidden />
               <span className="min-w-0 truncate">
                 {systemSource.prefix}: {systemSource.label}

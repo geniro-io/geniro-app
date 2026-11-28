@@ -629,6 +629,7 @@ function waterfallTimeline(): SeedItem[] {
         ...tokensOf(96_000, 18_000, 1_850_000),
       },
     }),
+    landed(240, 'lead', 'status', { nodeId: 'lead', status: 'completed' }),
     landed(300, 'lead', 'status', { nodeId: 'lead', status: 'running' }),
     ...toolPair(310, 'lead', null, 'lead-edit-4', 'Edit', {
       file_path: 'apps/daemon/src/db/seeders/stand-scenarios.seeder.ts',
@@ -636,6 +637,7 @@ function waterfallTimeline(): SeedItem[] {
     landed(330, 'lead', 'turn_complete', {
       usage: { ...spendOf(0.5, 30), ...tokensOf(12_000, 3_000, 240_000) },
     }),
+    landed(330, 'lead', 'status', { nodeId: 'lead', status: 'completed' }),
     ...card(
       360,
       380,
@@ -652,6 +654,7 @@ function waterfallTimeline(): SeedItem[] {
     landed(400, 'lead', 'turn_complete', {
       usage: { ...spendOf(0.2, 20), ...tokensOf(9_000, 2_000, 180_000) },
     }),
+    landed(400, 'lead', 'status', { nodeId: 'lead', status: 'completed' }),
     landed(
       420,
       'lead',
@@ -690,9 +693,19 @@ function waterfallTimeline(): SeedItem[] {
       callId: 'call-1',
       usage: { ...spendOf(2, 60), ...tokensOf(120_000, 22_000, 2_300_000) },
     }),
+    landed(120, 'builder', 'status', {
+      nodeId: 'builder',
+      status: 'completed',
+      callId: 'call-1',
+    }),
     landed(120, 'builder', 'turn_complete', {
       callId: 'call-2',
       usage: { ...spendOf(1.5, 60), ...tokensOf(88_000, 15_000, 1_700_000) },
+    }),
+    landed(120, 'builder', 'status', {
+      nodeId: 'builder',
+      status: 'completed',
+      callId: 'call-2',
     }),
     landed(150, 'builder', 'status', {
       nodeId: 'builder',
@@ -725,6 +738,11 @@ function waterfallTimeline(): SeedItem[] {
     landed(160, 'reviewer', 'turn_complete', {
       callId: 'call-4',
       usage: { ...spendOf(0.8, 40), ...tokensOf(60_000, 9_000, 900_000) },
+    }),
+    landed(160, 'reviewer', 'status', {
+      nodeId: 'reviewer',
+      status: 'completed',
+      callId: 'call-4',
     }),
     landed(170, 'reviewer', 'status', {
       nodeId: 'reviewer',

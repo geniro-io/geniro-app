@@ -6,6 +6,7 @@ import {
 import type { AgentUsage } from '../adapters/adapter.types';
 import type { ChatTotalsWire, TurnMember } from '../chat.types';
 import { asNumber, asRecord, asString } from './json-util';
+import { positive } from './positive-figure';
 
 /**
  * One finished turn's measured usage, and the fold that totals many of them.
@@ -176,6 +177,19 @@ export function addUsage(
   // fallback: the renderer already owns that substitution for the per-turn row,
   // and a total mixing the two would be a figure with no single meaning.
   add(totals, 'workedMs', workedMsOf(figures));
+}
+
+/**
+ * Add what the daemon measured of a turn (`wall_turns`) to an aggregate's
+ * worked time — the part of a turn its CLI timed nothing of.
+ */
+export function addWallWork(
+  totals: ChatTotalsWire,
+  wallMs: number | null | undefined,
+): void {
+  if (positive(wallMs)) {
+    add(totals, 'workedMs', wallMs);
+  }
 }
 
 /** A ledger row's card hold (`UsageEvent.heldMs`); a payload carries none. */

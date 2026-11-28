@@ -305,6 +305,7 @@ import {
 } from '../../agents/utils/unanswerable';
 import {
   addUsage,
+  addWallWork,
   carriesUsage,
   emptyTotals,
   turnMemberOf,
@@ -4256,20 +4257,41 @@ export class TeamExecutorService
       string,
       { memberId: string; totals: ChatTotalsWire }
     >();
+    // Each turn's worked time on the chat totals' rule: the CLI's own time
+    // less what a card held of it, plus what the daemon measured of a turn
+    // its CLI timed nothing of.
+    const holds =
+      (await this.heldWork?.turnHoldsOf(runId)) ??
+      new Map<number, { heldMs: number }>();
+    const wallBySeq = await this.wallTurns.nodeTurnsBySeq(runId, em);
     // Each conversation's newest turn ending and the lifetime last stated for
     // it, per call and per member's own conversation — what its prompt-cache
     // expiry is read from.
     const callCache = new Map<string, TurnCacheClock>();
     const mainCache = new Map<string, TurnCacheClock>();
     const nodeTtl = new Map<string, number>();
+    const totalsIn = <K>(
+      map: Map<K, ChatTotalsWire>,
+      key: K,
+    ): ChatTotalsWire => {
+      const totals = map.get(key) ?? emptyTotals();
+      map.set(key, totals);
+      return totals;
+    };
+    const callTotalsOf = (callId: string, memberId: string): ChatTotalsWire => {
+      const call = callTotals.get(callId) ?? {
+        memberId,
+        totals: emptyTotals(),
+      };
+      callTotals.set(callId, call);
+      return call.totals;
+    };
     const addTo = <K>(
       map: Map<K, ChatTotalsWire>,
       key: K,
       figures: UsageFigures,
     ): void => {
-      const totals = map.get(key) ?? emptyTotals();
-      addUsage(totals, figures);
-      map.set(key, totals);
+      addUsage(totalsIn(map, key), figures);
     };
     // The newest model each member's turns named, on the transcript fold's rule:
     // a turn that named none says nothing about a switch.
@@ -4321,10 +4343,29 @@ export class TeamExecutorService
         nodeTtl.set(ttlKey, stated);
       }
       const figures = usageFiguresFrom(payload);
+      const wallMs = wallBySeq.get(turn.seq);
+      if (figures === null && wallMs === undefined) {
+        continue;
+      }
+      const conversation =
+        callId === null
+          ? totalsIn(mainTotals, turn.memberId)
+          : callTotalsOf(callId, turn.memberId);
+      for (const totals of [
+        totalsIn(nodeTotals, turn.memberId),
+        conversation,
+      ]) {
+        if (figures !== null) {
+          addUsage(totals, {
+            ...figures,
+            heldMs: holds.get(turn.seq)?.heldMs ?? null,
+          });
+        }
+        addWallWork(totals, wallMs);
+      }
       if (figures === null) {
         continue;
       }
-      addTo(nodeTotals, turn.memberId, figures);
       if (
         !pollsSpendFor(
           adapters,
@@ -4336,16 +4377,6 @@ export class TeamExecutorService
           addTo(callSelfPriced, callId, figures);
         }
       }
-      if (callId === null) {
-        addTo(mainTotals, turn.memberId, figures);
-        continue;
-      }
-      const call = callTotals.get(callId) ?? {
-        memberId: turn.memberId,
-        totals: emptyTotals(),
-      };
-      addUsage(call.totals, figures);
-      callTotals.set(callId, call);
     }
     // Each call's START as its own row recorded it, keyed by call — what a
     // client whose window opens after that row needs to title the call's card.

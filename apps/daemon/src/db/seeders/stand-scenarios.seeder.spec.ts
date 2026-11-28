@@ -295,6 +295,37 @@ describe('StandScenariosSeeder', () => {
       inert, // knowledge
       inert, // projectScope
       inert, // overlays
+      // The optional collaborators between `overlays` and `heldWork`.
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      heldWorkOf(em),
     );
   }
 
@@ -644,6 +675,31 @@ describe('StandScenariosSeeder', () => {
       );
     });
 
+    it('settles every turn it opens, as the executor does, so a finished run shows no member working', async () => {
+      await seed(['waterfall-figures']);
+
+      const last = new Map<string, string>();
+      for (const row of await itemsOf(RUN)) {
+        if (row.kind !== 'status') {
+          continue;
+        }
+        const payload = JSON.parse(row.payload) as {
+          status: string;
+          callId?: string;
+        };
+        last.set(`${row.memberId}#${payload.callId ?? ''}`, payload.status);
+      }
+
+      expect(Object.fromEntries(last)).toEqual({
+        'lead#': 'completed',
+        'builder#call-1': 'completed',
+        'builder#call-2': 'completed',
+        'builder#call-3': 'failed',
+        'reviewer#call-4': 'completed',
+        'reviewer#': 'cancelled',
+      });
+    });
+
     it('replaces its member rows on a second seed rather than doubling them', async () => {
       await seed(['waterfall-figures']);
       const rowsAfterFirst = (await itemsOf(RUN)).length;
@@ -734,6 +790,23 @@ describe('StandScenariosSeeder', () => {
           ]),
         ),
       );
+      for (const node of nodes) {
+        expect(node.totals.workedMs).toBe(node.workedMs);
+      }
+      const nodeOf = (memberId: string) =>
+        nodes.find((node) => node.memberId === memberId);
+      expect(minutesOf(nodeOf('lead')?.mainTotals.workedMs)).toBe(95);
+      expect(minutesOf(nodeOf('reviewer')?.mainTotals.workedMs)).toBe(10);
+      expect(
+        nodeOf('builder')?.callFigures.map((call) => [
+          call.callId,
+          minutesOf(call.totals.workedMs),
+        ]),
+      ).toEqual([
+        ['call-1', 60],
+        ['call-2', 30],
+        ['call-3', 20],
+      ]);
     });
 
     it('serves its statistics for its slug after the boot sweep: this run, member by member as the lanes show', async () => {

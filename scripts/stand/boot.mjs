@@ -45,7 +45,7 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
   --slot k          port slot 0-9 (default: the lowest free one)
   --profile <dir>   scratch userData (default: ${STANDS_ROOT}/<worktree>-slot<k>)
   --fresh           wipe the default profile first
-  --seed <list>     seed the profile: waiting-question, long-transcript, working-threads, all, or fixtures
+  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, working-threads, all, or fixtures
                     (working-threads starts two live threads on the agent's light model once the stand is up)
   --working-agent <cli>  the CLI for working-threads: claude (default), codex or cursor-agent
   --timeout <s>     how long to wait for the stand (default 300)

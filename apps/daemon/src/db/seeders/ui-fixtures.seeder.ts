@@ -6,10 +6,15 @@ import { join } from 'node:path';
 import { Seeder } from '@mikro-orm/seeder';
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import {
+  callMembershipLookupOf,
+  callMembershipOf,
+} from '../../v1/agents/utils/call-membership';
 import { PULL_REQUEST_SCAN_VERSION } from '../../v1/agents/utils/pull-request-capture';
 import { searchIndexText } from '../../v1/agents/utils/searchable-text';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
 import { Item } from '../../v1/runs/entity/item.entity';
+import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
 
@@ -273,8 +278,26 @@ export interface SeedItem {
   kind: ItemKind;
   role?: string | null;
   payload: unknown;
+  /** The team member the row belongs to; null for the run's own rows. */
+  memberId?: string | null;
   /** When it landed, for rows whose CLOCK is the thing being looked at. */
   secondsAgo?: number;
+}
+
+/** A team run's identity and the rows each of its members keeps. */
+export interface TeamRunSpec {
+  /** The library team the run ran, by slug. */
+  teamId: string;
+  /** The team as the run kept it when it started (`teamSnapshotOf`). */
+  snapshot: string;
+  members: TeamRunMemberSpec[];
+}
+
+export interface TeamRunMemberSpec {
+  id: string;
+  agentKind: AgentKind;
+  promptCacheWarmups?: number;
+  promptCacheWarmupCostUsd?: number;
 }
 
 const ref = (owner: string, repo: string, number: number): PullRequestRef => ({
@@ -491,10 +514,10 @@ export const fixtureId = (name: string): string =>
  * The other tables are deliberately LEFT ALONE — the same repo's rule that
  * runtime state is not a seed's to touch. `usage_events` is an append-only
  * spend ledger the Stats page reads and is exempt even from run teardown;
- * `node_state` belongs to the team executor. Neither has anything to do with
- * these chats. The one exception is the command center's roster rows that
- * name a deleted run: they would point at nothing, and the next seed would
- * collide with them on the unique thread key.
+ * `node_state` is the executor's, except the rows of a fixture team run: those
+ * name the run they belong to and go with it. The command center's roster rows
+ * that name a deleted run are the other exception: they would point at nothing,
+ * and the next seed would collide with them on the unique thread key.
  */
 export async function clearFixtureRuns(
   em: EntityManager,
@@ -510,6 +533,7 @@ export async function clearFixtureRuns(
   }
   const ids = runs.map((run) => run.id);
   await em.nativeDelete(Item, { runId: { $in: ids } });
+  await em.nativeDelete(NodeState, { runId: { $in: ids } });
   await em.nativeDelete(CommandCenterRosterEntry, {
     $or: [{ managerRunId: { $in: ids } }, { threadRunId: { $in: ids } }],
   });
@@ -556,17 +580,23 @@ export function writeChat(
     status?: 'completed' | 'running';
     pullRequests?: PullRequestRef[];
     items: SeedItem[];
+    /** A team run: the team it ran, and the rows its members keep through `SeedItem.memberId`. */
+    team?: TeamRunSpec;
     extra?: Partial<Pick<Run, 'commandCenter' | 'pendingQuestion'>>;
   },
 ): void {
-  const at = new Date(Date.now() - spec.minutesAgo * 60_000);
+  const now = Date.now();
+  const at = new Date(now - spec.minutesAgo * 60_000);
   const run = em.create(Run, {
     id: fixtureId(spec.id),
     status: spec.status ?? 'completed',
     title: spec.title,
     cwd: spec.cwd,
-    agentKind: AgentKind.Claude,
-    approval: 'ask',
+    agentKind: spec.team ? null : AgentKind.Claude,
+    approval: spec.team ? null : 'ask',
+    teamId: spec.team?.teamId ?? null,
+    teamSnapshot: spec.team?.snapshot ?? null,
+    teamBaseSnapshot: spec.team?.snapshot ?? null,
     createdAt: at,
     updatedAt: at,
     pullRequests:
@@ -585,10 +615,29 @@ export function writeChat(
     pullRequestsScanVersion: PULL_REQUEST_SCAN_VERSION,
     ...spec.extra,
   });
+  for (const member of spec.team?.members ?? []) {
+    em.create(
+      NodeState,
+      {
+        runId: run.id,
+        memberId: member.id,
+        status: 'completed',
+        agentKind: member.agentKind,
+        startedAt: at.getTime(),
+        promptCacheWarmups: member.promptCacheWarmups ?? 0,
+        promptCacheWarmupCostUsd: member.promptCacheWarmupCostUsd ?? 0,
+      },
+      { partial: true },
+    );
+  }
+  const calls = callMembershipLookupOf([]);
   spec.items.forEach((item, index) => {
-    const itemAt = new Date(Date.now() - (item.secondsAgo ?? 0) * 1000);
+    const itemAt = new Date(now - (item.secondsAgo ?? 0) * 1000);
+    const memberId = item.memberId ?? null;
+    calls.learn({ kind: item.kind, memberId, payload: item.payload });
     em.create(Item, {
       runId: run.id,
+      memberId,
       seq: index + 1,
       kind: item.kind,
       role: item.role ?? null,
@@ -598,6 +647,10 @@ export function writeChat(
       // is unsearchable for good, and a developer checking the search
       // against fixtures would read a working feature as broken.
       searchText: searchIndexText(item.payload),
+      inCall: callMembershipOf(
+        { kind: item.kind, memberId, payload: item.payload },
+        calls,
+      ),
       createdAt: item.secondsAgo === undefined ? at : itemAt,
       updatedAt: item.secondsAgo === undefined ? at : itemAt,
     });

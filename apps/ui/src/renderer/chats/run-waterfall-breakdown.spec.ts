@@ -55,6 +55,34 @@ describe('breakdownRows', () => {
     expect(row?.workedMs).toBe(30_000);
   });
 
+  it('leaves the time a card held a turn out of the time it worked in the window', () => {
+    // The turn runs 0–100s and a card held it 20–60s; the window 40–100 holds
+    // 60s of the turn, 20s of it held.
+    const held = {
+      startedAt: new Date(WATERFALL_FROM + 20_000).toISOString(),
+      durationMs: 40_000,
+    };
+    const data = wfDto(100, {
+      lanes: [wfLane('eng', { costUsd: 1 })],
+      turns: [
+        wfTurn('eng', 0, 100, {
+          workedMs: 60_000,
+          holds: [held],
+          model: 'opus-5',
+        }),
+      ],
+    });
+
+    const [agent] = breakdownRows(data, between(40, 100), 'agent', undefined);
+    const [model] = breakdownRows(data, between(40, 100), 'model', undefined);
+
+    expect(agent?.workedMs).toBe(40_000);
+    expect(model?.workedMs).toBe(40_000);
+    expect(
+      breakdownRows(data, whole(100), 'agent', undefined)[0]?.workedMs,
+    ).toBe(60_000);
+  });
+
   it('adds what callees priced while answering a lane, once per turn', () => {
     // Two overlapping calls to the same engineer must not count its turn twice.
     const data = wfDto(100, {
@@ -88,6 +116,33 @@ describe('breakdownRows', () => {
     const rows = breakdownRows(data, between(0, 35), 'agent', undefined);
 
     expect(rows.find((row) => row.key === 'mgr')?.withCalleesUsd).toBe(3);
+  });
+
+  it("counts every turn that answered a lane's calls, a failed one included, and none of the callee's own conversation", () => {
+    const data = wfDto(100, {
+      lanes: [wfLane('mgr', { costUsd: 1 }), wfLane('eng', { costUsd: 3 })],
+      turns: [
+        wfTurn('mgr', 0, 10, { costUsd: 1 }),
+        wfTurn('eng', 20, 50, { callId: 'c1', costUsd: 2 }),
+        wfTurn('eng', 50, 60, {
+          callId: 'c2',
+          outcome: 'failed',
+          costUsd: 0.7,
+        }),
+        wfTurn('eng', 70, 80, { outcome: 'cancelled', costUsd: 0.3 }),
+      ],
+      calls: [
+        wfCall('mgr', 'eng', 10, 90, { callId: 'c1' }),
+        wfCall('mgr', 'eng', 45, 60, { callId: 'c2', status: 'error' }),
+      ],
+    });
+
+    const rows = breakdownRows(data, whole(100), 'agent', undefined);
+
+    expect(rows.find((row) => row.key === 'mgr')?.withCalleesUsd).toBeCloseTo(
+      3.7,
+      5,
+    );
   });
 
   it('reads the cache share only off turns that reported both figures', () => {

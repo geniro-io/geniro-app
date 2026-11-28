@@ -9,6 +9,7 @@ import {
 import mikroOrmConfig from '../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
+import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import { UsageActivity } from '../../stats/entity/usage-activity.entity';
@@ -18,7 +19,7 @@ import { CommandCenterNotice } from '../entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../entity/command-center-roster.entity';
 import { CommandCenterThreadStart } from '../entity/command-center-thread-start.entity';
 
-/** The tables the command center reads, on an in-memory database with the production schema generator. */
+/** The tables the command center and the stand seeders read, on an in-memory database with the production schema generator. */
 export async function commandCenterDb() {
   const orm = await MikroORM.init(
     defineConfig({
@@ -27,6 +28,7 @@ export async function commandCenterDb() {
       entities: [
         Run,
         Item,
+        NodeState,
         Task,
         ThreadMessage,
         UsageActivity,

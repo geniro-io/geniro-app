@@ -12,6 +12,7 @@ import type {
 import type { DaemonApis } from '../daemon-api';
 import { AgentsApiContext } from './agents-api-context';
 import { RunWaterfallDialog } from './run-waterfall-dialog';
+import { formatDuration as formatTurnDuration } from './turn-duration';
 
 stubResizeObserver();
 
@@ -61,6 +62,8 @@ function turn(over: Partial<RunWaterfallTurn> = {}): RunWaterfallTurn {
     cacheReadTokens: null,
     contextTokens: null,
     contextWindowTokens: null,
+    workedMs: over.durationMs ?? 60_000,
+    holds: [],
     ...over,
   };
 }
@@ -745,6 +748,27 @@ describe('RunWaterfallDialog', () => {
       expect(detail()).toContain('75%');
     });
 
+    it('says a held turn worked its span less the card that held it', () => {
+      const view = show(
+        dto({
+          turns: [
+            turn({
+              durationMs: 3_600_000,
+              workedMs: 600_000,
+              holds: [{ startedAt: FROM, durationMs: 3_000_000 }],
+            }),
+          ],
+        }),
+      );
+      const detail = (): string =>
+        view.querySelector('[data-slot="waterfall-detail"]')?.textContent ?? '';
+
+      press(view.querySelector('[data-slot="waterfall-turn"]'));
+
+      expect(detail()).toContain(`worked${formatTurnDuration(600_000)}`);
+      expect(detail()).not.toContain(formatTurnDuration(3_600_000));
+    });
+
     it('opens the selected turn in the chat by its own seq, closing the view first', () => {
       const onJump = vi.fn();
       const onClose = vi.fn();
@@ -1096,6 +1120,53 @@ describe('the rest of the view answering the pointer', () => {
     const links = [...view.querySelectorAll('[data-slot="waterfall-link"]')];
     expect(links.map((link) => link.getAttribute('data-call'))).toEqual(['1']);
     expect(links[0]!.querySelectorAll(':scope > path')).toHaveLength(1);
+  });
+
+  it("tells a call's panel only the work of the turns that answered that call", () => {
+    const call = (callId: string) => ({
+      callId,
+      parentCallId: null,
+      callerMemberId: 'manager',
+      calleeMemberId: 'engineer',
+      mode: 'async',
+      status: 'ok',
+      running: false,
+      startedAt: FROM,
+      seq: 9,
+      durationMs: 10 * 60_000,
+    });
+    const view = show(
+      dto({
+        lanes: [lane({ memberId: 'manager' }), lane({ memberId: 'engineer' })],
+        turns: [
+          turn({
+            memberId: 'engineer',
+            callId: 'c1',
+            durationMs: 10 * 60_000,
+            workedMs: 10 * 60_000,
+          }),
+          turn({
+            memberId: 'engineer',
+            callId: 'c2',
+            durationMs: 10 * 60_000,
+            workedMs: 4 * 60_000,
+            holds: [{ startedAt: FROM, durationMs: 6 * 60_000 }],
+          }),
+        ],
+        calls: [call('c1'), call('c2')],
+      }),
+    );
+    const detail = (): string =>
+      view.querySelector('[data-slot="waterfall-detail"]')?.textContent ?? '';
+
+    press(view.querySelector('[data-mark="call-1"]'));
+
+    expect(detail()).toContain(
+      `engineer worked${formatTurnDuration(4 * 60_000)} in 1 turn`,
+    );
+    expect(detail()).toContain(
+      `idle inside the call${formatTurnDuration(6 * 60_000)}`,
+    );
   });
 
   it('lights the links of the turn under the pointer and lets the rest step back', () => {

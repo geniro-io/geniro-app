@@ -11,6 +11,9 @@ import {
 } from '../../v1/agents/utils/host-question';
 import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import type { ItemKind } from '../../v1/runs/runs.types';
+import { TeamSchema } from '../../v1/teams/teams.types';
+import { teamSnapshotOf } from '../../v1/teams/utils/team-snapshot';
 import {
   clearFixtureRuns,
   FIXTURE_ID_PREFIX,
@@ -31,6 +34,7 @@ const STAND_PREFIX = `${FIXTURE_ID_PREFIX}stand-`;
 export const STAND_SCENARIO_NAMES = [
   'waiting-question',
   'long-transcript',
+  'waterfall-figures',
 ] as const;
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
@@ -93,6 +97,7 @@ type Scenario = (em: EntityManager, cwd: string) => void;
 const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-question': writeWaitingQuestion,
   'long-transcript': writeLongTranscript,
+  'waterfall-figures': writeWaterfallFigures,
 };
 
 const WAITING_QUESTIONS: HostQuestion[] = [
@@ -244,6 +249,394 @@ function writeLongTranscript(em: EntityManager, cwd: string): void {
     cwd,
     items,
   });
+}
+
+/** The popup's run starts this many minutes before now; every time in the timeline counts minutes from that start. */
+const WATERFALL_RUN_MINUTES_AGO = 480;
+
+const WATERFALL_TEAM_ID = 'stand-waterfall-team';
+
+/**
+ * One team run that puts every figure of the "Where the run went" popup on
+ * screen: the lead's turns with approval cards open inside them and between
+ * them, two builder conversations running side by side, a failed attempt, a
+ * cancelled reviewer turn and a prompt-cache warm-up.
+ */
+function writeWaterfallFigures(em: EntityManager, cwd: string): void {
+  writeChat(em, {
+    id: 'stand-waterfall',
+    title: 'Where the run went — every figure',
+    minutesAgo: WATERFALL_RUN_MINUTES_AGO,
+    cwd,
+    team: {
+      teamId: WATERFALL_TEAM_ID,
+      snapshot: teamSnapshotOf(
+        TeamSchema.parse({
+          name: 'Figures team',
+          mode: 'lead',
+          members: [
+            {
+              id: 'lead',
+              name: 'Lead',
+              role: 'Runs the work and answers the user',
+              agent: 'claude',
+              approval: 'auto',
+            },
+            {
+              id: 'builder',
+              name: 'Builder',
+              role: 'Makes the change',
+              agent: 'claude',
+              approval: 'auto',
+            },
+            {
+              id: 'reviewer',
+              name: 'Reviewer',
+              role: 'Reviews the change',
+              agent: 'claude',
+              approval: 'auto',
+            },
+          ],
+          triggers: [{ kind: 'first-message', member: 'lead' }],
+          instructionBlocks: [],
+        }),
+      ),
+      members: [
+        {
+          id: 'lead',
+          agentKind: 'claude',
+          promptCacheWarmups: 1,
+          promptCacheWarmupCostUsd: 0.05,
+        },
+        { id: 'builder', agentKind: 'claude' },
+        { id: 'reviewer', agentKind: 'claude' },
+      ],
+    },
+    items: waterfallTimeline(),
+  });
+}
+
+/** A row that lands `at` minutes after the run's start. */
+interface LandedRow {
+  at: number;
+  item: SeedItem;
+}
+
+function landed(
+  at: number,
+  memberId: string | null,
+  kind: ItemKind,
+  payload: unknown,
+  role: string | null = null,
+): LandedRow {
+  return {
+    at,
+    item: {
+      kind,
+      role,
+      payload,
+      memberId,
+      secondsAgo: (WATERFALL_RUN_MINUTES_AGO - at) * 60,
+    },
+  };
+}
+
+const callTagged = (callId: string | null): { callId?: string } =>
+  callId === null ? {} : { callId };
+
+const spendOf = (
+  costUsd: number,
+  minutes: number,
+): { costUsd: number; durationMs: number } => ({
+  costUsd,
+  durationMs: minutes * 60_000,
+});
+
+const tokensOf = (
+  inputTokens: number,
+  outputTokens: number,
+  cacheReadTokens: number,
+): { inputTokens: number; outputTokens: number; cacheReadTokens: number } => ({
+  inputTokens,
+  outputTokens,
+  cacheReadTokens,
+});
+
+function askUserInput(question: string): Record<string, unknown> {
+  return {
+    questions: [
+      {
+        question,
+        header: 'Choice',
+        multiSelect: false,
+        options: [
+          { label: 'Yes', description: 'Go ahead as planned.' },
+          { label: 'No', description: 'Hold and ask again.' },
+        ],
+      },
+    ],
+  };
+}
+
+function card(
+  askedAt: number,
+  answeredAt: number,
+  memberId: string,
+  callId: string | null,
+  id: string,
+  question: string,
+  answer: string,
+): LandedRow[] {
+  return [
+    landed(askedAt, memberId, 'approval_request', {
+      id,
+      toolName: 'AskUserQuestion',
+      nodeId: memberId,
+      input: askUserInput(question),
+      ...callTagged(callId),
+    }),
+    landed(answeredAt, memberId, 'approval_verdict', {
+      id,
+      nodeId: memberId,
+      allow: true,
+      answer,
+    }),
+  ];
+}
+
+function toolPair(
+  at: number,
+  memberId: string,
+  callId: string | null,
+  id: string,
+  name: string,
+  input: Record<string, unknown>,
+): LandedRow[] {
+  return [
+    landed(at, memberId, 'tool_call', {
+      id,
+      name,
+      input,
+      ...callTagged(callId),
+    }),
+    landed(at + 1, memberId, 'tool_result', {
+      id,
+      name,
+      result: 'ok',
+      isError: false,
+      ...callTagged(callId),
+    }),
+  ];
+}
+
+/** The run's rows in the order they landed. Ties keep the order below, which puts each call's start before its callee's rows and each callee's ending before the caller's result. */
+function waterfallTimeline(): SeedItem[] {
+  const lead: LandedRow[] = [
+    landed(
+      0,
+      null,
+      'message',
+      { text: 'Ship the figures for this run.' },
+      'user',
+    ),
+    landed(0, 'lead', 'status', { nodeId: 'lead', status: 'running' }),
+    ...toolPair(20, 'lead', null, 'lead-read-1', 'Read', {
+      file_path: 'apps/daemon/src/v1/agents/services/chat-waterfall.service.ts',
+    }),
+    ...card(
+      30,
+      210,
+      'lead',
+      null,
+      'stand-wf-card-1',
+      'Which time is the parallel ratio measured against?',
+      'Wall clock',
+    ),
+    ...toolPair(95, 'lead', null, 'lead-grep-2', 'Grep', {
+      pattern: 'approval_request',
+    }),
+    landed(60, 'lead', 'call_started', {
+      callId: 'call-1',
+      callerNodeId: 'lead',
+      calleeNodeId: 'builder',
+      mode: 'async',
+    }),
+    landed(60, 'lead', 'call_started', {
+      callId: 'call-2',
+      callerNodeId: 'lead',
+      calleeNodeId: 'builder',
+      mode: 'async',
+    }),
+    ...toolPair(135, 'lead', null, 'lead-read-3', 'Read', {
+      file_path: 'apps/daemon/src/db/seeders/ui-fixtures.seeder.ts',
+    }),
+    landed(120, 'lead', 'call_started', {
+      callId: 'call-4',
+      callerNodeId: 'lead',
+      calleeNodeId: 'reviewer',
+      mode: 'async',
+    }),
+    landed(150, 'lead', 'call_started', {
+      callId: 'call-3',
+      callerNodeId: 'lead',
+      calleeNodeId: 'builder',
+      mode: 'async',
+    }),
+    ...card(
+      180,
+      225,
+      'lead',
+      null,
+      'stand-wf-card-2',
+      'Keep the reviewer notes in the card?',
+      'Keep them',
+    ),
+    landed(240, 'lead', 'turn_complete', {
+      usage: {
+        ...spendOf(1, 240),
+        apiMs: 10 * 60_000,
+        ...tokensOf(96_000, 18_000, 1_850_000),
+      },
+    }),
+    landed(300, 'lead', 'status', { nodeId: 'lead', status: 'running' }),
+    ...toolPair(310, 'lead', null, 'lead-edit-4', 'Edit', {
+      file_path: 'apps/daemon/src/db/seeders/stand-scenarios.seeder.ts',
+    }),
+    landed(330, 'lead', 'turn_complete', {
+      usage: { ...spendOf(0.5, 30), ...tokensOf(12_000, 3_000, 240_000) },
+    }),
+    ...card(
+      360,
+      380,
+      'lead',
+      null,
+      'stand-wf-card-3',
+      'Ship the figures on this branch?',
+      'Yes',
+    ),
+    landed(380, 'lead', 'status', { nodeId: 'lead', status: 'running' }),
+    ...toolPair(390, 'lead', null, 'lead-bash-5', 'Bash', {
+      command: 'pnpm --filter @geniro/daemon test:unit',
+    }),
+    landed(400, 'lead', 'turn_complete', {
+      usage: { ...spendOf(0.2, 20), ...tokensOf(9_000, 2_000, 180_000) },
+    }),
+    landed(
+      420,
+      'lead',
+      'message',
+      { text: 'The figures are on the card.' },
+      'assistant',
+    ),
+  ];
+  const builder: LandedRow[] = [
+    landed(60, 'builder', 'status', {
+      nodeId: 'builder',
+      status: 'running',
+      callId: 'call-1',
+    }),
+    ...toolPair(70, 'builder', 'call-1', 'builder-edit-1', 'Edit', {
+      file_path: 'apps/daemon/src/v1/agents/services/chat-waterfall.service.ts',
+    }),
+    landed(60, 'builder', 'status', {
+      nodeId: 'builder',
+      status: 'running',
+      callId: 'call-2',
+    }),
+    ...toolPair(65, 'builder', 'call-2', 'builder-read-2', 'Read', {
+      file_path: 'apps/daemon/src/db/seeders/stand-scenarios.seeder.ts',
+    }),
+    ...card(
+      80,
+      110,
+      'builder',
+      'call-2',
+      'stand-wf-card-4',
+      'Extend the existing fixture or add a new one?',
+      'Add a new one',
+    ),
+    landed(120, 'builder', 'turn_complete', {
+      callId: 'call-1',
+      usage: { ...spendOf(2, 60), ...tokensOf(120_000, 22_000, 2_300_000) },
+    }),
+    landed(120, 'builder', 'turn_complete', {
+      callId: 'call-2',
+      usage: { ...spendOf(1.5, 60), ...tokensOf(88_000, 15_000, 1_700_000) },
+    }),
+    landed(150, 'builder', 'status', {
+      nodeId: 'builder',
+      status: 'running',
+      callId: 'call-3',
+    }),
+    ...toolPair(155, 'builder', 'call-3', 'builder-bash-3', 'Bash', {
+      command: 'pnpm --filter @geniro/daemon test:unit',
+    }),
+    landed(170, 'builder', 'error', {
+      message: 'Weekly usage limit reached before the attempt finished.',
+      callId: 'call-3',
+      usage: spendOf(0.7, 20),
+    }),
+    landed(170, 'builder', 'status', {
+      nodeId: 'builder',
+      status: 'failed',
+      callId: 'call-3',
+    }),
+  ];
+  const reviewer: LandedRow[] = [
+    landed(120, 'reviewer', 'status', {
+      nodeId: 'reviewer',
+      status: 'running',
+      callId: 'call-4',
+    }),
+    ...toolPair(130, 'reviewer', 'call-4', 'reviewer-read-4', 'Read', {
+      file_path: 'apps/daemon/src/v1/agents/services/chat-waterfall.service.ts',
+    }),
+    landed(160, 'reviewer', 'turn_complete', {
+      callId: 'call-4',
+      usage: { ...spendOf(0.8, 40), ...tokensOf(60_000, 9_000, 900_000) },
+    }),
+    landed(170, 'reviewer', 'status', {
+      nodeId: 'reviewer',
+      status: 'running',
+    }),
+    ...toolPair(175, 'reviewer', null, 'reviewer-grep-5', 'Grep', {
+      pattern: 'turn_cancelled',
+    }),
+    landed(180, 'reviewer', 'turn_cancelled', { usage: spendOf(0.3, 10) }),
+    landed(180, 'reviewer', 'status', {
+      nodeId: 'reviewer',
+      status: 'cancelled',
+    }),
+  ];
+  const results: LandedRow[] = [
+    landed(120, 'lead', 'call_result', {
+      callId: 'call-1',
+      calleeNodeId: 'builder',
+      status: 'ok',
+      result: 'Edited the waterfall fold.',
+    }),
+    landed(120, 'lead', 'call_result', {
+      callId: 'call-2',
+      calleeNodeId: 'builder',
+      status: 'ok',
+      result: 'Added the new fixture.',
+    }),
+    landed(160, 'lead', 'call_result', {
+      callId: 'call-4',
+      calleeNodeId: 'reviewer',
+      status: 'ok',
+      result: 'No findings.',
+    }),
+    landed(170, 'lead', 'call_result', {
+      callId: 'call-3',
+      calleeNodeId: 'builder',
+      status: 'error',
+      error: 'Weekly usage limit reached before the attempt finished.',
+    }),
+  ];
+  return [...lead, ...builder, ...reviewer, ...results]
+    .sort((a, b) => a.at - b.at)
+    .map((row) => row.item);
 }
 
 function longReply(step: number): string {

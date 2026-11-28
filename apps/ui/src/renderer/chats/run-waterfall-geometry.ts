@@ -114,6 +114,22 @@ export function endOf(span: { startedAt: string; durationMs: number }): number {
   return Date.parse(span.startedAt) + span.durationMs;
 }
 
+/** How long a turn worked inside a window: its overlap less the cards that held it there. */
+export function workedWithin(
+  turn: Pick<RunWaterfallTurn, 'startedAt' | 'durationMs' | 'holds'>,
+  window: ClockWindow,
+): number {
+  const held = turn.holds.reduce(
+    (sum, hold) =>
+      sum + overlapMs(Date.parse(hold.startedAt), endOf(hold), window),
+    0,
+  );
+  return Math.max(
+    0,
+    overlapMs(Date.parse(turn.startedAt), endOf(turn), window) - held,
+  );
+}
+
 /**
  * Whether a call held its caller still until it was answered.
  *
@@ -262,6 +278,27 @@ export function turnOutcomeWord(
  */
 export function callFailed(call: RunWaterfallCall): boolean {
   return !call.running && call.status !== 'ok';
+}
+
+/**
+ * Which turns answered a call: the ones naming it. A run whose turns name no
+ * call at all falls back to the callee's turns overlapping the call's window.
+ */
+export function answersCall(
+  data: RunWaterfallDto,
+): (call: RunWaterfallCall, turn: RunWaterfallTurn) => boolean {
+  const named = data.turns.some((turn) => turn.callId !== null);
+  return (call, turn) => {
+    if (named) {
+      return turn.callId === call.callId;
+    }
+    const from = Date.parse(call.startedAt);
+    return (
+      turn.memberId === call.calleeMemberId &&
+      Date.parse(turn.startedAt) < from + call.durationMs &&
+      endOf(turn) > from
+    );
+  };
 }
 
 /**

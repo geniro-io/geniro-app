@@ -4,6 +4,7 @@ import type { ItemKind } from '../../runs/runs.types';
 /** The only kinds {@link openNodeTurns} and {@link openCalls} read. */
 export const OPEN_WORK_KINDS = [
   'status',
+  'turn_complete',
   'call_started',
   'call_result',
 ] as const satisfies readonly ItemKind[];
@@ -15,6 +16,8 @@ export const OPEN_WORK_KINDS = [
 export interface OpenNodeTurn {
   memberId: string;
   callId: string | null;
+  /** Its newest `running` is a stretch the callee runs by itself inside the call, and no `turn_complete` has ended it. */
+  stretchOpen: boolean;
 }
 
 /** A call the broker announced (`call_started`) and never settled (`call_result`). */
@@ -60,45 +63,51 @@ function stringField(
 }
 
 /**
- * The member turns a transcript leaves open, paired per (member, call) the way the
- * renderer counts them: every `running` row opens one, every terminal row
- * settles one, and a terminal row with nothing open settles nothing.
+ * The member turns a transcript leaves open, one per (member, call) the way the
+ * renderer folds them (`computeAgentActivity`): a `running` row opens it, a
+ * second one while it is open is the same turn (a wake, a pool hand-on), and a
+ * terminal row settles it.
  *
  * The renderer reads a member's liveness off these rows BEFORE the daemon's
  * `node_state` row, so a turn a killed daemon never settled here keeps its
  * card spinning under a run the boot reconcile already failed.
  */
 export function openNodeTurns(items: readonly Item[]): OpenNodeTurn[] {
-  const open = new Map<string, { turn: OpenNodeTurn; count: number }>();
+  const open = new Map<string, OpenNodeTurn>();
   for (const item of items) {
-    if (item.kind !== 'status' || item.memberId === null) {
+    if (item.memberId === null) {
       continue;
     }
     const payload = payloadOf(item);
+    if (item.kind === 'turn_complete') {
+      const turn = open.get(
+        JSON.stringify([item.memberId, stringField(payload, 'callId')]),
+      );
+      if (turn !== undefined) {
+        turn.stretchOpen = false;
+      }
+      continue;
+    }
+    if (item.kind !== 'status') {
+      continue;
+    }
     const status = stringField(payload, 'status');
     if (status === null) {
       continue;
     }
     const callId = stringField(payload, 'callId');
     const key = JSON.stringify([item.memberId, callId]);
-    const entry = open.get(key) ?? {
-      turn: { memberId: item.memberId, callId },
-      count: 0,
-    };
     if (status === 'running') {
-      entry.count += 1;
+      open.set(key, {
+        memberId: item.memberId,
+        callId,
+        stretchOpen: callId !== null && payload?.offTurn === true,
+      });
     } else if (TERMINAL_STATUSES.has(status)) {
-      entry.count = Math.max(0, entry.count - 1);
-    }
-    open.set(key, entry);
-  }
-  const turns: OpenNodeTurn[] = [];
-  for (const { turn, count } of open.values()) {
-    for (let i = 0; i < count; i += 1) {
-      turns.push(turn);
+      open.delete(key);
     }
   }
-  return turns;
+  return [...open.values()];
 }
 
 /**
@@ -122,7 +131,7 @@ export function turnsLeftForContinuation(
     }
     const callId = stringField(payload, 'callId');
     last.set(JSON.stringify([item.memberId, callId]), {
-      turn: { memberId: item.memberId, callId },
+      turn: { memberId: item.memberId, callId, stretchOpen: false },
       continues: status !== 'running' && payload?.continues === true,
     });
   }

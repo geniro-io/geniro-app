@@ -752,6 +752,41 @@ describe('ChatHeader — the worked total while a turn is in flight', () => {
     expect(metrics(el)).toBe('20s');
   });
 
+  it('names a TEAM’s row figure as the clock and states its agents’ time added up, as "Where the run went" does', () => {
+    const T = Date.parse('2026-08-04T00:00:00.000Z');
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        workedMs={15_300_000}
+        turnCount={8}
+        activeSpans={[{ startMs: T, endMs: T + 5_700_000 }]}
+        openTurns={[]}
+      />,
+    );
+
+    expect(metrics(el)).toBe('1h 35m 0s');
+    expect(metricsTitle(el)).toBe(
+      'Worked 1h 35m 0s by the clock, agents working at the same time counted once — not the span since the thread started. Agent time 4h 15m across 8 turns',
+    );
+  });
+
+  it('keeps a 1:1 chat’s sentence, with no agent time beside its sum', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        workedMs={600_000}
+        turnCount={5}
+        openTurns={[]}
+      />,
+    );
+
+    expect(metricsTitle(el)).toBe(
+      'Worked 10m 0s across 5 turns — not the span since the thread started',
+    );
+  });
+
   it('stands still once the run has no turn in flight', () => {
     // The settled reading is the sum and nothing else — this pins that the
     // ticking is driven by the open turn, not by the component being mounted.

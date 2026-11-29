@@ -644,7 +644,7 @@ function KnowledgePeekPanel({
                     head ? { documentId: head.id } : { handle: doc.handle },
                   );
                 }}
-                className="h-auto self-start px-2 py-0 text-xs">
+                className="self-start px-2 py-0 text-xs">
                 Open in Knowledge
               </Button>
             )}

@@ -217,7 +217,7 @@ function ThreadRow({
                 variant="ghost"
                 size="icon"
                 data-slot="working-thread-open-here"
-                className="size-6 text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground"
                 aria-label={`Open ${thread.identity.title} here`}
                 title="Open in a window over the graph"
                 onClick={() => onOpenHere(thread.runId)}>

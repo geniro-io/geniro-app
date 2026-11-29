@@ -190,7 +190,7 @@ export function ActionMoreMenu({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`More for ${action.label}`}
-        className="size-6 text-muted-foreground max-sm:size-11"
+        className="text-muted-foreground max-sm:size-11"
         onClick={() => setOpen((current) => !current)}>
         <MoreHorizontal className="size-3.5" />
       </Button>

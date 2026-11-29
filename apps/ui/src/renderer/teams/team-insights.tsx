@@ -443,7 +443,7 @@ export function TeamMemoryTab({
           aria-label="Search team memories"
           placeholder="Search team memories"
           value={query}
-          className="h-10 rounded-control pl-9"
+          className="pl-9"
           onChange={(event) => onQueryChange(event.target.value)}
         />
       </div>

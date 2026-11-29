@@ -231,7 +231,7 @@ function SharePanel({
               aria-label="Share link"
               value={url ?? ''}
               placeholder="Reading the link…"
-              className="h-7 min-w-0 flex-1 truncate text-xs"
+              className="min-w-0 flex-1 truncate text-xs"
               onFocus={(event) => event.currentTarget.select()}
             />
             {url !== null && <CopyButton text={url} label="Copy link" />}

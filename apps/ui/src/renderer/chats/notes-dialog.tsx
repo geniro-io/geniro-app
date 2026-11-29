@@ -169,7 +169,7 @@ export function NotesDialog({
                   className="pl-8"
                 />
               </div>
-              <TeamNotesFilter filters={filters} className="size-9" />
+              <TeamNotesFilter filters={filters} />
               <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                 {matching.length === teamNotes.length
                   ? `${teamNotes.length} ${teamNotes.length === 1 ? 'note' : 'notes'}`

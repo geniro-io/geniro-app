@@ -378,7 +378,7 @@ function MemoryPeekPanel({
                   close();
                   openMemory(handle);
                 }}
-                className="h-auto self-start px-2 py-0 text-xs">
+                className="self-start px-2 py-0 text-xs">
                 Open in Settings → Memory
               </Button>
             )}

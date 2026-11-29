@@ -211,7 +211,6 @@ export function GoalsList({
                         aria-label={`Edit ${goal.id}`}
                         value={editing.text}
                         autoFocus
-                        className="h-8"
                         onChange={(event) =>
                           setEditing({ id: goal.id, text: event.target.value })
                         }
@@ -275,7 +274,6 @@ export function GoalsList({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="size-7"
                       aria-label={`Edit ${goal.id}`}
                       title="Edit"
                       disabled={busy}
@@ -289,7 +287,6 @@ export function GoalsList({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-7"
                         aria-label={`Close ${goal.id}…`}
                         title="Close with evidence…"
                         disabled={busy}
@@ -301,7 +298,6 @@ export function GoalsList({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-7"
                         aria-label={`Reopen ${goal.id}`}
                         title="Reopen"
                         disabled={busy}
@@ -340,7 +336,7 @@ export function GoalsList({
             aria-label="New goal"
             placeholder="Add a goal — one outcome you can check"
             value={draft}
-            className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+            className="border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
             onChange={(event) => setDraft(event.target.value)}
           />
           <Button

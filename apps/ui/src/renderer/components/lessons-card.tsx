@@ -1009,7 +1009,7 @@ function LessonWhy({
                 size="sm"
                 variant="link"
                 title="Scroll the chat to the message this lesson is based on."
-                className="h-auto p-0 text-xs"
+                className="p-0 text-xs"
                 onClick={() => onShowInThread(lesson.evidence.seq)}>
                 Show in thread
               </Button>

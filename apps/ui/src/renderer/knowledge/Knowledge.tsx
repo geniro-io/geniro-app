@@ -599,7 +599,7 @@ export function Knowledge({
         actions={
           <Button
             type="button"
-            className="h-8 gap-2 rounded-control"
+            className="gap-2 rounded-control"
             disabled={apis === null}
             onClick={startNew}>
             <Plus aria-hidden="true" className="shrink-0" /> New document

@@ -46,13 +46,13 @@ export function TeamsLibrary({
             <Button
               type="button"
               variant="outline"
-              className="h-8 gap-2 rounded-control"
+              className="gap-2 rounded-control"
               onClick={onImport}>
               <Upload aria-hidden="true" className="shrink-0" /> Import
             </Button>
             <Button
               type="button"
-              className="h-8 gap-2 rounded-control"
+              className="gap-2 rounded-control"
               onClick={onNew}>
               <Plus aria-hidden="true" className="shrink-0" /> New team
             </Button>
@@ -77,14 +77,14 @@ export function TeamsLibrary({
                 <>
                   <Button
                     type="button"
-                    className="h-8 gap-2 rounded-control"
+                    className="gap-2 rounded-control"
                     onClick={onNew}>
                     <Plus aria-hidden="true" /> New team
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
-                    className="h-8 gap-2 rounded-control"
+                    className="gap-2 rounded-control"
                     onClick={onImport}>
                     <Upload aria-hidden="true" /> Import
                   </Button>

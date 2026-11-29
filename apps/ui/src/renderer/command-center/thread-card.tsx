@@ -402,7 +402,7 @@ export function ThreadCard({
             type="button"
             size="sm"
             data-slot="thread-card-answer"
-            className="h-6 gap-1 rounded-full px-2.5 text-xs"
+            className="gap-1 rounded-full px-2.5 text-xs"
             onClick={(event) => onAnswer(event.currentTarget)}>
             {answerKind === 'approval' ? (
               <ShieldCheck aria-hidden="true" className="size-3.5" />

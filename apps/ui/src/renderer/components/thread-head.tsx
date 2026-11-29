@@ -254,7 +254,7 @@ export function ThreadHeadIcon({
       variant="ghost"
       size="icon"
       data-slot={slot}
-      className="size-6 shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+      className="shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
       aria-label={label}
       title={title}
       onClick={onClick}>
@@ -287,7 +287,7 @@ export function ThreadActionButton({
       data-slot={slot}
       aria-label={label}
       title={title}
-      className="h-6 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+      className="shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
       onClick={(event) => onClick(event.currentTarget)}>
       {icon}
       {children}

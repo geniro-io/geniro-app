@@ -78,7 +78,7 @@ export function CallMessageButton({
       variant="ghost"
       size="sm"
       data-slot="call-message-open"
-      className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground has-[>svg]:px-1.5"
+      className="gap-1 px-1.5 text-[11px] text-muted-foreground has-[>svg]:px-1.5"
       disabled={refusal !== null}
       title={refusal ?? undefined}
       onClick={onOpen}>

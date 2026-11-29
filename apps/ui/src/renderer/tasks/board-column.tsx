@@ -218,7 +218,7 @@ export function BoardColumn({
             data-slot="task-load-more"
             aria-label={`Load ${Math.min(loadMore.batchSize, remaining)} more ${meta.label} tasks`}
             onClick={loadMore.onLoadMore}
-            className="h-8 w-full shrink-0 justify-between px-2 text-xs text-muted-foreground">
+            className="w-full shrink-0 justify-between px-2 text-xs text-muted-foreground">
             <span>Load {Math.min(loadMore.batchSize, remaining)} more</span>
             <span className="tabular-nums">{remaining} remaining</span>
           </Button>

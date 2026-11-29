@@ -53,7 +53,7 @@ function ScopeMark({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-6 rounded-control text-muted-foreground hover:text-foreground max-sm:size-11"
+        className="rounded-control text-muted-foreground hover:text-foreground max-sm:size-11"
         aria-label={`Reset ${label} to the team’s for ${projectName}`}
         title={`Back to the team’s: ${teamValue}`}
         onClick={onReset}>

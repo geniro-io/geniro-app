@@ -100,7 +100,7 @@ export function BuilderStatusBar({
           variant="ghost"
           size="sm"
           data-slot="open-held-chat"
-          className="-my-1 h-6 shrink-0 px-2 text-xs text-primary"
+          className="-my-1 shrink-0 px-2 text-xs text-primary"
           onClick={onOpenChat}>
           Open chat
         </Button>

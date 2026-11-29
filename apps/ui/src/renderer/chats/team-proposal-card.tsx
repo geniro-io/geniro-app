@@ -220,7 +220,7 @@ function Fold({
         type="button"
         variant="ghost"
         size="sm"
-        className="h-auto gap-1 self-start px-0 py-0 text-xs font-medium hover:bg-transparent max-sm:min-h-11"
+        className="gap-1 self-start px-0 py-0 text-xs font-medium hover:bg-transparent max-sm:min-h-11"
         aria-expanded={open}
         onClick={onToggle}>
         <ChevronRight

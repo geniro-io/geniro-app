@@ -123,11 +123,7 @@ export function TeamNotesFilter({
         aria-expanded={open}
         aria-label="Filter team notes"
         title={narrowed ? 'Filter team notes · narrowed' : 'Filter team notes'}
-        className={cn(
-          'size-6',
-          className,
-          narrowed && 'text-primary hover:text-primary',
-        )}
+        className={cn(className, narrowed && 'text-primary hover:text-primary')}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
         <Filter className="shrink-0" />
       </Button>

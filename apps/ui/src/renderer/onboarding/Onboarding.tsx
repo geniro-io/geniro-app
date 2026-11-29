@@ -394,7 +394,7 @@ export function Onboarding({
               <Button
                 key={label}
                 variant={progress.step === index ? 'secondary' : 'ghost'}
-                className="h-auto min-w-0 flex-1 justify-start gap-2 whitespace-normal px-2 py-2 text-left md:flex-none md:gap-3 md:px-3 md:py-2.5"
+                className="min-w-0 flex-1 justify-start gap-2 whitespace-normal px-2 py-2 text-left md:flex-none md:gap-3 md:px-3 md:py-2.5"
                 disabled={blocked}
                 aria-current={progress.step === index ? 'step' : undefined}
                 onClick={() => move(index as OnboardingProgress['step'])}>
@@ -661,7 +661,7 @@ export function Onboarding({
                             disabled={blocked}
                             aria-pressed={chosen}
                             className={cn(
-                              'h-auto w-full justify-start gap-4 whitespace-normal rounded-none px-5 py-4 text-left font-normal',
+                              'w-full justify-start gap-4 whitespace-normal rounded-none px-5 py-4 text-left font-normal',
                               chosen && 'hover:bg-transparent',
                             )}
                             onClick={() =>

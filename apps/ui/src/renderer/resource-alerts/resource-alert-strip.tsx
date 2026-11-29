@@ -77,7 +77,7 @@ export function ResourceAlertStrip({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-6 shrink-0 px-2 text-xs"
+                    className="shrink-0 px-2 text-xs"
                     onClick={() => onOpenProcesses(runId)}>
                     <Cpu aria-hidden="true" className="size-3" />
                     Open processes
@@ -88,7 +88,7 @@ export function ResourceAlertStrip({
                     type="button"
                     variant="destructive"
                     size="sm"
-                    className="h-6 shrink-0 px-2 text-xs"
+                    className="shrink-0 px-2 text-xs"
                     disabled={stoppingId !== null}
                     onClick={() => onStop(alert.id)}>
                     <Square aria-hidden="true" className="size-3" />

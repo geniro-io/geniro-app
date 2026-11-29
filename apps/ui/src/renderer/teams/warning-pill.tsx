@@ -112,7 +112,7 @@ function ProblemRow({
               type="button"
               size="sm"
               variant="outline"
-              className="h-6 px-2 text-xs"
+              className="px-2 text-xs"
               onClick={() => {
                 onDone();
                 problem.fix?.run();
@@ -126,7 +126,7 @@ function ProblemRow({
               size="sm"
               variant="ghost"
               aria-expanded={detailsOpen}
-              className="h-6 px-2 text-xs text-muted-foreground"
+              className="px-2 text-xs text-muted-foreground"
               onClick={() => setDetailsOpen((open) => !open)}>
               {detailsOpen
                 ? 'Hide servers'
@@ -138,7 +138,7 @@ function ProblemRow({
               type="button"
               size="sm"
               variant="ghost"
-              className="h-6 px-2 text-xs text-muted-foreground"
+              className="px-2 text-xs text-muted-foreground"
               onClick={() => {
                 onDone();
                 onGoToMember(only.id);

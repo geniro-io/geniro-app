@@ -572,7 +572,7 @@ function DelegateStepsPager({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-6 px-2 text-xs"
+          className="px-2 text-xs"
           onClick={() => loader.retry(delegateId)}>
           Retry
         </Button>
@@ -756,7 +756,7 @@ export const SubagentBlock = memo(function SubagentBlock({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-6 shrink-0 text-muted-foreground"
+                className="shrink-0 text-muted-foreground"
                 aria-label={`Open ${title} in a panel`}
                 title="Open this sub-agent's conversation"
                 onClick={() => openDetail(block)}>

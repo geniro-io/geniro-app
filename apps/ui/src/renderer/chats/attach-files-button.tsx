@@ -35,7 +35,7 @@ export function AttachFilesButton({
       data-slot="composer-attach"
       className={cn(
         buttonVariants({ variant: 'ghost', size: 'icon' }),
-        'relative size-8 shrink-0 overflow-hidden rounded-full text-muted-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50',
+        'relative shrink-0 overflow-hidden rounded-full text-muted-foreground has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50',
       )}>
       <Paperclip className="size-4" aria-hidden />
       <input

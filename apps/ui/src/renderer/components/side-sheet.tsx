@@ -86,7 +86,6 @@ export function SideSheet({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-[28px]"
             aria-label="Close"
             onClick={onClose}>
             <X className="size-[16px]" />

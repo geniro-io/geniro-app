@@ -147,7 +147,7 @@ export function ReviewCommentThread({
           type="button"
           variant="ghost"
           size="sm"
-          className="ml-auto h-6 px-2 text-xs"
+          className="ml-auto px-2 text-xs"
           onClick={() => setUnfolded(true)}>
           Open
         </Button>

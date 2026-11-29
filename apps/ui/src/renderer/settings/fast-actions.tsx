@@ -276,7 +276,7 @@ function FastActionRow({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7 shrink-0 text-muted-foreground"
+            className="shrink-0 text-muted-foreground"
             aria-label={`Edit ${action.name}`}
             title="Change this action’s name or text."
             onClick={onEdit}>
@@ -286,7 +286,7 @@ function FastActionRow({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7 shrink-0 text-muted-foreground"
+            className="shrink-0 text-muted-foreground"
             aria-label={`Delete ${action.name}`}
             title="Delete this action. You are asked once more first."
             onClick={onDeletePress}>

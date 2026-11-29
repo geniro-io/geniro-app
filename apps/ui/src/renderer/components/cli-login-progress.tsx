@@ -252,7 +252,7 @@ export function CliLoginProgress({
                 ? 'Paste the code from the sign-in page'
                 : 'Browser shows a code? Paste it here'
             }
-            className={cn(band ? undefined : 'h-7 text-xs')}
+            className={cn(band ? undefined : 'text-xs')}
             value={code}
             onChange={(event) => setCode(event.target.value)}
             // Only where the code is the way through. On the Mac the browser

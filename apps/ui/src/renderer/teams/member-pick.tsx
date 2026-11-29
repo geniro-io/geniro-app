@@ -65,7 +65,7 @@ const AUDIENCE_MODES: readonly {
 ];
 
 const audienceTriggerVariants = cva(
-  'h-8 max-w-full gap-2 rounded-pill px-3 text-sm font-normal',
+  'max-w-full gap-2 rounded-pill px-3 text-sm font-normal',
   {
     variants: {
       empty: {
@@ -326,7 +326,6 @@ export function ResponsiblePick({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-6"
                   disabled={index === 0}
                   aria-label={`Move ${label} up`}
                   title="Move up"
@@ -337,7 +336,6 @@ export function ResponsiblePick({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-6"
                   disabled={index === responsible.length - 1}
                   aria-label={`Move ${label} down`}
                   title="Move down"
@@ -348,7 +346,6 @@ export function ResponsiblePick({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-6"
                   aria-label={`Remove ${label}`}
                   title="Remove"
                   onClick={() =>

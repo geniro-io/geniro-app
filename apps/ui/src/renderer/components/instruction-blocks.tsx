@@ -21,7 +21,7 @@ export interface InstructionBlockMeasure {
 }
 
 const FLAT_FIELD =
-  'rounded-control border-transparent bg-muted/40 shadow-none hover:border-field-border focus-visible:border-field-border';
+  'border-transparent bg-muted/40 shadow-none hover:border-field-border focus-visible:border-field-border';
 
 /**
  * One block of instructions: an editable title, its size, a remove button and
@@ -68,7 +68,7 @@ export function InstructionBlockCard({
           value={title}
           placeholder="Untitled block"
           aria-invalid={at('title').length > 0 || undefined}
-          className={cn('h-8 flex-1 text-base font-semibold', FLAT_FIELD)}
+          className={cn('flex-1 text-base font-semibold', FLAT_FIELD)}
           onChange={(event) => onTitleChange(event.target.value)}
         />
         {size === undefined || size.chars === 0 ? null : (
@@ -86,7 +86,7 @@ export function InstructionBlockCard({
           size="icon"
           aria-label={`Remove block ${title.trim() || id}`}
           title="Remove block"
-          className="size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
           onClick={onRemove}>
           <Trash2 />
         </Button>
@@ -192,7 +192,7 @@ export function InstructionBlockList({
         <Button
           type="button"
           variant="ghost"
-          className="h-8 self-start gap-2 rounded-control text-muted-foreground"
+          className="self-start gap-2 rounded-control text-muted-foreground"
           onClick={onAdd}>
           <Plus aria-hidden="true" />
           {addLabel}

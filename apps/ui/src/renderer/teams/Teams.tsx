@@ -1473,7 +1473,7 @@ export function Teams({
               ? 'The agent is waiting for your answer'
               : 'Describe a change and let an agent make it — the chat opens in Chats'
           }
-          className="relative h-8 gap-1.5 rounded-control px-2.5"
+          className="relative gap-1.5 rounded-control px-2.5"
           onClick={() => void openBuilderChat(activeSlug)}>
           <MessagesSquare className="shrink-0" />
           <span className="max-sm:sr-only">Change with chat</span>
@@ -1498,7 +1498,7 @@ export function Teams({
             aria-expanded={moreOpen}
             aria-label="Team actions"
             title="Team actions"
-            className="size-8 rounded-control"
+            className="rounded-control"
             onClick={() => setMoreOpen((wasOpen) => !wasOpen)}>
             <MoreHorizontal className="shrink-0" />
           </Button>
@@ -1640,7 +1640,7 @@ export function Teams({
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 rounded-control"
+              className="rounded-control"
               onClick={() =>
                 setStagesDialog({ stageId: null, add: stages.length === 0 })
               }>

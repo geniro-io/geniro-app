@@ -402,7 +402,6 @@ export function RunWaterfallDialog({
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="size-7"
                     aria-label="Zoom out"
                     title="Zoom out (⌘ or Ctrl + scroll)"
                     disabled={scale <= GANTT_SCALES[0]}
@@ -419,7 +418,6 @@ export function RunWaterfallDialog({
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="size-7"
                     aria-label="Zoom in"
                     title="Zoom in (⌘ or Ctrl + scroll)"
                     disabled={scale >= Math.max(...GANTT_SCALES)}

@@ -152,7 +152,7 @@ export const TeamDiffList = memo(function TeamDiffList({
       <Button
         type="button"
         variant="link"
-        className="h-auto p-0 text-xs max-sm:min-h-11"
+        className="p-0 text-xs max-sm:min-h-11"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}>
         {label}

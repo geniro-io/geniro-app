@@ -56,7 +56,7 @@ function MonitorRow({
             data-slot="monitor-stop"
             size="icon"
             variant="ghost"
-            className="size-5 shrink-0 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            className="shrink-0 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             title={`Stop this monitor. The agent is told it was stopped (${monitor.description})`}
             aria-label={`Stop monitor ${monitor.id}`}
             disabled={stopping}

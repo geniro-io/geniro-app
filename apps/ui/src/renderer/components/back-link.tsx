@@ -16,7 +16,7 @@ export function BackLink({
       type="button"
       variant="ghost"
       aria-label={`Back to ${label.toLowerCase()}`}
-      className="h-8 gap-1.5 rounded-control px-2 text-muted-foreground hover:text-foreground"
+      className="gap-1.5 rounded-control px-2 text-muted-foreground hover:text-foreground"
       onClick={onClick}>
       <ArrowLeft aria-hidden="true" /> {label}
     </Button>

@@ -92,7 +92,7 @@ export function TerminalPanel({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-6 shrink-0"
+          className="shrink-0"
           aria-label="New terminal"
           title="New terminal"
           onClick={onNewTab}>
@@ -102,7 +102,7 @@ export function TerminalPanel({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-6 shrink-0"
+          className="shrink-0"
           aria-label="Hide the terminal panel"
           title="Hide — the shells keep running (⌃`)"
           onClick={() => terminals.hide()}>
@@ -192,7 +192,7 @@ function TerminalTabButton({
           value={label}
           maxLength={MAX_TERMINAL_TAB_NAME}
           ariaLabel={`Rename terminal ${label}`}
-          className="mx-1 h-5 w-32 px-1 text-xs"
+          className="mx-1 w-32 px-1 text-xs"
           onCommit={(name) => {
             setEditing(false);
             onRename(name);

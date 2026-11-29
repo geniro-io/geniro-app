@@ -226,10 +226,7 @@ function OpenInCliButton({
         type="button"
         variant="ghost"
         size="icon"
-        className={cn(
-          'size-6 shrink-0 text-muted-foreground',
-          inert && 'opacity-50',
-        )}
+        className={cn('shrink-0 text-muted-foreground', inert && 'opacity-50')}
         aria-label={label}
         // `aria-disabled`, never `disabled`: a disabled button leaves the tab
         // order, and the reason is only reachable by hovering it. The whole
@@ -1879,7 +1876,7 @@ function ThreadPullRequestsSection({
             variant="ghost"
             size="sm"
             aria-expanded={settledOpen}
-            className="h-6 w-fit gap-1 px-1 text-xs text-muted-foreground"
+            className="w-fit gap-1 px-1 text-xs text-muted-foreground"
             onClick={() => setSettledOpen((wasOpen) => !wasOpen)}>
             <ChevronRight
               aria-hidden="true"
@@ -2672,7 +2669,7 @@ export function AgentsPanel({
           aria-label="Expand agents panel"
           title="Expand agents panel"
           onClick={() => setCollapsed(false)}
-          className="size-7 text-muted-foreground">
+          className="text-muted-foreground">
           <ChevronLeft className="size-4" />
         </Button>
         {timeline ||
@@ -2764,7 +2761,7 @@ export function AgentsPanel({
             aria-label="Collapse agents panel"
             title="Collapse agents panel"
             onClick={() => setCollapsed(true)}
-            className="ml-auto size-6 text-muted-foreground">
+            className="ml-auto text-muted-foreground">
             <ChevronRight className="size-4" />
           </Button>
         )}

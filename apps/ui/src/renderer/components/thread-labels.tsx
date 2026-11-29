@@ -285,7 +285,7 @@ export function GoToThreadButton({
       variant="outline"
       size="sm"
       data-slot="thread-card-go"
-      className="group/go h-6 shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium"
+      className="group/go shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium"
       onClick={onGo}>
       <MessageSquareText aria-hidden="true" className="size-3.5" />
       Go to thread

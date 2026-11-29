@@ -57,7 +57,7 @@ export function StagesSection({
         variant="ghost"
         size="sm"
         aria-label={`Reopen ${stage.title}…`}
-        className="h-5 gap-1 px-1 text-[11px] font-normal text-muted-foreground hover:text-foreground has-[>svg]:px-1"
+        className="gap-1 px-1 text-[11px] font-normal text-muted-foreground hover:text-foreground has-[>svg]:px-1"
         onClick={() => open('reopen', stage.id)}>
         <RotateCcw aria-hidden="true" className="size-3" />
         Reopen…
@@ -180,7 +180,7 @@ function CurrentStageDetails({
               type="button"
               variant="outline"
               size="sm"
-              className="h-7 gap-1 px-2 text-xs font-normal has-[>svg]:px-2"
+              className="gap-1 px-2 text-xs font-normal has-[>svg]:px-2"
               onClick={onComplete}>
               <Check aria-hidden="true" className="size-3.5 text-success" />
               Mark done…
@@ -191,7 +191,7 @@ function CurrentStageDetails({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 gap-1 px-2 text-xs font-normal text-muted-foreground has-[>svg]:px-2"
+              className="gap-1 px-2 text-xs font-normal text-muted-foreground has-[>svg]:px-2"
               onClick={onSkip}>
               <SkipForward aria-hidden="true" className="size-3.5" />
               Skip…

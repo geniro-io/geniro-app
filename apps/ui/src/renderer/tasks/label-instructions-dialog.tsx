@@ -187,7 +187,7 @@ export function LabelInstructionsDialog({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-7 shrink-0"
+                className="shrink-0"
                 aria-label={`Edit instructions for ${row.label}`}
                 onClick={() => {
                   setDraft({
@@ -202,7 +202,7 @@ export function LabelInstructionsDialog({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-7 shrink-0"
+                className="shrink-0"
                 aria-label={`Delete instructions for ${row.label}`}
                 onClick={() => {
                   void remove(row);

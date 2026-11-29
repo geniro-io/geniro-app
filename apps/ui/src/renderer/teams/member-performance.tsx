@@ -412,7 +412,7 @@ export function MemberPerformance({
           variant="outline"
           size="sm"
           data-slot="member-changes-open"
-          className="h-7 gap-1.5 self-start px-2.5 text-xs"
+          className="gap-1.5 self-start px-2.5 text-xs"
           onClick={() => setChangesOpen(true)}>
           <History aria-hidden="true" className="size-3.5" />
           {formatCount(row.changes.length)} change

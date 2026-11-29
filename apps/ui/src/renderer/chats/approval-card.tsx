@@ -1024,7 +1024,6 @@ function QuestionCard({
                 // default height it was the tallest thing on the card and read as
                 // the primary way to answer, when for a card that offers options it
                 // is the qualifier beside them.
-                className="h-8"
                 onPaste={(event) => {
                   // A paste carrying FILES is intercepted — images stage as
                   // attachments, anything else becomes its absolute path, exactly

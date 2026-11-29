@@ -813,7 +813,7 @@ function ResetZoomButton({
       variant="outline"
       size="sm"
       data-slot="graph-reset-zoom"
-      className="h-7 gap-1.5 bg-card px-2 text-xs shadow-sm"
+      className="gap-1.5 bg-card px-2 text-xs shadow-sm"
       title="Back to the zoom the graph opens at"
       onClick={onResetZoom}>
       <ZoomIn aria-hidden="true" className="size-3.5" />
@@ -850,7 +850,6 @@ function ZoomControls({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-7"
           aria-label="Zoom in"
           onClick={() => void flow.zoomIn({ duration })}>
           <Plus aria-hidden="true" />
@@ -859,7 +858,6 @@ function ZoomControls({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-7"
           aria-label="Zoom out"
           onClick={() => void flow.zoomOut({ duration })}>
           <Minus aria-hidden="true" />
@@ -868,7 +866,6 @@ function ZoomControls({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-7"
           aria-label="Fit the graph"
           onClick={onFit}>
           <Maximize aria-hidden="true" />
@@ -878,7 +875,6 @@ function ZoomControls({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7"
             data-slot="graph-reset-layout"
             aria-label="Reset layout"
             title="Reset layout"

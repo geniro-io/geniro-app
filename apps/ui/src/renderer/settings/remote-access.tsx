@@ -245,7 +245,7 @@ function DeviceRow({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+        className="shrink-0 text-muted-foreground hover:text-destructive"
         aria-label={`Revoke ${device.label}`}
         title={`Revoke ${device.label} — it will have to pair again`}
         disabled={revoking}

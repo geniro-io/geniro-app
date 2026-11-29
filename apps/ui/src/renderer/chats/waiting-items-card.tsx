@@ -284,7 +284,7 @@ function OpenLink({
       type="button"
       variant="link"
       size="sm"
-      className="h-auto self-start p-0 text-xs"
+      className="self-start p-0 text-xs"
       onClick={onOpen}>
       {label}
     </Button>
@@ -506,7 +506,7 @@ function KnowledgeItem({
           type="button"
           size="sm"
           variant="outline"
-          className="h-7 rounded-control px-2.5 text-xs"
+          className="rounded-control px-2.5 text-xs"
           onClick={() => setReviewing(true)}>
           Review
         </Button>

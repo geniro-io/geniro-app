@@ -126,7 +126,7 @@ export function NewChatButton({
         type="button"
         variant="ghost"
         size="icon"
-        className="hidden size-7 max-sm:inline-flex pointer-coarse:inline-flex"
+        className="hidden max-sm:inline-flex pointer-coarse:inline-flex"
         aria-label="Saved configurations"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -144,7 +144,6 @@ export function NewChatButton({
         variant="ghost"
         size="icon"
         data-menu-trigger
-        className="size-7"
         // Hover opens from the + itself, so pointing at the bookmark beside it
         // does not open the menu the bookmark is about to toggle.
         onMouseEnter={() => {

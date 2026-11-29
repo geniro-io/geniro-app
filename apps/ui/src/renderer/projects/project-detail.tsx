@@ -336,7 +336,7 @@ export function ProjectDetail({
                   value={project.name}
                   maxLength={NAME_MAX}
                   ariaLabel="Project name"
-                  className="h-10 max-w-md px-3 text-lg font-semibold"
+                  className="max-w-md px-3 text-lg font-semibold"
                   onCommit={commitName}
                   onCancel={() => setRenaming(false)}
                 />
@@ -351,7 +351,7 @@ export function ProjectDetail({
                     size="icon"
                     aria-label="Rename project"
                     title="Rename"
-                    className="size-8 shrink-0 rounded-control text-muted-foreground"
+                    className="shrink-0 rounded-control text-muted-foreground"
                     onClick={() => setRenaming(true)}>
                     <Pencil className="size-4" aria-hidden />
                   </Button>
@@ -434,7 +434,7 @@ export function ProjectDetail({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-8 rounded-control text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              className="rounded-control text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
               aria-label={`Delete ${project.name}`}
               title={`Delete ${project.name} and its tasks`}
               onClick={() => {

@@ -176,7 +176,7 @@ export function McpDialogButton({
           aria-expanded={open}
           aria-label="MCP servers"
           title="MCP servers this agent loads here"
-          className={cn('size-6 shrink-0 text-muted-foreground', className)}
+          className={cn('shrink-0 text-muted-foreground', className)}
           onClick={toggle}>
           <Plug aria-hidden="true" className="size-3.5 shrink-0" />
           {count > 0 ? <span className="sr-only">{count} servers</span> : null}

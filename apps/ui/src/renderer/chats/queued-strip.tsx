@@ -261,7 +261,7 @@ export function QueuedStrip({
         variant="ghost"
         size="sm"
         aria-pressed={paused}
-        className="h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground"
+        className="shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground"
         title={
           paused
             ? 'Resume — the queue empties itself again as turns end'
@@ -469,7 +469,7 @@ export function QueuedStrip({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="h-7 text-muted-foreground"
+                    className="text-muted-foreground"
                     onClick={() => setEditingId(null)}>
                     Cancel
                   </Button>
@@ -477,7 +477,6 @@ export function QueuedStrip({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-7"
                     onClick={() => commit(message.id)}>
                     Save
                   </Button>
@@ -500,7 +499,7 @@ export function QueuedStrip({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-5 shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
+                  className="shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
                   aria-label={`Reorder queued message ${position}`}
                   title="Drag to reorder — or ↑ / ↓"
                   onKeyDown={(event) => {
@@ -586,12 +585,7 @@ export function QueuedStrip({
                   size={promoted ? 'sm' : 'icon'}
                   className={cn(
                     'shrink-0',
-                    // `h-5`, matching the glyph buttons it sits beside rather
-                    // than the `sm` size's own 32px: a taller control sets the
-                    // ROW's height, so the head stood 4px prouder than every
-                    // row under it and the list read as ragged rather than as
-                    // one row carrying an action.
-                    promoted ? 'h-5 gap-1 rounded-full px-2 text-xs' : 'size-5',
+                    promoted && 'gap-1 rounded-full px-2 text-xs',
                   )}
                   aria-label={`Send queued message ${position} now`}
                   // `aria-disabled`, never `disabled`: the shared Button sets
@@ -635,7 +629,7 @@ export function QueuedStrip({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-5 shrink-0"
+                  className="shrink-0"
                   aria-label={`Edit queued message ${position}`}
                   aria-disabled={posting}
                   title={
@@ -656,7 +650,7 @@ export function QueuedStrip({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-5 shrink-0"
+                  className="shrink-0"
                   aria-label={`Remove queued message ${position}`}
                   aria-disabled={posting}
                   title={

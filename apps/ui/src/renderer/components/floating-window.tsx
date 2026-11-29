@@ -178,7 +178,7 @@ function HeadButton({
       data-slot={slot}
       aria-label={label}
       title={title}
-      className="size-7 shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+      className="shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
       onPointerDown={(event) => event.stopPropagation()}
       onClick={onClick}>
       {children}

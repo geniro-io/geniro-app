@@ -310,7 +310,7 @@ export const GroupHeader = memo(function GroupHeader({
             disabled={busy}
             aria-label={`Rename ${group.name}`}
             aria-invalid={error !== null || undefined}
-            className="h-6 min-w-0 flex-1 px-1.5 py-0 text-sm"
+            className="min-w-0 flex-1 px-1.5 py-0 text-sm"
             // The field owns its clicks and its keys: without this every
             // keystroke bubbles to the row above and folds the group shut.
             onClick={(event) => event.stopPropagation()}
@@ -367,7 +367,7 @@ export const GroupHeader = memo(function GroupHeader({
             size="icon"
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
-            className="size-5 text-muted-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+            className="text-muted-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
             aria-label={`Group options for ${group.name}`}
             title="Group options"
             onClick={() => setMenuOpen((open) => !open)}>
@@ -414,7 +414,7 @@ export const GroupHeader = memo(function GroupHeader({
                 <Button
                   type="button"
                   variant="outline"
-                  className="mt-2 h-7 w-full justify-start gap-2 px-2 text-xs"
+                  className="mt-2 w-full justify-start gap-2 px-2 text-xs"
                   onClick={() => onCommand(group.id, { kind: 'auto-folder' })}>
                   <FolderOpen className="size-3.5 shrink-0" />
                   Choose folder…
@@ -434,7 +434,7 @@ export const GroupHeader = memo(function GroupHeader({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-6 shrink-0 text-muted-foreground"
+                    className="shrink-0 text-muted-foreground"
                     aria-label={`Choose another folder for ${group.name}`}
                     title="Choose another folder"
                     onClick={() =>
@@ -446,7 +446,7 @@ export const GroupHeader = memo(function GroupHeader({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-6 shrink-0 text-muted-foreground hover:text-destructive"
+                    className="shrink-0 text-muted-foreground hover:text-destructive"
                     aria-label={`Stop filing new chats into ${group.name}`}
                     title="Remove the rule"
                     onClick={() => onCommand(group.id, { kind: 'auto-clear' })}>
@@ -470,7 +470,7 @@ export const GroupHeader = memo(function GroupHeader({
               </p>
               <div className="mt-2">
                 <Select
-                  className="h-7 w-full text-xs"
+                  className="w-full text-xs"
                   aria-label={`Auto-file a team into ${group.name}`}
                   value={autoTeamId ?? NO_TEAM}
                   placeholder="No team"

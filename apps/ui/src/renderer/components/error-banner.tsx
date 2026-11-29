@@ -127,8 +127,7 @@ export function ErrorBanner({
           // plus the difference below it — 8px above, 12px below. The negative
           // margin keeps its hit area and takes the difference back, so the
           // row is one line tall and the padding is the same on both sides.
-          sm ? '-my-0.5 size-5' : '-my-0.5 size-6',
-          'shrink-0',
+          '-my-0.5 shrink-0',
           warning
             ? 'text-warning hover:text-warning'
             : 'text-destructive hover:text-destructive',

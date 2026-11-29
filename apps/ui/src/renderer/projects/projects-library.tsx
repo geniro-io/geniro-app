@@ -44,7 +44,7 @@ export function ProjectsLibrary({
   const newProject = (
     <Button
       type="button"
-      className="h-8 gap-2 rounded-control active:scale-[.97] motion-reduce:active:scale-100"
+      className="gap-2 rounded-control active:scale-[.97] motion-reduce:active:scale-100"
       onClick={onNew}>
       <Plus aria-hidden="true" className="shrink-0" /> New project
     </Button>

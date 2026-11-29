@@ -107,7 +107,7 @@ const RUN_COLORS: readonly RunGroupColor[] = Object.values(RunGroupColor);
  * instead of opening it. The phone reaches all of them through the `⋯` button.
  */
 const HOVER_ACTION_CLASS =
-  'size-5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-sm:hidden pointer-coarse:hidden';
+  'shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-sm:hidden pointer-coarse:hidden';
 
 function colorOfMenuValue(value: string): RunGroupColor | null | undefined {
   if (value === NO_COLOR_ROW) {
@@ -740,7 +740,7 @@ export const ChatListItem = memo(function ChatListItem({
             disabled={busy}
             aria-label={`Rename ${label}`}
             aria-invalid={error !== null || undefined}
-            className="h-6 min-w-0 flex-1 px-1.5 py-0 text-sm"
+            className="min-w-0 flex-1 px-1.5 py-0 text-sm"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               // The commit is one request — an Enter confirming an IME
@@ -839,7 +839,7 @@ export const ChatListItem = memo(function ChatListItem({
               variant="ghost"
               size="icon"
               data-slot="chat-row-more"
-              className="hidden size-7 shrink-0 text-muted-foreground max-sm:inline-flex pointer-coarse:inline-flex"
+              className="hidden shrink-0 text-muted-foreground max-sm:inline-flex pointer-coarse:inline-flex"
               aria-label={`More actions for ${label}`}
               aria-haspopup="menu"
               title="More actions"

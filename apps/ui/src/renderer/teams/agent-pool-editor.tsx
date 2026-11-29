@@ -326,7 +326,6 @@ function PoolMemberRow({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-7"
           aria-label={`Move member ${number} up`}
           disabled={!canMoveUp}
           onClick={() => onMove(-1)}>
@@ -336,7 +335,6 @@ function PoolMemberRow({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-7"
           aria-label={`Move member ${number} down`}
           disabled={!canMoveDown}
           onClick={() => onMove(1)}>
@@ -346,7 +344,6 @@ function PoolMemberRow({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-7"
           aria-label={`Remove member ${number}`}
           onClick={onRemove}>
           <Trash2 aria-hidden />

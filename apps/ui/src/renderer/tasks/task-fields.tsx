@@ -335,7 +335,7 @@ function DueDateField({
         aria-label="Due"
         type="date"
         className={cn(
-          'peer h-8 w-auto min-w-32 border-transparent bg-transparent px-2 text-xs hover:bg-accent focus-visible:border-ring',
+          'peer w-auto min-w-32 border-transparent bg-transparent px-2 text-xs hover:bg-accent focus-visible:border-ring',
           shown === '' && 'text-transparent focus:text-foreground',
         )}
         value={shown}
@@ -475,7 +475,7 @@ export function TaskBasicRows({
           <Button
             variant="ghost"
             size="sm"
-            className="h-6 shrink-0 px-1.5 text-[11px]"
+            className="shrink-0 px-1.5 text-[11px]"
             onClick={() => {
               onChange({ dueDate: null });
             }}>
@@ -613,7 +613,7 @@ export function TaskRunConfigRows({
           <Button
             variant="ghost"
             size="sm"
-            className="h-6 shrink-0 px-1.5 text-[11px]"
+            className="shrink-0 px-1.5 text-[11px]"
             onClick={() => {
               // Handing the card back to the project's agent drops the card's
               // own CLI-bound fields with it — otherwise an inherited
@@ -837,7 +837,7 @@ export function TaskRunConfigRows({
             <Button
               variant="ghost"
               size="sm"
-              className="h-6 shrink-0 px-1.5 text-[11px]"
+              className="shrink-0 px-1.5 text-[11px]"
               onClick={() => {
                 onChange({ folder: null });
               }}>

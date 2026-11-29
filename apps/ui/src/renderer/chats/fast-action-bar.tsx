@@ -49,7 +49,7 @@ export function FastActionBar({
           size="sm"
           data-slot="fast-action-add"
           title="Fast actions are your own prompts — one press writes one into the message box"
-          className="h-7 gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground"
+          className="gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground"
           onClick={onManage}>
           <Zap aria-hidden="true" className="size-3.5 shrink-0" />
           Add fast actions
@@ -79,7 +79,7 @@ export function FastActionBar({
           // before a press when reading it can still change the answer.
           title={action.description}
           aria-label={`Write the fast action “${action.name}” into the message`}
-          className="h-7 max-w-64 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs"
+          className="max-w-64 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs"
           onClick={() => onPress(action)}>
           <Zap aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="min-w-0 truncate">{action.name}</span>
@@ -98,7 +98,7 @@ export function FastActionBar({
           data-slot="fast-action-manage"
           aria-label="Edit your fast actions"
           title="Edit your fast actions"
-          className="size-7 shrink-0 text-muted-foreground"
+          className="shrink-0 text-muted-foreground"
           onClick={onManage}>
           <SlidersHorizontal className="size-3.5 shrink-0" />
         </Button>

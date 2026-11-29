@@ -166,7 +166,7 @@ export function ExpandableTextarea({
             size="icon"
             aria-label={`Expand ${title}`}
             title="Open in editor"
-            className="absolute top-1 right-1 size-7 text-muted-foreground [&_svg]:size-3.5"
+            className="absolute top-1 right-1 text-muted-foreground [&_svg]:size-3.5"
             onClick={() => setExpanded(true)}>
             <Maximize2 />
           </Button>

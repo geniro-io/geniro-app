@@ -10110,7 +10110,7 @@ export function Chats({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
+          className="gap-1.5 px-2 text-xs text-muted-foreground"
           onClick={() => activeRunId && handleUnarchiveOpenRun(activeRunId)}>
           <ArchiveRestore className="size-3 shrink-0" />
           Archived — unarchive to continue
@@ -10315,7 +10315,6 @@ export function Chats({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="size-7"
                             aria-label="Search all chats"
                             title="Search all chats (⌘⇧F / Ctrl+Shift+F)"
                             onClick={() => setGlobalSearchOpen(true)}>
@@ -10335,7 +10334,6 @@ export function Chats({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="size-7"
                             aria-label="New group"
                             title="New group"
                             onClick={handleNewGroup}>
@@ -10351,7 +10349,6 @@ export function Chats({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="size-7"
                             aria-label="Continue a session"
                             title="Continue a session you already have"
                             onClick={() => {
@@ -10739,7 +10736,7 @@ export function Chats({
                               type="button"
                               variant="outline"
                               size="sm"
-                              className="h-7 shrink-0"
+                              className="shrink-0"
                               onClick={() => {
                                 setError(null);
                                 refreshRuns();
@@ -10917,7 +10914,7 @@ export function Chats({
                                   <Button
                                     type="button"
                                     size="icon"
-                                    className="size-8 shrink-0 rounded-full"
+                                    className="shrink-0 rounded-full"
                                     disabled={
                                       (!hasContent && !attachBusy) || streaming
                                     }
@@ -11044,7 +11041,7 @@ export function Chats({
                                       type="button"
                                       variant="link"
                                       size="sm"
-                                      className="h-auto shrink-0 p-0 text-xs text-warning underline decoration-warning/40 underline-offset-4 hover:decoration-warning"
+                                      className="shrink-0 p-0 text-xs text-warning underline decoration-warning/40 underline-offset-4 hover:decoration-warning"
                                       title={`Run this chat in ${noticeUseFolder}`}
                                       onClick={() => {
                                         // Only the folder: the branch is already
@@ -11566,7 +11563,7 @@ export function Chats({
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                className="h-7 shrink-0"
+                                className="shrink-0"
                                 onClick={() => handleDeleteRun(activeRun.id)}>
                                 <Trash2 className="size-3.5 shrink-0" />
                                 Delete this run
@@ -11759,7 +11756,7 @@ export function Chats({
                                   <Button
                                     type="button"
                                     size="icon"
-                                    className="size-8 rounded-full"
+                                    className="rounded-full"
                                     // It QUEUES while a turn is running, and the
                                     // label says so: a message sent into the
                                     // turn in flight leaves no moment at which
@@ -11812,7 +11809,7 @@ export function Chats({
                                     // the pickers beside it.
                                     variant="destructive"
                                     size="icon"
-                                    className="size-8 rounded-full"
+                                    className="rounded-full"
                                     aria-label="Stop"
                                     title="Stop the current turn"
                                     onClick={() => void cancel()}>

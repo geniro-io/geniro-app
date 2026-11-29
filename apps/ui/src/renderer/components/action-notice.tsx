@@ -94,7 +94,7 @@ export function ActionNotice({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-[26px] shrink-0 text-foreground"
+          className="shrink-0 text-foreground"
           onClick={action.onAction}>
           {action.label}
         </Button>
@@ -103,7 +103,7 @@ export function ActionNotice({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-[26px] shrink-0"
+        className="shrink-0"
         aria-label="Dismiss"
         title="Dismiss"
         onClick={onDismiss}>

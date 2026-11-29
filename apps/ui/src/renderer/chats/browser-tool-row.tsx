@@ -311,7 +311,7 @@ export function BrowserToolRow({
           type="button"
           variant="link"
           size="sm"
-          className="h-auto px-1 py-0 text-xs"
+          className="px-1 py-0 text-xs"
           onClick={() => pane.openPane(entry.tab)}>
           Show in browser
         </Button>

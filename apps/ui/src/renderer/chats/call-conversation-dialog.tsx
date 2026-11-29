@@ -202,7 +202,7 @@ function ConversationBody({
             size="sm"
             variant="ghost"
             data-slot="call-conversation-show-in-chat"
-            className="-my-1 ml-auto h-7 shrink-0 px-2 text-xs font-normal text-muted-foreground"
+            className="-my-1 ml-auto shrink-0 px-2 text-xs font-normal text-muted-foreground"
             title={`Open ${row.callee}’s card in the conversation`}
             onClick={() => onShowInChat(row.callId)}>
             Show in chat

@@ -257,7 +257,7 @@ export function ReviewFileCard({
           )}
           {change.path}
         </span>
-        <CopyButton text={change.path} label="Copy path" className="size-6" />
+        <CopyButton text={change.path} label="Copy path" />
         <span className={cn('text-xs', meta.className)}>{meta.label}</span>
         <DiffFigures added={change.added} removed={change.removed} />
         <ChangeBar added={change.added} removed={change.removed} />
@@ -276,7 +276,7 @@ export function ReviewFileCard({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7 text-muted-foreground"
+            className="text-muted-foreground"
             aria-label={`Comment on ${change.path}`}
             title="Comment on the whole file"
             onClick={() => {

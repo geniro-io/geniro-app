@@ -45,7 +45,7 @@ A reference that shows something the app cannot do is not skipped silently and n
 | Part | Card |
 | --- | --- |
 | 0 Foundation: tokens and base primitives | done (pull request #738) |
-| Design system: shared components and rules | on the board, before part 1 |
+| Design system: shared components and rules, before part 1 | GEN-428 |
 | 1 Frame | GEN-420 |
 | 2 Chats | GEN-421 |
 | 3 Command center | GEN-422 |

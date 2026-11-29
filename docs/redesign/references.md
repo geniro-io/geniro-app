@@ -15,7 +15,7 @@ Mock frames: desktop 1280×800, tablet 834×1112, phone 390×844. Compare at tho
 
 | Card | Part | Reference folders |
 | --- | --- | --- |
-| design system | shared components and rules | `shots/step-13/` |
+| GEN-428 | design system: shared components and rules | `shots/step-13/` |
 | GEN-420 | 1 Frame | `shots/step-1/` (`desk-ink-*`, `tablet-ink-dark.png`, `phone-list-ink-dark.png`), `shots/step-2/` (the frame around the thread), `shots/step-12/` (`d-app-strip-*`, `spec-strips.png`, `spec-inline-error.png`, notices), `shots/step-13/` |
 | GEN-421 | 2 Chats | `shots/step-1/`, `shots/step-2/`, `shots/step-3/`, `shots/step-4/`; colours of states and the new-chat menu in `shots/step-13/`; the attention bar in `shots/step-6/sp-accent-bar.png` |
 | GEN-422 | 3 Command center | `shots/step-5/`; the corrected block and bar in `shots/step-6/sp-project-block.png`, `shots/step-6/sp-accent-bar.png` |

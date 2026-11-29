@@ -775,6 +775,7 @@ The owner hands the rest of the implementation to other agents. One board card p
 
 | Part | Card |
 | --- | --- |
+| Design system: shared components and rules | GEN-428 |
 | 1 Frame | GEN-420 |
 | 2 Chats | GEN-421 |
 | 3 Command center | GEN-422 |

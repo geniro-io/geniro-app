@@ -116,9 +116,11 @@ export function readArtifactImage(
  * names them by.
  */
 export interface ArtifactFileKind {
-  readonly code: 'IMAGE' | 'MEDIA';
+  readonly code: 'IMAGE' | 'MEDIA' | 'FILE';
   readonly noun: string;
   readonly plural: string;
+  /** Who draws on the allowed folders, as the refusal names it; an artifact by default. */
+  readonly drawnBy?: string;
 }
 
 const IMAGE_FILES: ArtifactFileKind = {
@@ -147,7 +149,7 @@ export function openArtifactFile(
   if (!isAbsolute(path)) {
     throw new BadRequestException(
       `${kind.code}_PATH_NOT_ABSOLUTE`,
-      `${path} is not an absolute path, and an artifact cannot resolve a relative ${kind.noun} path`,
+      `${path} is not an absolute path, and ${kind.drawnBy ?? 'an artifact'} cannot resolve a relative ${kind.noun} path`,
     );
   }
   const folders = allowedFolders(allowedRoots);
@@ -226,7 +228,7 @@ function outsideFolders(
 ): BadRequestException {
   return new BadRequestException(
     `${kind.code}_OUTSIDE_ALLOWED_FOLDERS`,
-    `${path} is outside the folders an artifact may draw ${kind.plural} from`,
+    `${path} is outside the folders ${kind.drawnBy ?? 'an artifact'} may draw ${kind.plural} from`,
   );
 }
 

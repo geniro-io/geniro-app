@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
-  existsSync,
+  fstatSync,
   mkdtempSync,
+  openSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,86 +16,116 @@ import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { MAX_ATTACHMENT_BYTES } from '../../agents/chat.types';
+import { TASK_UPLOAD_MAX_BYTES } from '../tasks.types';
 import { TaskAttachmentService } from './task-attachment.service';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-describe('TaskAttachmentService.adopt — a report’s screenshot', () => {
+describe('TaskAttachmentService.open + copyOnto — a file an agent names', () => {
   let root: string;
   let source: string;
+  let elsewhere: string;
   let service: TaskAttachmentService;
 
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), 'geniro-task-adopt-'));
+    root = mkdtempSync(join(tmpdir(), 'geniro-task-copy-'));
     source = mkdtempSync(join(tmpdir(), 'geniro-agent-scratch-'));
+    elsewhere = mkdtempSync(join(tmpdir(), 'geniro-not-allowed-'));
     service = new TaskAttachmentService(root);
   });
 
   afterAll(() => {
-    rmSync(root, { recursive: true, force: true });
-    rmSync(source, { recursive: true, force: true });
+    for (const dir of [root, source, elsewhere]) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
-  it('COPIES the file under the card’s own directory, keeping its name', async () => {
-    const shot = join(source, 'panel.png');
-    writeFileSync(shot, PNG);
+  const codeOf = (path: string, roots = [source]): string | undefined => {
+    try {
+      service.release(service.open(path, roots));
+    } catch (err) {
+      return (err as { errorCode?: string }).errorCode;
+    }
+    return undefined;
+  };
+
+  it('COPIES any file under the card’s own directory, keeping its name', async () => {
+    const spec = join(source, 'spec.md');
+    const text = '# Spec\n' + 'x'.repeat(100_000);
+    writeFileSync(spec, text);
     const taskId = randomUUID();
 
-    const path = await service.adopt(taskId, shot);
+    const path = await service.copyOpened(taskId, service.open(spec, [source]));
 
     expect(path.startsWith(join(root, taskId))).toBe(true);
-    expect(path.endsWith('/panel.png')).toBe(true);
-    expect(readFileSync(path)).toEqual(PNG);
+    expect(path.endsWith('/spec.md')).toBe(true);
+    expect(service.stores(taskId, path)).toBe(true);
+    expect(service.stores(randomUUID(), path)).toBe(false);
     // A copy, so the agent's scratch file being reaped costs the card nothing.
-    rmSync(shot);
-    expect(readFileSync(path)).toEqual(PNG);
+    rmSync(spec);
+    expect(readFileSync(path, 'utf8')).toBe(text);
   });
 
-  it('refuses what is not an image file on this machine', async () => {
-    const codeOf = async (path: string): Promise<string | undefined> => {
-      try {
-        await service.adopt(randomUUID(), path);
-      } catch (err) {
-        return (err as { errorCode?: string }).errorCode;
-      }
-      return undefined;
-    };
-    const notes = join(source, 'notes.txt');
-    writeFileSync(notes, 'x');
-    expect(await codeOf('shots/a.png')).toBe('ATTACHMENT_PATH_INVALID');
-    expect(await codeOf(notes)).toBe('ATTACHMENT_NOT_AN_IMAGE');
-    expect(await codeOf(join(source, 'missing.png'))).toBe(
-      'ATTACHMENT_NOT_FOUND',
+  it('refuses a path outside the allowed folders, a relative one and a missing one', () => {
+    const outside = join(elsewhere, 'secret.txt');
+    writeFileSync(outside, 'x');
+
+    expect(codeOf(outside)).toBe('FILE_OUTSIDE_ALLOWED_FOLDERS');
+    expect(codeOf('shots/a.png')).toBe('FILE_PATH_NOT_ABSOLUTE');
+    expect(codeOf(join(source, 'missing.png'))).toBe('FILE_NOT_FOUND');
+  });
+
+  it('names the reason in words an agent can act on', () => {
+    const outside = join(elsewhere, 'plan.md');
+    writeFileSync(outside, 'x');
+
+    expect(() => service.open(outside, [source])).toThrow(
+      `${outside} is outside the folders a card may draw files from`,
     );
   });
 
-  it('refuses a `.png` LINK to something that is not an image — the copy follows links', async () => {
-    // Checked on the name the report wrote, `/tmp/x.png -> ~/.ssh/id_rsa`
-    // passed, was copied onto the card, and was then served by the card's
-    // image route under the copy's `.png` name.
-    const key = join(source, 'id_rsa');
+  it('refuses a LINK inside an allowed folder that points outside it', () => {
+    const key = join(elsewhere, 'id_rsa');
     writeFileSync(key, 'PRIVATE KEY');
     const link = join(source, 'x.png');
     symlinkSync(key, link);
-    const taskId = randomUUID();
 
-    await expect(service.adopt(taskId, link)).rejects.toMatchObject({
-      errorCode: 'ATTACHMENT_NOT_AN_IMAGE',
-    });
-    // Nothing was copied onto the card.
-    expect(existsSync(join(root, taskId))).toBe(false);
+    expect(codeOf(link)).toBe('FILE_OUTSIDE_ALLOWED_FOLDERS');
   });
 
-  it('still adopts a link to a real image, under the name the report used', async () => {
-    const shot = join(source, 'real-shot.png');
-    writeFileSync(shot, PNG);
-    const link = join(source, 'latest.png');
-    symlinkSync(shot, link);
+  it('removes a copy that fails part-way, reporting the real error and closing the file once', async () => {
+    const taskId = randomUUID();
+    // A directory opened for reading fails on the first read (EISDIR), after
+    // the card's upload directory was made.
+    const fd = openSync(source, 'r');
 
-    const path = await service.adopt(randomUUID(), link);
+    await expect(
+      service.copyOpened(taskId, { source, name: 'x.bin', fd, size: 1 }),
+    ).rejects.toMatchObject({ code: 'EISDIR' });
+    expect(readdirSync(join(root, taskId))).toEqual([]);
+    expect(() => fstatSync(fd)).toThrow(/EBADF/);
+  });
 
-    expect(path.endsWith('/latest.png')).toBe(true);
-    expect(readFileSync(path)).toEqual(PNG);
+  it('closes the file when the card’s directory cannot be made', async () => {
+    const blocked = join(source, 'not-a-dir');
+    writeFileSync(blocked, 'x');
+    const onFile = new TaskAttachmentService(blocked);
+    const spec = join(source, 'ok.md');
+    writeFileSync(spec, 'ok');
+    const opened = onFile.open(spec, [source]);
+
+    await expect(onFile.copyOpened(randomUUID(), opened)).rejects.toMatchObject(
+      { code: 'ENOTDIR' },
+    );
+    expect(() => fstatSync(opened.fd)).toThrow(/EBADF/);
+  });
+
+  it('refuses a file past the per-file limit', () => {
+    const big = join(source, 'big.bin');
+    writeFileSync(big, '');
+    truncateSync(big, TASK_UPLOAD_MAX_BYTES + 1);
+
+    expect(codeOf(big)).toBe('FILE_TOO_LARGE');
   });
 });
 

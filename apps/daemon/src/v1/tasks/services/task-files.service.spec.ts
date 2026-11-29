@@ -33,7 +33,7 @@ import { Project } from '../../projects/entity/project.entity';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
-import { TASK_FILES_MAX } from '../tasks.types';
+import { TASK_FILES_MAX, TASK_STORED_BYTES_MAX } from '../tasks.types';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
 import { TaskFilesService } from './task-files.service';
@@ -151,13 +151,31 @@ describe('TaskFilesService (in-memory sqlite)', () => {
     expect(task.attachments).toHaveLength(1);
   });
 
-  it('bounds the list, since it is read into the agent’s prompt', async () => {
-    for (let i = 0; i < TASK_FILES_MAX; i += 1) {
-      await service.attach(taskId, write(`f${i}.txt`));
-    }
+  /** Give the card `rows` as its file list, written straight to the column. */
+  const holding = async (
+    rows: { id: string; name: string; path: string; bytes: number }[],
+  ): Promise<void> => {
+    await em.nativeUpdate(
+      Task,
+      { id: taskId },
+      { attachments: JSON.stringify(rows) },
+    );
+  };
+
+  const references = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: `f${i}`,
+      name: `f${i}.txt`,
+      path: `/u/f${i}.txt`,
+      bytes: 1,
+    }));
+
+  it('bounds the list at TASK_FILES_MAX', async () => {
+    await holding(references(TASK_FILES_MAX - 1));
+    await service.attach(taskId, write('last.txt'));
 
     await expect(service.attach(taskId, write('one-more.txt'))).rejects.toThrow(
-      /at most/,
+      `the card already carries ${TASK_FILES_MAX} files`,
     );
   });
 
@@ -206,13 +224,92 @@ describe('TaskFilesService (in-memory sqlite)', () => {
     };
 
     it('refuses an upload to a full card before writing a byte', async () => {
-      for (let i = 0; i < TASK_FILES_MAX; i += 1) {
-        await withUploads.attach(taskId, write(`f${i}.txt`));
-      }
+      await holding(references(TASK_FILES_MAX));
 
       await expect(
         withUploads.upload(taskId, 'one-more.zip', bytes),
-      ).rejects.toThrow(/at most/);
+      ).rejects.toThrow('already carries');
+      expect(storedFiles()).toEqual([]);
+    });
+
+    it('copyOnto COPIES each file and names each refusal with its reason', async () => {
+      const kept = write('kept.md');
+      const outcome = await withUploads.copyOnto(
+        taskId,
+        [kept, join(dir, 'missing.md')],
+        [dir],
+      );
+
+      expect([...outcome.copied.keys()]).toEqual([kept]);
+      expect(
+        outcome.copied.get(kept)?.startsWith(join(uploadsRoot, taskId)),
+      ).toBe(true);
+      expect(outcome.refused).toEqual([
+        {
+          path: join(dir, 'missing.md'),
+          reason: `no file at ${join(dir, 'missing.md')}`,
+        },
+      ]);
+      expect(storedFiles()).toEqual(['kept.md']);
+    });
+
+    it('copyOnto turns a file-system failure into that file’s refusal and goes on with the rest', async () => {
+      const blocked = join(dir, 'blocked-root');
+      writeFileSync(blocked, 'x');
+      const failing = new TaskFilesService(
+        em,
+        new TaskDao(em),
+        tasks,
+        new TaskAttachmentService(blocked),
+      );
+      const one = write('one.md');
+
+      const outcome = await failing.copyOnto(taskId, [one], [dir]);
+
+      expect(outcome.copied.size).toBe(0);
+      expect(outcome.refused).toEqual([
+        { path: one, reason: expect.stringContaining('ENOTDIR') },
+      ]);
+    });
+
+    it('copyOnto refuses past the bytes one card may store, copying nothing', async () => {
+      await holding([
+        {
+          id: 'big',
+          name: 'big.bin',
+          path: join(uploadsRoot, taskId, 'u', 'big.bin'),
+          bytes: TASK_STORED_BYTES_MAX,
+        },
+      ]);
+
+      const outcome = await withUploads.copyOnto(
+        taskId,
+        [write('one.md')],
+        [dir],
+      );
+
+      expect(outcome.copied.size).toBe(0);
+      expect(outcome.refused[0]?.reason).toMatch(/one card may hold$/);
+      expect(storedFiles()).toEqual([]);
+    });
+
+    it('copyOnto deletes a copy the bind refuses after all — nothing is orphaned', async () => {
+      await holding(references(TASK_FILES_MAX));
+      // The early check reads a card that still had room; the bind inside the
+      // transaction reads the full list and refuses.
+      const card = await tasks.get(taskId);
+      vi.spyOn(tasks, 'get').mockResolvedValueOnce({
+        ...card,
+        attachments: [],
+      });
+
+      const outcome = await withUploads.copyOnto(
+        taskId,
+        [write('late.md')],
+        [dir],
+      );
+
+      expect(outcome.refused[0]?.reason).toContain('already carries');
       expect(storedFiles()).toEqual([]);
     });
 

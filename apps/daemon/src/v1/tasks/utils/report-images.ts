@@ -1,7 +1,7 @@
 import { extname, isAbsolute } from 'node:path';
 
-/** How many images one card's report may bring onto it. */
-export const MAX_REPORT_IMAGES = 10;
+/** How many images one report may copy onto its card. */
+export const MAX_REPORT_IMAGES = 50;
 
 /** The image kinds a report may attach — the same four the chat store takes. */
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
@@ -67,7 +67,8 @@ const MAX_DEPTH = 6;
 /**
  * The screenshots a task's report asks to have kept: every markdown image with
  * an ABSOLUTE path to an image file, anywhere in the given payloads, in the
- * order written, each once, at most {@link MAX_REPORT_IMAGES}.
+ * order written, each once — every one, so a caller copying at most
+ * {@link MAX_REPORT_IMAGES} can name the ones past it.
  *
  * The one shape the report instructions ask for (`task-prompt.ts`'s
  * `REPORT_SCREENSHOTS`), and deliberately nothing looser: a bare path in prose
@@ -83,7 +84,7 @@ export function reportImagePaths(payloads: unknown): string[] {
   const found: string[] = [];
   const seen = new Set<string>();
   const visit = (value: unknown, depth: number): void => {
-    if (found.length >= MAX_REPORT_IMAGES || depth > MAX_DEPTH) {
+    if (depth > MAX_DEPTH) {
       return;
     }
     if (typeof value === 'string') {
@@ -99,9 +100,6 @@ export function reportImagePaths(payloads: unknown): string[] {
         }
         seen.add(path);
         found.push(path);
-        if (found.length >= MAX_REPORT_IMAGES) {
-          return;
-        }
       }
       return;
     }

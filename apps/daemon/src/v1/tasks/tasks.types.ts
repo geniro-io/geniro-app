@@ -52,17 +52,15 @@ export type TaskSource = z.infer<typeof TaskSourceSchema>;
 /**
  * One file bound to a card, as it is listed and as the agent is told about it.
  *
- * Every entry is a REFERENCE to a file already on this machine, never a copy,
- * and that is a deliberate answer rather than the easy one. Copying is what
- * `attachment` normally implies, and it is the wrong trade here: a user
- * attaches the archive or the spreadsheet they are working ON, so a copy goes
- * stale the moment they edit it and the agent then reads yesterday's version —
- * and a large one is real disk with nobody who owns collecting it. The cost of
- * a reference is that moving the file breaks the link, which is visible (the
- * row states the path) rather than silent.
+ * A file the USER picks is a REFERENCE to where it already is, never a copy:
+ * they attach the archive or spreadsheet they are working ON, so a copy would
+ * go stale the moment they edit it. Moving the file breaks the link, which is
+ * visible (the row states the path) rather than silent. Removing such an entry
+ * removes the reference and never the file: geniro did not put it there.
  *
- * It follows that REMOVING an attachment removes the reference and never the
- * file: geniro did not put it there.
+ * What geniro STORES under the card — a phone's upload, a file or screenshot
+ * an agent named — is a copy, because its source is reaped or unreachable;
+ * those go with their reference and with the card.
  *
  * The pictures pasted INTO a description are a different thing and are
  * deliberately not listed here — those arrive as bytes with no path at all,
@@ -83,16 +81,45 @@ export const TaskFileSchema = z
   .meta({ id: 'TaskFile' });
 export type TaskFileWire = z.infer<typeof TaskFileSchema>;
 
-/** How many files one card may carry, so a prompt cannot grow without bound. */
-export const TASK_FILES_MAX = 20;
+/**
+ * How many files one card may carry. The agent's first message names at most
+ * {@link TASK_PROMPT_FILES_SHOWN} of them, so the cap bounds the card, not the prompt.
+ */
+export const TASK_FILES_MAX = 300;
 
 /**
- * The largest file a device with no path on this machine may UPLOAD onto a
- * card — a phone over the LAN gateway, whose files exist nowhere the agent
- * could open them. Decoded bytes; base64 on the wire keeps it well inside the
- * daemon's own request ceiling.
+ * The largest file geniro stores under a card: one a phone UPLOADS (it exists
+ * nowhere the agent could open it), or one an agent's board tool COPIES onto it.
+ * Decoded bytes; base64 on the wire keeps an upload well inside the daemon's
+ * own request ceiling.
  */
 export const TASK_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
+
+/** The bytes geniro may store under one card, every copy and upload counted. */
+export const TASK_STORED_BYTES_MAX = 500 * 1024 * 1024;
+
+/** How many of a card's files its agent's first message lists by path. */
+export const TASK_PROMPT_FILES_SHOWN = 50;
+
+/** A path an agent asked to copy onto a card, and why it was not. */
+export interface CardCopyRefusal {
+  readonly path: string;
+  readonly reason: string;
+}
+
+/** What became of the paths an agent asked to copy onto a card: each copied one's card path, and each refusal. */
+export interface CardCopyOutcome {
+  readonly copied: ReadonlyMap<string, string>;
+  readonly refused: readonly CardCopyRefusal[];
+}
+
+/** A local file judged fit to copy onto a card, open for reading; whoever holds it closes `fd`. */
+export interface OpenedCardFile {
+  readonly source: string;
+  readonly name: string;
+  readonly fd: number;
+  readonly size: number;
+}
 
 /** A task's title — non-blank after trimming, sanely bounded. */
 export const TASK_TITLE_MAX = 200;

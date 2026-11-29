@@ -16,6 +16,7 @@ import {
   TASK_AGENT_OWN_STATUSES,
   TASK_BLOCKED_BY_MAX,
   TASK_DESCRIPTION_MAX,
+  TASK_FILES_MAX,
   TASK_LABEL_MAX,
   TASK_LABELS_MAX,
   TASK_PRIORITIES,
@@ -23,10 +24,13 @@ import {
   TASK_RUN_CONFIG_FIELDS,
   TASK_SOURCE_REF_MAX,
   TASK_STATUSES,
+  TASK_STORED_BYTES_MAX,
   TASK_TITLE_MAX,
+  TASK_UPLOAD_MAX_BYTES,
   type TaskPriority,
   type TaskStatus,
 } from '../tasks.types';
+import { MAX_REPORT_IMAGES } from './report-images';
 
 /**
  * The board tools as an agent that has never seen this repository reads them.
@@ -142,6 +146,36 @@ const PRIORITY_ARG = {
   enum: [...TASK_PRIORITIES],
   description: `How urgent the card is. ${enumList(TASK_PRIORITY_MEANINGS)}.`,
 };
+
+const MB = 1024 * 1024;
+
+/** Where a card's copied files may come from, in the words both `files` and `report` use. */
+const COPY_FOLDERS =
+  'only from the folder this conversation works in, the system temp folders (/tmp and the OS temp directory, ' +
+  "where scratch files go), the card's project folder (its .geniro/ included) and the card's own folder or " +
+  'worktree — a path anywhere else is refused, and the answer names the allowed folders';
+
+/** `files` as both writers take it; `adds` is the update form's wording. */
+function filesArg(adds: boolean): Record<string, unknown> {
+  return {
+    type: 'array',
+    items: { type: 'string' },
+    minItems: 1,
+    maxItems: TASK_FILES_MAX,
+    description:
+      'Absolute paths of local files to attach — screenshots, mock-ups, a Markdown spec, any file. Each is COPIED ' +
+      "into the card's own storage, where it stays until the card is deleted and is listed with the card's other " +
+      "files (get_task gives each one's path); the agent working the card is told the paths and opens them itself. " +
+      `Put a brief longer than ${TASK_DESCRIPTION_MAX} characters in a Markdown file here and keep \`description\` ` +
+      'to a summary that points at it: the agent reads the file when it needs it. ' +
+      `Copied ${COPY_FOLDERS}. Limits: ${TASK_FILES_MAX} files per card, ${TASK_UPLOAD_MAX_BYTES / MB} MB per file, ` +
+      `${TASK_STORED_BYTES_MAX / MB} MB of copies per card. A path that cannot be attached is named in the answer ` +
+      'with its reason and the others still attach; a file already on the card is not copied twice.' +
+      (adds
+        ? " ADDS to the card's files — it never removes one; omit to leave them as they are."
+        : ' Optional.'),
+  };
+}
 
 /**
  * The card's own fields both writers take. `nullable` is the update form:
@@ -357,7 +391,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       'it waits on: key, id, title, column) with `waitingOnBlockers` (true while any of them is not done, so an ' +
       'armed autopilot will not start it), its own run ' +
       'configuration (null fields inherit the project’s, listed beside them), the agent’s report, its branch, ' +
-      'worktree and run, attached files and pull requests. Use it when you need a card’s current state — the user ' +
+      'worktree and run, attached files (name, path and size of every one) and pull requests. Use it when you need a card’s current state — the user ' +
       'can move a card at any time — or its full brief. When this conversation is WORKING a card, omit `task` to ' +
       'read that card. Do not use it to re-read a brief you were given at the start of the conversation.',
     inputSchema: withSynonymProperties(
@@ -394,6 +428,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
       properties: {
         project: PROJECT_ARG,
         ...cardFieldArgs(false),
+        files: filesArg(false),
         status: {
           ...STATUS_ARG,
           description: `${STATUS_ARG.description} Default \`backlog\`. Mind the autopilot: an armed project's intake column starts an agent.`,
@@ -432,6 +467,7 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
             description: `${TASK_REF_ARG.description} Omit ONLY to change the card this conversation is working.`,
           },
           ...cardFieldArgs(true),
+          files: filesArg(true),
           status: {
             ...STATUS_ARG,
             description: `Move the card to this column. ${enumList(TASK_STATUS_MEANINGS)}. Omit to leave it where it is.`,
@@ -449,8 +485,9 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
               `The agent's report on the work, as markdown, at most ${TASK_REPORT_MAX} characters: what changed, what ` +
               'was verified, what was deliberately left undone, and the pull request link when there is one. Each ' +
               'report REPLACES the previous one, so send the whole account. Reference screenshots as markdown images ' +
-              'with ABSOLUTE paths — `![what it shows](/abs/path.png)` — and each is copied onto the card. Omit to ' +
-              'leave the report as it is.',
+              'with ABSOLUTE paths — `![what it shows](/abs/path.png)` — and each is copied onto the card and the ' +
+              `report pointed at the copy, at most ${MAX_REPORT_IMAGES} images per report, ${COPY_FOLDERS}. ` +
+              'An image that cannot be copied is named in the answer with its reason. Omit to leave the report as it is.',
           },
         },
         additionalProperties: false,

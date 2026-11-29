@@ -1,5 +1,5 @@
 import type { Task } from '../entity/task.entity';
-import type { TaskFileWire } from '../tasks.types';
+import { TASK_PROMPT_FILES_SHOWN, type TaskFileWire } from '../tasks.types';
 
 /** What the agent is told it is doing, in the same words for both engines. */
 const REPORT_OPENING =
@@ -150,10 +150,21 @@ export function composeTaskPrompt(
   //
   // Without this the feature would be decorative: a user attaches an archive,
   // the panel lists it, and the agent working the card is never told it exists.
+  //
+  // At most TASK_PROMPT_FILES_SHOWN: a card may carry hundreds of reference
+  // shots, and the rest stay one get_task away rather than in every run's
+  // opening message.
+  const shown = attachments.slice(0, TASK_PROMPT_FILES_SHOWN);
+  const rest = attachments.length - shown.length;
   return [
     brief,
     '',
     'Files attached to this task:',
-    ...attachments.map((file) => `- ${file.path}`),
+    ...shown.map((file) => `- ${file.path}`),
+    ...(rest > 0
+      ? [
+          `- …and ${rest} more — get_task lists all ${attachments.length} with their paths.`,
+        ]
+      : []),
   ].join('\n');
 }

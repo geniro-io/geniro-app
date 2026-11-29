@@ -4,7 +4,7 @@ import type * as React from 'react';
 import { cn } from './utils';
 
 const kbdVariants = cva(
-  'inline-flex items-center justify-center font-mono [font-variant-ligatures:none]',
+  'inline-flex items-center justify-center font-mono font-medium [font-variant-ligatures:none]',
   {
     variants: {
       variant: {

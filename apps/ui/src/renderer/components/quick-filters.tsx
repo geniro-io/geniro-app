@@ -50,7 +50,7 @@ export function QuickFilters<T extends string>({
             title={filter.label}
             onClick={() => onSelect(filter.id)}
             className={cn(
-              'inline-flex h-[24px] shrink-0 cursor-pointer items-center gap-[6px] rounded-[12px] px-[9px] text-[12px]/[16px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[30px] max-sm:rounded-[15px] max-sm:text-[13.5px]',
+              'inline-flex h-[24px] shrink-0 cursor-pointer items-center gap-[5px] rounded-[12px] px-[9px] text-[12px]/[16px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[30px] max-sm:rounded-[15px] max-sm:text-[13.5px]',
               on && 'bg-accent text-foreground',
             )}>
             <span className="max-w-[200px] truncate">{filter.label}</span>

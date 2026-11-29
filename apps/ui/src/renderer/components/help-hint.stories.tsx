@@ -1,53 +1,66 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent, within } from 'storybook/test';
+import { useEffect, useRef } from 'react';
 
+import { ThemePair } from '../__stories__/sheet';
 import { HelpHint, HelpHintPart } from './help-hint';
+
+const SUBJECT = 'Agents kept running at once';
+const BODY =
+  'How many idle agents stay loaded. More means a faster next turn and more memory in use.';
+
+function Explained(): React.JSX.Element {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[13px] font-medium">{SUBJECT}</span>
+      <HelpHint subject={SUBJECT}>
+        <HelpHintPart title={SUBJECT}>{BODY}</HelpHintPart>
+      </HelpHint>
+    </div>
+  );
+}
+
+function OpenOnMount(): React.JSX.Element {
+  const wrapper = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    wrapper.current?.querySelector<HTMLButtonElement>('button')?.click();
+  }, []);
+  return (
+    <div ref={wrapper}>
+      <Explained />
+    </div>
+  );
+}
 
 const meta = {
   title: 'Components/HelpHint',
   component: HelpHint,
   args: {
-    subject: 'Compact',
-    children: (
-      <p>Gives the empty room inside the database file back to the disk.</p>
-    ),
-  },
-  decorators: [
-    (story) => (
-      <div className="flex h-56 w-96 items-start justify-start pt-4">
-        {story()}
-      </div>
-    ),
-  ],
-  play: async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole('button', { name: 'About Compact' }),
-    );
+    subject: SUBJECT,
+    children: null,
   },
 } satisfies Meta<typeof HelpHint>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** One paragraph, pinned open. */
-export const Plain: Story = {};
+export const Playground: Story = {
+  render: () => <Explained />,
+};
 
-/** An action explained in parts: what it does, how, and whether to press it. */
-export const InParts: Story = {
-  args: {
-    children: (
-      <>
-        <HelpHintPart title="What it does">
-          Shrinks the database file. Your chats are not changed.
-        </HelpHintPart>
-        <HelpHintPart title="How it works">
-          Geniro’s background service restarts and rewrites the file without its
-          empty room.
-        </HelpHintPart>
-        <HelpHintPart title="Worth pressing?">
-          Yes: 3.1 GB of the 10 GB file is empty room.
-        </HelpHintPart>
-      </>
-    ),
-  },
+/** The "?" beside a label, closed, in both themes. */
+export const Sheet: Story = {
+  render: () => (
+    <ThemePair>
+      <Explained />
+    </ThemePair>
+  ),
+};
+
+/** The same "?" with its explanation open: it opens on mount, as a press would. */
+export const Open: Story = {
+  render: () => (
+    <ThemePair>
+      <OpenOnMount />
+    </ThemePair>
+  ),
 };

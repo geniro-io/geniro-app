@@ -5,6 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Select } from './select';
 
+const narrow = vi.hoisted(() => ({ phone: false }));
+vi.mock('../use-narrow-viewport', () => ({
+  useNarrowViewport: () => narrow.phone,
+}));
+
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -185,5 +190,43 @@ describe('Select', () => {
     open(el);
 
     expect(options(el)).toHaveLength(0);
+  });
+});
+
+describe('Select on a narrow viewport', () => {
+  afterEach(() => {
+    narrow.phone = false;
+  });
+
+  it('opens the bottom sheet options instead of the menu', () => {
+    narrow.phone = true;
+    const onValueChange = vi.fn();
+    const el = render(
+      <Select
+        groups={AGENTS}
+        value="claude"
+        onValueChange={onValueChange}
+        aria-label="Agent"
+      />,
+    );
+
+    open(el);
+
+    expect(document.querySelector('[data-slot="menu-panel"]')).toBeNull();
+    const sheetOptions = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="bottom-sheet"] [role="option"]',
+      ),
+    ];
+    expect(sheetOptions.map((option) => option.textContent)).toEqual([
+      'claude',
+      'cursor-agent',
+      'Review team',
+    ]);
+
+    act(() => {
+      sheetOptions[1]!.click();
+    });
+    expect(onValueChange).toHaveBeenCalledWith('cursor-agent');
   });
 });

@@ -1,86 +1,44 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { AvatarImageLoaderContext } from './avatar-images';
-import { AVATAR_SIZES, AvatarStack, MemberAvatar } from './member-avatar';
+import { ThemePair } from '../__stories__/sheet';
+import { AvatarStack, MemberAvatar } from './member-avatar';
 
-const PICTURE =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
-
-const loadPicture = async (id: string): Promise<string> => {
-  if (id === 'missing.png') {
-    throw new Error('not found');
-  }
-  return PICTURE;
-};
+const TRIO = [
+  { key: 'pilot', name: 'Pilot' },
+  { key: 'builder', name: 'Builder' },
+  { key: 'reviewer', name: 'Reviewer' },
+];
 
 const meta = {
   title: 'Components/MemberAvatar',
   component: MemberAvatar,
-  args: { name: 'Ada Lovelace', colorKey: 'ada', size: 48 },
-  argTypes: {
-    size: { control: 'select', options: AVATAR_SIZES },
-  },
-  decorators: [
-    (story) => (
-      <AvatarImageLoaderContext.Provider value={loadPicture}>
-        {story()}
-      </AvatarImageLoaderContext.Provider>
-    ),
-  ],
+  args: { name: 'Pilot', size: 24 },
 } satisfies Meta<typeof MemberAvatar>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Initials: Story = {};
+export const Playground: Story = {};
 
-export const Emoji: Story = {
-  args: { avatar: { kind: 'emoji', value: '🦊', tone: 'avatar-4' } },
-};
-
-export const Picture: Story = {
-  args: { avatar: { kind: 'picture', value: 'ada.png' } },
-};
-
-export const PictureFailsToInitials: Story = {
-  args: { avatar: { kind: 'picture', value: 'missing.png' } },
-};
-
-export const User: Story = {
-  args: { name: 'You', solid: true },
-};
-
-export const Sizes: Story = {
-  render: (args) => (
-    <div className="flex items-end gap-3">
-      {AVATAR_SIZES.map((size) => (
-        <MemberAvatar key={size} {...args} size={size} />
-      ))}
-    </div>
-  ),
-};
-
-export const Stack: Story = {
+/** A stack of three at 20, the three sizes, and one member working. */
+export const Sheet: Story = {
   render: () => (
-    <AvatarStack
-      size={40}
-      max={5}
-      total={7}
-      people={[
-        { key: 'ada', name: 'Ada' },
-        {
-          key: 'linus',
-          name: 'Linus',
-          avatar: { kind: 'emoji', value: '🐧', tone: 'avatar-7' },
-        },
-        {
-          key: 'grace',
-          name: 'Grace',
-          avatar: { kind: 'picture', value: 'g' },
-        },
-        { key: 'margaret', name: 'Margaret' },
-        { key: 'alan', name: 'Alan' },
-      ]}
-    />
+    <ThemePair>
+      <div className="flex flex-col gap-3">
+        <AvatarStack people={TRIO} size={20} />
+        <div className="flex items-center gap-2">
+          <MemberAvatar name="Pilot" size={20} />
+          <MemberAvatar name="Pilot" size={28} />
+          <MemberAvatar name="Pilot" size={40} />
+        </div>
+        <AvatarStack
+          people={[
+            { key: 'reviewer', name: 'Reviewer', working: true },
+            { key: 'builder', name: 'Builder' },
+          ]}
+          size={28}
+        />
+      </div>
+    </ThemePair>
   ),
 };

@@ -13,6 +13,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The tip is drawn by TooltipLayer on hover: it is mounted once in the app shell, and a plain title attribute on any control reaches it.',
+      },
+    },
+  },
   render: () => (
     <div className="flex items-center gap-1 p-8">
       <Button

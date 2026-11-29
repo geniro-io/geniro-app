@@ -15,14 +15,13 @@ import { cn } from './utils';
  * `aria-pressed` toggles rather than `role="tab"`: nothing here owns a tab
  * panel — the region below changes CONTENTS — and calling them tabs would
  * promise arrow-key roving this does not implement.
- */
-/**
+ *
  * The sheet's segment: 24px, padding 0 10, radius 6, 12.5px. The selected one
  * takes the chips tone, ink and weight 500; the rest are secondary text whose
  * hover changes tone only. The phone's are 30px and share the width.
  */
 const segmentVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 rounded-md whitespace-nowrap transition-colors duration-fast ease-standard focus-outline [&>svg]:size-3.5 [&>svg]:shrink-0",
+  'inline-flex items-center justify-center gap-1.5 rounded-md whitespace-nowrap transition-colors duration-fast ease-standard focus-outline [&>svg]:size-3.5 [&>svg]:shrink-0',
   {
     variants: {
       size: {

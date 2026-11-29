@@ -2,6 +2,7 @@ import { Play } from 'lucide-react';
 import type * as React from 'react';
 import { Fragment, useState } from 'react';
 
+import { Switch } from '../ui/switch';
 import { cn } from '../ui/utils';
 
 const MOTION_ROWS = [
@@ -54,18 +55,13 @@ export function MotionTable(): React.JSX.Element {
 
 function SwitchStage({ on }: { on: boolean }): React.JSX.Element {
   return (
-    <span
-      className={cn(
-        'relative h-[24px] w-[40px] rounded-full transition-colors duration-fast ease-standard',
-        on ? 'bg-primary' : 'bg-switch-background',
-      )}>
-      <span
-        className={cn(
-          'absolute left-[2px] top-[2px] size-[20px] rounded-full bg-card shadow-panel-sm transition-transform duration-fast ease-standard motion-reduce:transition-opacity',
-          on && 'translate-x-[16px]',
-        )}
-      />
-    </span>
+    <Switch
+      size="touch"
+      checked={on}
+      onCheckedChange={() => undefined}
+      tabIndex={-1}
+      aria-label="Switch demo"
+    />
   );
 }
 

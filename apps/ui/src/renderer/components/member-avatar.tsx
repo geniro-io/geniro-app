@@ -270,7 +270,9 @@ export function AvatarStack({
           colorKey={person.key}
           size={size}
           className={cn(
-            person.working ? 'ring-[3.5px] ring-info' : cn('ring-2', ringClassName),
+            person.working
+              ? 'ring-[3.5px] ring-info'
+              : cn('ring-2', ringClassName),
           )}
         />
       ))}

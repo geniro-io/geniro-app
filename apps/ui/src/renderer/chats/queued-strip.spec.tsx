@@ -1083,10 +1083,13 @@ describe('QueuedStrip — a row whose send is IN FLIGHT', () => {
     // this the hover fill promised a press that does nothing — and a phone has
     // no tooltip to say otherwise.
     for (const withheld of [edit, remove]) {
-      expect(withheld.className).toContain(
-        'aria-disabled:hover:bg-transparent',
-      );
-      expect(withheld.className).toContain('aria-disabled:opacity-50');
+      // Its hover fill rides `is-hover`, which global.css never matches on
+      // an aria-disabled button.
+      expect(withheld.className).toContain('is-hover:bg-card');
+      expect(
+        withheld.className.split(/\s+/).some((c) => c.startsWith('hover:')),
+      ).toBe(false);
+      expect(withheld.className).toContain('aria-disabled:opacity-45');
     }
     click(edit);
     click(remove);

@@ -1,4 +1,11 @@
-import { Archive, Inbox, MessagesSquare, Plus, Search, Undo2 } from 'lucide-react';
+import {
+  Archive,
+  Inbox,
+  MessagesSquare,
+  Plus,
+  Search,
+  Undo2,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import {

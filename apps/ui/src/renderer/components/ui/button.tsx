@@ -36,7 +36,11 @@ const buttonVariants = cva(
       },
     },
     compoundVariants: [
-      { variant: ['ghost', 'destructive'], size: ['default', 'sm'], class: 'px-2' },
+      {
+        variant: ['ghost', 'destructive'],
+        size: ['default', 'sm'],
+        class: 'px-2',
+      },
       { variant: 'ghost', size: 'icon', class: 'is-hover:text-foreground' },
     ],
     defaultVariants: { variant: 'default', size: 'default' },

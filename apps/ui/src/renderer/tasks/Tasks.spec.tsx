@@ -1439,7 +1439,7 @@ describe('the column surface', () => {
       node.textContent?.includes('New task'),
     ) as HTMLButtonElement;
     expect(button.className).not.toContain('bg-primary');
-    expect(button.className).toContain('hover:bg-accent');
+    expect(button.className).toContain('is-hover:bg-card');
   });
 
   // The REVERSE of what an earlier pass pinned, and the defect it was written

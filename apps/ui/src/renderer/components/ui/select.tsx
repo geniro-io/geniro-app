@@ -161,7 +161,9 @@ export function Select({
         <span className={cn('truncate', !ghost && 'flex-1 text-left')}>
           {triggerLabel ?? label ?? placeholder ?? ''}
         </span>
-        <ChipChevron className={cn(!ghost && 'size-3.5 text-hint opacity-100')} />
+        <ChipChevron
+          className={cn(!ghost && 'size-3.5 text-hint opacity-100')}
+        />
       </button>
       {phone ? (
         <BottomSheet

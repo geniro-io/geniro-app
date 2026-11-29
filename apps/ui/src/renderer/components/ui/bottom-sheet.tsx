@@ -133,7 +133,10 @@ export function BottomSheetOptions({
             )}>
             <span className="min-w-0 flex-1 truncate">{option.label}</span>
             {selected ? (
-              <Check aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <Check
+                aria-hidden="true"
+                className="size-4 shrink-0 text-muted-foreground"
+              />
             ) : null}
           </button>
         );

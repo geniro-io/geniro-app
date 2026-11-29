@@ -1,5 +1,20 @@
 import { cva } from 'class-variance-authority';
-import { Archive, BookOpen, Brain, Check, ChevronRight, HardDrive, Puzzle, ScanSearch, Search, Share2, SlidersHorizontal, Smartphone, Sparkles, Zap, type LucideIcon } from 'lucide-react';
+import {
+  BookOpen,
+  Brain,
+  Check,
+  ChevronRight,
+  HardDrive,
+  type LucideIcon,
+  Puzzle,
+  ScanSearch,
+  Search,
+  Share2,
+  SlidersHorizontal,
+  Smartphone,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';

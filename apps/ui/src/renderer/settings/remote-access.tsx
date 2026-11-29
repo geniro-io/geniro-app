@@ -1,4 +1,11 @@
-import { Globe, Loader2, RefreshCw, Smartphone, Trash2, TriangleAlert } from 'lucide-react';
+import {
+  Globe,
+  Loader2,
+  RefreshCw,
+  Smartphone,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { RemoteAccessState } from '../../shared/remote';

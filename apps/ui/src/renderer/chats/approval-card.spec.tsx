@@ -141,7 +141,7 @@ describe('ApprovalCard', () => {
     // `styles/global.css` gives every bare `<button>` a BASE font-size that
     // wins over an ancestor's own smaller type (see
     // `type-setting-wrappers.spec.ts`). `Button`'s `cva` base string always
-    // carries an explicit `text-sm`, so it can never be caught by that leak —
+    // carries an explicit `text-[12.5px]`, so it can never be caught by that leak —
     // but only for as long as these are actually `Button`s. This pins the
     // observable proof rather than the source: a future refactor swapping
     // either control for a raw `<button>` with no size class of its own would
@@ -162,7 +162,7 @@ describe('ApprovalCard', () => {
     )!;
     for (const button of [approve, deny]) {
       expect(button.getAttribute('data-slot')).toBe('button');
-      expect(button.className.split(/\s+/)).toContain('text-sm');
+      expect(button.className.split(/\s+/)).toContain('text-[12.5px]');
     }
   });
 

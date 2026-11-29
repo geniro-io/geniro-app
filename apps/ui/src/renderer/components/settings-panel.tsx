@@ -90,26 +90,29 @@ export function SettingsList({
  * 470px, the controls at the right 8 apart. On a phone at least 52px with a
  * 15px label.
  */
-const settingsPanelRow = cva('flex min-h-row flex-col gap-2 px-3.5 py-2.5 max-sm:min-h-[52px]', {
-  variants: {
-    /**
-     * `inline` is the ordinary setting — a name on the left, the thing that
-     * changes it on the right. It STACKS below `26rem` of container width
-     * rather than let either half give way: a description is a sentence, so
-     * truncating it says nothing, and a control pushed to a 3rem cell is
-     * unusable. The threshold is where a description still holds a short line
-     * beside the widest control these rows carry.
-     *
-     * `block` is for content that IS the width — a textarea, a run of swatches
-     * — where the label sits above it and nothing is right-aligned.
-     */
-    layout: {
-      inline: '@[26rem]:flex-row @[26rem]:items-center @[26rem]:gap-4',
-      block: '',
+const settingsPanelRow = cva(
+  'flex min-h-row flex-col gap-2 px-3.5 py-2.5 max-sm:min-h-[52px]',
+  {
+    variants: {
+      /**
+       * `inline` is the ordinary setting — a name on the left, the thing that
+       * changes it on the right. It STACKS below `26rem` of container width
+       * rather than let either half give way: a description is a sentence, so
+       * truncating it says nothing, and a control pushed to a 3rem cell is
+       * unusable. The threshold is where a description still holds a short line
+       * beside the widest control these rows carry.
+       *
+       * `block` is for content that IS the width — a textarea, a run of swatches
+       * — where the label sits above it and nothing is right-aligned.
+       */
+      layout: {
+        inline: '@[26rem]:flex-row @[26rem]:items-center @[26rem]:gap-4',
+        block: '',
+      },
     },
+    defaultVariants: { layout: 'inline' },
   },
-  defaultVariants: { layout: 'inline' },
-});
+);
 
 const settingsPanelHeading = cva('flex min-w-0 flex-col gap-0.5', {
   variants: {

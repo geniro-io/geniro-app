@@ -27,7 +27,7 @@ export const Playground: Story = {};
 export const Sheet: Story = {
   render: () => (
     <ThemePair>
-      <div className="flex w-[300px] flex-col">
+      <div className="flex w-[420px] flex-col">
         <Input aria-label="Name" placeholder="Name" />
         <Input
           aria-label="Branch"

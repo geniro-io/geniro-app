@@ -12,7 +12,7 @@ function SearchDemo({ initial }: { initial: string }): React.JSX.Element {
       placeholder="Search settings"
       value={value}
       onValueChange={setValue}
-      className="w-[300px]"
+      className="w-[420px]"
     />
   );
 }

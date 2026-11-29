@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { NotebookPen, Search, SquareTerminal } from 'lucide-react';
+import { Archive, NotebookPen, Search, SquareTerminal } from 'lucide-react';
 
+import { ThemePair } from '../../__stories__/sheet';
 import { Button } from './button';
-import { TooltipLayer } from './tooltip';
+import { TooltipBubble, TooltipLayer } from './tooltip';
 
 const meta = {
   title: 'Primitives/Tooltip',
@@ -11,6 +12,22 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+/** The tip as it shows above a hovered control, drawn in place in both themes. */
+export const Sheet: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="flex w-[160px] flex-col items-start gap-[8px]">
+        <TooltipBubble arrow={{ side: 'top', left: 14 }}>
+          Archive this chat
+        </TooltipBubble>
+        <Button variant="ghost" size="icon" aria-label="Archive this chat">
+          <Archive />
+        </Button>
+      </div>
+    </ThemePair>
+  ),
+};
 
 export const Playground: Story = {
   parameters: {

@@ -41,7 +41,7 @@ function WherePill(): React.JSX.Element {
   );
 }
 
-/** The four chip shapes of the composer, in both themes. */
+/** The three chip shapes of the composer, in both themes. */
 export const Sheet: Story = {
   render: () => (
     <ThemePair>
@@ -51,7 +51,6 @@ export const Sheet: Story = {
         <Chip look="suggestion" interactive>
           Review the branch
         </Chip>
-        <Chip>Automatic</Chip>
       </div>
     </ThemePair>
   ),

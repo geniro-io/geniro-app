@@ -3,11 +3,23 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ThemePair } from '../__stories__/sheet';
 import { AvatarStack, MemberAvatar } from './member-avatar';
 
-const TRIO = [
-  { key: 'pilot', name: 'Pilot' },
-  { key: 'builder', name: 'Builder' },
-  { key: 'reviewer', name: 'Reviewer' },
-];
+const PILOT = {
+  key: 'pilot',
+  name: 'Pilot',
+  avatar: { kind: 'initials', tone: 'avatar-1' },
+} as const;
+const BUILDER = {
+  key: 'builder',
+  name: 'Builder',
+  avatar: { kind: 'initials', tone: 'avatar-2' },
+} as const;
+const REVIEWER = {
+  key: 'reviewer',
+  name: 'Reviewer',
+  avatar: { kind: 'initials', tone: 'avatar-3' },
+} as const;
+
+const TRIO = [PILOT, BUILDER, REVIEWER];
 
 const meta = {
   title: 'Components/MemberAvatar',
@@ -32,10 +44,7 @@ export const Sheet: Story = {
           <MemberAvatar name="Pilot" size={40} />
         </div>
         <AvatarStack
-          people={[
-            { key: 'reviewer', name: 'Reviewer', working: true },
-            { key: 'builder', name: 'Builder' },
-          ]}
+          people={[{ ...REVIEWER, working: true }, BUILDER]}
           size={28}
         />
       </div>

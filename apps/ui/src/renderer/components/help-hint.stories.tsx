@@ -56,11 +56,16 @@ export const Sheet: Story = {
   ),
 };
 
-/** The same "?" with its explanation open: it opens on mount, as a press would. */
+/**
+ * The same "?" with its explanation open: it opens on mount, as a press would.
+ * The room below the label keeps the panel inside its theme's pane.
+ */
 export const Open: Story = {
   render: () => (
     <ThemePair>
-      <OpenOnMount />
+      <div className="h-[130px] w-[470px]">
+        <OpenOnMount />
+      </div>
     </ThemePair>
   ),
 };

@@ -12,72 +12,48 @@ import {
   TrendingUp,
   Wrench,
 } from 'lucide-react';
-import type * as React from 'react';
+import * as React from 'react';
 
 import { cn } from '../ui/utils';
 
-type Swatch = { name: string; token: string; className: string };
+type Swatch = { name: string; className: string; purpose?: string };
 
 type Tone =
   'info' | 'success' | 'violet' | 'attention' | 'destructive' | 'neutral';
 
 const SURFACES: readonly Swatch[] = [
-  { name: 'Window', token: '--window', className: 'bg-window' },
-  { name: 'Side columns', token: '--sidebar', className: 'bg-sidebar' },
-  { name: 'Page', token: '--background', className: 'bg-background' },
-  { name: 'Blocks, fields', token: '--card', className: 'bg-card' },
-  { name: 'Hover, selected, chips', token: '--accent', className: 'bg-accent' },
-  { name: 'Text', token: '--foreground', className: 'bg-foreground' },
-  {
-    name: 'Secondary text',
-    token: '--muted-foreground',
-    className: 'bg-muted-foreground',
-  },
-  { name: 'Hints, meta', token: '--hint', className: 'bg-hint' },
-  { name: 'Primary button', token: '--primary', className: 'bg-primary' },
+  { name: 'Window', className: 'bg-window' },
+  { name: 'Side columns', className: 'bg-sidebar' },
+  { name: 'Page', className: 'bg-background' },
+  { name: 'Blocks, fields', className: 'bg-card' },
+  { name: 'Hover, selected, chips', className: 'bg-accent' },
+  { name: 'Text', className: 'bg-foreground' },
+  { name: 'Secondary text', className: 'bg-muted-foreground' },
+  { name: 'Hints, meta', className: 'bg-hint' },
+  { name: 'Primary button', className: 'bg-primary' },
 ];
 
 const MEANING: readonly Swatch[] = [
-  {
-    name: 'New · working',
-    token: '--info · --info-soft',
-    className: 'bg-info',
-  },
-  {
-    name: 'Improved · done',
-    token: '--success · --success-soft',
-    className: 'bg-success',
-  },
-  {
-    name: 'Fixed · third kind',
-    token: '--violet · --violet-soft',
-    className: 'bg-violet',
-  },
-  {
-    name: 'Needs you',
-    token: '--attention · --attention-soft',
-    className: 'bg-attention',
-  },
-  {
-    name: 'Failed',
-    token: '--destructive · --destructive-soft',
-    className: 'bg-destructive',
-  },
+  { name: 'New · working', className: 'bg-info' },
+  { name: 'Improved · done', className: 'bg-success' },
+  { name: 'Fixed · third kind', className: 'bg-violet' },
+  { name: 'Needs you', className: 'bg-attention' },
+  { name: 'Failed', className: 'bg-destructive' },
 ];
 
 const SOFT: readonly Swatch[] = [
-  { name: 'Soft sky', token: '--info-soft', className: 'bg-info-soft' },
-  { name: 'Soft green', token: '--success-soft', className: 'bg-success-soft' },
-  { name: 'Soft violet', token: '--violet-soft', className: 'bg-violet-soft' },
+  { name: 'Soft sky', className: 'bg-info-soft', purpose: 'tag and row tint' },
+  { name: 'Soft green', className: 'bg-success-soft', purpose: 'tag tint' },
+  { name: 'Soft violet', className: 'bg-violet-soft', purpose: 'tag tint' },
   {
     name: 'Soft caramel',
-    token: '--attention-soft',
     className: 'bg-attention-soft',
+    purpose: 'strip, warning',
   },
   {
     name: 'Soft crimson',
-    token: '--destructive-soft',
     className: 'bg-destructive-soft',
+    purpose: 'error row',
   },
 ];
 
@@ -174,17 +150,37 @@ const AGENT_STATES = [
   },
 ] as const;
 
-function SwatchTile({ name, token, className }: Swatch): React.JSX.Element {
+function hexOf(computed: string): string {
+  const channels = computed.match(/[\d.]+/g)?.map(Number) ?? [];
+  if (!computed.startsWith('rgb') || channels.length < 3) {
+    return computed;
+  }
+  const [red, green, blue, alpha = 1] = channels;
+  const hex = [red, green, blue]
+    .map((channel) => Math.round(channel!).toString(16).padStart(2, '0'))
+    .join('');
+  return alpha < 1 ? `#${hex} · ${Math.round(alpha * 100)}%` : `#${hex}`;
+}
+
+function SwatchTile({ name, className, purpose }: Swatch): React.JSX.Element {
+  const chip = React.useRef<HTMLDivElement>(null);
+  const [value, setValue] = React.useState('');
+  React.useLayoutEffect(() => {
+    if (purpose === undefined && chip.current !== null) {
+      setValue(hexOf(getComputedStyle(chip.current).backgroundColor));
+    }
+  }, [purpose]);
   return (
     <div className="min-w-0">
       <div
+        ref={chip}
         className={cn('h-[44px] rounded-lg border border-border', className)}
       />
       <div className="mt-[6px] truncate text-[12px] font-medium text-foreground">
         {name}
       </div>
       <div className="mt-px text-[11.5px] leading-[1.35] text-hint">
-        {token}
+        {purpose ?? value}
       </div>
     </div>
   );

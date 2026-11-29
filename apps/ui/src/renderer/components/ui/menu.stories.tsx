@@ -113,15 +113,17 @@ export const Playground: Story = {
 export const Sheet: Story = {
   render: () => (
     <ThemePair>
-      <div className="relative h-[290px] w-[230px]">
-        <Menu
-          open
-          groups={SHEET_GROUPS}
-          side="bottom"
-          align="start"
-          onSelect={() => {}}
-          onClose={() => {}}
-        />
+      <div className="h-[190px] w-[230px]">
+        <div className="relative -mt-[6px]">
+          <Menu
+            open
+            groups={SHEET_GROUPS}
+            side="bottom"
+            align="start"
+            onSelect={() => {}}
+            onClose={() => {}}
+          />
+        </div>
       </div>
     </ThemePair>
   ),

@@ -20,7 +20,7 @@ export const Playground: Story = {};
 export const Sheet: Story = {
   render: () => (
     <ThemePair>
-      <div className="w-[300px]">
+      <div className="w-[420px]">
         <Textarea aria-label="Instructions" defaultValue={TWO_LINES} />
       </div>
     </ThemePair>

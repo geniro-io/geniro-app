@@ -22,6 +22,8 @@ type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {};
 
+const NEUTRAL: readonly (string | null)[] = ['Automatic', null, null, null];
+
 const MEMORY_TYPES: readonly [TagHue, string][] = [
   ['sky', 'Project'],
   ['green', 'Reference'],
@@ -45,7 +47,7 @@ export const AllTags: Story = {
           {
             label: 'plain',
             cells: [
-              <Tag>Current version</Tag>,
+              <Tag>Default setup</Tag>,
               <Tag variant="type" hue="caramel">
                 Waiting
               </Tag>,
@@ -56,9 +58,11 @@ export const AllTags: Story = {
           },
           ...MEMORY_TYPES.map(([hue, label], index) => {
             const [kindHue, kindLabel, Icon] = CHANGE_KINDS[index]!;
+            const neutral = NEUTRAL[index];
             return {
               label: hue,
               cells: [
+                neutral === null ? <span /> : <Tag>{neutral}</Tag>,
                 <Tag variant="type" hue={hue}>
                   {label}
                 </Tag>,

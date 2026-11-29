@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { PageHeader } from './page-header';
+import { PAGE_BODY_SCROLL, PageHeader } from './page-header';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -71,5 +71,16 @@ describe('PageHeader', () => {
       expect.arrayContaining(['mx-auto', 'max-w-[880px]', 'px-4', 'sm:px-6']),
     );
     expect(band.className).not.toContain('max-w-');
+  });
+
+  it('reserves the same scrollbar gutter as the scroll pane under it', () => {
+    const host = mount({ title: 'Teams' });
+    const band = host.querySelector('header')!;
+    expect(band.className.split(' ')).toEqual(
+      expect.arrayContaining(['overflow-hidden', '[scrollbar-gutter:stable]']),
+    );
+    expect(PAGE_BODY_SCROLL.split(' ')).toEqual(
+      expect.arrayContaining(['overflow-y-auto', '[scrollbar-gutter:stable]']),
+    );
   });
 });

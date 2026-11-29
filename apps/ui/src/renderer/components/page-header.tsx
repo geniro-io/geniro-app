@@ -3,6 +3,14 @@ import * as React from 'react';
 import { cn } from './ui/utils';
 
 /**
+ * The scroll pane under a `PageHeader`. Both reserve the same scrollbar
+ * gutter, so with classic scrollbars the column under the header stays on the
+ * header's left edge; overlay scrollbars reserve nothing.
+ */
+export const PAGE_BODY_SCROLL =
+  'min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]';
+
+/**
  * The sheet's page header: a 46px band with a hairline under it. The title is
  * the page's one heading; breadcrumb parents, a count and a save state sit
  * beside it, and the actions sit at the right. The band spans the page; its
@@ -29,7 +37,7 @@ export function PageHeader({
   column: string;
 }): React.JSX.Element {
   return (
-    <header className="h-page-header border-b border-border">
+    <header className="h-page-header overflow-hidden border-b border-border [scrollbar-gutter:stable]">
       <div className={cn('flex h-full items-center gap-[10px]', column)}>
         {parents.map((parent) => (
           <React.Fragment key={parent}>

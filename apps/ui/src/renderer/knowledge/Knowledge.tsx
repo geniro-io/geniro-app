@@ -10,7 +10,7 @@ import type {
 import { BackLink } from '../components/back-link';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
-import { PageHeader } from '../components/page-header';
+import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Menu } from '../components/ui/menu';
@@ -758,7 +758,7 @@ export function Knowledge({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {pageHeader}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className={PAGE_BODY_SCROLL}>
         <div className={cn(COLUMN, 'flex min-w-0 flex-col gap-6 py-8')}>
           {banners}
           {body}

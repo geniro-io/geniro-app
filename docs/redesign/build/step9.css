@@ -1,0 +1,49 @@
+
+.k9-list{width:332px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0}
+.k9-lh{padding:10px 12px 8px;display:flex;flex-direction:column;gap:8px;flex:none}
+.k9-qf{display:flex;gap:4px;align-items:center;min-width:0}
+.k9-rows{flex:1;min-height:0;overflow:hidden;padding:0 6px}
+.k9-r{display:block;padding:9px 10px;border-radius:8px;min-width:0;position:relative}
+.k9-r+.k9-r{margin-top:1px}
+.k9-r.on{background:var(--bg4)}
+.k9-r .t{font-size:13px;font-weight:500;display:flex;align-items:center;gap:7px;min-width:0}
+.k9-r .w{font-size:12.5px;color:var(--tx2);line-height:1.4;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.k9-r .m{font-size:11.5px;color:var(--tx3);margin-top:5px;display:flex;align-items:center;gap:6px;white-space:nowrap;min-width:0}
+.k9-r.arch .t,.k9-r.arch .w{color:var(--tx3)}
+.k9-r.wait::before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;background:var(--att)}
+.k9-r mark{background:var(--att-soft);color:var(--att);border-radius:3px;padding:0 2px}
+.k9-pl{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;min-width:0}
+.k9-pl i{width:6px;height:6px;border-radius:50%;display:block;flex:none}
+.k9-doc{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.k9-dh{height:46px;flex:none;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 12px 0 24px;min-width:0}
+.k9-dh .ttl{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.k9-db{flex:1;min-height:0;overflow:hidden;padding:16px 24px 0;display:flex;flex-direction:column;gap:14px}
+.k9-db>*{flex:none}
+.k9-read{max-width:720px}
+.k9-meta{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:12px;color:var(--tx3)}
+.k9-meta .h{font-family:var(--mono);font-size:12px;color:var(--tx2);display:inline-flex;align-items:center;gap:6px}
+.k9-when{font-size:13px;line-height:1.5;color:var(--tx2)}
+.k9-when b{font-weight:500;color:var(--tx3);font-size:12px;display:block;margin-bottom:1px}
+.k9-md{font-size:13.5px;line-height:1.6}
+.k9-md h3{font-size:16px;font-weight:600;margin:0 0 8px}
+.k9-md h4{font-size:13.5px;font-weight:600;margin:14px 0 4px}
+.k9-md ol,.k9-md ul{margin:0;padding-left:20px}.k9-md li{margin:3px 0}
+.k9-md code{font-family:var(--mono);font-size:12.5px;background:var(--bg3);border-radius:4px;padding:0 4px}
+.k9-raw{font-family:var(--mono);font-size:12px;line-height:1.6;background:var(--bg3);border-radius:10px;padding:12px 14px;white-space:pre-wrap;color:var(--tx)}
+.k9-diff{font-family:var(--mono);font-size:12px;line-height:1.65;background:var(--bg3);border-radius:10px;padding:8px 0;overflow:hidden}
+.k9-diff div{padding:0 14px;white-space:pre-wrap}
+.k9-diff .hk{color:var(--tx3)}
+.k9-diff .ad{background:color-mix(in srgb,var(--ok) 12%,transparent);color:var(--ok)}
+.k9-diff .rm{background:var(--bad-soft);color:var(--bad)}
+.k9-prop{position:relative;background:var(--bg3);border-radius:10px;padding:10px 12px 10px 16px;display:flex;align-items:center;gap:10px;font-size:13px;min-width:0}
+.k9-prop::before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;background:var(--att)}
+.k9-prop.q::before{display:none}
+.k9-rev{width:248px;flex:none;display:flex;flex-direction:column;gap:1px}
+.k9-rev .i{padding:8px 10px;border-radius:8px;font-size:12.5px}
+.k9-rev .i.on{background:var(--bg4)}
+.k9-rev .i b{font-weight:600;font-size:13px}
+.k9-ed{font-family:var(--mono);font-size:12.5px;line-height:1.65;background:var(--bg3);border-radius:10px;padding:12px 14px;white-space:pre-wrap;min-height:220px}
+.ap-pg2 .k9-r{padding:11px 10px}.ap-pg2 .k9-r .t{font-size:15px}.ap-pg2 .k9-r .w{font-size:14px}.ap-pg2 .k9-r .m{font-size:12.5px}
+.ap-pg2 .k9-md{font-size:15px}.ap-pg2 .k9-md h3{font-size:18px}.ap-pg2 .k9-md h4{font-size:15px}.ap-pg2 .k9-when{font-size:14.5px}.ap-pg2 .k9-meta{font-size:13px}
+.ap-pg2 .k9-diff,.ap-pg2 .k9-raw{font-size:12.5px}
+.k9-raw,.k9-diff,.k9-ed,.k9-meta .h{font-variant-ligatures:none}

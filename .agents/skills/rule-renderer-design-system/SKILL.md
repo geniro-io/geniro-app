@@ -34,6 +34,12 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 - Motion: a `transition-*` utility takes the theme's default duration and curve; `duration-fast|base|panel` and `ease-standard` name the others; a surface appears with `animate-fade-in`. Hover and press change tone only, never position, size or shadow, and nothing shifts the layout: a button working on its press is `Button busy`, which keeps its width.
 - Whatever stands in one row shares one centre line: `items-center` and no vertical margin on an item. `node scripts/stand/cdp.mjs <cdp port> align` lists the rows on screen that break it.
 
+## Redesign in progress: build to the reference
+
+- The redesign's decisions, mock pages and reference screenshots are in `docs/redesign/`; start at its `README.md`. A screen the redesign covers is built to its reference, never to taste: geometry, order, copy and states from the reference image and the mock page's CSS, colour from the tokens by meaning.
+- Every reference image of the screen is reproduced on a stand at the same theme, viewport width and state, and shown beside the reference in the pull request and the card report. A difference is fixed or named for the owner; none ships unnamed.
+- A decision in `docs/redesign/spec.md` wins over an older rule line: rewrite that line in the same pull request.
+
 ## Class names
 
 - Compose with `cn()` (`components/ui/utils.ts`) and express variants with `cva`; never string-concatenate classes or branch long literals with ternaries.

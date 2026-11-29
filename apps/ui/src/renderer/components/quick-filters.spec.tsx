@@ -77,8 +77,12 @@ describe('QuickFilters', () => {
       />,
     );
 
-    const needsCount = buttonNamed(el, 'Needs you').querySelector('span');
-    const workingCount = buttonNamed(el, 'Working').querySelector('span');
+    const needsCount = buttonNamed(el, 'Needs you').querySelector(
+      '[data-slot="quick-filter-count"]',
+    );
+    const workingCount = buttonNamed(el, 'Working').querySelector(
+      '[data-slot="quick-filter-count"]',
+    );
     expect(needsCount?.classList.contains('text-attention')).toBe(true);
     expect(workingCount?.classList.contains('text-hint')).toBe(true);
     expect(workingCount?.classList.contains('text-attention')).toBe(false);
@@ -96,7 +100,9 @@ describe('QuickFilters', () => {
       />,
     );
 
-    const count = buttonNamed(el, 'Needs you').querySelector('span');
+    const count = buttonNamed(el, 'Needs you').querySelector(
+      '[data-slot="quick-filter-count"]',
+    );
     expect(count?.classList.contains('text-hint')).toBe(true);
     expect(count?.classList.contains('text-attention')).toBe(false);
   });

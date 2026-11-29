@@ -21,13 +21,13 @@ import { cn } from './utils';
  * hover changes tone only. The phone's are 30px and share the width.
  */
 const segmentVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 rounded-md whitespace-nowrap transition-colors duration-fast ease-standard focus-outline [&>svg]:size-3.5 [&>svg]:shrink-0',
+  'inline-flex items-center justify-center gap-[6px] rounded-md whitespace-nowrap transition-colors duration-fast ease-standard focus-outline [&>svg]:size-[14px] [&>svg]:shrink-0',
   {
     variants: {
       size: {
-        default: 'h-6 px-2.5 text-[12.5px]',
-        sm: 'h-6 px-2.5 text-[12.5px]',
-        touch: 'h-[26px] flex-1 px-2.5 text-[14px]',
+        default: 'h-[24px] px-[10px] text-[12.5px]',
+        sm: 'h-[24px] px-[10px] text-[12.5px]',
+        touch: 'h-[26px] flex-1 px-[10px] text-[14px]',
       },
       selected: {
         true: 'bg-accent font-medium text-foreground',
@@ -69,7 +69,7 @@ export function SegmentedControl<T extends string>({
         // never wrap outgrew a phone's column — Stats' five periods ran 13px
         // past the cards under them — so a set too wide for its column now
         // scrolls inside itself instead of pushing past it.
-        'flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-card p-0.5 [scrollbar-width:none]',
+        'flex w-fit max-w-full items-center gap-[2px] overflow-x-auto rounded-lg bg-card p-[2px] [scrollbar-width:none]',
         size === 'touch' && 'w-full',
         className,
       )}>

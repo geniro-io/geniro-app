@@ -23,7 +23,7 @@ export function PageHeader({
 }): React.JSX.Element {
   return (
     <header className="h-page-header border-b border-border">
-      <div className="mx-auto flex h-full max-w-[1120px] items-center gap-2.5 px-6">
+      <div className="mx-auto flex h-full max-w-[1120px] items-center gap-[10px] px-[24px]">
         {parents.map((parent) => (
           <React.Fragment key={parent}>
             <span className="shrink-0 whitespace-nowrap text-sm font-normal text-muted-foreground">
@@ -44,7 +44,7 @@ export function PageHeader({
         )}
         {saveState}
         {actions === undefined ? null : (
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-[8px]">
             {actions}
           </div>
         )}

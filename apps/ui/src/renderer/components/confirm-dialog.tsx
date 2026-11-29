@@ -57,10 +57,10 @@ export function ConfirmDialog({
         <div className="text-[13px] leading-[1.5] text-muted-foreground">
           {children}
         </div>
-        {error ? <ErrorText className="mt-2">{error}</ErrorText> : null}
+        {error ? <ErrorText className="mt-[8px]">{error}</ErrorText> : null}
         <div
           data-slot="confirm-dialog-footer"
-          className="-mx-4 mt-3.5 -mb-3.5 flex items-center justify-end gap-1 border-t border-border px-3.5 py-2.5">
+          className="-mx-[16px] mt-[14px] -mb-[14px] flex items-center justify-end gap-[4px] border-t border-border px-[14px] py-[10px]">
           <Button
             type="button"
             variant="ghost"

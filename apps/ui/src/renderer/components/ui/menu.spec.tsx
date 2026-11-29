@@ -403,7 +403,7 @@ describe('Menu', () => {
 
   it('sizes the panel to its longest row, between a floor and a ceiling', () => {
     // The panel used to take its shrink-to-fit width and land exactly on
-    // `min-w-56` whatever its rows said, so every label truncated inside a
+    // `min-w-[224px]` whatever its rows said, so every label truncated inside a
     // panel with room to spare — measured in the running app as the composer's
     // model-settings panel at 210px with `Approval` clipped to `Appro…`, and
     // 216px with nothing clipped once the panel asks for its content.
@@ -417,8 +417,8 @@ describe('Menu', () => {
     expect(panel.className).toContain('w-max');
     // The bounds stay: never narrower than the floor, never past the cap, and
     // a row longer than the cap still truncates the way it always did.
-    expect(panel.className).toContain('min-w-56');
-    expect(panel.className).toContain('max-w-96');
+    expect(panel.className).toContain('min-w-[224px]');
+    expect(panel.className).toContain('max-w-[384px]');
   });
 
   it('takes focus on open and draws NO ring around itself for it', () => {
@@ -930,8 +930,8 @@ describe('Menu — a row that carries a colour', () => {
       />,
     );
 
-    // `px-2.5` is 10px; the coloured row takes 8px plus a 2px border.
-    expect(row(el, 'work').className).toContain('pl-2');
+    // `px-[9px]` on a plain row; the coloured row takes 7px plus a 2px border.
+    expect(row(el, 'work').className).toContain('pl-[7px]');
     expect(row(el, 'work').className).not.toMatch(/(^| )pl-2\.5( |$)/);
     expect(row(el, 'plain').className).toContain('px-[9px]');
   });

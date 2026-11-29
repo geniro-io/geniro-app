@@ -64,13 +64,13 @@ export function ActionNotice({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       className={cn(
-        'flex max-w-[420px] animate-notice-in items-center gap-2.5 rounded-card bg-accent py-[7px] pr-[7px] pl-3 text-foreground shadow-[0_0_0_1px_var(--border),0_8px_20px_rgb(0_0_0/0.25)]',
+        'flex max-w-[420px] animate-notice-in items-center gap-[10px] rounded-card bg-accent py-[7px] pr-[7px] pl-[12px] text-foreground shadow-[0_0_0_1px_var(--border),0_8px_20px_rgb(0_0_0/0.25)]',
         className,
       )}>
       <span
         aria-hidden
         data-slot="action-notice-icon"
-        className="flex shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-3.5">
+        className="flex shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-[14px]">
         {icon}
       </span>
       <div className="min-w-0 flex-1">
@@ -84,7 +84,7 @@ export function ActionNotice({
           <p
             data-slot="action-notice-detail"
             title={detailHint ?? detail}
-            className="m-0 truncate text-xs text-muted-foreground">
+            className="m-0 truncate text-[12px]/[16px] text-muted-foreground">
             {detail}
           </p>
         )}
@@ -107,7 +107,7 @@ export function ActionNotice({
         aria-label="Dismiss"
         title="Dismiss"
         onClick={onDismiss}>
-        <X className="size-3.5" />
+        <X className="size-[14px]" />
       </Button>
     </div>
   );

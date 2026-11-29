@@ -19,7 +19,7 @@ function Textarea({
       data-slot="textarea"
       className={cn(
         FIELD_SURFACE,
-        'flex min-h-16 w-full resize-none rounded-lg px-[11px] py-[9px] leading-[1.5]',
+        'flex min-h-[64px] w-full resize-none rounded-lg px-[11px] py-[9px] leading-[1.5]',
         className,
       )}
       {...props}

@@ -4,7 +4,7 @@ import type * as React from 'react';
 import { cn } from './ui/utils';
 
 const warnPillVariants = cva(
-  'inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium',
+  'inline-flex h-[22px] items-center gap-[6px] whitespace-nowrap rounded-md px-[8px] text-[12px]/[16px] font-medium',
   {
     variants: {
       tone: {

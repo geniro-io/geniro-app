@@ -46,7 +46,7 @@ export function StateGlyph({
     <Icon
       aria-hidden="true"
       className={cn(
-        'size-3 shrink-0',
+        'size-[12px] shrink-0',
         tone,
         spin === true && 'animate-spin',
         className,

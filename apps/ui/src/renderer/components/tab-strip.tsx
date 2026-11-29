@@ -107,10 +107,10 @@ export function TabStrip<T extends string>({
       ref={stripRef}
       data-slot="tab-strip"
       className={cn(
-        'relative flex overflow-x-auto border-b border-border pb-2 [scrollbar-width:none]',
+        'relative flex overflow-x-auto border-b border-border pb-[8px] [scrollbar-width:none]',
         className,
       )}>
-      <div role="tablist" aria-label={label} className="flex gap-0.5">
+      <div role="tablist" aria-label={label} className="flex gap-[2px]">
         {tabs.map((tab, index) => {
           const selected = tab.id === value;
           const tabButton = tab.editor ?? (
@@ -130,7 +130,7 @@ export function TabStrip<T extends string>({
               tabIndex={selected ? 0 : -1}
               title={tab.title}
               className={cn(
-                'flex h-control shrink-0 cursor-pointer items-center gap-1.5 rounded-control px-[9px] text-[12.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-8 max-sm:text-[14px]',
+                'flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-control px-[9px] text-[12.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[32px] max-sm:text-[14px]',
                 selected && 'bg-accent text-foreground',
               )}
               onClick={() => onSelect(tab.id)}
@@ -140,7 +140,7 @@ export function TabStrip<T extends string>({
                   : () => onDoubleClick(tab.id)
               }
               onKeyDown={(event) => onKeyDown(event, index)}>
-              {tab.label}
+              <span className="max-w-[240px] truncate">{tab.label}</span>
               {tab.count === undefined || tab.count === null ? null : (
                 <span className="font-normal text-hint tabular-nums">
                   {tab.count}
@@ -154,7 +154,7 @@ export function TabStrip<T extends string>({
             <div
               key={tab.id}
               role="presentation"
-              className="flex shrink-0 items-center gap-1">
+              className="flex shrink-0 items-center gap-[4px]">
               {tab.leading}
               {tabButton}
               {onClose === undefined ? null : (
@@ -165,8 +165,8 @@ export function TabStrip<T extends string>({
                   aria-label={`Close ${tab.label}`}
                   title="Close tab"
                   onClick={() => onClose(tab.id)}
-                  className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-                  <X aria-hidden="true" className="size-3.5" />
+                  className="flex size-[20px] shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+                  <X aria-hidden="true" className="size-[14px]" />
                 </button>
               )}
             </div>

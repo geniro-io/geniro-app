@@ -50,7 +50,7 @@ export function SplitButton({
         type="button"
         size="sm"
         variant={variant}
-        className="min-w-0 rounded-r-none pr-2.5"
+        className="min-w-0 rounded-r-none pr-[10px]"
         disabled={disabled}
         onClick={onClick}>
         <span className="truncate">{children}</span>
@@ -65,7 +65,7 @@ export function SplitButton({
         aria-haspopup="listbox"
         aria-expanded={open}
         className={cn(
-          'relative w-[26px] rounded-l-none px-0 before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-px',
+          'relative w-[26px] rounded-l-none px-0 before:absolute before:top-[6px] before:bottom-[6px] before:left-0 before:w-px',
           variant === 'secondary'
             ? 'before:bg-border'
             : 'before:bg-primary-foreground/25',

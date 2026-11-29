@@ -37,7 +37,7 @@ export function QuickFilters<T extends string>({
       aria-label={label}
       data-slot="quick-filters"
       className={cn(
-        'flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]',
+        'flex min-w-0 items-center gap-[4px] overflow-x-auto [scrollbar-width:none]',
         className,
       )}>
       {filters.map((filter) => {
@@ -47,14 +47,16 @@ export function QuickFilters<T extends string>({
             key={filter.id}
             type="button"
             aria-pressed={on}
+            title={filter.label}
             onClick={() => onSelect(filter.id)}
             className={cn(
-              'inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-[9px] text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[30px] max-sm:rounded-[15px] max-sm:text-[13.5px]',
+              'inline-flex h-[24px] shrink-0 cursor-pointer items-center gap-[6px] rounded-xl px-[9px] text-[12px]/[16px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[30px] max-sm:rounded-[15px] max-sm:text-[13.5px]',
               on && 'bg-accent text-foreground',
             )}>
-            {filter.label}
+            <span className="max-w-[200px] truncate">{filter.label}</span>
             {filter.count === undefined || filter.count === null ? null : (
               <span
+                data-slot="quick-filter-count"
                 className={cn(
                   'tabular-nums',
                   filter.attention && filter.count > 0

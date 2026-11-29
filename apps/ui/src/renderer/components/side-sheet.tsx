@@ -76,7 +76,7 @@ export function SideSheet({
           leaving ? 'animate-sheet-out-right' : 'animate-sheet-in-right',
           className,
         )}>
-        <div className="flex shrink-0 items-center gap-2 pt-3.5 pr-3 pb-2.5 pl-4">
+        <div className="flex shrink-0 items-center gap-[8px] pt-[14px] pr-[12px] pb-[10px] pl-[16px]">
           <div
             data-slot="side-sheet-title"
             className="min-w-0 flex-1 truncate type-page-header">
@@ -86,16 +86,16 @@ export function SideSheet({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7"
+            className="size-[28px]"
             aria-label="Close"
             onClick={onClose}>
-            <X className="size-4" />
+            <X className="size-[16px]" />
           </Button>
         </div>
         {tabs === undefined ? null : (
-          <div className="shrink-0 px-4">{tabs}</div>
+          <div className="shrink-0 px-[16px]">{tabs}</div>
         )}
-        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 pt-3 pb-3.5">
+        <div className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[16px] pt-[12px] pb-[14px]">
           {children}
         </div>
       </aside>

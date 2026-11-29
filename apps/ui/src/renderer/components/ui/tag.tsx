@@ -10,9 +10,9 @@ const tagVariants = cva('inline-flex shrink-0 items-center whitespace-nowrap', {
   variants: {
     variant: {
       neutral:
-        'h-[18px] gap-[5px] rounded-sm px-1.5 text-[11px] font-medium leading-none text-muted-foreground',
-      type: 'h-[18px] gap-[5px] rounded-sm px-1.5 text-[11px] font-medium leading-none text-foreground',
-      kind: 'h-[22px] gap-1.5 rounded-md pl-1.5 pr-2 text-xs font-semibold text-foreground',
+        'h-[18px] gap-[5px] rounded-sm px-[6px] text-[11px] font-medium leading-none text-muted-foreground',
+      type: 'h-[18px] gap-[5px] rounded-sm px-[6px] text-[11px] font-medium leading-none text-foreground',
+      kind: 'h-[22px] gap-[6px] rounded-md pl-[6px] pr-[8px] text-[12px]/[16px] font-semibold text-foreground',
     },
     hue: {
       sky: 'bg-info-soft',
@@ -29,7 +29,7 @@ const tagVariants = cva('inline-flex shrink-0 items-center whitespace-nowrap', {
   defaultVariants: { variant: 'neutral', hue: 'neutral' },
 });
 
-const markVariants = cva('size-1.5 shrink-0 rounded-full', {
+const markVariants = cva('size-[6px] shrink-0 rounded-full', {
   variants: {
     hue: {
       sky: 'bg-info',
@@ -44,7 +44,7 @@ const markVariants = cva('size-1.5 shrink-0 rounded-full', {
 });
 
 const iconVariants = cva(
-  'inline-flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-3.5 [&>svg]:shrink-0',
+  'inline-flex size-[14px] shrink-0 items-center justify-center [&>svg]:size-[14px] [&>svg]:shrink-0',
   {
     variants: {
       hue: {

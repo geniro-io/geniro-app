@@ -30,7 +30,7 @@ import { cn } from './utils';
  * control that is yours as soon as the turn ends.
  */
 const chipVariants = cva(
-  "inline-flex h-control w-fit min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2 text-[12.5px] font-medium [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5",
+  "inline-flex h-control w-fit min-w-0 shrink-0 items-center gap-[6px] whitespace-nowrap rounded-control px-[8px] text-[12.5px] font-medium [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-[14px]",
   {
     variants: {
       interactive: {
@@ -49,7 +49,7 @@ const chipVariants = cva(
         h: 'bg-accent',
         pill: 'rounded-[14px] pr-[9px] pl-[11px] font-normal shadow-[inset_0_0_0_1px_var(--border)] max-sm:h-[34px] max-sm:rounded-[17px]',
         suggestion:
-          'h-[26px] rounded-[13px] px-2.5 font-normal text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]',
+          'h-[26px] rounded-[13px] px-[10px] font-normal text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]',
       },
       tone: {
         /** The user's to change: full-contrast label. */
@@ -94,7 +94,7 @@ function ChipChevron({ className }: { className?: string }): React.JSX.Element {
   return (
     <ChevronDown
       aria-hidden
-      className={cn('pointer-events-none size-3 text-hint', className)}
+      className={cn('pointer-events-none size-[12px] text-hint', className)}
     />
   );
 }

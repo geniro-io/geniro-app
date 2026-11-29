@@ -22,6 +22,7 @@ Style only from design tokens (Tailwind CSS v4, CSS-first `@theme`); never hardc
 - Every colour, radius and shadow comes from a semantic utility (`bg-primary`, `text-muted-foreground`, `shadow-panel-sm`) or `var(--token)`.
 - Raw hex / `rgb()` / `hsl()` / `oklch()` / `oklab()` are banned. The `no-restricted-syntax` override in `eslint.config.mjs` catches them in Tailwind arbitrary values and `#hex` literals, but not a bare `rgb(…)`-style string (e.g. in `style={{}}`) — never write one.
 - Non-colour arbitrary values are fine (`size-[26px]`, `shadow-[0_0_0_1px_var(--border)]`).
+- Sizes in the shared components are the sheet's pixels (`h-[24px]`, `px-[12px]`, `size-[14px]`, `text-[12px]`), never Tailwind's rem steps: the root font is 15px (`--font-size`), so `h-6` draws 22.5 and `text-xs` 11.25.
 - Floating panels use the shared `popoverSurface` constant (`components/ui/popover.tsx`: `shadow-panel-lg` + `border-border/60` hairline). Panels that sit in the page (dialog) use `shadow-panel-md`.
 - A control that opens a `fixed` panel (`anchor="viewport"`) sits under no `backdrop-*`, `filter`, `transform`, `translate`, `will-change` or `contain`: each captures the panel's box, so it lands far from its trigger and is clipped by the scroller.
 

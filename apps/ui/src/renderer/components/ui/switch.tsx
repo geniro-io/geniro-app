@@ -17,9 +17,9 @@ const switchVariants = cva(
   {
     variants: {
       size: {
-        default: 'h-4 w-7',
-        sm: 'h-4 w-7',
-        touch: 'h-6 w-10',
+        default: 'h-[16px] w-[28px]',
+        sm: 'h-[16px] w-[28px]',
+        touch: 'h-[24px] w-[40px]',
       },
     },
     defaultVariants: { size: 'default' },
@@ -28,22 +28,22 @@ const switchVariants = cva(
 
 /**
  * The knob sits 2px from the left and travels to 2px from the right:
- * default 28-12-2 = 14 (`translate-x-3.5`), touch 40-20-2 = 18
- * (`translate-x-4.5`).
+ * default 28-12-2 = 14 (`translate-x-[14px]`), touch 40-20-2 = 18
+ * (`translate-x-[18px]`).
  */
 const switchThumbVariants = cva(
   'pointer-events-none block rounded-full transition-[transform,background-color] duration-fast ease-standard',
   {
     variants: {
-      size: { default: 'size-3', sm: 'size-3', touch: 'size-5' },
+      size: { default: 'size-[12px]', sm: 'size-[12px]', touch: 'size-[20px]' },
       checked: {
         true: 'bg-primary-foreground',
-        false: 'translate-x-0.5 bg-hint',
+        false: 'translate-x-[2px] bg-hint',
       },
     },
     compoundVariants: [
-      { size: ['default', 'sm'], checked: true, class: 'translate-x-3.5' },
-      { size: 'touch', checked: true, class: 'translate-x-4.5' },
+      { size: ['default', 'sm'], checked: true, class: 'translate-x-[14px]' },
+      { size: 'touch', checked: true, class: 'translate-x-[18px]' },
     ],
     defaultVariants: { size: 'default', checked: false },
   },

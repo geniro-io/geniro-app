@@ -197,7 +197,7 @@ export function Dialog({
         viewer &&
           !fullScreen &&
           'h-dvh pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]',
-        !isViewer && 'h-full p-4',
+        !isViewer && 'h-full p-[16px]',
       )}
       onClick={dismissible ? close : undefined}>
       <div className="absolute inset-0 bg-overlay" aria-hidden="true" />
@@ -221,11 +221,11 @@ export function Dialog({
         onClick={(event) => event.stopPropagation()}>
         <div
           className={cn(
-            'flex shrink-0 items-center justify-between gap-2 border-b border-border',
+            'flex shrink-0 items-center justify-between gap-[8px] border-b border-border',
             fullScreen &&
-              'pt-[max(0.375rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-1.5 pl-[max(1.25rem,env(safe-area-inset-left))]',
-            viewer && !fullScreen && 'py-1.5 pr-2 pl-5',
-            !isViewer && 'h-12 pr-2.5 pl-[18px]',
+              'pt-[max(0.375rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[6px] pl-[max(1.25rem,env(safe-area-inset-left))]',
+            viewer && !fullScreen && 'py-[6px] pr-[8px] pl-[20px]',
+            !isViewer && 'h-[48px] pr-[10px] pl-[18px]',
           )}>
           {/* `min-w-0` so a long title (an image viewer's file path) can be
               truncated or wrapped by the title node itself — a flex item
@@ -254,11 +254,11 @@ export function Dialog({
               size="icon"
               className={cn(
                 'shrink-0 text-muted-foreground',
-                isViewer ? 'size-[44px]' : 'size-7 rounded-md',
+                isViewer ? 'size-[44px]' : 'size-[28px] rounded-md',
               )}
               aria-label="Close"
               onClick={close}>
-              <X className={isViewer ? 'size-5' : 'size-4'} />
+              <X className={isViewer ? 'size-[20px]' : 'size-[16px]'} />
             </Button>
           ) : null}
         </div>
@@ -297,7 +297,7 @@ export function Dialog({
               'min-h-0 flex-1 overflow-y-auto break-words',
               !fullScreen &&
                 !flush &&
-                'px-4 pt-3 pb-3.5 text-[13px] leading-[1.5]',
+                'px-[16px] pt-[12px] pb-[14px] text-[13px] leading-[1.5]',
             )}>
             <InViewerDialog.Provider value={isViewer || insideViewer}>
               {children}

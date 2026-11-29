@@ -20,7 +20,7 @@ const triggerVariants = cva(
          * at 14px.
          */
         default:
-          'h-control w-full justify-between gap-1.5 rounded-control bg-accent pr-2 pl-2.5 text-[12.5px] text-foreground transition-[background-color,box-shadow] duration-fast ease-standard focus-outline aria-expanded:shadow-[inset_0_0_0_1.5px_var(--hint)] disabled:opacity-45 max-sm:h-[34px] max-sm:text-[14px]',
+          'h-control w-full justify-between gap-[6px] rounded-control bg-accent pr-[8px] pl-[10px] text-[12.5px] text-foreground transition-[background-color,box-shadow] duration-fast ease-standard focus-outline aria-expanded:shadow-[inset_0_0_0_1.5px_var(--hint)] disabled:opacity-45 max-sm:h-[34px] max-sm:text-[14px]',
         /** The composer footer's flat picker chip — see `chip.tsx`. */
         ghost: '',
       },
@@ -162,7 +162,7 @@ export function Select({
           {triggerLabel ?? label ?? placeholder ?? ''}
         </span>
         <ChipChevron
-          className={cn(!ghost && 'size-3.5 text-hint opacity-100')}
+          className={cn(!ghost && 'size-[14px] text-hint opacity-100')}
         />
       </button>
       {phone ? (

@@ -27,20 +27,23 @@ const STEP_PX = 4;
 /** The track draws no border of its own. */
 const BORDER_PX = 0;
 
-/** Read one numeric Tailwind utility off an element, e.g. `w-7` → 28. */
+/** Read one numeric Tailwind utility off an element, e.g. `w-7` or `w-[28px]` → 28. */
 function readUtility(element: Element, prefix: string): number {
   const match = [...element.classList]
-    .map((name) => new RegExp(`^${prefix}-(\\d+(?:\\.\\d+)?)$`).exec(name))
+    .map((name) =>
+      new RegExp(
+        `^${prefix}-(?:(\\d+(?:\\.\\d+)?)|\\[(\\d+(?:\\.\\d+)?)px\\])$`,
+      ).exec(name),
+    )
     .find((found) => found !== null);
-  const raw = match?.[1];
-  if (raw === undefined) {
+  if (match === undefined || match === null) {
     // Loud rather than zero: a renamed utility must fail the lookup, not
     // quietly satisfy every inequality below.
     throw new Error(
       `no \`${prefix}-*\` class on <${element.tagName.toLowerCase()} class="${element.className}">`,
     );
   }
-  return Number(raw) * STEP_PX;
+  return match[2] === undefined ? Number(match[1]) * STEP_PX : Number(match[2]);
 }
 
 /**

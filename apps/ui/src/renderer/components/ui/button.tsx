@@ -12,7 +12,7 @@ import { cn } from './utils';
  * `touch` is the phone's full-width 40px button.
  */
 const buttonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-control text-[12.5px] leading-none font-medium transition-[background-color,color,opacity,box-shadow] duration-fast ease-standard focus-outline disabled:pointer-events-none disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 is-active:opacity-72 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-[6px] whitespace-nowrap text-[12.5px] leading-none font-medium transition-[background-color,color,opacity,box-shadow] duration-fast ease-standard focus-outline disabled:pointer-events-none disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 is-active:opacity-72 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[14px]",
   {
     variants: {
       variant: {
@@ -28,18 +28,18 @@ const buttonVariants = cva(
         link: 'text-foreground underline-offset-4 is-hover:underline',
       },
       size: {
-        default: 'h-control px-3',
-        sm: 'h-control px-3',
-        lg: 'h-field px-4',
+        default: 'h-control rounded-control px-[12px]',
+        sm: 'h-control rounded-control px-[12px]',
+        lg: 'h-field rounded-control px-[16px]',
         icon: 'size-control rounded-md text-muted-foreground',
-        touch: 'h-touch w-full rounded-[11px] px-4 text-[15px]',
+        touch: 'h-touch w-full rounded-[11px] px-[16px] text-[15px]',
       },
     },
     compoundVariants: [
       {
         variant: ['ghost', 'destructive'],
         size: ['default', 'sm'],
-        class: 'px-2',
+        class: 'px-[8px]',
       },
       { variant: 'ghost', size: 'icon', class: 'is-hover:text-foreground' },
     ],
@@ -79,7 +79,7 @@ function Button({
           <span data-slot="button-label" className="invisible contents">
             {children}
           </span>
-          <Spinner className="absolute inset-0 m-auto size-3.5 text-current" />
+          <Spinner className="absolute inset-0 m-auto size-[14px] text-current" />
         </>
       ) : (
         children

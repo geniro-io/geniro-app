@@ -10,7 +10,7 @@ import { cn } from './utils';
  * is 15px.
  */
 const FIELD_SURFACE =
-  'bg-background text-[13px] text-foreground shadow-[inset_0_0_0_1px_var(--border)] placeholder:text-hint selection:bg-primary selection:text-primary-foreground transition-shadow duration-fast ease-standard focus-field aria-invalid:shadow-[inset_0_0_0_1.5px_var(--destructive)] disabled:cursor-not-allowed disabled:opacity-45 max-sm:text-[16px]';
+  'bg-card text-[13px] text-foreground shadow-[inset_0_0_0_1px_var(--border)] placeholder:text-hint selection:bg-primary selection:text-primary-foreground transition-shadow duration-fast ease-standard focus-field aria-invalid:shadow-[inset_0_0_0_1.5px_var(--destructive)] disabled:cursor-not-allowed disabled:opacity-45 max-sm:text-[16px]';
 
 function Input({
   className,
@@ -23,7 +23,7 @@ function Input({
       data-slot="input"
       className={cn(
         FIELD_SURFACE,
-        'flex h-field w-full min-w-0 rounded-lg px-2.5 file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground max-sm:h-[34px]',
+        'flex h-field w-full min-w-0 rounded-lg px-[10px] file:inline-flex file:h-[28px] file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground max-sm:h-[34px]',
         className,
       )}
       {...props}
@@ -50,7 +50,7 @@ function FieldError({
       data-slot="field-error"
       aria-live="polite"
       className={cn(
-        'mt-[5px] min-h-[17px] text-xs leading-[17px] text-destructive',
+        'mt-[5px] min-h-[17px] text-[12px] leading-[17px] text-destructive',
         className,
       )}>
       {children}

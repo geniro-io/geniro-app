@@ -72,19 +72,19 @@ export function BottomSheet({
       />
       <div
         className={cn(
-          'relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-sheet bg-card px-2 pt-2 pb-[max(22px,env(safe-area-inset-bottom))]',
+          'relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-sheet bg-card px-[8px] pt-[8px] pb-[max(22px,env(safe-area-inset-bottom))]',
           leaving ? 'animate-sheet-out-down' : 'animate-sheet-in-up',
           className,
         )}
         onClick={(event) => event.stopPropagation()}>
         <span
           aria-hidden="true"
-          className="mx-auto mb-2 h-1 w-9 shrink-0 rounded-[2px] bg-hint/50"
+          className="mx-auto mb-[8px] h-[4px] w-[36px] shrink-0 rounded-[2px] bg-hint/50"
         />
         {title === undefined ? null : (
           <div
             data-slot="bottom-sheet-title"
-            className="px-3 pt-1 pb-2 text-[13px] text-muted-foreground">
+            className="px-[12px] pt-[4px] pb-[8px] text-[13px] text-muted-foreground">
             {title}
           </div>
         )}
@@ -128,14 +128,14 @@ export function BottomSheetOptions({
             disabled={option.disabled}
             onClick={() => onSelect(option.value)}
             className={cn(
-              'flex min-h-[46px] w-full cursor-pointer items-center gap-3 rounded-card px-3 text-left text-[15px] text-foreground transition-colors duration-fast ease-standard focus-outline disabled:cursor-not-allowed disabled:opacity-45',
+              'flex min-h-[46px] w-full cursor-pointer items-center gap-[12px] rounded-card px-[12px] text-left text-[15px] text-foreground transition-colors duration-fast ease-standard focus-outline disabled:cursor-not-allowed disabled:opacity-45',
               selected && 'bg-accent',
             )}>
             <span className="min-w-0 flex-1 truncate">{option.label}</span>
             {selected ? (
               <Check
                 aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground"
+                className="size-[16px] shrink-0 text-muted-foreground"
               />
             ) : null}
           </button>

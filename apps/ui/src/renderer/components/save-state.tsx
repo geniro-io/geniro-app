@@ -6,7 +6,7 @@ import { Button } from './ui/button';
 export type SaveStateKind = 'saved' | 'saving' | 'error' | 'changed-elsewhere';
 
 const wordVariants = cva(
-  'col-start-1 row-start-1 flex items-center gap-1.5 whitespace-nowrap type-meta transition-[opacity,visibility] duration-fast ease-standard',
+  'col-start-1 row-start-1 flex items-center gap-[6px] whitespace-nowrap type-meta transition-[opacity,visibility] duration-fast ease-standard',
   {
     variants: {
       tone: {

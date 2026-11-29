@@ -8,8 +8,8 @@ const kbdVariants = cva(
   {
     variants: {
       variant: {
-        line: 'h-4 rounded-sm px-1 text-[10.5px] leading-4 text-hint shadow-[inset_0_0_0_1px_var(--border)]',
-        tone: 'rounded-[5px] bg-accent px-1.5 py-0.5 text-[11.5px] leading-none text-muted-foreground',
+        line: 'h-[16px] rounded-sm px-[4px] text-[10.5px] leading-[16px] text-hint shadow-[inset_0_0_0_1px_var(--border)]',
+        tone: 'rounded-[5px] bg-accent px-[6px] py-[2px] text-[11.5px] leading-none text-muted-foreground',
       },
     },
     defaultVariants: { variant: 'line' },

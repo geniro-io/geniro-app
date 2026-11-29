@@ -41,13 +41,13 @@ export function StatusDot({
         data-slot="status-dot"
         data-tone={tone}
         className={cn(
-          'inline-flex items-center gap-1.5 whitespace-nowrap text-xs',
+          'inline-flex items-center gap-[6px] whitespace-nowrap text-[12px]/[16px]',
           WORD[tone],
           className,
         )}>
         <span
           aria-hidden="true"
-          className={cn('size-1.5 shrink-0 rounded-full', DOT[tone])}
+          className={cn('size-[6px] shrink-0 rounded-full', DOT[tone])}
         />
         {word}
       </span>
@@ -60,7 +60,11 @@ export function StatusDot({
       {...(label === undefined
         ? { 'aria-hidden': true }
         : { role: 'img', 'aria-label': label, title: label })}
-      className={cn('inline-block size-1.5 rounded-full', DOT[tone], className)}
+      className={cn(
+        'inline-block size-[6px] rounded-full',
+        DOT[tone],
+        className,
+      )}
     />
   );
 }

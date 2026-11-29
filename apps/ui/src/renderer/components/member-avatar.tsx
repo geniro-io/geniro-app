@@ -39,13 +39,13 @@ const avatarVariants = cva(
   {
     variants: {
       size: {
-        20: 'size-5 text-[9px]',
-        24: 'size-6 text-[10px]',
-        28: 'size-7 text-[11px]',
-        40: 'size-10 text-sm',
-        48: 'size-12 text-base',
-        64: 'size-16 text-xl',
-        96: 'size-24 text-3xl',
+        20: 'size-[20px] text-[9px]',
+        24: 'size-[24px] text-[10px]',
+        28: 'size-[28px] text-[11px]',
+        40: 'size-[40px] text-sm',
+        48: 'size-[48px] text-base',
+        64: 'size-[64px] text-xl',
+        96: 'size-[96px] text-3xl',
       },
       look: {
         initials: 'text-primary-foreground',
@@ -223,13 +223,13 @@ const overflowVariants = cva(
   {
     variants: {
       size: {
-        20: 'size-5 text-[9px]',
-        24: 'size-6 text-[10px]',
-        28: 'size-7 text-[10px]',
-        40: 'size-10 text-xs',
-        48: 'size-12 text-sm',
-        64: 'size-16 text-base',
-        96: 'size-24 text-xl',
+        20: 'size-[20px] text-[9px]',
+        24: 'size-[24px] text-[10px]',
+        28: 'size-[28px] text-[10px]',
+        40: 'size-[40px] text-[12px]/[16px]',
+        48: 'size-[48px] text-sm',
+        64: 'size-[64px] text-base',
+        96: 'size-[96px] text-xl',
       },
     },
   },

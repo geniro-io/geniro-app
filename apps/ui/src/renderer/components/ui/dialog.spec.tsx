@@ -502,7 +502,7 @@ describe('Dialog — pickers inside the scrolling body', () => {
         </Dialog>,
       );
     });
-    expect(bodyOf().className).toContain('px-4');
+    expect(bodyOf().className).toContain('px-[16px]');
 
     act(() => {
       root.render(
@@ -513,7 +513,7 @@ describe('Dialog — pickers inside the scrolling body', () => {
     });
     // Still the scrolling body, only without the padding.
     expect(bodyOf().className).toContain('overflow-y-auto');
-    expect(bodyOf().className).not.toContain('px-4');
+    expect(bodyOf().className).not.toContain('px-[16px]');
   });
 });
 
@@ -578,8 +578,8 @@ describe('Dialog — full screen', () => {
   it('keeps a card dialog’s ✕ and header as they were', async () => {
     await renderViewer({ onClose: vi.fn(), fullScreen: false });
 
-    expect(closeButton().className).toContain('size-7');
-    expect(closeButton().parentElement!.className).toContain('h-12');
+    expect(closeButton().className).toContain('size-[28px]');
+    expect(closeButton().parentElement!.className).toContain('h-[48px]');
     expect(overlay()!.className).not.toContain('h-dvh');
   });
 

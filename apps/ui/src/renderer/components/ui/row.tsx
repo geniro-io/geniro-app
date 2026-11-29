@@ -12,12 +12,12 @@ const rowVariants = cva('flex min-w-0 items-center [&>*]:my-0', {
   variants: {
     gap: {
       0: 'gap-0',
-      1: 'gap-1',
-      1.5: 'gap-1.5',
-      2: 'gap-2',
-      2.5: 'gap-2.5',
-      3: 'gap-3',
-      4: 'gap-4',
+      1: 'gap-[4px]',
+      1.5: 'gap-[6px]',
+      2: 'gap-[8px]',
+      2.5: 'gap-[10px]',
+      3: 'gap-[12px]',
+      4: 'gap-[16px]',
     },
   },
   defaultVariants: { gap: 2 },

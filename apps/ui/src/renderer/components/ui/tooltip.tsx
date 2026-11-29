@@ -323,15 +323,15 @@ export function TooltipLayer(): React.JSX.Element | null {
           ? { left: 0, top: 0, visibility: 'hidden' }
           : { left: position.left, top: position.top }
       }
-      className="pointer-events-none fixed inset-auto z-60 m-0 overflow-visible max-w-[min(24rem,calc(100vw-16px))] rounded-md bg-accent px-2 py-[5px] text-xs leading-snug font-normal break-words whitespace-pre-line text-foreground shadow-[0_0_0_1px_var(--border),0_6px_18px_rgb(0_0_0/0.25)]">
+      className="pointer-events-none fixed inset-auto z-60 m-0 animate-fade-in overflow-visible max-w-[min(24rem,calc(100vw-16px))] rounded-md bg-accent px-[8px] py-[5px] text-[12px] leading-snug font-normal break-words whitespace-pre-line text-foreground shadow-[0_0_0_1px_var(--border),0_6px_18px_rgb(0_0_0/0.25)]">
       {position === null || position.arrow === null ? null : (
         <span
           aria-hidden
           data-slot="tooltip-arrow"
           style={{ left: position.arrow }}
           className={cn(
-            'absolute size-2 -translate-x-1/2 rotate-45 bg-accent',
-            position.side === 'bottom' ? '-top-1' : '-bottom-1',
+            'absolute size-[8px] -translate-x-1/2 rotate-45 bg-accent',
+            position.side === 'bottom' ? '-top-[4px]' : '-bottom-[4px]',
           )}
         />
       )}

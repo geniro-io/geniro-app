@@ -11,9 +11,9 @@ import { cn } from './utils';
 const skeletonVariants = cva('block bg-accent', {
   variants: {
     variant: {
-      line: 'h-3 rounded-sm',
+      line: 'h-[12px] rounded-sm',
       block: 'rounded-card',
-      button: 'h-control w-20 rounded-control',
+      button: 'h-control w-[80px] rounded-control',
     },
   },
   defaultVariants: { variant: 'line' },

@@ -11,7 +11,7 @@ import { cn } from './utils';
  * never changes size between off and on.
  */
 const checkIndicatorVariants = cva(
-  'flex size-3.5 shrink-0 items-center justify-center transition-[background-color,box-shadow] duration-fast ease-standard',
+  'flex size-[14px] shrink-0 items-center justify-center transition-[background-color,box-shadow] duration-fast ease-standard',
   {
     variants: {
       shape: {
@@ -55,14 +55,14 @@ function CheckIndicator({
       className={cn(checkIndicatorVariants({ shape, checked }), className)}
       {...props}>
       {checked && shape === 'square' ? (
-        <Check className="size-2.5" strokeWidth={3} />
+        <Check className="size-[10px]" strokeWidth={3} />
       ) : null}
     </span>
   );
 }
 
 const OPTION_CLASS =
-  'inline-flex max-w-full cursor-pointer items-center gap-2 rounded-md text-left text-[13px] focus-outline disabled:cursor-not-allowed disabled:opacity-45';
+  'inline-flex max-w-full cursor-pointer items-center gap-[8px] rounded-md text-left text-[13px] focus-outline disabled:cursor-not-allowed disabled:opacity-45';
 
 /**
  * A square checkbox with its label beside it, as a native `<button role="checkbox">`.

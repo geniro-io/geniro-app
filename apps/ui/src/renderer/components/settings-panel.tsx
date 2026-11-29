@@ -91,7 +91,7 @@ export function SettingsList({
  * 15px label.
  */
 const settingsPanelRow = cva(
-  'flex min-h-row flex-col gap-2 px-3.5 py-2.5 max-sm:min-h-[52px]',
+  'flex min-h-row flex-col gap-[8px] px-[14px] py-[10px] max-sm:min-h-[52px]',
   {
     variants: {
       /**
@@ -106,7 +106,7 @@ const settingsPanelRow = cva(
        * — where the label sits above it and nothing is right-aligned.
        */
       layout: {
-        inline: '@[26rem]:flex-row @[26rem]:items-center @[26rem]:gap-4',
+        inline: '@[26rem]:flex-row @[26rem]:items-center @[26rem]:gap-[16px]',
         block: '',
       },
     },
@@ -114,14 +114,14 @@ const settingsPanelRow = cva(
   },
 );
 
-const settingsPanelHeading = cva('flex min-w-0 flex-col gap-0.5', {
+const settingsPanelHeading = cva('flex min-w-0 flex-col gap-[2px]', {
   variants: {
     layout: { inline: '@[26rem]:flex-1', block: '' },
   },
   defaultVariants: { layout: 'inline' },
 });
 
-const settingsPanelControl = cva('flex min-w-0 items-center gap-2', {
+const settingsPanelControl = cva('flex min-w-0 items-center gap-[8px]', {
   variants: {
     layout: {
       inline: '@[26rem]:shrink-0 @[26rem]:justify-end',
@@ -169,7 +169,7 @@ export function SettingsPanelRow({
       className={cn(settingsPanelRow({ layout }))}>
       {label === undefined ? null : (
         <div className={cn(settingsPanelHeading({ layout }))}>
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-[6px]">
             <Label
               htmlFor={htmlFor}
               className={cn(
@@ -193,7 +193,7 @@ export function SettingsPanelRow({
             <span
               data-slot="settings-panel-error"
               aria-live="polite"
-              className="min-h-[17px] text-xs leading-[17px] text-destructive">
+              className="min-h-[17px] text-[12px] leading-[17px] text-destructive">
               {error}
             </span>
           )}

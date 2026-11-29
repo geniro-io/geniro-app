@@ -108,7 +108,7 @@ export function Stepper({
         onClick={() => {
           move(current - step);
         }}>
-        <Minus className="size-3" aria-hidden />
+        <Minus className="size-[12px]" aria-hidden />
       </Button>
       <span
         role="spinbutton"
@@ -121,7 +121,7 @@ export function Stepper({
         onKeyDown={disabled ? undefined : onKeyDown}
         // `tabular-nums` so the group does not change width as the value goes
         // from 9 to 10, which on a proportional face nudges both buttons.
-        className="min-w-[30px] px-0.5 text-center text-[12.5px] font-medium tabular-nums focus-outline">
+        className="min-w-[30px] px-[2px] text-center text-[12.5px] font-medium tabular-nums focus-outline">
         {current}
       </span>
       <Button
@@ -134,7 +134,7 @@ export function Stepper({
         onClick={() => {
           move(current + step);
         }}>
-        <Plus className="size-3" aria-hidden />
+        <Plus className="size-[12px]" aria-hidden />
       </Button>
     </div>
   );
@@ -142,7 +142,7 @@ export function Stepper({
     return control;
   }
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex items-center gap-[8px]">
       {control}
       <span className="text-[12.5px] text-hint">{unit}</span>
     </span>

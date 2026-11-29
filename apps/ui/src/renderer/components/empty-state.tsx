@@ -26,7 +26,7 @@ export function EmptyState({
     return (
       <div
         className={cn(
-          'flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground',
+          'flex h-full items-center justify-center p-[24px] text-center text-sm text-muted-foreground',
           className,
         )}
         {...props}>
@@ -38,12 +38,12 @@ export function EmptyState({
     <div
       data-slot="empty-state"
       className={cn(
-        'flex flex-col items-center gap-1.5 px-5 py-[34px] text-center',
+        'flex flex-col items-center gap-[6px] px-[20px] py-[34px] text-center',
         className,
       )}
       {...props}>
       {icon === undefined ? null : (
-        <span className="flex text-hint [&_svg]:size-5">{icon}</span>
+        <span className="flex text-hint [&_svg]:size-[20px]">{icon}</span>
       )}
       {heading === undefined ? null : (
         <p className="type-page-header text-foreground">{heading}</p>
@@ -54,7 +54,7 @@ export function EmptyState({
         </p>
       )}
       {actions === undefined ? null : (
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-[8px]">
           {actions}
         </div>
       )}

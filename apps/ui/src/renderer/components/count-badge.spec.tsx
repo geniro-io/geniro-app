@@ -51,6 +51,6 @@ describe('CountBadge', () => {
 
   it('draws the rail size at 15px', () => {
     expect(render(3, 'rail').className).toContain('h-[15px]');
-    expect(render(3).className).toContain('h-4');
+    expect(render(3).className).toContain('h-[16px]');
   });
 });

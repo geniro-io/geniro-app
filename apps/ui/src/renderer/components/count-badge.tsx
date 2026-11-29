@@ -3,11 +3,11 @@ import { cva } from 'class-variance-authority';
 import { cn } from './ui/utils';
 
 const countBadgeVariants = cva(
-  'inline-flex items-center justify-center rounded-lg bg-attention px-1 text-[10px] font-bold leading-none tabular-nums text-attention-foreground',
+  'inline-flex items-center justify-center rounded-lg bg-attention px-[4px] text-[10px] font-bold leading-none tabular-nums text-attention-foreground',
   {
     variants: {
       size: {
-        default: 'h-4 min-w-4',
+        default: 'h-[16px] min-w-[16px]',
         rail: 'h-[15px] min-w-[15px]',
       },
     },

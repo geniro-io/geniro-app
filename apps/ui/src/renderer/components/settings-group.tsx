@@ -34,25 +34,27 @@ export function SettingsGroup({
     <section
       data-slot="settings-group"
       aria-label={title}
-      className={cn('flex min-w-0 flex-col gap-2', className)}>
-      <header className="flex min-h-7 min-w-0 items-center gap-2">
+      className={cn('flex min-w-0 flex-col gap-[8px]', className)}>
+      <header className="flex min-h-[28px] min-w-0 items-center gap-[8px]">
         <h2 className="truncate type-group-title">{title}</h2>
         {hint === undefined ? null : (
           <HelpHint subject={title}>{hint}</HelpHint>
         )}
         {count === undefined || count === null ? null : (
-          <span className="text-xs text-hint tabular-nums">{count}</span>
+          <span className="text-[12px]/[16px] text-hint tabular-nums">
+            {count}
+          </span>
         )}
         {actions === undefined || actions === null ? null : (
           <div
             data-slot="settings-group-actions"
-            className="ml-auto flex shrink-0 items-center gap-2">
+            className="ml-auto flex shrink-0 items-center gap-[8px]">
             {actions}
           </div>
         )}
       </header>
       {description === undefined ? null : (
-        <p className="-mt-1 type-description text-muted-foreground">
+        <p className="-mt-[4px] type-description text-muted-foreground">
           {description}
         </p>
       )}
@@ -72,7 +74,7 @@ export function SettingsGroups({
   return (
     <div
       data-slot="settings-groups"
-      className={cn('@container flex flex-col gap-7', className)}>
+      className={cn('@container flex flex-col gap-[28px]', className)}>
       {children}
     </div>
   );

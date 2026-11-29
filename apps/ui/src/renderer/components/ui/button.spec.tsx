@@ -49,9 +49,9 @@ describe('Button', () => {
         </Button>,
       );
     });
-    expect(container.querySelector('button')!.className).toContain(
-      'aria-disabled:hover:bg-transparent',
-    );
+    const withheld = container.querySelector('button')!.className;
+    expect(withheld).toContain('aria-disabled:hover:bg-transparent');
+    expect(withheld).toContain('aria-disabled:active:bg-transparent');
   });
 
   it('keeps its label in place under the spinner while busy, and takes no press', () => {

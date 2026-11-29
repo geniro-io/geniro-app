@@ -24,7 +24,7 @@ const buttonVariants = cva(
         // thing that says it is a button, so it would promise a press that
         // does nothing.
         ghost:
-          'hover:bg-accent hover:text-accent-foreground active:bg-secondary aria-disabled:hover:bg-transparent',
+          'hover:bg-accent hover:text-accent-foreground active:bg-secondary aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent',
         link: 'text-foreground underline-offset-4 hover:underline',
       },
       size: {

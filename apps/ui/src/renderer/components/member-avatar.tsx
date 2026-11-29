@@ -39,7 +39,7 @@ const avatarVariants = cva(
   {
     variants: {
       size: {
-        20: 'size-[20px] text-[9px]',
+        20: 'size-[20px] text-[10px]',
         24: 'size-[24px] text-[10px]',
         28: 'size-[28px] text-[11px]',
         40: 'size-[40px] text-sm',

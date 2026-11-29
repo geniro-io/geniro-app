@@ -214,7 +214,7 @@ export function Dialog({
           // whatever already scrolled inside it — two bars side by side in the
           // session picker — while the space between `70vh` and the real window
           // edge went unused, so the list showed fewer rows than it could.
-          'relative z-10 flex max-h-full w-full max-w-md animate-fade-in flex-col rounded-dialog border border-border bg-background shadow-panel-md outline-none [animation-duration:var(--motion-panel)]',
+          'relative z-10 flex max-h-full w-full max-w-[400px] animate-fade-in flex-col rounded-dialog border border-border bg-background shadow-panel-md outline-none [animation-duration:var(--motion-panel)]',
           fullScreen && 'h-full max-w-none rounded-none border-0 shadow-none',
           className,
         )}

@@ -516,6 +516,14 @@ describe('Menu', () => {
     expect(classes.some((c) => c.startsWith('text-hint/'))).toBe(false);
   });
 
+  it('rounds a row at the 8px menu item radius', () => {
+    const el = open([{ items: [{ value: 'rename', label: 'Rename' }] }]);
+
+    const classes = el.querySelector('[role="option"]')!.className.split(/\s+/);
+    expect(classes).toContain('rounded-lg');
+    expect(classes).not.toContain('rounded-md');
+  });
+
   it('draws a shortcut as a keycap and a hint as plain text', () => {
     const el = open([
       {

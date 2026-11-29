@@ -826,9 +826,7 @@ export function Menu({
                         : { 'aria-selected': selected })}
                       disabled={item.disabled}
                       className={cn(
-                        // The panel's 10px radius less its 4px padding, so a
-                        // highlighted corner row follows the panel's curve.
-                        'flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-md px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard',
+                        'flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard',
                         // The colour rides a border on the row's own box, so
                         // it needs no element and no layout of its own. The
                         // left padding is reduced by exactly the border's width

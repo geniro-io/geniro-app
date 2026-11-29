@@ -214,7 +214,7 @@ export function Dialog({
           // whatever already scrolled inside it — two bars side by side in the
           // session picker — while the space between `70vh` and the real window
           // edge went unused, so the list showed fewer rows than it could.
-          'relative z-10 flex max-h-full w-full max-w-md animate-fade-in flex-col rounded-dialog border border-border bg-card shadow-panel-md outline-none',
+          'relative z-10 flex max-h-full w-full max-w-md animate-fade-in flex-col rounded-dialog border border-border bg-background shadow-panel-md outline-none [animation-duration:var(--motion-panel)]',
           fullScreen && 'h-full max-w-none rounded-none border-0 shadow-none',
           className,
         )}
@@ -225,7 +225,7 @@ export function Dialog({
             fullScreen &&
               'pt-[max(0.375rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-1.5 pl-[max(1.25rem,env(safe-area-inset-left))]',
             viewer && !fullScreen && 'py-1.5 pr-2 pl-5',
-            !isViewer && 'px-5 py-3.5',
+            !isViewer && 'h-12 pr-2.5 pl-[18px]',
           )}>
           {/* `min-w-0` so a long title (an image viewer's file path) can be
               truncated or wrapped by the title node itself — a flex item
@@ -244,7 +244,7 @@ export function Dialog({
               was already at the edge through `justify-between`. */}
           <div
             data-slot="dialog-title"
-            className="min-w-0 flex-1 text-sm font-semibold">
+            className="min-w-0 flex-1 type-page-header">
             {title}
           </div>
           {dismissible ? (
@@ -254,7 +254,7 @@ export function Dialog({
               size="icon"
               className={cn(
                 'shrink-0 text-muted-foreground',
-                isViewer ? 'size-[44px]' : 'size-7',
+                isViewer ? 'size-[44px]' : 'size-7 rounded-md',
               )}
               aria-label="Close"
               onClick={close}>
@@ -295,7 +295,7 @@ export function Dialog({
           <div
             className={cn(
               'min-h-0 flex-1 overflow-y-auto break-words',
-              !fullScreen && !flush && 'px-5 py-4',
+              !fullScreen && !flush && 'px-4 pt-3 pb-3.5 text-[13px] leading-[1.5]',
             )}>
             <InViewerDialog.Provider value={isViewer || insideViewer}>
               {children}

@@ -1,4 +1,4 @@
-import { Folder, FolderOpen, MoreHorizontal, Puzzle, X } from 'lucide-react';
+import { Folder, FolderOpen, MoreHorizontal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type {
@@ -166,7 +166,6 @@ export function PluginsSettings({
       )}
 
       <SettingsGroup
-        icon={<Puzzle />}
         title="Plugins"
         description="Blocks in a chat’s right panel. Ask an agent to make one."
         hint="An agent makes a plugin when you ask for one in a chat. Its command runs only once you approve it in that chat’s Plugins block, and only in the folders you pick.">

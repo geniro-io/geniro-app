@@ -21,8 +21,7 @@ import { cn } from './ui/utils';
  * corners would cut the menu off at the row below. A list whose rows carry a
  * hover fill passes it at the call site instead.
  */
-const ENCLOSURE =
-  '@container divide-y divide-border rounded-lg border border-border bg-card';
+const ENCLOSURE = '@container divide-y divide-border rounded-card bg-card';
 
 /**
  * A settings SECTION's rows, enclosed and separated.
@@ -85,7 +84,13 @@ export function SettingsList({
   );
 }
 
-const settingsPanelRow = cva('flex flex-col gap-2 px-4 py-3', {
+/**
+ * The sheet's setting row: at least 44px, padding 10/14, gap 16; the label
+ * 13/500 with its "?", the description 12.5 in the secondary text up to
+ * 470px, the controls at the right 8 apart. On a phone at least 52px with a
+ * 15px label.
+ */
+const settingsPanelRow = cva('flex min-h-row flex-col gap-2 px-3.5 py-2.5 max-sm:min-h-[52px]', {
   variants: {
     /**
      * `inline` is the ordinary setting — a name on the left, the thing that
@@ -137,6 +142,7 @@ export function SettingsPanelRow({
   htmlFor,
   description,
   hint,
+  error,
   layout,
   children,
 }: {
@@ -146,6 +152,12 @@ export function SettingsPanelRow({
   description?: React.ReactNode;
   /** A longer explanation behind a "?" after the label, shown on hover or keyboard focus. */
   hint?: React.ReactNode;
+  /**
+   * The row's error line, 12px crimson under the description. Passing the
+   * prop at all (null while fine) reserves the line, so an error never moves
+   * the rows below.
+   */
+  error?: React.ReactNode;
   children: React.ReactNode;
 } & VariantProps<typeof settingsPanelRow>): React.JSX.Element {
   return (
@@ -157,7 +169,10 @@ export function SettingsPanelRow({
           <span className="flex items-center gap-1.5">
             <Label
               htmlFor={htmlFor}
-              className={htmlFor === undefined ? undefined : 'cursor-pointer'}>
+              className={cn(
+                'text-[13px] leading-[1.4] font-medium max-sm:text-[15px]',
+                htmlFor !== undefined && 'cursor-pointer',
+              )}>
               {label}
             </Label>
             {hint === undefined ? null : (
@@ -167,7 +182,17 @@ export function SettingsPanelRow({
             )}
           </span>
           {description === undefined ? null : (
-            <span className="text-xs text-muted-foreground">{description}</span>
+            <span className="max-w-[470px] text-[12.5px] leading-[1.45] text-muted-foreground">
+              {description}
+            </span>
+          )}
+          {error === undefined ? null : (
+            <span
+              data-slot="settings-panel-error"
+              aria-live="polite"
+              className="min-h-[17px] text-xs leading-[17px] text-destructive">
+              {error}
+            </span>
           )}
         </div>
       )}

@@ -1,4 +1,4 @@
-import { Sparkles, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import {
@@ -632,7 +632,6 @@ export function SearchSettings({
   return (
     <SettingsGroups>
       <SettingsGroup
-        icon={<Sparkles />}
         title="Search by meaning"
         description="Also find notes, documents and chats by what they mean, not only by their words."
         hint="Word search keeps working whether or not this is on. Turning it on downloads the search model once, from Geniro's releases, and it runs on this Mac. Chats are indexed in the background at low priority, about four hours of CPU for your current history and then about ten minutes a day; the index grows about 150 MB a month, and chats pause while the Mac runs on battery.">

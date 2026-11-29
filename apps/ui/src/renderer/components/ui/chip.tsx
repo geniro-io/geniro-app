@@ -30,12 +30,26 @@ import { cn } from './utils';
  * control that is yours as soon as the turn ends.
  */
 const chipVariants = cva(
-  "inline-flex h-control w-fit min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2 text-xs font-medium [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5",
+  "inline-flex h-control w-fit min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2 text-[12.5px] font-medium [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5",
   {
     variants: {
       interactive: {
-        true: 'cursor-pointer focus-outline transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50',
+        true: 'cursor-pointer focus-outline transition-colors duration-fast ease-standard is-hover:bg-accent is-hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-45',
         false: '',
+      },
+      /**
+       * The sheet's chip shapes. `flat` takes no ground until hover; `h`
+       * stands in the chips tone; `pill` is the composer's "where" pill
+       * (radius 14, a hairline inset, its "in" in the hint colour); `suggestion`
+       * is a fast action under the composer (26px, radius 13, a hairline inset,
+       * secondary text).
+       */
+      look: {
+        flat: '',
+        h: 'bg-accent',
+        pill: 'rounded-[14px] pr-[9px] pl-[11px] font-normal shadow-[inset_0_0_0_1px_var(--border)] max-sm:h-[34px] max-sm:rounded-[17px]',
+        suggestion:
+          'h-[26px] rounded-[13px] px-2.5 font-normal text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]',
       },
       tone: {
         /** The user's to change: full-contrast label. */
@@ -44,7 +58,7 @@ const chipVariants = cva(
         muted: 'text-muted-foreground',
       },
     },
-    defaultVariants: { interactive: false, tone: 'muted' },
+    defaultVariants: { interactive: false, tone: 'muted', look: 'flat' },
   },
 );
 
@@ -52,6 +66,7 @@ function Chip({
   className,
   interactive,
   tone,
+  look,
   asChild = false,
   ...props
 }: React.ComponentProps<'span'> &
@@ -63,7 +78,8 @@ function Chip({
     <Comp
       data-slot="chip"
       data-tone={tone ?? 'muted'}
-      className={cn(chipVariants({ interactive, tone }), className)}
+      data-look={look ?? 'flat'}
+      className={cn(chipVariants({ interactive, tone, look }), className)}
       {...props}
     />
   );
@@ -78,7 +94,7 @@ function ChipChevron({ className }: { className?: string }): React.JSX.Element {
   return (
     <ChevronDown
       aria-hidden
-      className={cn('pointer-events-none size-3 opacity-60', className)}
+      className={cn('pointer-events-none size-3 text-hint', className)}
     />
   );
 }

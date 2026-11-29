@@ -1,6 +1,8 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
+import { useNarrowViewport } from '../use-narrow-viewport';
+import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
 import { ChipChevron, chipVariants } from './chip';
 import { Menu, type MenuGroup } from './menu';
 import { cn } from './utils';
@@ -12,9 +14,13 @@ const triggerVariants = cva(
   {
     variants: {
       variant: {
-        /** The form field: bordered, filled, sized like Input. */
+        /**
+         * The sheet's select: 28px, radius 7, the chips tone, 12.5px, padding
+         * 0 8 0 10; open, a 1.5px inset in the hint colour. On a phone 34px
+         * at 14px.
+         */
         default:
-          'h-control w-full justify-between gap-2 rounded-control border border-border bg-input-background px-2.5 text-sm transition-colors focus-field disabled:opacity-50',
+          'h-control w-full justify-between gap-1.5 rounded-control bg-accent pr-2 pl-2.5 text-[12.5px] text-foreground transition-[background-color,box-shadow] duration-fast ease-standard focus-outline aria-expanded:shadow-[inset_0_0_0_1.5px_var(--hint)] disabled:opacity-45 max-sm:h-[34px] max-sm:text-[14px]',
         /** The composer footer's flat picker chip — see `chip.tsx`. */
         ghost: '',
       },
@@ -112,6 +118,7 @@ export function Select({
 } & VariantProps<typeof triggerVariants>): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const ghost = variant === 'ghost';
+  const phone = useNarrowViewport();
   const label = labelOf(groups, value);
   // Handed to the menu so it can measure this trigger when it has to escape a
   // clipping container (`MenuAnchorContext`) — every Select gets that for free
@@ -154,10 +161,33 @@ export function Select({
         <span className={cn('truncate', !ghost && 'flex-1 text-left')}>
           {triggerLabel ?? label ?? placeholder ?? ''}
         </span>
-        <ChipChevron className={cn(!ghost && 'size-4')} />
+        <ChipChevron className={cn(!ghost && 'size-3.5 text-hint opacity-100')} />
       </button>
+      {phone ? (
+        <BottomSheet
+          open={open && !disabled}
+          onClose={() => setOpen(false)}
+          title={ariaLabel}>
+          <BottomSheetOptions
+            options={groups.flatMap((group) =>
+              group.items
+                .filter((item) => item.submenu === undefined)
+                .map((item) => ({
+                  value: item.value,
+                  label: item.label,
+                  disabled: item.disabled,
+                })),
+            )}
+            value={value}
+            onSelect={(next) => {
+              setOpen(false);
+              onValueChange(next);
+            }}
+          />
+        </BottomSheet>
+      ) : null}
       <Menu
-        open={open && !disabled}
+        open={open && !disabled && !phone}
         groups={groups}
         value={value ?? undefined}
         searchPlaceholder={searchPlaceholder}

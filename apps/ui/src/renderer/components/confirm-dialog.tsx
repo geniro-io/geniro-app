@@ -53,13 +53,17 @@ export function ConfirmDialog({
       open={open}
       onClose={busy ? () => undefined : onCancel}
       title={title}>
-      <div className="flex flex-col gap-4">
-        <div className="text-sm text-muted-foreground">{children}</div>
-        {error ? <ErrorText>{error}</ErrorText> : null}
-        <div className="flex justify-end gap-2">
+      <div className="flex flex-col">
+        <div className="text-[13px] leading-[1.5] text-muted-foreground">
+          {children}
+        </div>
+        {error ? <ErrorText className="mt-2">{error}</ErrorText> : null}
+        <div
+          data-slot="confirm-dialog-footer"
+          className="-mx-4 mt-3.5 -mb-3.5 flex items-center justify-end gap-1 border-t border-border px-3.5 py-2.5">
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             disabled={busy}
             onClick={onCancel}>
             Cancel
@@ -67,7 +71,8 @@ export function ConfirmDialog({
           <Button
             type="button"
             variant={confirmVariant}
-            disabled={busy || confirmDisabled}
+            busy={busy}
+            disabled={confirmDisabled}
             onClick={onConfirm}>
             {busy ? busyLabel : confirmLabel}
           </Button>

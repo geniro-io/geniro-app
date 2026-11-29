@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Bell, Brain, Palette } from 'lucide-react';
 import { useState } from 'react';
 
 import { SettingsGroup, SettingsGroups } from './settings-group';
@@ -36,7 +35,6 @@ export const Page: Story = {
   render: () => (
     <SettingsGroups>
       <SettingsGroup
-        icon={<Bell />}
         title="Notifications"
         description="How Geniro tells you an agent needs you."
         hint="Banners come from macOS. If none arrive, press Send a test: it shows whether macOS lets Geniro post at all.">
@@ -50,7 +48,6 @@ export const Page: Story = {
         </SettingsPanel>
       </SettingsGroup>
       <SettingsGroup
-        icon={<Palette />}
         title="Appearance"
         description="Colours of the whole app.">
         <SettingsPanel>
@@ -68,7 +65,6 @@ export const WithActions: Story = {
   render: () => (
     <SettingsGroups>
       <SettingsGroup
-        icon={<Brain />}
         title="Entries"
         description="Every note in memory, sorted by how agents reach it."
         hint="Each entry is one note agents can find by search. Approve, edit or forget any of them here."

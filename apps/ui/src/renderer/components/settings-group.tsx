@@ -4,27 +4,23 @@ import { HelpHint } from './help-hint';
 import { cn } from './ui/utils';
 
 /**
- * One named group of a settings page: an icon, a title with its "?"
- * explanation and a one-line note, then its rows with the group's own actions
- * above them at the right.
- *
- * Once the page is wide enough the name and note stand in a column of their
- * own beside the rows, so a long page reads as named blocks rather than one run
- * of cards. Its parent carries `@container` ({@link SettingsGroups}), so that
- * happens at the page's width rather than the window's. A list too long for
- * the rows' column opens in a dialog from a row instead.
+ * One named group of a settings page: a title row (13/600, at least 28px,
+ * with its "?", an optional count in the hint colour and the group's own
+ * actions at the right), an optional one-line note, then its rows — a
+ * `SettingsPanel`, the tonal block whose rows a hairline separates.
  */
 export function SettingsGroup({
-  icon,
   title,
+  count,
   description,
   hint,
   actions,
   className,
   children,
 }: {
-  icon?: React.ReactNode;
   title: string;
+  /** How many the group holds, drawn after the title. */
+  count?: number | string | null;
   /** One line: what this group is for. */
   description?: React.ReactNode;
   /** The plain-language explanation behind the "?" after the title. */
@@ -38,50 +34,34 @@ export function SettingsGroup({
     <section
       data-slot="settings-group"
       aria-label={title}
-      className={cn(
-        'grid min-w-0 grid-cols-1 gap-x-10 gap-y-4 @[52rem]:grid-cols-[15rem_minmax(0,1fr)]',
-        className,
-      )}>
-      <header className="flex min-w-0 items-start gap-3 @[52rem]:flex-col @[52rem]:gap-2">
-        {icon === undefined ? null : (
-          <span
-            aria-hidden="true"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary [&>svg]:size-4">
-            {icon}
-          </span>
+      className={cn('flex min-w-0 flex-col gap-2', className)}>
+      <header className="flex min-h-7 min-w-0 items-center gap-2">
+        <h2 className="truncate type-group-title">{title}</h2>
+        {hint === undefined ? null : (
+          <HelpHint subject={title}>{hint}</HelpHint>
         )}
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="flex items-center gap-1.5">
-            <h2 className="text-base font-semibold">{title}</h2>
-            {hint === undefined ? null : (
-              <HelpHint subject={title}>{hint}</HelpHint>
-            )}
-          </span>
-          {description === undefined ? null : (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {description}
-            </p>
-          )}
-        </div>
-      </header>
-      <div className="flex min-w-0 flex-col gap-3">
+        {count === undefined || count === null ? null : (
+          <span className="text-xs text-hint tabular-nums">{count}</span>
+        )}
         {actions === undefined || actions === null ? null : (
           <div
             data-slot="settings-group-actions"
-            className="flex flex-wrap items-center justify-end gap-2">
+            className="ml-auto flex shrink-0 items-center gap-2">
             {actions}
           </div>
         )}
-        {children}
-      </div>
+      </header>
+      {description === undefined ? null : (
+        <p className="-mt-1 type-description text-muted-foreground">
+          {description}
+        </p>
+      )}
+      {children}
     </section>
   );
 }
 
-/**
- * The column a settings page's groups stand in, each separated from the next
- * by a rule so the eye finds where one ends.
- */
+/** The column a settings page's groups stand in, 28px apart. */
 export function SettingsGroups({
   className,
   children,
@@ -92,10 +72,7 @@ export function SettingsGroups({
   return (
     <div
       data-slot="settings-groups"
-      className={cn(
-        '@container flex flex-col gap-8 [&>[data-slot=settings-group]+[data-slot=settings-group]]:border-t [&>[data-slot=settings-group]+[data-slot=settings-group]]:border-border [&>[data-slot=settings-group]+[data-slot=settings-group]]:pt-8',
-        className,
-      )}>
+      className={cn('@container flex flex-col gap-7', className)}>
       {children}
     </div>
   );

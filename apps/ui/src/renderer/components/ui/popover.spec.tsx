@@ -135,9 +135,9 @@ describe('the shared floating surface', () => {
     for (const surface of [popover, menu]) {
       const classes = surface.className.split(/\s+/);
       expect(classes).toContain('shadow-panel-lg');
-      expect(classes).toContain('border-border/60');
-      expect(classes).toContain('rounded-xl');
-      expect(classes).toContain('bg-popover');
+      expect(classes).toContain('border-border');
+      expect(classes).toContain('rounded-card');
+      expect(classes).toContain('bg-card');
     }
   });
 

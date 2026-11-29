@@ -722,13 +722,13 @@ export function Menu({
         className,
       )}>
       {searchPlaceholder !== undefined ? (
-        <div className="shrink-0 border-b border-border/60 px-3 py-1.5">
+        <div className="shrink-0 border-b border-border px-3 py-1.5">
           <input
             ref={searchRef}
             value={query}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
-            className="w-full bg-transparent py-1 text-sm text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
+            className="w-full bg-transparent py-1 text-[13px] text-foreground outline-none placeholder:text-hint max-sm:text-[16px]"
             onChange={(event) => {
               setQuery(event.target.value);
               setHighlight(0);
@@ -750,7 +750,7 @@ export function Menu({
         aria-labelledby={labelledBy}
         className="max-h-80 min-h-0 flex-1 overflow-y-auto p-1">
         {selectable.length === 0 ? (
-          <p className="px-2.5 py-2 text-sm text-muted-foreground">
+          <p className="px-[9px] py-2 text-[13px] text-muted-foreground">
             {emptyLabel}
           </p>
         ) : (
@@ -777,7 +777,7 @@ export function Menu({
                   // Faint, to match the panel's own softened edge: at /70 the
                   // rule was heavier than the border around it and cut a
                   // four-row menu into two stacked boxes.
-                  groupIndex > 0 && 'mt-1 border-t border-border/45 pt-1',
+                  groupIndex > 0 && 'mt-1 border-t border-border pt-1',
                 )}>
                 {group.label !== undefined ? (
                   // A micro-label, not a banner. `tracking-wide` over 11px
@@ -787,14 +787,14 @@ export function Menu({
                   // job is the rows.
                   <p
                     data-slot="menu-group-heading"
-                    className="px-2.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[0.055em] text-muted-foreground">
+                    className="px-[9px] pb-1 pt-1.5 text-xs text-hint">
                     {group.label}
                   </p>
                 ) : null}
                 {group.note !== undefined ? (
                   <p
                     data-slot="menu-group-note"
-                    className="px-2.5 pb-1.5 pt-0.5 text-xs leading-snug text-muted-foreground">
+                    className="px-[9px] pb-1.5 pt-0.5 text-xs leading-snug text-muted-foreground">
                     {group.note}
                   </p>
                 ) : null}
@@ -828,7 +828,7 @@ export function Menu({
                         // corners were tighter than the panel's, so a
                         // highlighted row sitting in the corner traced a second,
                         // disagreeing curve just inside the first.
-                        'flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm text-foreground transition-colors',
+                        'flex min-h-menu-item w-full cursor-pointer items-center gap-2.5 rounded-lg px-[9px] py-1 text-left text-[13px] text-foreground transition-colors duration-fast ease-standard',
                         // The colour rides a border on the row's own box, so
                         // it needs no element and no layout of its own. The
                         // left padding is reduced by exactly the border's width
@@ -840,16 +840,16 @@ export function Menu({
                             'rounded-l-none border-l-2 pl-2',
                             PALETTE_BORDER_CLASS[item.accent],
                           ),
-                        '[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
+                        '[&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
                         item.tone === 'destructive' &&
                           'text-destructive [&>svg]:text-destructive',
                         active &&
                           !item.disabled &&
                           (item.tone === 'destructive'
-                            ? 'bg-destructive/10'
+                            ? 'bg-destructive-soft'
                             : 'bg-accent text-accent-foreground'),
                         item.disabled &&
-                          'cursor-not-allowed text-muted-foreground opacity-60',
+                          'cursor-not-allowed text-muted-foreground opacity-45',
                       )}
                       onMouseEnter={(event) => {
                         const row = event.currentTarget;
@@ -895,7 +895,7 @@ export function Menu({
                         {item.subLabel === undefined ? null : (
                           <span
                             data-slot="menu-item-sublabel"
-                            className="truncate text-xs text-muted-foreground">
+                            className="truncate text-xs text-hint">
                             {item.subLabel}
                           </span>
                         )}
@@ -903,17 +903,17 @@ export function Menu({
                       {item.hint !== undefined ? (
                         <span
                           data-slot="menu-item-hint"
-                          className="shrink-0 text-xs text-muted-foreground">
+                          className="shrink-0 text-xs text-hint">
                           {item.hint}
                         </span>
                       ) : null}
                       {item.submenu ? (
                         <ChevronRight
                           aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
+                          className="size-3.5 shrink-0 text-hint"
                         />
                       ) : selected ? (
-                        <Check className="size-4 shrink-0 text-primary" />
+                        <Check className="size-3.5 shrink-0 text-hint" />
                       ) : null}
                     </button>
                   );

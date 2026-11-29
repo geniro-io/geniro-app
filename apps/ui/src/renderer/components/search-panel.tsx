@@ -43,14 +43,16 @@ export function SearchField({
   autoFocus?: boolean;
 }): React.JSX.Element {
   return (
-    <label className={cn('relative flex items-center', className)}>
+    <label
+      data-slot="search-field"
+      className={cn('relative flex items-center', className)}>
       <Search
-        className="pointer-events-none absolute left-2 size-4 text-muted-foreground"
+        className="pointer-events-none absolute left-2.5 size-3.5 text-hint"
         aria-hidden="true"
       />
       <Input
         aria-label={label}
-        className="pl-8"
+        className="bg-card pl-8 shadow-none"
         placeholder={placeholder}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}

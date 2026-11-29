@@ -24,8 +24,8 @@ afterEach(() => {
 /** Tailwind's spacing step in CSS pixels — `*-4` is `1rem` at the default root. */
 const STEP_PX = 4;
 
-/** The track's own 1px border, on each side, from the primitive's base class. */
-const BORDER_PX = 1;
+/** The track draws no border of its own. */
+const BORDER_PX = 0;
 
 /** Read one numeric Tailwind utility off an element, e.g. `w-7` → 28. */
 function readUtility(element: Element, prefix: string): number {
@@ -85,7 +85,7 @@ function renderSwitch(props: Parameters<typeof Switch>[0]): HTMLElement {
   return track;
 }
 
-const SIZES = ['default', 'sm'] as const;
+const SIZES = ['default', 'sm', 'touch'] as const;
 
 describe('Switch geometry', () => {
   for (const size of SIZES) {
@@ -121,15 +121,27 @@ describe('Switch geometry', () => {
     });
   }
 
-  it('stays full-size when no size is named', () => {
-    // Settings renders it without a `size`, so the default must keep the shape
-    // that shipped there rather than following the compact list down.
+  it('takes the sheet’s 28×16 track and 12px knob when no size is named', () => {
     const track = renderSwitch({ checked: true, onCheckedChange: () => {} });
 
     expect(geometryOf(track)).toEqual({
-      trackInner: 34,
-      thumb: 16,
-      travel: 16,
+      trackInner: 28,
+      thumb: 12,
+      travel: 14,
+    });
+  });
+
+  it('takes the phone’s 40×24 track and 20px knob at the touch size', () => {
+    const track = renderSwitch({
+      checked: true,
+      size: 'touch',
+      onCheckedChange: () => {},
+    });
+
+    expect(geometryOf(track)).toEqual({
+      trackInner: 40,
+      thumb: 20,
+      travel: 18,
     });
   });
 });

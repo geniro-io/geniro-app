@@ -53,20 +53,21 @@ describe('CheckIndicator', () => {
       render(<CheckIndicator checked shape="square" />),
     );
 
-    expect(indicator.className).toContain('rounded-[4px]');
+    expect(indicator.className).toContain('rounded-sm');
     expect(indicator.className).toContain('bg-primary');
     expect(indicator.querySelector('svg')).not.toBeNull();
   });
 
-  it('draws a dot inside a round box when checked', () => {
+  it('closes its ring to a 4.5px primary one when checked', () => {
     const indicator = indicatorOf(
       render(<CheckIndicator checked shape="round" />),
     );
 
     expect(indicator.className).toContain('rounded-full');
-    expect(indicator.className).toContain('bg-primary');
+    expect(indicator.className).toContain(
+      'shadow-[inset_0_0_0_4.5px_var(--primary)]',
+    );
     expect(indicator.querySelector('svg')).toBeNull();
-    expect(indicator.querySelector('span.rounded-full')).not.toBeNull();
   });
 
   it('draws neither a tick nor a dot, and no fill, when unchecked', () => {

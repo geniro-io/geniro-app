@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2, Zap } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import * as React from 'react';
 
 import type { FastAction } from '../../shared/contracts';
@@ -115,7 +115,6 @@ export function FastActionsPane({
   return (
     <SettingsGroups>
       <SettingsGroup
-        icon={<Zap />}
         title="Your actions"
         description="Ready-made messages you can drop into a chat with one press."
         hint="A fast action is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."

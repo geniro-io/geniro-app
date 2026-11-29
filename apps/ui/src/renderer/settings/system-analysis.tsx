@@ -1,4 +1,4 @@
-import { CalendarDays, History, Sparkles } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
 import { useState } from 'react';
 
 import type {
@@ -201,7 +201,6 @@ export function SystemAnalysisPage({
   return (
     <SettingsGroups>
       <SettingsGroup
-        icon={<Sparkles />}
         title="Run an analysis"
         description="Reads the threads of a period that have something to learn from, and writes one report."
         hint="The analysis reads the threads where agents raised a flag, a tool failed, a goal was left unmet, or you corrected an agent, and the threads geniro itself analysed or reflected on. It runs in a chat of the System section in Chats, which opens when it starts.">
@@ -284,7 +283,6 @@ export function SystemAnalysisPage({
       </SettingsGroup>
 
       <SettingsGroup
-        icon={<History />}
         title="Past analyses"
         description="The reports of earlier analyses, newest first."
         hint="A row opens its report.">

@@ -1,4 +1,3 @@
-import { BookOpen } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
@@ -53,7 +52,6 @@ export function Knowledge(): React.JSX.Element {
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
       <SettingsGroup
-        icon={<BookOpen />}
         title="Knowledge"
         description="Documents agents can look up while they work."
         hint="Knowledge documents are longer notes, such as a project's rules, a design guide or a how-to, that you or an agent wrote once so it does not have to be explained again. Agents search and read them when a task needs them. You edit them in the Knowledge section of the app.">

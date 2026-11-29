@@ -502,7 +502,7 @@ describe('Dialog — pickers inside the scrolling body', () => {
         </Dialog>,
       );
     });
-    expect(bodyOf().className).toContain('px-5');
+    expect(bodyOf().className).toContain('px-4');
 
     act(() => {
       root.render(
@@ -513,7 +513,7 @@ describe('Dialog — pickers inside the scrolling body', () => {
     });
     // Still the scrolling body, only without the padding.
     expect(bodyOf().className).toContain('overflow-y-auto');
-    expect(bodyOf().className).not.toContain('px-5');
+    expect(bodyOf().className).not.toContain('px-4');
   });
 });
 
@@ -579,7 +579,7 @@ describe('Dialog — full screen', () => {
     await renderViewer({ onClose: vi.fn(), fullScreen: false });
 
     expect(closeButton().className).toContain('size-7');
-    expect(closeButton().parentElement!.className).toContain('py-3.5');
+    expect(closeButton().parentElement!.className).toContain('h-12');
     expect(overlay()!.className).not.toContain('h-dvh');
   });
 

@@ -1,14 +1,4 @@
-import {
-  Globe,
-  KeyRound,
-  Link2,
-  Loader2,
-  RefreshCw,
-  Smartphone,
-  Tablet,
-  Trash2,
-  TriangleAlert,
-} from 'lucide-react';
+import { Globe, Loader2, RefreshCw, Smartphone, Trash2, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { RemoteAccessState } from '../../shared/remote';
@@ -116,7 +106,6 @@ function TunnelPanel({
     !open && (tunnel.status === 'starting' || pending === 'open');
   return (
     <SettingsGroup
-      icon={<Globe />}
       title="Public address"
       description="Reach this Mac from outside your Wi-Fi."
       hint="By default only devices on your own network can connect. A public address lets a phone on mobile data connect too, through a free tunnel program you already have installed. Geniro starts it when you press the button and stops it when you close the address.">
@@ -542,7 +531,6 @@ export function RemoteAccess({
       {error ? <ErrorText>{error}</ErrorText> : null}
 
       <SettingsGroup
-        icon={<Tablet />}
         title="Access from other devices"
         description="Open your live chats from a phone or tablet."
         hint="Turn this on to use Geniro from your phone while this Mac is running. The Mac serves the app to devices on the same Wi-Fi, and a device has to pair first with a code shown here. Nothing goes through a Geniro server.">
@@ -572,7 +560,6 @@ export function RemoteAccess({
       {state?.enabled && state.listening ? (
         <>
           <SettingsGroup
-            icon={<Link2 />}
             title="Open on a device"
             description="The addresses to type or scan on the phone."
             hint="These are the addresses of this Mac on your network. Open one in the phone's browser, or scan the QR code with its camera, and the pairing screen appears.">
@@ -626,7 +613,6 @@ export function RemoteAccess({
           />
 
           <SettingsGroup
-            icon={<KeyRound />}
             title="Pairing"
             description="The code a new device types to join."
             hint="Pairing is how a device proves it is yours. A device that opens the link must type the code shown here before it can see anything. Once paired, it stays paired until you revoke it.">
@@ -694,7 +680,6 @@ export function RemoteAccess({
           </SettingsGroup>
 
           <SettingsGroup
-            icon={<Smartphone />}
             title="Devices"
             description={
               state.devices.length === 0

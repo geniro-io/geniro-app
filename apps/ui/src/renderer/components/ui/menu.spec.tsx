@@ -512,10 +512,8 @@ describe('Menu', () => {
     // `text-muted-foreground/75`, which is exactly what this pins the absence
     // of.
     const classes = heading.className.split(/\s+/);
-    expect(classes).toContain('text-muted-foreground');
-    expect(classes.some((c) => c.startsWith('text-muted-foreground/'))).toBe(
-      false,
-    );
+    expect(classes).toContain('text-hint');
+    expect(classes.some((c) => c.startsWith('text-hint/'))).toBe(false);
   });
 });
 
@@ -935,7 +933,7 @@ describe('Menu — a row that carries a colour', () => {
     // `px-2.5` is 10px; the coloured row takes 8px plus a 2px border.
     expect(row(el, 'work').className).toContain('pl-2');
     expect(row(el, 'work').className).not.toMatch(/(^| )pl-2\.5( |$)/);
-    expect(row(el, 'plain').className).toContain('px-2.5');
+    expect(row(el, 'plain').className).toContain('px-[9px]');
   });
 });
 

@@ -1,11 +1,4 @@
-import {
-  ChevronRight,
-  ListChecks,
-  MessageSquare,
-  RefreshCw,
-  Sparkles,
-  Users,
-} from 'lucide-react';
+import { ChevronRight, RefreshCw } from 'lucide-react';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 
 import type {
@@ -906,7 +899,6 @@ export function Storage({
       />
 
       <SettingsGroup
-        icon={<MessageSquare />}
         title="Chats"
         description="Transcripts, files and saved conversations of your chats."
         hint="Everything your chats leave on this Mac: the transcripts, the pictures and pages they hold, and the conversation stores the agents resume from. Open a row to see what it holds. The buttons delete for good, and each one asks before it does anything.">
@@ -933,7 +925,6 @@ export function Storage({
       {searchModelRow === null &&
       groupOf(StorageGroupIdEnum.SearchIndex) === undefined ? null : (
         <SettingsGroup
-          icon={<Sparkles />}
           title="Search by meaning"
           description="The search model and the index built from your notes, documents and chats."
           hint="The model is downloaded once and kept until you delete it. The index is rebuilt from your notes, documents and chats whenever it is missing, so deleting it is safe. The switch is on the Search page.">
@@ -950,7 +941,6 @@ export function Storage({
 
       {taskRows.length === 0 ? null : (
         <SettingsGroup
-          icon={<ListChecks />}
           title="Tasks"
           description="Checkouts and pictures that board cards use."
           hint="What the board's task cards leave on disk: the working copies of your code the agents edited, and pictures attached to cards. Removing a working copy keeps its branch, so the work is not lost.">
@@ -960,7 +950,6 @@ export function Storage({
 
       {appRows.length === 0 ? null : (
         <SettingsGroup
-          icon={<Users />}
           title="Teams and app"
           description="Your team library, logs, caches and the app's own files."
           hint="Everything else Geniro keeps: your teams and their backups, the debug log, caches that rebuild themselves, and files the app needs to run. The largest is listed first. Only the rows with a red button destroy anything.">

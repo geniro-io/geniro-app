@@ -1,29 +1,5 @@
 import { cva } from 'class-variance-authority';
-import {
-  Archive,
-  Bell,
-  BookOpen,
-  Bot,
-  Brain,
-  Bug,
-  Check,
-  ChevronRight,
-  Download,
-  HardDrive,
-  type LucideIcon,
-  MessageSquareText,
-  Palette,
-  Puzzle,
-  RadioTower,
-  ScanSearch,
-  ScrollText,
-  Search,
-  Share2,
-  SlidersHorizontal,
-  Smartphone,
-  Sparkles,
-  Zap,
-} from 'lucide-react';
+import { Archive, BookOpen, Brain, Check, ChevronRight, HardDrive, Puzzle, ScanSearch, Search, Share2, SlidersHorizontal, Smartphone, Sparkles, Zap, type LucideIcon } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';
@@ -1619,7 +1595,6 @@ export function Settings({
 
               <SettingsGroups>
                 <SettingsGroup
-                  icon={<Bot />}
                   title="Agents"
                   description="The coding agents Geniro runs for you, and how long they stay ready."
                   hint={
@@ -1893,7 +1868,6 @@ export function Settings({
                 </SettingsGroup>
 
                 <SettingsGroup
-                  icon={<Bell />}
                   title="Notifications"
                   description="How Geniro tells you an agent needs you, even when the window is in the background."
                   hint="Notifications are the macOS banners Geniro posts when an agent asks you something, finishes, or a chat starts using too much memory. They come through macOS, so Focus modes and System Settings can still hold them back — Send a test shows whether they get through.">
@@ -1998,7 +1972,6 @@ export function Settings({
                 </SettingsGroup>
 
                 <SettingsGroup
-                  icon={<Palette />}
                   title="Appearance"
                   description="How the app looks."
                   hint="The colour theme of the whole app. It changes only how Geniro looks, never what agents do.">
@@ -2014,7 +1987,6 @@ export function Settings({
                 </SettingsGroup>
 
                 <SettingsGroup
-                  icon={<Archive />}
                   title="Archive"
                   description="What happens to chats you archived."
                   hint="Archiving a chat moves it out of the list but keeps everything, so you can read or restore it later. This setting can also delete archived chats for good once they are old enough — off by default.">
@@ -2045,7 +2017,6 @@ export function Settings({
                 </SettingsGroup>
 
                 <SettingsGroup
-                  icon={<ScrollText />}
                   title="Transcript"
                   description="How a chat's conversation is shown."
                   hint="The transcript is the conversation you see in a chat: your messages, the agent's replies and every step it took. These settings change only how it is displayed, never what the agent does.">
@@ -2079,7 +2050,6 @@ export function Settings({
                 </SettingsGroup>
 
                 <SettingsGroup
-                  icon={<MessageSquareText />}
                   title="Custom instructions"
                   description="Words every agent reads before your first message."
                   hint={
@@ -2214,7 +2184,6 @@ export function Settings({
                 </SettingsGroup>
 
                 <SettingsGroup
-                  icon={<RadioTower />}
                   title="Command center"
                   description="Standing instructions for the command center manager. They apply from its next turn."
                   hint="Text you write here is added to the command center manager's brief. Empty adds nothing.">
@@ -2241,7 +2210,6 @@ export function Settings({
                 </SettingsGroup>
 
                 <SettingsGroup
-                  icon={<Download />}
                   title="Updates"
                   description="Keeping Geniro itself up to date."
                   hint="Geniro checks for its own new versions. Nothing is downloaded or installed without your press, and the app restarts only when you press Restart now. Agent programs are updated from their own cards under Agents.">
@@ -2306,7 +2274,6 @@ export function Settings({
                 </SettingsGroup>
 
                 <SettingsGroup
-                  icon={<Bug />}
                   title="Diagnostics"
                   description="Tools for finding out why something went wrong."
                   hint="Developer tools for looking inside Geniro when something misbehaves. You do not need them for everyday use.">

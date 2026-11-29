@@ -73,7 +73,7 @@ Main process (git, task worktrees, **Daemon supervision**, **Terminal panel**, *
 
 ### Design system
 
-The rules live in `.claude/rules/renderer-*.md`; start from `renderer-components.md`, which also holds the catalog-coverage rule. Main-process and tooling facts they do not cover:
+The rules live in `.claude/rules/renderer-*.md`; start from `renderer-components.md`, which also holds the catalog-coverage rule. The reference every shared piece is built to is the design-system sheet, `docs/redesign/step-13-design-system.html` (pictures in `docs/redesign/shots/step-13/`); the catalog's `Foundations/` stories show its colours, surfaces, type, sizes, radii and motion. Main-process and tooling facts they do not cover:
 
 - The theme is applied by main, with no IPC channel. `Settings.theme` is read by `main/native-appearance.ts`, which sets `nativeTheme.themeSource`. That one write themes the OS chrome and drives the renderer's `prefers-color-scheme`.
 - `applyTheme` is the only exported way to apply a theme, because it also repaints the window `backgroundColor` (`watchSystemAppearance`). Never export the bare OS write.

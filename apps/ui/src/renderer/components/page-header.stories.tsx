@@ -1,0 +1,65 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { Plus, Upload } from 'lucide-react';
+
+import { PhoneWidth, ThemePair } from '../__stories__/sheet';
+import { PageHeader } from './page-header';
+import { SaveState } from './save-state';
+import { Button } from './ui/button';
+
+const meta = {
+  title: 'Components/PageHeader',
+  component: PageHeader,
+  args: { title: 'Projects' },
+} satisfies Meta<typeof PageHeader>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const twoActions = (
+  <>
+    <Button
+      type="button"
+      variant="outline"
+      className="h-8 gap-2 rounded-control">
+      <Upload aria-hidden="true" className="shrink-0" /> Import
+    </Button>
+    <Button type="button" className="h-8 gap-2 rounded-control">
+      <Plus aria-hidden="true" className="shrink-0" /> New team
+    </Button>
+  </>
+);
+
+export const Playground: Story = {
+  args: { count: 3, actions: twoActions },
+  render: (args) => (
+    <div className="w-[720px]">
+      <PageHeader {...args} />
+    </div>
+  ),
+};
+
+export const Sheet: Story = {
+  render: () => (
+    <ThemePair surface="page" className="w-[640px]">
+      <div className="flex flex-col gap-4">
+        <PageHeader title="Chats" />
+        <PageHeader
+          parents={['Settings']}
+          title="Memory"
+          saveState={<SaveState state="saved" />}
+        />
+        <PageHeader title="Teams" count={3} actions={twoActions} />
+      </div>
+    </ThemePair>
+  ),
+};
+
+export const Phone: Story = {
+  render: () => (
+    <ThemePair surface="page">
+      <PhoneWidth>
+        <PageHeader title="Teams" count={3} actions={twoActions} />
+      </PhoneWidth>
+    </ThemePair>
+  ),
+};

@@ -10,7 +10,7 @@ import type {
 import { BackLink } from '../components/back-link';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
-import { LibraryHeader } from '../components/library-header';
+import { PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Menu } from '../components/ui/menu';
@@ -499,6 +499,7 @@ export function Knowledge({
   );
 
   let body: React.ReactNode;
+  let pageHeader: React.ReactNode = null;
   if (screen.kind === 'new' || screen.kind === 'edit') {
     const isNew = screen.kind === 'new';
     const cancelForm =
@@ -588,22 +589,26 @@ export function Knowledge({
       />
     );
   } else {
+    pageHeader = (
+      <PageHeader
+        title="Knowledge"
+        count={list.documents === null ? null : list.documents.length}
+        actions={
+          <Button
+            type="button"
+            className="h-8 gap-2 rounded-control"
+            disabled={apis === null}
+            onClick={startNew}>
+            <Plus aria-hidden="true" className="shrink-0" /> New document
+          </Button>
+        }
+      />
+    );
     body = (
       <>
-        <LibraryHeader
-          title="Knowledge"
-          count={list.documents === null ? null : list.documents.length}
-          subtitle="Documents agents read when a task calls for them."
-          actions={
-            <Button
-              type="button"
-              className="h-8 gap-2 rounded-control"
-              disabled={apis === null}
-              onClick={startNew}>
-              <Plus aria-hidden="true" className="shrink-0" /> New document
-            </Button>
-          }
-        />
+        <p className="type-description text-muted-foreground">
+          Documents agents read when a task calls for them.
+        </p>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="min-w-0 shrink">
             <Select
@@ -747,10 +752,13 @@ export function Knowledge({
   }
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto">
-      <div className="mx-auto flex max-w-[860px] min-w-0 flex-col gap-6 px-4 py-8 sm:px-6">
-        {banners}
-        {body}
+    <div className="flex h-full min-h-0 flex-col">
+      {pageHeader}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-[860px] min-w-0 flex-col gap-6 px-4 py-8 sm:px-6">
+          {banners}
+          {body}
+        </div>
       </div>
     </div>
   );

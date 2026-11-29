@@ -3,23 +3,26 @@ import * as React from 'react';
 import { cn } from './ui/utils';
 
 /**
- * A centered muted one-liner for loading / connecting / empty-list states. The
- * one component for "there's nothing here yet" messaging so those states are
- * visually consistent.
+ * The one message for "nothing here yet", loading or connecting. A bare message
+ * is a one-line note in its pane. With an icon, a heading or an action it is the
+ * sheet's centred block: the icon, the heading, the text under it and the action.
  */
 export function EmptyState({
   className,
   children,
   icon,
+  heading,
   actions,
   ...props
 }: React.ComponentProps<'div'> & {
-  /** A glyph drawn in a muted circle above the message. */
+  /** A glyph drawn above the message. */
   icon?: React.ReactNode;
-  /** What to do about it, under the message. */
+  /** The heading, 14/600, above the message. */
+  heading?: React.ReactNode;
+  /** What to do about it: one action, under the message. */
   actions?: React.ReactNode;
 }): React.JSX.Element {
-  if (icon === undefined && actions === undefined) {
+  if (icon === undefined && heading === undefined && actions === undefined) {
     return (
       <div
         className={cn(
@@ -35,18 +38,25 @@ export function EmptyState({
     <div
       data-slot="empty-state"
       className={cn(
-        'flex flex-col items-center gap-4 px-6 py-12 text-center',
+        'flex flex-col items-center gap-1.5 px-5 py-[34px] text-center',
         className,
       )}
       {...props}>
       {icon === undefined ? null : (
-        <span className="flex size-14 items-center justify-center rounded-pill bg-muted text-muted-foreground [&_svg]:size-6">
-          {icon}
-        </span>
+        <span className="flex text-hint [&_svg]:size-5">{icon}</span>
       )}
-      <p className="max-w-sm text-base text-muted-foreground">{children}</p>
+      {heading === undefined ? null : (
+        <p className="type-page-header text-foreground">{heading}</p>
+      )}
+      {children === undefined ? null : (
+        <p className="type-body max-w-[380px] text-muted-foreground">
+          {children}
+        </p>
+      )}
       {actions === undefined ? null : (
-        <div className="flex flex-wrap justify-center gap-2">{actions}</div>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {actions}
+        </div>
       )}
     </div>
   );

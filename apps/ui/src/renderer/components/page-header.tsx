@@ -1,0 +1,54 @@
+import * as React from 'react';
+
+/**
+ * The sheet's page header: a 46px band with a hairline under it. The title is
+ * the page's one heading; breadcrumb parents, a count and a save state sit
+ * beside it, and the actions sit at the right.
+ */
+export function PageHeader({
+  title,
+  parents = [],
+  count,
+  saveState,
+  actions,
+}: {
+  title: string;
+  /** Breadcrumb parents drawn before the title, as `Settings › Memory`. */
+  parents?: readonly string[];
+  /** Null or absent draws nothing; a library's count is null until its first read lands. */
+  count?: number | null;
+  /** A status beside the title, such as a `SaveState`. */
+  saveState?: React.ReactNode;
+  actions?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <header className="h-page-header border-b border-border">
+      <div className="mx-auto flex h-full max-w-[1120px] items-center gap-2.5 px-6">
+        {parents.map((parent) => (
+          <React.Fragment key={parent}>
+            <span className="shrink-0 whitespace-nowrap text-sm font-normal text-muted-foreground">
+              {parent}
+            </span>
+            <span aria-hidden="true" className="shrink-0 text-hint">
+              ›
+            </span>
+          </React.Fragment>
+        ))}
+        <h2 className="type-page-header min-w-0 truncate text-foreground">
+          {title}
+        </h2>
+        {count === null || count === undefined ? null : (
+          <span className="shrink-0 text-sm font-normal text-hint tabular-nums">
+            {count}
+          </span>
+        )}
+        {saveState}
+        {actions === undefined ? null : (
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {actions}
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

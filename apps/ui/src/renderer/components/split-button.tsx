@@ -67,7 +67,7 @@ export function SplitButton({
         className={cn(
           'relative w-[26px] rounded-l-none px-0 before:absolute before:top-[6px] before:bottom-[6px] before:left-0 before:w-px',
           variant === 'secondary'
-            ? 'before:bg-border'
+            ? 'before:bg-foreground/8'
             : 'before:bg-primary-foreground/25',
         )}
         disabled={menuDisabled}
@@ -77,7 +77,7 @@ export function SplitButton({
           onMenuOpen?.();
           setOpen((current) => !current);
         }}>
-        <ChevronDown aria-hidden="true" />
+        <ChevronDown aria-hidden="true" className="size-[12px]" />
       </Button>
       <Menu
         open={open && !menuDisabled}

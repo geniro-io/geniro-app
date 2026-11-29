@@ -6,6 +6,7 @@ import { useReportOverlayOpen } from '../browser-occlusion';
 import { pointOf, usePointerGrace } from '../use-pointer-grace';
 import { counterZoomStyle } from './css-zoom';
 import { closeOnFrameFocus } from './frame-focus';
+import { Kbd } from './kbd';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { PALETTE_BORDER_CLASS } from './palette';
@@ -34,8 +35,10 @@ export interface MenuItem {
    * its width for the sake of the few that do.
    */
   accent?: ProfileColor;
-  /** Right-aligned muted text (a shortcut, a qualifier). */
+  /** Right-aligned muted text: a qualifier ("ACP", "unavailable"). */
   hint?: string;
+  /** A key that runs the item, drawn as an outlined keycap at the right. */
+  shortcut?: string;
   /** Native tooltip — where `label` is an abbreviation of something longer. */
   title?: string;
   /**
@@ -823,12 +826,9 @@ export function Menu({
                         : { 'aria-selected': selected })}
                       disabled={item.disabled}
                       className={cn(
-                        // `rounded-lg`, which is the panel's own 12px radius
-                        // less its 4px padding. At `rounded-md` the row's
-                        // corners were tighter than the panel's, so a
-                        // highlighted row sitting in the corner traced a second,
-                        // disagreeing curve just inside the first.
-                        'flex min-h-menu-item w-full cursor-pointer items-center gap-[10px] rounded-lg px-[9px] py-[4px] text-left text-[13px] text-foreground transition-colors duration-fast ease-standard',
+                        // The panel's 10px radius less its 4px padding, so a
+                        // highlighted corner row follows the panel's curve.
+                        'flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-md px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard',
                         // The colour rides a border on the row's own box, so
                         // it needs no element and no layout of its own. The
                         // left padding is reduced by exactly the border's width
@@ -849,7 +849,7 @@ export function Menu({
                             ? 'bg-destructive-soft'
                             : 'bg-accent text-accent-foreground'),
                         item.disabled &&
-                          'cursor-not-allowed text-muted-foreground opacity-45',
+                          'cursor-not-allowed text-hint [&>svg]:text-hint',
                       )}
                       onMouseEnter={(event) => {
                         const row = event.currentTarget;
@@ -906,6 +906,11 @@ export function Menu({
                           className="shrink-0 text-[12px]/[16px] text-hint">
                           {item.hint}
                         </span>
+                      ) : null}
+                      {item.shortcut !== undefined ? (
+                        <Kbd data-slot="menu-item-shortcut">
+                          {item.shortcut}
+                        </Kbd>
                       ) : null}
                       {item.submenu ? (
                         <ChevronRight

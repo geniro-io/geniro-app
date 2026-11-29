@@ -9,7 +9,7 @@ import { Menu, type MenuGroup } from './menu';
 const SHEET_GROUPS: MenuGroup[] = [
   {
     items: [
-      { value: 'rename', label: 'Rename', icon: <Pencil />, hint: 'F2' },
+      { value: 'rename', label: 'Rename', icon: <Pencil />, shortcut: 'F2' },
       { value: 'pin', label: 'Pin', icon: <Pin />, checked: true },
       {
         value: 'colour',
@@ -109,7 +109,7 @@ export const Playground: Story = {
   render: () => <MenuDemo />,
 };
 
-/** Open by default: icons, a hint, a checked row, a submenu, a disabled row and a destructive row set apart. */
+/** Open by default: icons, a shortcut, a checked row, a submenu, a disabled row and a destructive row set apart. */
 export const Sheet: Story = {
   render: () => (
     <ThemePair>

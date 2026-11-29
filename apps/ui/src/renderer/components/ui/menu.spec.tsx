@@ -515,6 +515,25 @@ describe('Menu', () => {
     expect(classes).toContain('text-hint');
     expect(classes.some((c) => c.startsWith('text-hint/'))).toBe(false);
   });
+
+  it('draws a shortcut as a keycap and a hint as plain text', () => {
+    const el = open([
+      {
+        items: [
+          { value: 'rename', label: 'Rename', shortcut: 'F2' },
+          { value: 'cursor', label: 'Cursor', hint: 'ACP' },
+        ],
+      },
+    ]);
+
+    const keycap = el.querySelector('[data-slot="menu-item-shortcut"]')!;
+    expect(keycap.tagName).toBe('KBD');
+    expect(keycap.textContent).toBe('F2');
+    expect(el.querySelectorAll('kbd')).toHaveLength(1);
+    expect(el.querySelector('[data-slot="menu-item-hint"]')!.textContent).toBe(
+      'ACP',
+    );
+  });
 });
 
 describe('Menu — the second level', () => {

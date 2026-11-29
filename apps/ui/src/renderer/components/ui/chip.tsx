@@ -30,7 +30,7 @@ import { cn } from './utils';
  * control that is yours as soon as the turn ends.
  */
 const chipVariants = cva(
-  "inline-flex h-control w-fit min-w-0 shrink-0 items-center gap-[6px] whitespace-nowrap rounded-control px-[8px] text-[12.5px] font-medium [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-[14px]",
+  "inline-flex h-control w-fit min-w-0 shrink-0 items-center gap-[6px] whitespace-nowrap rounded-control px-[8px] text-[12.5px] font-normal [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-[14px]",
   {
     variants: {
       interactive: {
@@ -42,14 +42,14 @@ const chipVariants = cva(
        * stands in the chips tone; `pill` is the composer's "where" pill
        * (radius 14, a hairline inset, its "in" in the hint colour); `suggestion`
        * is a fast action under the composer (26px, radius 13, a hairline inset,
-       * secondary text).
+       * secondary text). Both grow on a phone, as the sheet draws them.
        */
       look: {
         flat: '',
         h: 'bg-accent',
-        pill: 'rounded-[14px] pr-[9px] pl-[11px] font-normal shadow-[inset_0_0_0_1px_var(--border)] max-sm:h-[34px] max-sm:rounded-[17px]',
+        pill: 'gap-[7px] rounded-[14px] pr-[9px] pl-[11px] shadow-[inset_0_0_0_1px_var(--border)] max-sm:h-[34px] max-sm:rounded-[17px] max-sm:pr-[12px] max-sm:pl-[14px] max-sm:text-[14.5px]',
         suggestion:
-          'h-[26px] rounded-[13px] px-[10px] font-normal text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]',
+          'h-[26px] rounded-[13px] px-[10px] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)] max-sm:h-[32px] max-sm:rounded-[16px] max-sm:px-[13px] max-sm:text-[14px]',
       },
       tone: {
         /** The user's to change: full-contrast label. */

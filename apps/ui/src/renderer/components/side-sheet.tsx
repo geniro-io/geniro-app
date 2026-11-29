@@ -5,6 +5,7 @@ import { Button } from './ui/button';
 import { pushEscapeLayer } from './ui/escape-layers';
 import { PANEL_EXIT_MS, usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
+import { useLatestCallback } from './use-latest-callback';
 
 /**
  * The sheet that slides over a page from its right edge: the side columns'
@@ -37,13 +38,16 @@ export function SideSheet({
   children: React.ReactNode;
 }): React.JSX.Element | null {
   const { mounted, leaving } = usePresence(open, PANEL_EXIT_MS);
+  // Stable, so a re-render with a new `onClose` never moves this sheet back
+  // above an overlay opened from inside it.
+  const close = useLatestCallback(() => onClose(), []);
 
   React.useEffect(() => {
     if (!open) {
       return;
     }
-    return pushEscapeLayer({ close: onClose });
-  }, [open, onClose]);
+    return pushEscapeLayer({ close });
+  }, [open, close]);
 
   if (!mounted) {
     return null;

@@ -43,13 +43,13 @@ export function TeamsLibrary({
             <Button
               type="button"
               variant="outline"
-              className="h-8 gap-2 rounded-control active:scale-[.97] motion-reduce:active:scale-100"
+              className="h-8 gap-2 rounded-control"
               onClick={onImport}>
               <Upload aria-hidden="true" className="shrink-0" /> Import
             </Button>
             <Button
               type="button"
-              className="h-8 gap-2 rounded-control active:scale-[.97] motion-reduce:active:scale-100"
+              className="h-8 gap-2 rounded-control"
               onClick={onNew}>
               <Plus aria-hidden="true" className="shrink-0" /> New team
             </Button>

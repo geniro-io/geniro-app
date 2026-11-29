@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SideSheet } from './side-sheet';
+import { pushEscapeLayer } from './ui/escape-layers';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -45,6 +46,34 @@ describe('SideSheet', () => {
     });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays under an overlay opened after it when re-rendered with a new onClose', () => {
+    const first = vi.fn();
+    render(
+      <SideSheet open onClose={first} title="Planner">
+        <p>body</p>
+      </SideSheet>,
+    );
+    const later = vi.fn();
+    const pop = pushEscapeLayer({ close: later });
+    const second = vi.fn();
+    act(() => {
+      root!.render(
+        <SideSheet open onClose={second} title="Planner">
+          <p>body</p>
+        </SideSheet>,
+      );
+    });
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+    pop();
   });
 
   it('draws its scrim only when asked to', () => {

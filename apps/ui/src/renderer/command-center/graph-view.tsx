@@ -1403,7 +1403,13 @@ function GraphCanvas({
       targetHandle: 'in',
       focusable: false,
       selectable: false,
-      data: { route, state, pulses: blockPulses, now, moving: false },
+      data: {
+        route,
+        state,
+        pulses: blockPulses,
+        now,
+        moving: moving.has(id),
+      },
     });
   }
   const slots = new Map<string, PlacedBox>();

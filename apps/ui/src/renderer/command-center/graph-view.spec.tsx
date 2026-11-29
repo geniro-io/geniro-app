@@ -1416,6 +1416,36 @@ describe('GraphView', () => {
     });
   });
 
+  it('moves a dragged project block’s wire with it at once, while the other block’s wire keeps gliding', async () => {
+    await draw({ threads: graphThreadsOf(4), projects: FIXTURE_PROJECTS });
+    const wire = (id: string): HTMLElement =>
+      container.querySelector<HTMLElement>(
+        `[data-slot="contact-edge"][data-edge="contact:${id}"]`,
+      )!;
+    const gliding = (id: string): boolean =>
+      !/(^|\s)transition-none(\s|$)/.test(
+        wire(id).querySelector('path')!.getAttribute('class')!,
+      );
+    expect(gliding('block:project-billing')).toBe(true);
+    const billing = flowNode('block:project-billing').position;
+
+    act(() => {
+      seams.flow!.onNodesChange!([
+        {
+          type: 'position',
+          id: 'block:project-billing',
+          position: { x: billing.x + 200, y: billing.y + 100 },
+          dragging: true,
+        },
+      ]);
+    });
+
+    expect(wire('block:project-billing').dataset.moving).toBe('true');
+    expect(gliding('block:project-billing')).toBe(false);
+    expect(wire('block:project-cache').dataset.moving).toBeUndefined();
+    expect(gliding('block:project-cache')).toBe(true);
+  });
+
   it('places no block released by its header without having been dragged', async () => {
     const onPlaceBlock = vi.fn();
     await draw({

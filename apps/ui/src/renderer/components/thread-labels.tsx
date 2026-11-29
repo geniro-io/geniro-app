@@ -14,9 +14,9 @@ import {
 
 import type { ProfileColor } from '../../shared/contracts';
 import { taskStatusMeta } from '../tasks/task-status';
-import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { PaletteDot } from './ui/palette-dot';
+import { Tag } from './ui/tag';
 import { cn } from './ui/utils';
 
 /** Where a thread stands for the user, which colours its card and its status chip. */
@@ -59,12 +59,12 @@ export function ThreadStatusChip({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <Badge
+    <Tag
       data-slot={slot}
-      variant="muted"
+
       className={cn(threadStatusChipVariants({ attention }), className)}>
       {children}
-    </Badge>
+    </Tag>
   );
 }
 
@@ -79,9 +79,9 @@ export function BoardCardLabel({
   const meta = taskStatusMeta(card.status);
   const Icon = meta.icon;
   return (
-    <Badge
+    <Tag
       data-slot={slot}
-      variant="muted"
+
       title={`${card.identifier ?? 'Board card'} · ${card.title} · ${meta.label}`}
       className="max-w-24 shrink-0 gap-1 px-1.5 py-0 font-normal">
       <Icon
@@ -91,7 +91,7 @@ export function BoardCardLabel({
       <span className="truncate font-mono tabular-nums">
         {card.identifier ?? card.title}
       </span>
-    </Badge>
+    </Tag>
   );
 }
 
@@ -115,9 +115,9 @@ export function ThreadLabelChip({
 }): React.JSX.Element {
   const Icon = icon;
   return (
-    <Badge
+    <Tag
       data-slot={slot}
-      variant="muted"
+
       title={title}
       className={cn(
         'gap-1 px-1.5 py-0 font-normal',
@@ -125,7 +125,7 @@ export function ThreadLabelChip({
       )}>
       {mark ?? <Icon aria-hidden="true" className="size-3 shrink-0" />}
       <span className="truncate">{text}</span>
-    </Badge>
+    </Tag>
   );
 }
 
@@ -169,9 +169,9 @@ export function PullRequestLabel({
     pullRequest.state === null ? null : PULL_REQUEST_META[pullRequest.state];
   const Icon = meta?.icon ?? GitPullRequest;
   return (
-    <Badge
+    <Tag
       data-slot={slot}
-      variant="muted"
+
       title={
         meta === null
           ? `Pull request #${pullRequest.number}`
@@ -187,7 +187,7 @@ export function PullRequestLabel({
       />
       {meta === null ? null : <span className="sr-only">{meta.word}</span>}
       <span className="tabular-nums">#{pullRequest.number}</span>
-    </Badge>
+    </Tag>
   );
 }
 

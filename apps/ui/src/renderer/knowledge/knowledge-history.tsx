@@ -9,7 +9,7 @@ import { UnifiedDiff } from '../chats/diff-view';
 import { BackLink } from '../components/back-link';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ErrorBanner } from '../components/error-banner';
-import { Badge } from '../components/ui/badge';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import { byLine, revisionLabel, shortDate } from './knowledge-text';
@@ -102,9 +102,7 @@ export function KnowledgeHistory({
                 )}>
                 <span className="flex items-center gap-2 font-semibold">
                   rev {revision.rev}
-                  {revision.rev === document.rev ? (
-                    <Badge variant="muted">Current</Badge>
-                  ) : null}
+                  {revision.rev === document.rev ? <Tag>Current</Tag> : null}
                 </span>
                 <span className="text-muted-foreground break-words">
                   {revisionLabel(revision)}

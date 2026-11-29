@@ -9,9 +9,9 @@ import { MarkdownContent } from '../chats/markdown-content';
 import { BackLink } from '../components/back-link';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { CopyButton } from '../components/copy-button';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
+import { Tag } from '../components/ui/tag';
 import { formatBytes } from '../format-bytes';
 import { KnowledgeNote } from './knowledge-note';
 import { KnowledgeRawText } from './knowledge-raw-text';
@@ -100,13 +100,11 @@ export function KnowledgeDocumentView({
       <header className="flex flex-wrap items-start gap-3">
         <h2 className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-title font-semibold break-words">
           {document.title}
-          <Badge variant="muted">{placeName}</Badge>
+          <Tag>{placeName}</Tag>
           {searchOnly ? (
-            <Badge
-              variant="outline"
-              title="Agents find it when they search knowledge; no chat starts with it in its index">
+            <Tag title="Agents find it when they search knowledge; no chat starts with it in its index">
               Search only
-            </Badge>
+            </Tag>
           ) : null}
         </h2>
         <div className="flex items-center gap-2">

@@ -8,7 +8,7 @@ import {
   type ChangelogKind,
   type ChangelogRelease,
 } from '../../shared/changelog';
-import { Badge } from './ui/badge';
+import { Tag, type TagHue } from './ui/tag';
 import { cn } from './ui/utils';
 
 const KIND_ICON: Record<ChangelogKind, LucideIcon> = {
@@ -18,19 +18,12 @@ const KIND_ICON: Record<ChangelogKind, LucideIcon> = {
   internal: Cog,
 };
 
-const kindVariants = cva(
-  'flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide [&>svg]:size-3.5',
-  {
-    variants: {
-      kind: {
-        new: '[&>svg]:text-info',
-        improved: '[&>svg]:text-success',
-        fixed: '[&>svg]:text-violet',
-        internal: 'text-muted-foreground',
-      },
-    },
-  },
-);
+const KIND_HUE: Record<ChangelogKind, TagHue> = {
+  new: 'sky',
+  improved: 'green',
+  fixed: 'violet',
+  internal: 'neutral',
+};
 
 const markerVariants = cva('mt-2 size-1.5 shrink-0 rounded-full', {
   variants: {
@@ -99,9 +92,10 @@ export function ChangelogKindHeading({
 }): React.JSX.Element {
   const Icon = KIND_ICON[kind];
   return (
-    <h4 className={kindVariants({ kind })}>
-      <Icon aria-hidden="true" />
-      {CHANGELOG_KIND_HEADING[kind]}
+    <h4 className="flex items-center">
+      <Tag variant="kind" hue={KIND_HUE[kind]} icon={<Icon />}>
+        {CHANGELOG_KIND_HEADING[kind]}
+      </Tag>
     </h4>
   );
 }
@@ -174,7 +168,7 @@ export function ChangelogReleaseCard({
         <h3 className="text-lg font-semibold tabular-nums">
           {release.version ?? 'Not released yet'}
         </h3>
-        {current ? <Badge>Current version</Badge> : null}
+        {current ? <Tag>Current version</Tag> : null}
         {release.date === null ? null : (
           <time
             dateTime={release.date}

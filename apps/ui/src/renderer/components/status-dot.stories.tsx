@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { StateGrid, ThemePair } from '../__stories__/sheet';
 import { StatusDot } from './status-dot';
 
 const meta = {
@@ -18,21 +19,27 @@ export const Playground: Story = {};
 
 export const Labelled: Story = { args: { tone: 'warn', label: 'needs setup' } };
 
+const TONES = ['ok', 'warn', 'bad', 'unknown'] as const;
+const WORDS = {
+  ok: 'Ready',
+  warn: 'Not signed in',
+  bad: 'Not installed',
+  unknown: 'Update available',
+} as const;
+
 export const AllTones: Story = {
   render: () => (
-    <div className="flex items-center gap-4 text-sm text-muted-foreground">
-      <span className="flex items-center gap-1.5">
-        <StatusDot tone="ok" /> ok
-      </span>
-      <span className="flex items-center gap-1.5">
-        <StatusDot tone="warn" /> warn
-      </span>
-      <span className="flex items-center gap-1.5">
-        <StatusDot tone="bad" /> bad
-      </span>
-      <span className="flex items-center gap-1.5">
-        <StatusDot tone="unknown" /> unknown
-      </span>
-    </div>
+    <ThemePair>
+      <StateGrid
+        columns={['Dot', 'Dot and word']}
+        rows={TONES.map((tone) => ({
+          label: tone,
+          cells: [
+            <StatusDot tone={tone} />,
+            <StatusDot tone={tone} word={WORDS[tone]} />,
+          ],
+        }))}
+      />
+    </ThemePair>
   ),
 };

@@ -14,11 +14,11 @@ import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Menu, type MenuItem } from '../components/ui/menu';
 import { Switch } from '../components/ui/switch';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
@@ -318,10 +318,12 @@ function PluginRow({
             {name}
           </span>
           {plugin.state === 'changed' ? (
-            <Badge variant="secondary">Changed since approved</Badge>
+            <Tag>Changed since approved</Tag>
           ) : null}
           {plugin.state === 'invalid' ? (
-            <Badge variant="destructive">Invalid file</Badge>
+            <Tag variant="type" hue="crimson">
+              Invalid file
+            </Tag>
           ) : null}
         </div>
         <span

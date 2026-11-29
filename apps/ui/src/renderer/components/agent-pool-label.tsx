@@ -1,5 +1,5 @@
 import { HoverPopover } from './hover-popover';
-import { Badge } from './ui/badge';
+import { Tag } from './ui/tag';
 import { cn } from './ui/utils';
 
 /** One member of an agent's pool, as a label shows it. */
@@ -29,14 +29,12 @@ export interface PoolLabelMember {
  */
 export function AgentPoolLabel({
   members,
-  variant = 'muted',
   leading = null,
   slot = 'agent-pool-label',
   className,
 }: {
   /** Member 1 first. */
   members: readonly PoolLabelMember[];
-  variant?: 'muted' | 'default' | 'outline';
   /** Drawn before the name — a CLI glyph. */
   leading?: React.ReactNode;
   slot?: string;
@@ -48,7 +46,7 @@ export function AgentPoolLabel({
   }
   const extra = members.length - 1;
   const badge = (
-    <Badge variant={variant} className={cn('gap-1', className)}>
+    <Tag className={cn('gap-1', className)}>
       {leading}
       {first.name}
       {extra > 0 ? (
@@ -56,7 +54,7 @@ export function AgentPoolLabel({
           +{extra}
         </span>
       ) : null}
-    </Badge>
+    </Tag>
   );
   if (extra === 0) {
     return <span data-slot={slot}>{badge}</span>;

@@ -30,11 +30,11 @@ import { ErrorText } from '../components/error-text';
 import { ModelPrice as ModelPriceText } from '../components/model-price';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import {
   type DaemonApis,
@@ -464,7 +464,7 @@ function ThreadsDialog({
                   <span className="min-w-0 truncate text-sm font-medium">
                     {thread.title ?? 'Untitled thread'}
                   </span>
-                  <Badge variant="secondary">{KIND_LABEL[thread.kind]}</Badge>
+                  <Tag>{KIND_LABEL[thread.kind]}</Tag>
                   <span
                     className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums"
                     title="How strongly its signals point at it">

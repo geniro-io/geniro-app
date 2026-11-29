@@ -2380,7 +2380,7 @@ describe('CallBlock', () => {
 
     // The graph did not say — so nothing is drawn rather than a guess.
     act(() => root.render(<CallBlock block={makeBlock()} nodes={NODES} />));
-    expect(container.querySelector('[data-slot="badge"]')).toBeNull();
+    expect(container.querySelector('[data-slot="tag"]')).toBeNull();
   });
 
   it('names the CLI of the pool member the call ran on, not the node’s own', () => {
@@ -2403,11 +2403,11 @@ describe('CallBlock', () => {
         </AgentIdentityContext.Provider>,
       ),
     );
-    expect(container.querySelector('[data-slot="badge"]')?.textContent).toBe(
+    expect(container.querySelector('[data-slot="tag"]')?.textContent).toBe(
       'cursor · 2/2',
     );
     expect(
-      container.querySelector('[data-slot="badge"]')?.getAttribute('title'),
+      container.querySelector('[data-slot="tag"]')?.getAttribute('title'),
     ).toBe('Pool member 2 of 2');
   });
 
@@ -2457,16 +2457,16 @@ describe('CallBlock', () => {
       act(() => root.render(<CallBlock block={block} nodes={pooled} />));
     };
     renderRows([started, previous]);
-    expect(container.querySelector('[data-slot="badge"]')?.textContent).toBe(
+    expect(container.querySelector('[data-slot="tag"]')?.textContent).toBe(
       'claude · 1/3',
     );
 
     renderRows([started, previous, handOff]);
-    expect(container.querySelector('[data-slot="badge"]')?.textContent).toBe(
+    expect(container.querySelector('[data-slot="tag"]')?.textContent).toBe(
       'claude · 2/3',
     );
     expect(
-      container.querySelector('[data-slot="badge"]')?.getAttribute('title'),
+      container.querySelector('[data-slot="tag"]')?.getAttribute('title'),
     ).toBe('Pool member 2 of 3');
     expect(container.textContent).toContain(reason);
     expect(container.textContent).not.toContain('Checking the metre.');
@@ -2475,7 +2475,7 @@ describe('CallBlock', () => {
     act(() => root.unmount());
     root = createRoot(container);
     renderRows([started, previous, handOff], new Set([handOff.id]));
-    expect(container.querySelector('[data-slot="badge"]')?.textContent).toBe(
+    expect(container.querySelector('[data-slot="tag"]')?.textContent).toBe(
       'claude · 2/3',
     );
     expect(container.textContent).toContain(reason);

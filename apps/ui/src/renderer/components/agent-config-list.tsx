@@ -24,9 +24,9 @@ import { CollapsibleCard } from './collapsible-card';
 import { Field } from './field';
 import { HelpHint, HelpHintPart } from './help-hint';
 import { StatusDot, type StatusTone } from './status-dot';
-import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
+import { Tag } from './ui/tag';
 import { cn } from './ui/utils';
 
 export type AgentStatus = {
@@ -517,22 +517,22 @@ export function AgentConfigList({
                   (updating?.has(kind) === true ||
                     cliUpdateRow(detection.update, updateResults?.[kind])
                       .tone === 'news') ? (
-                    <Badge
+                    <Tag
                       data-slot="update-available"
                       className="shrink-0 rounded-full border-transparent bg-update/10 text-update">
                       {updating?.has(kind) === true
                         ? 'Updating…'
                         : 'Update available'}
-                    </Badge>
+                    </Tag>
                   ) : null}
-                  <Badge
+                  <Tag
                     className={cn(
                       'gap-1.5 rounded-full border-transparent',
                       STATUS_BADGE[status.tone],
                     )}>
                     <StatusDot tone={status.tone} className="size-1.5" />
                     {status.label}
-                  </Badge>
+                  </Tag>
                 </span>
               </>
             }>

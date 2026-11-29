@@ -11,11 +11,11 @@ import { BackLink } from '../components/back-link';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { LibraryHeader } from '../components/library-header';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Menu } from '../components/ui/menu';
 import { Select, type SelectGroup } from '../components/ui/select';
+import { Tag } from '../components/ui/tag';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
   createDaemonApis,
@@ -664,7 +664,9 @@ export function Knowledge({
           </span>
           {waiting > 0 && status === 'active' ? (
             <button type="button" onClick={() => setStatus('waiting')}>
-              <Badge variant="warning">{waiting} waiting</Badge>
+              <Tag variant="type" hue="caramel">
+                {waiting} waiting
+              </Tag>
             </button>
           ) : null}
         </div>

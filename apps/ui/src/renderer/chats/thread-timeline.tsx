@@ -7,9 +7,9 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { groupTimelineDays } from '../components/timeline-days';
 import { TimelineEventRow } from '../components/timeline-event-row';
-import { Badge } from '../components/ui/badge';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Spinner } from '../components/ui/spinner';
+import { Tag } from '../components/ui/tag';
 import { ChatLink } from './browser/chat-link';
 import { AcceptanceBadge } from './run-outcome';
 import { useThreadFlag } from './thread-ui-memory';
@@ -294,12 +294,14 @@ function EventBadge({
   }
   if ((event.kind === 'asked' || event.kind === 'approval') && event.open) {
     return (
-      <Badge
-        variant="warning"
+      <Tag
+        variant="type"
+        hue="caramel"
+
         data-slot="timeline-waiting"
         className="shrink-0 px-1.5 py-0 text-[11px] font-normal">
         waiting on you
-      </Badge>
+      </Tag>
     );
   }
   return null;

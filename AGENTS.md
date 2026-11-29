@@ -283,6 +283,7 @@ Daemon side of the contract (zod wire schemas, `@ZodResponse`, operationIds, `se
 
 - Rules: `.claude/rules/renderer-design-system.md` and `.claude/rules/renderer-components.md` (both enforced: eslint colour override, `components/catalog-coverage.spec.ts`).
 - Themes, theme application and Storybook: `apps/ui/AGENTS.md` → _Design system_.
+- The redesign in progress is built to `docs/redesign/` (its `README.md` says how): decisions, mock pages and reference screenshots. An implementation never differs from its reference unnamed.
 
 ### Storage split
 

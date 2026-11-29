@@ -1,0 +1,673 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Редизайн Geniro — шаг 3</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/lucide@1.52.0/dist/umd/lucide.min.js"></script>
+<style>
+:root{--pg-fg:var(--geniro-fg,#1c1b19);--pg-mu:var(--geniro-muted,#6b675e);--pg-bd:var(--geniro-border,#d9d6cc);--pg-sf:var(--geniro-surface,#fff);--pg-sub:var(--geniro-subtle,#f1efe8);--pg-pr:var(--geniro-primary,#a66a22);--pg-prfg:var(--geniro-primary-fg,#fff)}
+.pg{font-family:var(--geniro-font,ui-sans-serif,system-ui,-apple-system,sans-serif);max-width:1320px;margin:0 auto;container-type:inline-size;color:var(--pg-fg);font-size:15px;line-height:1.55}
+.pg h1{font-size:24px;line-height:1.25;margin:0 0 6px;letter-spacing:-.01em}
+.pg h2{font-size:18px;line-height:1.3;margin:0 0 4px}
+.pg h3{font-size:14px;margin:0 0 6px}
+.pg p{margin:0}
+.pg .lead{color:var(--pg-mu);max-width:74ch}
+.pg section{margin-top:40px}
+.pg .eyebrow{font-size:12.5px;color:var(--pg-mu);margin-bottom:4px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:22px 0 14px}
+.seg{display:inline-flex;border:1px solid var(--pg-bd);border-radius:10px;padding:3px;gap:2px;background:var(--pg-sub);max-width:100%;flex-wrap:wrap}
+.seg button{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 13px;border-radius:7px;font-size:13.5px;font-weight:500;color:var(--pg-mu);white-space:nowrap}
+.seg button:hover{color:var(--pg-fg)}
+.seg button[aria-pressed=true]{background:var(--pg-sf);color:var(--pg-fg);box-shadow:0 0 0 1px var(--pg-bd)}
+.seg button:focus-visible{outline:2px solid var(--pg-pr);outline-offset:1px}
+.fit{width:100%;overflow:hidden;position:relative}
+.fit>div{transform-origin:0 0;position:absolute;left:0;top:0}
+.frame-cap{font-size:12.5px;color:var(--pg-mu);margin:8px 0 0}
+.under{display:grid;grid-template-columns:minmax(0,300px) minmax(0,300px) minmax(0,1fr);gap:28px;margin-top:28px;align-items:start}
+.under figure{margin:0}
+.why h3{margin-top:0}
+.why ul{margin:0 0 14px;padding-left:18px}
+.why li{margin:4px 0}
+.why .k{font-size:12.5px;color:var(--pg-mu);margin:12px 0 2px}
+@container (max-width:900px){.under{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.under .why{grid-column:1/-1}}
+@container (max-width:480px){.under{grid-template-columns:minmax(0,1fr)}.under figure{max-width:390px}}
+.mk.desk::after,.mk.phone::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1.5px rgba(128,128,128,.32);pointer-events:none;z-index:5}
+.before{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px;align-items:start}
+@container (max-width:860px){.before{grid-template-columns:minmax(0,1fr)}}
+.shots{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,1fr);gap:12px;align-items:start}
+.shots figure{margin:0}
+.shots img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--pg-bd)}
+.shots figcaption{font-size:12px;color:var(--pg-mu);margin-top:5px}
+.find{margin:0;padding-left:20px}
+.find li{margin:0 0 9px}
+.find b{font-weight:600}
+.q{border:0;padding:0;margin:0 0 22px;min-width:0}
+.q legend{font-weight:600;padding:0;margin-bottom:6px}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:6px 0;cursor:pointer}
+.opt input{margin-top:4px;flex:none}
+.opt .d{color:var(--pg-mu);font-size:13.5px;display:block}
+.rec{display:inline-block;font-size:11.5px;font-weight:600;color:var(--geniro-success,#55752c);border:1px solid currentColor;border-radius:9px;padding:0 7px;line-height:17px;margin-left:6px;white-space:nowrap;vertical-align:1px}
+.qs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 40px}
+@container (max-width:760px){.qs{grid-template-columns:minmax(0,1fr)}}
+.pg textarea{width:100%;box-sizing:border-box;min-height:84px;font:inherit}
+.tour{margin:10px 0 0;padding:0;list-style:none;columns:2;column-gap:40px}
+@container (max-width:760px){.tour{columns:1}}
+.tour li{break-inside:avoid;display:flex;gap:12px;padding:7px 0;border-top:1px solid var(--pg-bd)}
+.tour .n{font-variant-numeric:tabular-nums;color:var(--pg-mu);width:20px;flex:none;text-align:right}
+.tour .d{color:var(--pg-mu);font-size:13.5px;display:block}
+.tour li.now .n,.tour li.now b{color:var(--pg-pr)}
+
+.pg [hidden]{display:none!important}
+.dc{display:contents}
+.seg .sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:0}
+.barl{font-size:12.5px;color:var(--pg-mu);margin-right:-6px}
+.stage2{display:grid;grid-template-columns:minmax(0,1.62fr) repeat(3,minmax(0,1fr));gap:24px;margin-top:28px;align-items:start}
+.stage2 figure{margin:0}
+@container (max-width:1000px){.stage2{grid-template-columns:repeat(3,minmax(0,1fr))}.stage2 .tabf{grid-column:1/-1;max-width:600px}}
+@container (max-width:560px){.stage2{grid-template-columns:minmax(0,1fr)}.stage2 figure{max-width:390px}}
+.sph{font-size:14px;margin:26px 0 10px}
+.spx{display:flex;flex-wrap:wrap;gap:22px 24px;align-items:flex-start}
+.sp{margin:0;flex-grow:0;flex-shrink:1;min-width:0;max-width:100%}
+.sp figcaption{max-width:100%}
+.chg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 40px;margin-top:14px}
+@container (max-width:760px){.chg{grid-template-columns:minmax(0,1fr)}}
+.chg h3{margin:0 0 4px}
+.chg p{color:var(--pg-mu);font-size:14px}
+.shots3{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start;max-width:980px}
+.shots3 figure{margin:0}
+.shots3 img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--pg-bd)}
+.shots3 figcaption{font-size:12px;color:var(--pg-mu);margin-top:5px}
+.picked{display:flex;flex-wrap:wrap;gap:6px 8px;margin:14px 0 0}
+.picked span{font-size:12.5px;border:1px solid var(--pg-bd);border-radius:999px;padding:2px 10px;white-space:nowrap;color:var(--pg-mu)}
+.picked b{color:var(--pg-fg);font-weight:600}
+
+.mk{--sans:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;--mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;--serif:'Newsreader','Iowan Old Style',Georgia,serif;
+  font-family:var(--font);font-size:13px;line-height:1.45;color:var(--tx);text-align:left;-webkit-font-smoothing:antialiased;letter-spacing:0;font-weight:400;cursor:default;user-select:none}
+.mk *{box-sizing:border-box;margin:0;padding:0}
+.mk b{font-weight:600}
+.mk .ic{width:16px;height:16px;stroke-width:1.75;flex:none;display:block}
+.mk .ic.s{width:14px;height:14px}.mk .ic.xs{width:12px;height:12px}.mk .ic.l{width:20px;height:20px}
+.mk .av{width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font:600 10px/1 var(--sans);color:#1b1a18;flex:none}
+.mk .av.m{background:#b9a0da}.mk .av.k{background:#88aede}.mk .av.t{background:#93c89b}.mk .av.u{background:#b3ada2}
+.mk .av.lg{width:28px;height:28px;font-size:12px}
+.mk .avs{display:flex}.mk .avs .av{box-shadow:0 0 0 2px var(--avs-ring,var(--bg2))}.mk .avs .av+.av{margin-left:-6px}
+.mk .spin{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--ac);border-right-color:transparent;animation:mk-spin 1s linear infinite;flex:none;display:block}
+@keyframes mk-spin{to{transform:rotate(360deg)}}
+.mk .shim{background:linear-gradient(90deg,var(--tx2) 0%,var(--tx) 45%,var(--tx2) 90%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:mk-shim 2.4s linear infinite}
+@keyframes mk-shim{from{background-position:200% 0}to{background-position:0 0}}
+@media (prefers-reduced-motion:reduce){.mk .spin,.mk .shim{animation:none}.mk .shim{color:var(--tx2);background:none}}
+.mk .row{display:flex;align-items:center;gap:8px;min-width:0}
+.mk .tr{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mk .grow{flex:1;min-width:0}
+.mk .num{font-variant-numeric:tabular-nums}
+.mk .nw{white-space:nowrap}
+.mk .ok{color:var(--ok)}.mk .bad{color:var(--bad)}.mk .acc{color:var(--ac)}.mk .mu{color:var(--tx2)}.mk .fa{color:var(--tx3)}
+.mk .kbd{font:500 10.5px/16px var(--mono);color:var(--tx3);border:1px solid var(--line);border-radius:4px;padding:0 4px;white-space:nowrap}
+.mk .lights{display:flex;gap:8px;flex:none}.mk .lights i{width:12px;height:12px;border-radius:50%;display:block}
+.mk .lights i:nth-child(1){background:#ff5f57}.mk .lights i:nth-child(2){background:#febc2e}.mk .lights i:nth-child(3){background:#28c840}
+.mk .ring{width:14px;height:14px;border-radius:50%;background:conic-gradient(var(--ac) calc(var(--p)*1%),var(--bg4) 0);-webkit-mask:radial-gradient(circle,transparent 4px,#000 4.5px);mask:radial-gradient(circle,transparent 4px,#000 4.5px);flex:none;display:block}
+.mk .udot{width:7px;height:7px;border-radius:50%;background:var(--ac);display:block}
+.mk.desk{width:1280px;height:800px;background:var(--bg0);border-radius:12px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.mk.phone{width:390px;height:844px;background:var(--bg2);border-radius:44px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.mk .sb{height:50px;flex:none;display:flex;align-items:flex-end;justify-content:space-between;padding:0 30px 8px;font:600 15px/1 var(--sans);color:var(--tx)}
+.mk .sb .row{gap:5px}
+.mk .home{height:26px;flex:none;display:grid;place-items:center}.mk .home i{width:134px;height:5px;border-radius:3px;background:var(--tx);opacity:.85;display:block}
+
+.mk[data-dir=a]{--font:var(--sans)}
+.a-tb{height:38px;display:flex;align-items:center;padding:0 14px;flex:none;position:relative}
+.a-cmd{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;height:24px;width:360px;padding:0 6px 0 9px;border-radius:6px;background:var(--bg3);color:var(--tx3);font-size:12px}
+.a-tbr{margin-left:auto;display:flex;align-items:center;gap:14px;color:var(--tx2)}
+.a-need{display:flex;align-items:center;gap:6px;color:var(--ac);font-size:12px;font-weight:500;white-space:nowrap}
+.a-body{flex:1;display:flex;min-height:0}
+.a-rail{width:64px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:2px 0 10px;flex:none}
+.a-ni{width:54px;height:46px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--tx2);font-size:10px;font-weight:500;position:relative;flex:none}
+.a-ni .ic{width:18px;height:18px}
+.a-ni.on{background:var(--bg4);color:var(--tx)}.a-ni.on .ic{color:var(--ac)}
+.a-badge{position:absolute;top:3px;right:9px;min-width:15px;height:15px;border-radius:8px;background:var(--ac);color:var(--ac-ink);font:700 9.5px/15px var(--sans);text-align:center;padding:0 4px}
+.a-list{width:280px;background:var(--bg1);border-radius:10px 0 0 0;display:flex;flex-direction:column;border-right:1px solid var(--line);flex:none;overflow:hidden}
+.a-lh{height:46px;display:flex;align-items:center;gap:2px;padding:0 8px 0 16px;flex:none}
+.a-lh b{font-size:14px}
+.a-ib{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--tx2);flex:none}
+.a-sec{display:flex;align-items:center;gap:6px;padding:12px 16px 5px;font-size:11.5px;font-weight:500;color:var(--tx3)}
+.a-sec.need{color:var(--ac)}
+.a-row{margin:0 6px;padding:7px 10px;border-radius:8px;display:flex;flex-direction:column;gap:2px}
+.a-row.on{background:var(--bg4)}
+.a-st{width:14px;display:grid;place-items:center;flex:none}
+.a-rt{font-size:13px;font-weight:500}.a-rt.rd{font-weight:400;color:var(--tx2)}
+.a-time{font-size:11.5px;color:var(--tx3);white-space:nowrap}
+.a-sub{font-size:12px;color:var(--tx2);padding-left:22px}
+.a-pr{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;color:var(--tx2);white-space:nowrap}
+.a-main{flex:1;min-width:0;background:var(--bg2);display:flex;flex-direction:column}
+.a-mh{height:46px;display:flex;align-items:center;gap:10px;padding:0 12px 0 20px;border-bottom:1px solid var(--line);flex:none}
+.a-mh .t{font-size:14px;font-weight:600}
+.a-pillst{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:11px;background:var(--ac-soft);color:var(--ac);font-size:12px;font-weight:500;white-space:nowrap}
+.a-scroll{flex:1;min-height:0;overflow:hidden;display:flex;justify-content:center;padding:18px 20px 0}
+.a-col{width:720px;display:flex;flex-direction:column;gap:12px}
+.a-user{align-self:flex-end;max-width:520px;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.a-bub{background:var(--bg4);border-radius:12px 12px 4px 12px;padding:9px 13px;font-size:14px;line-height:1.5}
+.a-meta{font-size:11px;color:var(--tx3)}
+.a-line{display:flex;align-items:center;gap:7px;color:var(--tx2);font-size:12.5px;min-width:0}
+.a-line .ic{color:var(--tx3)}
+.a-prose{font-size:14px;line-height:1.6}
+.a-who{display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:4px}.a-who span{color:var(--tx3)}
+.a-team{background:var(--bg3);border-radius:10px;overflow:hidden}
+.a-team-h{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;font-size:12px;font-weight:500;color:var(--tx2);border-bottom:1px solid var(--line)}
+.a-call{display:flex;align-items:center;gap:12px;padding:9px 12px}
+.a-call+.a-call{border-top:1px solid var(--line)}
+.a-call-av{display:flex;align-items:center;gap:4px;color:var(--tx3);flex:none}
+.a-ct{font-size:13px;font-weight:500}
+.a-cs{font-size:12px;color:var(--tx2);margin-top:1px}
+.a-chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:5px;background:var(--bg4);font-size:11.5px;color:var(--tx2);white-space:nowrap;flex:none}
+.a-state{display:inline-flex;align-items:center;justify-content:flex-end;gap:5px;font-size:12px;width:52px;flex:none;white-space:nowrap;color:var(--tx2)}
+.a-state.ok{color:var(--ok)}
+.a-live{display:flex;align-items:center;gap:8px;font-size:12.5px}
+.a-dock{flex:none;display:flex;justify-content:center;padding:10px 20px 16px}
+.a-dock>div{width:720px}
+.a-shelf{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:12px}
+.a-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:6px;background:var(--bg3);color:var(--tx);white-space:nowrap}
+.a-pill .ic{color:var(--tx2)}
+.a-stat{display:inline-flex;align-items:center;gap:5px;color:var(--tx2);white-space:nowrap;margin-left:8px}
+.a-comp{background:var(--bg3);border-radius:12px;padding:12px 10px 8px 14px;box-shadow:0 0 0 1px var(--line)}
+.a-ph{color:var(--tx3);font-size:14px;height:36px}
+.a-agent{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px 0 3px;border-radius:12px;background:var(--bg4);font-size:12px;white-space:nowrap}
+.a-stop{width:28px;height:28px;border-radius:8px;background:var(--bad-soft);color:var(--bad);display:grid;place-items:center;flex:none}
+.a-stop .ic{fill:currentColor}
+/* A phone */
+.ap-h{height:52px;display:flex;align-items:center;gap:4px;padding:0 10px 0 18px;flex:none}
+.ap-h .ttl{font-size:22px;font-weight:650;letter-spacing:-.01em}
+.ap-ib{width:36px;height:36px;border-radius:18px;display:grid;place-items:center;color:var(--tx);flex:none}
+.ap-need{margin:4px 14px 6px;padding:11px 12px;border-radius:12px;background:var(--ac-soft);display:flex;align-items:center;gap:10px}
+.ap-need .t{font-size:14px;font-weight:600}.ap-need .s{font-size:12.5px;color:var(--tx2)}
+.ap-btn{height:30px;padding:0 13px;border-radius:15px;background:var(--ac);color:var(--ac-ink);font-size:13px;font-weight:600;display:grid;place-items:center;flex:none}
+.ap-sec{padding:14px 20px 4px;font-size:12px;font-weight:500;color:var(--tx3)}
+.ap-row{padding:9px 20px;display:flex;flex-direction:column;gap:2px}
+.ap-row .a-rt{font-size:15px}.ap-row .a-sub{font-size:13px;padding-left:22px}.ap-row .a-time{font-size:12px}
+.ap-tabs{flex:none;display:flex;border-top:1px solid var(--line);background:var(--bg1);padding:6px 6px 0}
+.ap-tab{flex:1;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10.5px;font-weight:500;color:var(--tx3);position:relative}
+.ap-tab .ic{width:22px;height:22px}
+.ap-tab.on{color:var(--tx)}.ap-tab.on .ic{color:var(--ac)}
+.ap-tab .a-badge{top:2px;right:calc(50% - 20px)}
+.ap-th{height:54px;display:flex;align-items:center;gap:6px;padding:0 14px 0 6px;border-bottom:1px solid var(--line);flex:none}
+.ap-th .t{font-size:15px;font-weight:600}
+.ap-th .s{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2)}
+.ap-body{flex:1;min-height:0;overflow:hidden;padding:14px 16px 0;display:flex;flex-direction:column;gap:12px}
+.ap-body .a-bub{font-size:15px}.ap-body .a-prose{font-size:15px}.ap-body .a-user{max-width:310px}
+.ap-body .a-call{padding:10px 12px;gap:10px;align-items:flex-start}
+.ap-body .a-ct{font-size:14px}.ap-body .a-cs{font-size:12.5px;display:flex;align-items:center;gap:6px;margin-top:3px}
+.ap-shelf{flex:none;display:flex;gap:6px;padding:8px 0 8px 16px;font-size:12.5px;overflow:hidden;-webkit-mask:linear-gradient(90deg,#000 86%,transparent);mask:linear-gradient(90deg,#000 86%,transparent)}
+.ap-shelf .a-pill{height:28px;border-radius:14px;padding:0 11px;flex:none}
+.ap-comp{flex:none;margin:0 12px 6px;background:var(--bg3);border-radius:22px;box-shadow:0 0 0 1px var(--line);display:flex;align-items:center;gap:8px;padding:7px 7px 7px 12px;font-size:15px;color:var(--tx3)}
+.ap-comp .a-stop{width:32px;height:32px;border-radius:16px}
+
+.mk{--att:var(--ac);--att-ink:var(--ac-ink);--att-soft:var(--ac-soft);--run:var(--ac)}
+.mk[data-pal=caramel][data-th=dark]{--bg0:#111110;--bg1:#171615;--bg2:#1c1b19;--bg3:#252321;--bg4:#2d2b28;--line:rgba(255,255,255,.075);--tx:#eceae4;--tx2:#a39f96;--tx3:#757169;--ac:#dda765;--ac-ink:#201c17;--ac-soft:rgba(221,167,101,.14);--ok:#a5bc80;--bad:#e08a70;--bad-soft:rgba(224,138,112,.14);--warn:#dcb268}
+.mk[data-pal=caramel][data-th=light]{--bg0:#e8e6de;--bg1:#f1efe8;--bg2:#fbfaf6;--bg3:#ffffff;--bg4:#eae7de;--line:rgba(40,32,18,.1);--tx:#1f1e1a;--tx2:#67635a;--tx3:#958f84;--ac:#a2671f;--ac-ink:#fff;--ac-soft:rgba(162,103,31,.11);--ok:#55752c;--bad:#b4533a;--bad-soft:rgba(180,83,58,.1);--warn:#9a6d14}
+.mk[data-pal=ink][data-th=dark]{--bg0:#0d0d0d;--bg1:#131313;--bg2:#181818;--bg3:#212121;--bg4:#2a2a2a;--line:rgba(255,255,255,.08);--tx:#ededed;--tx2:#a1a1a1;--tx3:#707070;--ac:#f2f2f2;--ac-ink:#141414;--ac-soft:rgba(255,255,255,.09);--att:#e0aa68;--att-ink:#201c17;--att-soft:rgba(224,170,104,.14);--run:#c9c9c9;--ok:#9fbf86;--bad:#e5846e;--bad-soft:rgba(229,132,110,.14);--warn:#dcb268}
+.mk[data-pal=ink][data-th=light]{--bg0:#e9e9e9;--bg1:#f2f2f2;--bg2:#fcfcfc;--bg3:#ffffff;--bg4:#e9e9e9;--line:rgba(0,0,0,.1);--tx:#171717;--tx2:#616161;--tx3:#949494;--ac:#171717;--ac-ink:#fff;--ac-soft:rgba(0,0,0,.07);--att:#a2671f;--att-ink:#fff;--att-soft:rgba(162,103,31,.11);--run:#5c5c5c;--ok:#4d7430;--bad:#b84a30;--bad-soft:rgba(184,74,48,.1);--warn:#9a6d14}
+.mk[data-pal=iris][data-th=dark]{--bg0:#0e0f12;--bg1:#141519;--bg2:#191a1f;--bg3:#22242b;--bg4:#2b2d36;--line:rgba(255,255,255,.08);--tx:#ebecf0;--tx2:#9da0aa;--tx3:#6d707b;--ac:#a09ef7;--ac-ink:#15142e;--ac-soft:rgba(160,158,247,.15);--att:#e5b25d;--att-ink:#22190a;--att-soft:rgba(229,178,93,.14);--ok:#93c49a;--bad:#ef8a7a;--bad-soft:rgba(239,138,122,.14);--warn:#e5b25d}
+.mk[data-pal=iris][data-th=light]{--bg0:#e5e6ea;--bg1:#eff0f3;--bg2:#fafafc;--bg3:#ffffff;--bg4:#e5e6ec;--line:rgba(20,22,40,.1);--tx:#1a1b20;--tx2:#5e616c;--tx3:#9296a2;--ac:#5753d0;--ac-ink:#fff;--ac-soft:rgba(87,83,208,.1);--att:#a06400;--att-ink:#fff;--att-soft:rgba(160,100,0,.1);--ok:#3f7a48;--bad:#c2452f;--bad-soft:rgba(194,69,47,.1);--warn:#a06400}
+.mk[data-pal=azure][data-th=dark]{--bg0:#0e0f10;--bg1:#141516;--bg2:#191a1c;--bg3:#222325;--bg4:#2b2c2f;--line:rgba(255,255,255,.08);--tx:#eceded;--tx2:#9fa1a4;--tx3:#6f7174;--ac:#6eaaff;--ac-ink:#06172e;--ac-soft:rgba(110,170,255,.15);--att:#e5b25d;--att-ink:#22190a;--att-soft:rgba(229,178,93,.14);--ok:#93c49a;--bad:#ef8a7a;--bad-soft:rgba(239,138,122,.14);--warn:#e5b25d}
+.mk[data-pal=azure][data-th=light]{--bg0:#e7e8e9;--bg1:#f0f1f2;--bg2:#fbfbfc;--bg3:#ffffff;--bg4:#e7e8ea;--line:rgba(10,20,30,.1);--tx:#18191b;--tx2:#5e6165;--tx3:#93969a;--ac:#1c69d6;--ac-ink:#fff;--ac-soft:rgba(28,105,214,.1);--att:#a06400;--att-ink:#fff;--att-soft:rgba(160,100,0,.1);--ok:#3f7a48;--bad:#c2452f;--bad-soft:rgba(194,69,47,.1);--warn:#a06400}
+.mk[data-pal=tangerine][data-th=dark]{--bg0:#111010;--bg1:#171615;--bg2:#1c1b1a;--bg3:#262423;--bg4:#2f2c2a;--line:rgba(255,255,255,.075);--tx:#efece8;--tx2:#a7a29b;--tx3:#78736c;--ac:#ff9457;--ac-ink:#2a1203;--ac-soft:rgba(255,148,87,.15);--ok:#a5bc80;--bad:#f07f7f;--bad-soft:rgba(240,127,127,.14);--warn:#e2c15f}
+.mk[data-pal=tangerine][data-th=light]{--bg0:#e9e6e0;--bg1:#f2f0ea;--bg2:#fcfbf8;--bg3:#ffffff;--bg4:#ebe7df;--line:rgba(40,28,14,.1);--tx:#201d19;--tx2:#69635a;--tx3:#978f84;--ac:#c24f0c;--ac-ink:#fff;--ac-soft:rgba(194,79,12,.1);--ok:#55752c;--bad:#b3322f;--bad-soft:rgba(179,50,47,.1);--warn:#8f6a0c}
+.mk{--font:var(--sans)}
+.mk .spin{border-color:var(--run);border-right-color:transparent}
+.mk .udot{background:var(--att)}
+.mk .att{color:var(--att)}
+.a-need{color:var(--att)}
+.a-badge{background:var(--att);color:var(--att-ink)}
+.a-sec.need{color:var(--att)}
+.ap-need{background:var(--att-soft)}
+
+.a-cmd{width:380px}
+.l-new{height:28px;border-radius:7px;background:var(--ac-soft);color:var(--ac);display:inline-flex;align-items:center;gap:1px;padding:0 3px 0 7px;flex:none;margin-left:4px}
+.l-qf{display:flex;gap:4px;padding:0 10px 6px 12px;flex:none}
+.l-q{height:24px;padding:0 9px;border-radius:12px;font-size:12px;font-weight:500;color:var(--tx2);display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none}
+.l-q.on{background:var(--bg4);color:var(--tx)}
+.l-q .n{color:var(--tx3);font-weight:400}
+.l-q.at .n{color:var(--att);font-weight:600}
+.l-gh{display:flex;align-items:center;gap:7px;height:28px;padding:0 10px 0 16px;margin-top:6px;font-size:12px;font-weight:600;color:var(--tx2);flex:none}
+.l-gh .ic{color:var(--tx3)}
+.l-gd{width:8px;height:8px;border-radius:50%;flex:none;display:block}
+.l-gh .n{font-weight:400;color:var(--tx3)}
+.l-more{padding:5px 16px 5px 38px;font-size:12px;color:var(--tx3)}
+.l-sys{margin-top:auto;border-top:1px solid var(--line);height:38px;display:flex;align-items:center;gap:8px;padding:0 16px;font-size:12px;color:var(--tx2);flex:none}
+.l-sys .ic{color:var(--tx3)}
+.l-rows{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.mk .pin{color:var(--tx3)}
+.mk .gd{width:6px;height:6px;border-radius:50%;flex:none;display:block}
+.mk .acts{display:flex;gap:8px;color:var(--tx2)}
+.a-row.hov{background:var(--bg3)}
+.a-row.arch .a-rt{color:var(--tx2);font-weight:400}
+.n-wrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 24px 56px;min-height:0}
+.n-col{width:680px;max-width:100%}
+.n-h{font-size:22px;font-weight:600;letter-spacing:-.015em;text-align:center;margin-bottom:18px}
+.n-comp{background:var(--bg3);border-radius:14px;box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.12);padding:14px 10px 10px 16px}
+.n-ph{color:var(--tx3);font-size:14px;min-height:52px}
+.n-txt{font-size:14px;min-height:52px;line-height:1.5}
+.n-bar{display:flex;align-items:center;gap:2px 2px;flex-wrap:wrap;margin-left:-8px}
+.n-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:7px;font-size:12.5px;color:var(--tx);white-space:nowrap;min-width:0}
+.n-chip.h{background:var(--bg4)}
+.n-chip .ic{color:var(--tx2)}
+.n-chip .sep{color:var(--tx3)}
+.n-chip .mut{color:var(--tx2)}
+.n-send{width:30px;height:30px;border-radius:9px;background:var(--ac);color:var(--ac-ink);display:grid;place-items:center;flex:none;margin-left:auto}
+.n-send.off{background:var(--bg4);color:var(--tx3)}
+.n-fa{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;justify-content:center}
+.n-fchip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:13px;box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;color:var(--tx2);white-space:nowrap}
+.n-fchip .ic{color:var(--tx3)}
+.n-cfg-h{font-size:12px;color:var(--tx3);margin:28px 0 8px;display:flex;align-items:center}
+.n-cfgs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.n-cfg{border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);padding:9px 12px;min-width:0}
+.n-cfg .t{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:500}
+.n-cfg .s{font-size:12px;color:var(--tx2);margin-top:1px}
+.n-note{display:flex;align-items:flex-start;gap:8px;margin-top:8px;padding:8px 12px;border-radius:9px;background:var(--att-soft);font-size:12.5px;color:var(--tx)}
+.n-note .ic{color:var(--warn);margin-top:1px}
+.n-att{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.n-thumb{width:56px;height:56px;border-radius:8px;background:linear-gradient(135deg,var(--bg4),var(--bg2));box-shadow:inset 0 0 0 1px var(--line);position:relative;display:grid;place-items:center;color:var(--tx3)}
+.n-file{height:56px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);padding:0 12px;display:flex;align-items:center;gap:9px;font-size:12.5px;position:relative}
+.n-file .s{color:var(--tx3);font-size:11.5px}
+.n-x{position:absolute;top:-5px;right:-5px;width:16px;height:16px;border-radius:8px;background:var(--bg4);color:var(--tx2);display:grid;place-items:center;box-shadow:0 0 0 1px var(--line)}
+.mn{background:var(--bg3);border-radius:10px;box-shadow:0 0 0 1px var(--line),0 12px 32px rgba(0,0,0,.3);padding:4px;font-size:13px}
+.mn-l{font-size:11.5px;color:var(--tx3);padding:7px 9px 3px;font-weight:500}
+.mn-i{min-height:30px;border-radius:6px;display:flex;align-items:center;gap:9px;padding:0 9px;color:var(--tx);min-width:0}
+.mn-i.on{background:var(--bg4)}
+.mn-i .ic{color:var(--tx2)}
+.mn-i .r{margin-left:auto;padding-left:12px;color:var(--tx3);font-size:12px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.mn-i.dis,.mn-i.dis .ic{color:var(--tx3)}
+.mn-i.dng,.mn-i.dng .ic{color:var(--bad)}
+.mn-sep{height:1px;background:var(--line);margin:4px 0}
+.mn-in{height:34px;display:flex;align-items:center;gap:8px;padding:0 9px;color:var(--tx3);border-bottom:1px solid var(--line);margin:-4px -4px 4px}
+.mn-two{display:flex;align-items:flex-start;gap:6px}
+.dlg{background:var(--bg2);border-radius:14px;box-shadow:0 0 0 1px var(--line),0 24px 60px rgba(0,0,0,.4);overflow:hidden}
+.dlg-in{height:48px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);font-size:15px}
+.dlg-sec{font-size:11.5px;color:var(--tx3);font-weight:500;padding:10px 16px 4px}
+.dlg-r{padding:8px 16px;display:flex;gap:10px;align-items:flex-start}
+.dlg-r.on{background:var(--bg4)}
+.dlg-r .t{font-size:13px;font-weight:500}
+.dlg-r .s{font-size:12px;color:var(--tx2);margin-top:1px}
+.dlg-r mark{background:var(--att-soft);color:var(--att);border-radius:3px;padding:0 2px}
+.dlg-f{display:flex;align-items:center;gap:14px;height:34px;padding:0 16px;border-top:1px solid var(--line);font-size:11.5px;color:var(--tx3)}
+.mk.sp-b{border-radius:12px;position:relative}
+.sp-list{background:var(--bg1);padding:8px 0 10px}
+.sp-pad{background:var(--bg0);padding:20px}
+.sp-lbl{font-size:11.5px;color:var(--tx3);width:112px;white-space:nowrap;flex:none;padding-top:9px;text-align:right}
+.sp-rr{display:flex;gap:10px;align-items:flex-start}
+.sp-rr .a-row{width:268px;flex:none;margin:0}
+.sp-rr+.sp-rr{margin-top:2px}
+.empty{padding:34px 24px;text-align:center;color:var(--tx2);font-size:13px}
+.empty .ic{margin:0 auto 10px;color:var(--tx3);width:22px;height:22px}
+.scope{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 6px 0 8px;border-radius:11px;background:var(--bg4);font-size:11.5px;color:var(--tx);font-weight:500}
+.mk.tab{width:834px;height:1112px;background:var(--bg0);border-radius:26px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.tab-sb{height:26px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font:600 12px/1 var(--sans);color:var(--tx)}
+.mk.tab .a-list{width:300px;border-radius:12px 0 0 0}
+.mk.tab .n-wrap{padding:0 20px 90px}
+.ap-qf{display:flex;gap:6px;padding:2px 14px 6px;flex:none;overflow:hidden}
+.ap-qf .l-q{height:30px;border-radius:15px;padding:0 12px;font-size:13.5px}
+.ap-gh{display:flex;align-items:center;gap:8px;padding:12px 20px 4px;font-size:12.5px;font-weight:600;color:var(--tx2)}
+.ap-gh .n{font-weight:400;color:var(--tx3)}
+.ap-nh{height:52px;display:flex;align-items:center;gap:4px;padding:0 14px 0 6px;flex:none}
+.ap-nh .t{font-size:16px;font-weight:600}
+.ap-start{flex:1;min-height:0;overflow:hidden;padding:8px 16px 0;display:flex;flex-direction:column}
+.ap-start .n-h{font-size:24px;text-align:left;margin:8px 4px 14px}
+.ap-start .lab{font-size:12.5px;color:var(--tx3);margin:16px 4px 8px}
+.ap-start .n-fa{justify-content:flex-start;margin-top:0}
+.ap-start .n-fchip{height:32px;border-radius:16px;font-size:14px;padding:0 13px}
+.ap-start .n-cfgs{grid-template-columns:minmax(0,1fr);gap:8px}
+.ap-start .n-cfg{padding:11px 14px}.ap-start .n-cfg .t{font-size:15px}.ap-start .n-cfg .s{font-size:13px}
+.ap-dock{flex:none;margin:0 10px 6px;background:var(--bg3);border-radius:20px;box-shadow:0 0 0 1px var(--line);padding:12px 8px 8px 14px}
+.ap-dock .n-ph{font-size:16px;min-height:30px}
+.ap-sum{display:flex;align-items:center;gap:8px;min-width:0}
+.ap-sumc{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:16px;background:var(--bg4);font-size:13.5px;min-width:0;flex:0 1 auto}
+.ap-sumc .ic{color:var(--tx2)}
+.ap-dock .n-send{width:34px;height:34px;border-radius:17px}
+.ap-dim{position:absolute;inset:0;background:rgba(0,0,0,.5);z-index:2}
+.ap-sheet{position:absolute;left:0;right:0;bottom:0;background:var(--bg2);border-radius:20px 20px 0 0;z-index:3;padding:8px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.35)}
+.ap-grab{width:36px;height:5px;border-radius:3px;background:var(--bg4);margin:0 auto 8px;display:block}
+.ap-sh{display:flex;align-items:center;padding:4px 20px 8px;font-size:17px;font-weight:600}
+.ap-sr{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 20px;font-size:15.5px}
+.ap-sr+.ap-sr{box-shadow:inset 0 1px 0 var(--line)}
+.ap-sr>.ic{color:var(--tx2)}
+.ap-sr .v{margin-left:auto;color:var(--tx2);display:flex;align-items:center;gap:6px;min-width:0}
+.ap-sr .v .ic{color:var(--tx3)}
+.ap-done{margin:10px 16px 4px;height:46px;border-radius:13px;background:var(--ac);color:var(--ac-ink);font-size:16px;font-weight:600;display:grid;place-items:center}
+
+.n-where{display:flex;justify-content:center;margin:-6px 0 18px}
+.n-wchip{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 9px 0 11px;border-radius:14px;font-size:12.5px;color:var(--tx);box-shadow:inset 0 0 0 1px var(--line);white-space:nowrap}
+.n-wchip .ic{color:var(--tx2)}
+.n-wchip .in{color:var(--tx3)}
+.pn2{display:flex;padding:0}
+.pn-l{width:216px;padding:4px;border-right:1px solid var(--line);flex:none}
+.pn-r{width:248px;padding:4px;flex:none}
+.rs{width:340px}
+.rs-h{font-size:13px;font-weight:600;padding:8px 10px 6px}
+.ap-start .n-where{justify-content:flex-start;margin:-4px 4px 4px}
+.ap-start .n-wchip{height:34px;border-radius:17px;font-size:14.5px;padding:0 12px 0 14px}
+.ap-who{display:flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:17px;background:var(--bg4);font-size:14px;min-width:0}
+.ap-who .ic{color:var(--tx2)}
+
+.t-pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:11px;font-size:12px;font-weight:500;white-space:nowrap;flex:none;background:var(--bg4);color:var(--tx)}
+.t-pill.att{background:var(--att-soft);color:var(--att)}
+.t-pill.bad{background:var(--bad-soft);color:var(--bad)}
+.t-pill.pl{background:transparent;color:var(--tx2);padding:0;font-weight:400}
+.t-pill.pl .ic{color:var(--ok)}
+.t-where{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2);white-space:nowrap;flex:none}
+.t-where .ic{color:var(--tx3)}
+.t-read{font-size:12px;color:var(--tx2);white-space:nowrap;flex:none}
+.t-sep{width:1px;height:16px;background:var(--line);flex:none;margin:0 2px}
+.a-ib.cnt{width:auto;padding:0 7px;gap:5px;display:inline-flex;align-items:center;font-size:12px;color:var(--tx2)}
+.mk .avs .av.live{box-shadow:0 0 0 2px var(--bg2),0 0 0 3.5px var(--run)}
+.mk .avs .av.live+.av{margin-left:-3px}
+.t-div{display:flex;align-items:center;gap:10px;color:var(--tx3);font-size:11.5px;white-space:nowrap}
+.t-div::before,.t-div::after{content:"";height:1px;background:var(--line);flex:1}
+.t-end{display:flex;align-items:center;gap:7px;color:var(--tx3);font-size:12px}
+.t-end .ic{color:var(--ok)}.t-end.stop .ic{color:var(--tx3)}.t-end.fail .ic{color:var(--bad)}
+.t-thk{font-size:13px;line-height:1.55;color:var(--tx2);font-style:italic;border-left:2px solid var(--line);padding-left:12px}
+.t-tl{display:flex;flex-direction:column;gap:1px;margin:2px 0 0 21px;border-left:1px solid var(--line);padding-left:10px}
+.t-tr{display:flex;align-items:center;gap:8px;min-height:26px;font-size:12.5px;color:var(--tx2);min-width:0}
+.t-tr .ic{color:var(--tx3)}
+.t-tr .p{font-family:var(--mono);font-size:12px;color:var(--tx)}
+.t-tr .r{margin-left:auto;padding-left:10px;font-size:11.5px;color:var(--tx3);white-space:nowrap;display:flex;align-items:center;gap:5px}
+.t-out{font:400 12px/1.5 var(--mono);background:var(--bg0);border-radius:8px;padding:9px 12px;color:var(--tx2);margin:2px 0 4px;white-space:pre;overflow:hidden}
+.mk .a-prose code,.mk .a-bub code{font:400 12.5px var(--mono);background:var(--bg4);border-radius:4px;padding:1px 5px}
+.mk .a-prose ul{padding-left:20px;margin:6px 0}
+.mk .a-prose li{margin:2px 0}
+.mk .a-prose a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--tx3);text-underline-offset:3px}
+.t-code{background:var(--bg0);border-radius:8px;margin:8px 0 2px;overflow:hidden}
+.t-code .h{display:flex;align-items:center;height:28px;padding:0 10px 0 12px;font-size:11.5px;color:var(--tx3);border-bottom:1px solid var(--line)}
+.t-code pre{font:400 12px/1.55 var(--mono);padding:9px 12px;color:var(--tx);white-space:pre;overflow:hidden}
+.t-code .k{color:var(--att)}.t-code .s{color:var(--ok)}.t-code .c{color:var(--tx3)}
+.t-att{display:flex;gap:6px;margin-bottom:8px}
+.t-att .n-thumb{width:44px;height:44px}
+.t-ns{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--bad);margin-top:1px}
+.t-ns .lnk{color:var(--tx);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--tx3)}
+.a-bub.ns{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--tx2)}
+.t-err{background:var(--bad-soft);border-radius:10px;padding:10px 12px;font-size:13px}
+.t-err .h{display:flex;align-items:center;gap:8px;color:var(--bad);font-weight:500}
+.t-err .d{color:var(--tx2);margin:3px 0 9px 24px;font-size:12.5px}
+.t-btn{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:7px;background:var(--bg3);box-shadow:0 0 0 1px var(--line);font-size:12.5px;color:var(--tx);white-space:nowrap}
+.t-jump{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px 0 9px;border-radius:14px;background:var(--bg3);box-shadow:0 0 0 1px var(--line),0 6px 18px rgba(0,0,0,.28);font-size:12px;color:var(--tx)}
+.q-strip{background:var(--bg3);border-radius:10px;margin-bottom:8px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+.q-r{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 6px 0 8px;font-size:13px;min-width:0}
+.q-r+.q-r{border-top:1px solid var(--line)}
+.q-r .grip{color:var(--tx3)}
+.q-r .st{font-size:11.5px;color:var(--tx3);white-space:nowrap}
+.q-r .st.w{color:var(--warn)}
+.q-btn{height:24px;padding:0 8px;border-radius:6px;font-size:12px;color:var(--tx);background:var(--bg4);white-space:nowrap;display:inline-flex;align-items:center;flex:none}
+.q-ib{width:24px;height:24px;display:grid;place-items:center;color:var(--tx2);flex:none}
+.c-q{height:30px;border-radius:9px;background:var(--ac);color:var(--ac-ink);padding:0 5px 0 11px;display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;flex:none;white-space:nowrap}
+.c-stop{width:30px;height:30px;border-radius:9px;background:var(--bad-soft);color:var(--bad);display:grid;place-items:center;flex:none}
+.c-stop .ic{fill:currentColor}
+.c-ctx{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--tx3);white-space:nowrap;padding:0 6px;height:28px}
+.c-ctx.hot{color:var(--warn)}
+.mk .ring.hot{background:conic-gradient(var(--warn) calc(var(--p)*1%),var(--bg4) 0)}
+.c-hint{font-size:12px;color:var(--tx3);margin-top:6px;display:flex;align-items:center;gap:6px}
+.c-drop{border:1.5px dashed var(--tx3);border-radius:14px;min-height:92px;display:grid;place-items:center;color:var(--tx2);font-size:13px;background:var(--bg3)}
+.c-arch{display:flex;align-items:center;gap:10px;background:var(--bg3);border-radius:12px;padding:12px 14px;font-size:13px;color:var(--tx2);box-shadow:0 0 0 1px var(--line)}
+.sh-act{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--line);font-size:12px;color:var(--tx);white-space:nowrap}
+.sh-act .ic{color:var(--tx2)}
+.sh-wait{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:8px;background:var(--bg3);font-size:12.5px;color:var(--tx2);margin-bottom:8px}
+.pr-dot{width:8px;height:8px;border-radius:50%;flex:none;display:block}
+.hrow{display:flex;gap:12px;align-items:center}
+.hrow+.hrow{margin-top:8px}
+.hrow .sp-lbl{padding-top:0;width:104px}
+.hbar{background:var(--bg2);border-radius:9px;flex:1;min-width:0;box-shadow:0 0 0 1px var(--line)}
+.hbar .a-mh{border-bottom:0;height:44px;padding:0 10px 0 16px}
+.sp-col{background:var(--bg2);padding:18px 20px}
+.sp-col>*+*{margin-top:12px}
+.sp-cap{font-size:11.5px;color:var(--tx3);margin-bottom:-6px}
+.mk.tab .a-scroll{padding:18px 24px 0}.mk.tab .a-col{width:100%;max-width:720px}.mk.tab .a-dock{padding:10px 24px 16px}.mk.tab .a-dock>div{width:100%;max-width:720px}
+.ap-q{flex:none;margin:0 12px 6px;background:var(--bg3);border-radius:14px;box-shadow:0 0 0 1px var(--line);display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;min-height:38px;font-size:14px}
+.ap-q .st{font-size:12px;color:var(--tx3);white-space:nowrap}
+.ap-comp2{flex:none;margin:0 10px 6px;background:var(--bg3);border-radius:20px;box-shadow:0 0 0 1px var(--line);padding:10px 8px 8px 14px}
+.ap-comp2 .n-ph{font-size:16px;min-height:26px}
+.ap-comp2 .c-stop{width:34px;height:34px;border-radius:17px}
+
+.ap-body>*{flex:none}
+
+.sp-col .a-shelf,.sp-col .sh-wait{margin-bottom:0}
+.sp-col .sp-cap{margin-bottom:-4px;margin-top:16px}
+.sp-col .sp-cap:first-child{margin-top:0}
+
+.t-pill.pl.ar .ic{color:var(--tx3)}
+
+.k{background:var(--bg3);border-radius:10px;overflow:hidden;position:relative}
+.k-h{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px 0 12px;font-size:13px;min-width:0}
+.k-h>.ic{color:var(--tx2)}
+.k-h .t{font-weight:500}
+.k-h .m{color:var(--tx3);font-size:12px;white-space:nowrap}
+.k-h .x{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--tx3);font-size:12px;white-space:nowrap;padding-left:8px}
+.k-b{padding:0 12px 12px}
+.k-f{display:flex;align-items:center;gap:8px;padding:0 12px 12px;flex-wrap:wrap}
+.k.need{box-shadow:inset 2px 0 0 var(--att)}
+.k.need .k-h>.ic:first-child{color:var(--att)}
+.k.dock{box-shadow:inset 2px 0 0 var(--att),0 0 0 1px var(--line);margin-bottom:8px}
+.btn{height:28px;padding:0 12px;border-radius:7px;font-size:12.5px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
+.btn.p{background:var(--ac);color:var(--ac-ink)}
+.btn.s{background:var(--bg4);color:var(--tx)}
+.btn.g{color:var(--tx2);padding:0 8px}
+.btn.d{color:var(--bad);padding:0 8px}
+.btn.off{opacity:.45}
+.btn.w{flex:1;justify-content:center;height:40px;border-radius:11px;font-size:15px}
+.opt-r{display:flex;gap:10px;padding:8px 10px;border-radius:8px;align-items:flex-start}
+.opt-r.on{background:var(--bg4)}
+.opt-r .o-t{font-size:13px;font-weight:500}
+.opt-r .o-d{font-size:12.5px;color:var(--tx2);margin-top:1px}
+.rad{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--tx3);flex:none;margin-top:2px;display:block}
+.rad.on{box-shadow:inset 0 0 0 4.5px var(--ac)}
+.chk{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--tx3);flex:none;margin-top:2px;display:grid;place-items:center;color:var(--ac-ink)}
+.chk.on{background:var(--ac);box-shadow:none}
+.k-tabs{display:flex;gap:4px;padding:0 12px 6px;flex-wrap:wrap}
+.k-tab{height:24px;padding:0 9px;border-radius:12px;font-size:12px;color:var(--tx2);display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.k-tab.on{background:var(--bg4);color:var(--tx)}
+.k-q{font-size:14px;font-weight:500;padding:2px 12px 6px}
+.k-in{min-height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);padding:0 10px;color:var(--tx3);font-size:13px;display:flex;align-items:center;gap:8px}
+.k-code{font:400 12px/1.5 var(--mono);background:var(--bg0);border-radius:8px;padding:9px 12px;white-space:pre;overflow:hidden;color:var(--tx)}
+.dif{font:400 12px/1.6 var(--mono);background:var(--bg0);border-radius:8px;overflow:hidden}
+.dif .hd{font:400 12px var(--sans);color:var(--tx2);padding:7px 12px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
+.dif .l{padding:0 12px;white-space:pre;color:var(--tx2)}
+.dif .l.a{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--tx)}
+.dif .l.r{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--tx)}
+.haz{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--tx);background:var(--bad-soft);border-radius:8px;padding:7px 10px;margin-top:8px}
+.haz .ic{color:var(--bad);margin-top:1px}
+.tk{display:flex;gap:9px;align-items:center;min-height:26px;font-size:13px;min-width:0}
+.tk.dn{color:var(--tx3)}.tk.dn span{text-decoration:line-through}
+.tk.dn .ic{color:var(--ok)}
+.tk.cur .ic{color:var(--run)}
+.tk .ic{color:var(--tx3)}
+.rc{display:flex;align-items:center;gap:7px;color:var(--tx2);font-size:12.5px;min-width:0}
+.rc .ic{color:var(--ok)}
+.rc.no .ic{color:var(--bad)}
+.rc b{color:var(--tx);font-weight:500}
+.ev{display:flex;align-items:center;gap:8px;color:var(--tx2);font-size:12.5px;min-width:0}
+.ev .ic{color:var(--tx3)}
+.ev b{color:var(--tx);font-weight:500}
+.art{display:flex;gap:12px;padding:0 12px 12px;align-items:flex-start}
+.art-th{width:112px;height:72px;border-radius:7px;background:var(--bg0);flex:none;padding:9px 10px;display:flex;flex-direction:column;gap:5px}
+.art-th i{height:4px;border-radius:2px;background:var(--bg4);display:block}
+.gal{display:flex;gap:8px;padding:0 12px 12px;overflow:hidden}
+.gal-i{width:156px;flex:none}
+.gal-p{height:98px;border-radius:8px;display:grid;place-items:center;color:var(--tx3)}
+.gal-c{font-size:12.5px;font-weight:500;margin-top:6px}
+.gal-d{font-size:12px;color:var(--tx2)}
+.mt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border-top:1px solid var(--line)}
+.mt>div{background:var(--bg3);padding:10px 12px}
+.mt .l{font-size:12px;color:var(--tx2)}
+.mt .v{font-size:20px;font-weight:600;letter-spacing:-.01em;margin-top:2px}
+.mt .d{font-size:12px;margin-top:1px}
+.cmp{width:100%;border-top:1px solid var(--line);font-size:12.5px}
+.cmp .r{display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr;border-bottom:1px solid var(--line)}
+.cmp .r:last-child{border-bottom:0}
+.cmp .r>div{padding:7px 12px;min-width:0}
+.cmp .r.h>div{font-weight:500}
+.cmp .r>div:first-child{color:var(--tx2)}
+.cmp .pick{color:var(--ok);font-weight:500}
+.fld{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--tx2)}
+.cx{padding:2px 12px 12px 56px}
+.cx-m{border-left:2px solid var(--line);padding:1px 0 1px 10px;font-size:12.5px;color:var(--tx2);margin-bottom:6px}
+.cx-m b{color:var(--tx);font-weight:500}
+.cx-in{display:flex;align-items:center;gap:8px;height:32px;border-radius:8px;background:var(--bg2);padding:0 6px 0 10px;font-size:12.5px;color:var(--tx3);margin-top:8px}
+.cx-fig{display:flex;gap:12px;font-size:11.5px;color:var(--tx3);margin-top:8px;flex-wrap:wrap}
+.a-call.sub{padding-left:56px}
+.a-state.bad{color:var(--bad)}.a-state.att{color:var(--att)}
+.a-chip.w{color:var(--warn)}
+.c-one{background:var(--bg3);border-radius:12px;box-shadow:0 0 0 1px var(--line);display:flex;align-items:center;gap:4px;padding:6px 8px 6px 12px;font-size:14px;color:var(--tx3)}
+.wait-h{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--att);font-weight:500;margin-bottom:6px}
+.ap-kdock{flex:none;margin:0 10px 8px}
+.ap-kdock .k-q{font-size:15.5px}
+.ap-kdock .opt-r .o-t{font-size:15px}.ap-kdock .opt-r .o-d{font-size:13.5px}
+.ap-kdock .k-in{min-height:40px;font-size:15px}
+.ap-one{flex:none;margin:0 10px 6px;background:var(--bg3);border-radius:20px;box-shadow:0 0 0 1px var(--line);display:flex;align-items:center;gap:8px;padding:7px 7px 7px 12px;font-size:15px;color:var(--tx3)}
+.ap-body .k-h{font-size:14px;min-height:40px}.ap-body .tk{font-size:14.5px;min-height:30px}
+
+.mk{--c1:#7ba4d8;--c2:#b294d3;--c3:#8bc292}
+.k-sub{font-size:12.5px;color:var(--tx2);padding:0 12px 10px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:12.5px;padding:0 12px 10px}
+.kv dt{color:var(--tx3)}.kv dd{color:var(--tx);min-width:0}
+.pl{counter-reset:s;padding:0 12px 10px;font-size:13px}
+.pl>div{counter-increment:s;display:flex;gap:9px;padding:3px 0}
+.pl>div::before{content:counter(s);width:16px;height:16px;border-radius:8px;background:var(--bg4);font:500 10.5px/16px var(--sans);text-align:center;color:var(--tx2);flex:none;margin-top:2px}
+.chg-l{padding:0 12px 10px;font-size:12.5px}
+.chg-l>div{display:flex;gap:8px;padding:3px 0;align-items:baseline}
+.tag{font-size:11px;font-weight:500;border-radius:4px;padding:0 5px;line-height:17px;white-space:nowrap}
+.tag.add{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.tag.mod{background:var(--bg4);color:var(--tx2)}
+.tag.del{background:var(--bad-soft);color:var(--bad)}
+.sh-r{display:flex;align-items:center;gap:9px;min-height:36px;padding:0 8px 0 12px;font-size:12.5px;min-width:0}
+.sh-r+.sh-r{border-top:1px solid var(--line)}
+.sh-r .p{font-family:var(--mono);font-size:12px;color:var(--tx)}
+.sh-r .ic{color:var(--tx3)}
+.sh-r .st{color:var(--tx3);white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.rec-i{display:flex;gap:9px;padding:5px 12px;font-size:12.5px;align-items:flex-start}
+.rec-g{font-size:11.5px;color:var(--tx3);font-weight:500;padding:8px 12px 2px}
+
+.shots4{display:grid;grid-template-columns:repeat(3,minmax(0,1.6fr)) minmax(0,.62fr);gap:12px;align-items:start}
+@container (max-width:760px){.shots4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.shots4 figure{margin:0}.shots4 img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid var(--pg-bd)}.shots4 figcaption{font-size:12px;color:var(--pg-mu);margin-top:5px}
+.anat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 28px;margin-top:14px}
+@container (max-width:900px){.anat{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:480px){.anat{grid-template-columns:minmax(0,1fr)}}
+.anat h3{margin:0 0 3px}.anat p{color:var(--pg-mu);font-size:14px}
+</style></head><body><div class="pg">
+<div class="eyebrow">Редизайн Geniro · шаг 3 из 13</div>
+<h1>Chats: карточки в транскрипте</h1>
+<p class="lead">Палитра Ink и остальные ваши ответы применены. Здесь — всё, что агент рисует в треде помимо текста: около двадцати видов карточек и строк, собранных в одну анатомию. Сначала три живых экрана, затем каждый вид со всеми состояниями.</p>
+<div class="picked"><span>Палитра <b>Ink</b></span><span>Список <b>ваш порядок + фильтры</b></span><span>Новый чат <b>«где» над полем, «кто» в поле</b></span><span>Шапка треда <b>4 значка и меню</b></span><span>Кто работает <b>аватары в шапке</b></span><span>«По-разному» <b>про разные страницы</b></span></div>
+<div class="bar"><div class="seg" role="group" aria-label="Тема макета"><button type="button" data-setth="dark" aria-pressed="true">Тёмная</button><button type="button" data-setth="light" aria-pressed="false">Светлая</button></div></div>
+<div class="fit" data-w="1280" data-h="800" style="max-width:1280px;aspect-ratio:1280/800"><div><div class="mk desk" data-dir="a" data-pal="ink" data-th="dark" role="img" aria-label="Десктоп: агент ждёт ответа, карточка вопроса закреплена над полем"><div class="a-tb"><span class="lights"><i></i><i></i><i></i></span><div class="a-cmd"><i data-lucide="search" class="ic s"></i><span class="grow">Search chats, teams, tasks…</span><span class="kbd">⌘K</span></div><div class="a-tbr"><span class="a-need"><i data-lucide="message-circle-question" class="ic s"></i>3 need you <span class="kbd">⌘J</span></span><i data-lucide="layers" class="ic "></i><i data-lucide="activity" class="ic "></i></div></div><div class="a-body"><div class="a-rail"><div class="a-ni on"><i data-lucide="message-square" class="ic "></i><span>Chats</span><span class="a-badge">3</span></div><div class="a-ni "><i data-lucide="radio-tower" class="ic "></i><span>Command</span></div><div class="a-ni "><i data-lucide="users-round" class="ic "></i><span>Teams</span></div><div class="a-ni "><i data-lucide="square-kanban" class="ic "></i><span>Tasks</span></div><div class="a-ni "><i data-lucide="folder-git-2" class="ic "></i><span>Projects</span></div><div class="a-ni "><i data-lucide="book-open" class="ic "></i><span>Knowledge</span></div><div class="a-ni "><i data-lucide="chart-column" class="ic "></i><span>Stats</span></div><span class="grow"></span><div class="a-ni"><i data-lucide="settings" class="ic "></i><span>Settings</span></div></div><div class="a-list" data-list="stable"><div class="a-lh"><b class="grow">Chats</b><span class="a-ib"><i data-lucide="list-filter" class="ic "></i></span><span class="a-ib"><i data-lucide="ellipsis" class="ic "></i></span><span class="l-new"><i data-lucide="square-pen" class="ic "></i><i data-lucide="chevron-down" class="ic xs"></i></span></div><div class="l-qf"><span class="l-q on">All</span><span class="l-q at">Needs you <span class="n num">3</span></span><span class="l-q">Working <span class="n num">2</span></span></div><div class="l-rows"><div class="l-gh"><i data-lucide="chevron-down" class="ic xs"></i><i class="l-gd" style="background:#7ba4d8"></i><span class="tr">Atlas</span><span class="n num">3</span></div><div class="a-row   "><div class="row"><span class="a-st"><span class="spin"></span></span><span class="tr grow a-rt ">Checkout: retry failed payments</span><span class="a-time num">2h 14m</span></div><div class="row a-sub"><span class="tr grow">Dev Team · Mira is compacting…</span><span class="a-pr"><i data-lucide="git-pull-request" class="ic xs"></i>#482</span></div></div><div class="a-row on  "><div class="row"><span class="a-st"><i data-lucide="message-circle-question" class="ic s att"></i></span><span class="tr grow a-rt ">Fix the login redirect loop</span><span class="a-time num">6m</span></div><div class="row a-sub"><span class="tr grow">claude · asks which fix to take</span></div></div><div class="a-row   "><div class="row"><span class="a-st"><i data-lucide="check" class="ic s fa"></i></span><span class="tr grow a-rt rd">Refactor the crawler queue</span><span class="a-time num">3h</span></div><div class="row a-sub"><span class="tr grow">Dev Team · Merged</span><span class="a-pr"><i data-lucide="git-pull-request" class="ic xs"></i>#479</span></div></div><div class="l-gh"><i data-lucide="chevron-down" class="ic xs"></i><i class="l-gd" style="background:#b294d3"></i><span class="tr">Geniro app</span><span class="n num">2</span></div><div class="a-row   "><div class="row"><span class="a-st"><span class="spin"></span></span><span class="tr grow a-rt ">Migrate billing webhooks to v2</span><span class="a-time num">12m</span></div><div class="row a-sub"><span class="tr grow">codex · running the test suite</span></div></div><div class="a-row   "><div class="row"><span class="a-st"><i data-lucide="circle-x" class="ic s bad"></i></span><span class="tr grow a-rt ">Flaky e2e on Safari</span><span class="a-time num">1h</span></div><div class="row a-sub"><span class="tr grow">cursor · run interrupted</span></div></div><div class="l-gh"><i data-lucide="chevron-down" class="ic xs"></i><span class="tr">Ungrouped</span><span class="n num">7</span></div><div class="a-row   "><div class="row"><span class="a-st"><span class="udot"></span></span><span class="tr grow a-rt ">Draft release notes 4.12</span><span class="a-time num">20m</span></div><div class="row a-sub"><span class="tr grow">claude · Notes are ready for review</span></div></div><div class="a-row   "><div class="row"><span class="a-st"><i data-lucide="check" class="ic s fa"></i></span><span class="tr grow a-rt rd">Audit token usage per team</span><i data-lucide="pin" class="ic xs pin"></i><span class="a-time num">Yesterday</span></div><div class="row a-sub"><span class="tr grow">claude · Report saved</span></div></div><div class="a-row   "><div class="row"><span class="a-st"><i data-lucide="check" class="ic s fa"></i></span><span class="tr grow a-rt rd">Seed data for the demo stand</span><span class="a-time num">Mon</span></div><div class="row a-sub"><span class="tr grow">codex · Done</span></div></div><div class="l-more">Show 4 more</div></div><div class="l-sys"><i data-lucide="chevron-right" class="ic xs"></i><i data-lucide="scan-search" class="ic s"></i><span class="grow">System</span><span class="num fa">2</span></div></div><div class="a-main">
+<div class="a-mh"><span class="t tr">Fix the login redirect loop</span><span class="t-pill att"><i data-lucide="message-circle-question" class="ic s"></i>Needs your answer</span><span class="grow"></span><span class="t-where"><i class="l-gd" style="background:#7ba4d8"></i>Atlas <span class="fa">·</span> <i data-lucide="git-branch" class="ic s"></i>fix/login-loop</span><span class="t-sep"></span><span class="t-read num">6m · $0.42</span><span style="width:6px"></span><span class="a-ib cnt"><i data-lucide="file-diff" class="ic "></i><span class="num">2</span></span><span class="a-ib"><i data-lucide="globe" class="ic "></i></span><span class="a-ib"><i data-lucide="terminal" class="ic "></i></span><span class="a-ib"><i data-lucide="panel-right" class="ic "></i></span><span class="a-ib"><i data-lucide="ellipsis" class="ic "></i></span></div>
+<div class="a-scroll"><div class="a-col">
+<div class="a-user"><div class="a-bub">The sign-in page sends me back to itself after I log in. Please fix it.</div><div class="a-meta num">14:58</div></div>
+<div class="a-line"><i data-lucide="chevron-right" class="ic s"></i><span class="tr">Read 4 files, searched code, ran 1 command</span></div>
+<div class="k"><div class="k-h"><i data-lucide="panel-top" class="ic s"></i><span class="t tr">Login redirect — two fixes compared</span><span class="m">page · v2</span><span class="x"><span class="btn s ">Open</span><span class="q-ib"><i data-lucide="ellipsis" class="ic s"></i></span></span></div><div class="art"><div class="art-th"><i style="width:60%"></i><i style="width:90%"></i><i style="width:80%"></i><i style="width:40%;margin-top:6px"></i><i style="width:70%"></i></div><div class="grow" style="font-size:12.5px;color:var(--tx2);min-width:0">Both fixes side by side: what changes, what can break, how to test each.<div style="margin-top:6px;color:var(--tx3);font-size:12px">Updated 15:12 · 2 answers saved on the page</div></div></div></div>
+<div class="rc "><i data-lucide="check" class="ic s"></i><span class="nw"><b>You approved</b></span><span class="tr">pnpm test auth — in atlas-web</span><span class="fa num nw" style="margin-left:auto;padding-left:8px">15:01</span></div>
+<div class="a-prose">There are two ways to fix this. I need your choice before I change the code — the page above compares them.</div>
+</div></div>
+<div class="a-dock"><div><div class="k dock"><div class="k-h"><i data-lucide="message-circle-question" class="ic s"></i><span class="t tr">claude asks</span><span class="m">2 questions</span><span class="x"><i data-lucide="chevron-up" class="ic s"></i></span></div>
+<div class="k-tabs"><span class="k-tab on">Fix</span><span class="k-tab">Scope</span></div>
+<div class="k-q">Which fix should the login redirect take?</div>
+<div class="k-b" style="padding-bottom:8px"><div class="opt-r "><i class="rad "></i><div><div class="o-t">Clear the stale session</div><div class="o-d">Sign the user out first, then send them to the sign-in page. The smaller change.</div></div></div><div class="opt-r "><i class="rad "></i><div><div class="o-t">Follow the return address</div><div class="o-d">Keep the session and send the user back to the page they asked for.</div></div></div><div class="k-in" style="margin-top:6px">Or type your own answer…</div></div>
+<div class="k-f"><span class="btn p off">Next question</span><span class="m" style="font-size:12px;color:var(--tx3)">Pick an option or type an answer</span><span class="grow"></span><span class="btn g ">Decline</span></div></div><div class="c-one"><i data-lucide="paperclip" class="ic mu"></i><span class="grow tr" style="margin-left:6px">Or write to move on…</span><span class="n-chip" style="color:var(--tx)"><i data-lucide="bot" class="ic s"></i>claude <i data-lucide="chevron-down" class="ic xs fa"></i></span><span class="n-send off" style="margin-left:2px"><i data-lucide="arrow-up" class="ic "></i></span></div></div></div>
+</div></div></div></div></div>
+<p class="frame-cap">Десктоп: агент ждёт ответа. Карточка вопроса закреплена над полем, поле сжато до одной строки. Данные синтетические.</p>
+<div class="stage2" style="grid-template-columns:minmax(0,1.62fr) repeat(2,minmax(0,1fr))">
+<figure class="tabf"><div class="fit" data-w="834" data-h="1112" style="max-width:834px;aspect-ratio:834/1112"><div><div class="mk tab" data-dir="a" data-pal="ink" data-th="dark" role="img" aria-label="Планшет: тред команды, один вызов развёрнут"><div class="tab-sb"><span>9:41</span><span class="row" style="gap:5px"><i data-lucide="wifi" class="ic s"></i><i data-lucide="battery-full" class="ic "></i></span></div><div class="a-body"><div class="a-rail"><div class="a-ni on"><i data-lucide="message-square" class="ic "></i><span>Chats</span><span class="a-badge">3</span></div><div class="a-ni "><i data-lucide="radio-tower" class="ic "></i><span>Command</span></div><div class="a-ni "><i data-lucide="users-round" class="ic "></i><span>Teams</span></div><div class="a-ni "><i data-lucide="square-kanban" class="ic "></i><span>Tasks</span></div><div class="a-ni "><i data-lucide="folder-git-2" class="ic "></i><span>Projects</span></div><div class="a-ni "><i data-lucide="book-open" class="ic "></i><span>Knowledge</span></div><div class="a-ni "><i data-lucide="chart-column" class="ic "></i><span>Stats</span></div><span class="grow"></span><div class="a-ni"><i data-lucide="settings" class="ic "></i><span>Settings</span></div></div><div class="a-main" style="border-radius:12px 0 0 0">
+<div class="a-mh" style="padding-left:10px"><span class="a-ib"><i data-lucide="panel-left" class="ic "></i></span><span class="t tr">Checkout: retry failed payments</span><span class="t-pill"><span class="spin"></span>Running</span><span class="grow"></span><span class="t-read num">2h 14m · ≈ $18.40</span><span class="avs" style="margin:0 6px 0 8px"><span class="av m live">M</span><span class="av t live">T</span><span class="av k ">K</span></span><span class="a-ib"><i data-lucide="panel-right" class="ic "></i></span><span class="a-ib"><i data-lucide="ellipsis" class="ic "></i></span></div>
+<div class="a-scroll"><div class="a-col">
+<div class="a-user"><div class="a-bub">Retries for failed card payments double-charge some customers. Find the cause, fix it and cover it with tests.</div><div class="a-meta num">15:03</div></div>
+<div class="a-line"><i data-lucide="chevron-right" class="ic s"></i><span class="tr">Read 2 files, searched code, ran 1 command</span></div>
+<div class="a-prose"><div class="a-who"><span class="av m ">M</span><b>Mira</b><span>Manager</span></div>The duplicate charge comes from the retry worker minting a new idempotency key on every attempt. Here is the plan.</div>
+<div class="rc "><i data-lucide="check" class="ic s"></i><span class="nw"><b>You approved the plan</b></span><span class="tr">5 steps — fix the key, test, review the migration</span><span class="fa num nw" style="margin-left:auto;padding-left:8px">15:06</span></div>
+<div class="k"><div class="k-h"><i data-lucide="list-checks" class="ic s"></i><span class="t tr">Tasks</span><span class="m">2 of 6</span><span class="x"><i data-lucide="chevron-up" class="ic s"></i></span></div><div class="k-b"><div class="tk dn"><i data-lucide="circle-check" class="ic s"></i><span class="tr">Read the sign-in flow</span></div><div class="tk dn"><i data-lucide="circle-check" class="ic s"></i><span class="tr">Reproduce the redirect loop</span></div><div class="tk cur"><i data-lucide="loader-circle" class="ic s"></i><span class="tr"><b>Decide between the two fixes</b></span></div><div class="tk"><i data-lucide="circle" class="ic s"></i><span class="tr">Write the fix</span></div><div class="tk"><i data-lucide="circle" class="ic s"></i><span class="tr">Cover it with a test</span></div><div class="tk"><i data-lucide="circle" class="ic s"></i><span class="tr">Run the full check</span></div></div></div>
+<div class="a-team"><div class="a-team-h"><i data-lucide="users-round" class="ic s"></i><span>Team activity</span><span class="fa" style="font-weight:400">3 calls · 1 running · 1 queued</span></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av k ">K</span></div><div class="grow"><div class="a-ct tr">Fix the idempotency key in the retry worker</div><div class="a-cs tr">Kenji · Senior Engineer — key now derives from order id + attempt group; 3 files changed</div></div><span class="a-chip">claude</span><span class="a-state ok num"><i data-lucide="check" class="ic s"></i>6m</span></div>
+<div class="a-call" style="padding-bottom:4px"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av t ">T</span></div><div class="grow"><div class="a-ct tr">Regression test for the double charge</div><div class="a-cs tr">Tess · QA — running the payment suite…</div></div><span class="a-chip"><i data-lucide="list-checks" class="ic xs"></i>2/4</span><span class="a-chip">cursor · 1/3</span><span class="a-state num"><span class="spin"></span>48s</span></div>
+<div class="cx"><div class="cx-m"><b>Mira</b> — Replay a charge that timed out at the gateway, then retry it. Assert one charge.</div><div class="cx-m"><b>Tess</b> — The suite has no gateway fake with timeouts. I’m adding one, then the test.</div>
+<div class="a-team" style="background:var(--bg2);margin-top:8px"><div class="a-call" style="padding:7px 10px"><div class="a-call-av"><i data-lucide="bot" class="ic s"></i></div><div class="grow"><div class="a-ct tr" style="font-size:12.5px">Find how other suites fake the gateway</div></div><span class="a-chip">Explore</span><span class="a-state num"><span class="spin"></span>21s</span></div></div>
+<div class="cx-in"><span class="grow tr">Message Tess…</span><i data-lucide="arrow-up" class="ic s"></i></div>
+<div class="cx-fig"><span class="num">14 tools</span><span class="num">context 61k / 200k</span><span class="num">$1.20</span><span class="grow"></span><span>Show the whole conversation</span></div></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av k ">K</span></div><div class="grow"><div class="a-ct tr">Review the payment_attempts migration</div><div class="a-cs tr">Kenji · Senior Engineer — starts when a turn slot frees up</div></div><span class="a-chip">claude</span><span class="a-state num fa">queued</span></div></div>
+<div class="a-live"><span class="spin"></span><span class="shim tr">Mira is waiting for Tess</span><span class="fa num nw">48s</span></div>
+</div></div>
+<div class="a-dock"><div><div class="a-shelf"><span class="a-pill"><i data-lucide="git-pull-request" class="ic s"></i>#482 <span class="ok">open</span></span><span class="a-pill num"><i data-lucide="file-diff" class="ic s"></i>+124 <span class="fa">−18</span></span><span class="sh-act"><i data-lucide="mouse-pointer-click" class="ic s"></i>PR merged</span><span class="grow"></span><span class="a-stat num"><i data-lucide="list-checks" class="ic s"></i>Tasks 2/6</span><span class="a-stat num"><i data-lucide="flag" class="ic s"></i>Build 3/7</span><span class="a-stat num"><i data-lucide="target" class="ic s"></i>Goals 5/8</span><span class="a-stat num"><i data-lucide="notebook-pen" class="ic s"></i>Notes 12</span></div><div class="a-comp"><div class="a-ph">Working — your message will queue…</div><div class="row" style="gap:2px;margin-left:-6px"><i data-lucide="paperclip" class="ic mu"></i><span style="width:6px"></span><span class="n-chip"><span class="av m ">M</span>Mira <span class="sep">·</span> <span class="mut">fable</span> <i data-lucide="chevron-down" class="ic xs fa"></i></span><span class="c-ctx "><span class="ring " style="--p:16"></span><span class="num">156k / 1M</span></span><span class="grow"></span><span class="c-stop"><i data-lucide="square" class="ic xs"></i></span></div></div></div></div>
+</div></div></div></div></div><figcaption class="frame-cap">Планшет: тред команды — принятый план, задачи, вызовы; один вызов развёрнут</figcaption></figure>
+<figure class=""><div class="fit" data-w="390" data-h="844" style="max-width:390px;aspect-ratio:390/844"><div><div class="mk phone" data-dir="a" data-pal="ink" data-th="dark" role="img" aria-label="Телефон: карточка вопроса закреплена над полем"><div class="sb"><span>9:41</span><span class="row"><i data-lucide="signal" class="ic s"></i><i data-lucide="wifi" class="ic s"></i><i data-lucide="battery-full" class="ic l"></i></span></div>
+<div class="ap-th"><span class="ap-ib"><i data-lucide="chevron-left" class="ic l"></i></span><div class="grow"><div class="t tr">Fix the login redirect loop</div><div class="s"><span class="att row" style="gap:5px"><i data-lucide="message-circle-question" class="ic xs"></i>Needs your answer</span><span class="num">· 6m</span></div></div><span class="ap-ib"><i data-lucide="ellipsis" class="ic l"></i></span></div>
+<div class="ap-body"><div class="a-user"><div class="a-bub">The sign-in page sends me back to itself after I log in. Please fix it.</div></div>
+<div class="a-prose">There are two ways to fix this. I need your choice before I change the code.</div></div>
+<div class="ap-kdock"><div class="k dock"><div class="k-h"><i data-lucide="message-circle-question" class="ic s"></i><span class="t tr">claude asks</span><span class="m">2 questions</span><span class="x"><i data-lucide="chevron-up" class="ic s"></i></span></div>
+<div class="k-tabs"><span class="k-tab on">Fix</span><span class="k-tab">Scope</span></div>
+<div class="k-q">Which fix should the login redirect take?</div>
+<div class="k-b" style="padding-bottom:8px"><div class="opt-r on"><i class="rad on"></i><div><div class="o-t">Clear the stale session</div><div class="o-d">Sign the user out first, then send them to the sign-in page. The smaller change.</div></div></div><div class="opt-r "><i class="rad "></i><div><div class="o-t">Follow the return address</div><div class="o-d">Keep the session and send the user back to the page they asked for.</div></div></div><div class="k-in" style="margin-top:6px">Or type your own answer…</div></div>
+<div class="k-f"><span class="btn p ">Next question</span><span class="m" style="font-size:12px;color:var(--tx3)">1 of 2 answered</span><span class="grow"></span><span class="btn g ">Decline</span></div></div></div>
+<div class="ap-one"><i data-lucide="paperclip" class="ic l mu"></i><span class="grow tr">Or write to move on…</span><span class="n-send off"><i data-lucide="arrow-up" class="ic "></i></span></div>
+<div class="home"><i></i></div></div></div></div><figcaption class="frame-cap">Телефон · вопрос: вариант выбран, главная кнопка активна</figcaption></figure>
+<figure class=""><div class="fit" data-w="390" data-h="844" style="max-width:390px;aspect-ratio:390/844"><div><div class="mk phone" data-dir="a" data-pal="ink" data-th="dark" role="img" aria-label="Телефон: карточка одобрения команды"><div class="sb"><span>9:41</span><span class="row"><i data-lucide="signal" class="ic s"></i><i data-lucide="wifi" class="ic s"></i><i data-lucide="battery-full" class="ic l"></i></span></div>
+<div class="ap-th"><span class="ap-ib"><i data-lucide="chevron-left" class="ic l"></i></span><div class="grow"><div class="t tr">Migrate billing webhooks to v2</div><div class="s"><span class="att row" style="gap:5px"><i data-lucide="shield-check" class="ic xs"></i>Needs your approval</span><span class="num">· 12m</span></div></div><span class="ap-ib"><i data-lucide="ellipsis" class="ic l"></i></span></div>
+<div class="ap-body"><div class="a-line"><i data-lucide="chevron-right" class="ic s"></i><span class="tr">Read 6 files, edited 2 files</span></div>
+<div class="a-prose">The handlers are ported. I need to run the migration on staging to check the new signature column.</div>
+<div class="k"><div class="k-h"><i data-lucide="list-checks" class="ic s"></i><span class="t tr">Tasks</span><span class="m">2 of 6</span><span class="x"><i data-lucide="chevron-down" class="ic s"></i></span></div></div></div>
+<div class="ap-kdock"><div class="k dock"><div class="k-h"><i data-lucide="shield-check" class="ic s"></i><span class="t tr">codex wants to run a command</span></div>
+<div class="k-b" style="padding-bottom:10px"><div class="k-code">pnpm db:migrate --env staging</div><div style="font-size:13px;color:var(--tx2);margin-top:8px" class="row"><i data-lucide="folder" class="ic s"></i><span class="tr">~/code/geniro-app</span></div><div class="haz"><i data-lucide="triangle-alert" class="ic s"></i><span>Writes to a database outside this folder.</span></div></div>
+<div class="k-f" style="flex-direction:column;align-items:stretch;gap:6px"><div class="row" style="gap:6px"><span class="btn p w">Approve</span><span class="btn s w">Deny</span></div><span class="btn g" style="justify-content:center;height:34px;font-size:14px">Allow for this session</span></div></div></div>
+<div class="ap-one"><i data-lucide="paperclip" class="ic l mu"></i><span class="grow tr">Or write to move on…</span><span class="n-send off"><i data-lucide="arrow-up" class="ic "></i></span></div>
+<div class="home"><i></i></div></div></div></div><figcaption class="frame-cap">Телефон · одобрение команды: кнопки во всю ширину</figcaption></figure>
+</div>
+
+<section><h2>Одна анатомия вместо двадцати</h2><p class="lead">Сейчас у каждого вида карточки своя рамка, своя шапка и свои кнопки. Предложение — четыре типа элементов на весь транскрипт.</p>
+<div class="anat">
+<div><h3>Ждёт вас</h3><p>Полоса слева цветом сигнала, одна главная кнопка, отказ справа. Закреплена над полем, пока не ответите. После ответа — одна строка.</p></div>
+<div><h3>Работа</h3><p>Блок со строками: вызовы, суб-агенты, команды, мониторы, задачи. Состояние — справа, подробности — по нажатию на строку.</p></div>
+<div><h3>Результат</h3><p>Шапка «значок, название, мета» и одно действие. Страница, галерея, график, показатели, сравнение, форма.</p></div>
+<div><h3>Событие</h3><p>Тихая строка: значок, что произошло, время. Веха, память, заметка, цель, pull request, стадия.</p></div>
+</div></section>
+
+<section><h2>Все виды и состояния</h2><p class="lead">Каждый фрагмент — в натуральную величину. Панели и окна, которые открываются из карточек, — на шаге 4.</p>
+<h3 class="sph">Карточки, которые ждут вас</h3><div class="spx"><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="sp-cap">Один вариант из нескольких</div><div class="k need"><div class="k-h"><i data-lucide="message-circle-question" class="ic s"></i><span class="t tr">claude asks</span><span class="m">2 questions</span><span class="x"><i data-lucide="chevron-up" class="ic s"></i></span></div>
+<div class="k-tabs"><span class="k-tab on">Fix</span><span class="k-tab">Scope</span></div>
+<div class="k-q">Which fix should the login redirect take?</div>
+<div class="k-b" style="padding-bottom:8px"><div class="opt-r "><i class="rad "></i><div><div class="o-t">Clear the stale session</div><div class="o-d">Sign the user out first, then send them to the sign-in page. The smaller change.</div></div></div><div class="opt-r "><i class="rad "></i><div><div class="o-t">Follow the return address</div><div class="o-d">Keep the session and send the user back to the page they asked for.</div></div></div><div class="k-in" style="margin-top:6px">Or type your own answer…</div></div>
+<div class="k-f"><span class="btn p off">Next question</span><span class="m" style="font-size:12px;color:var(--tx3)">Pick an option or type an answer</span><span class="grow"></span><span class="btn g ">Decline</span></div></div><div class="sp-cap">Несколько вариантов, свой ответ, приложенная страница</div><div class="k need"><div class="k-h"><i data-lucide="message-circle-question" class="ic s"></i><span class="t tr">Mira asks</span><span class="m">1 question</span><span class="x"><i data-lucide="chevron-up" class="ic s"></i></span></div><div class="k-q">Which checks must pass before the pull request is opened?</div><div class="k-b" style="padding-bottom:8px"><div class="opt-r on"><i class="chk on"><i data-lucide="check" class="ic xs"></i></i><div><div class="o-t">Unit tests</div></div></div><div class="opt-r on"><i class="chk on"><i data-lucide="check" class="ic xs"></i></i><div><div class="o-t">Payment suite against the gateway fake</div></div></div><div class="opt-r "><i class="chk "></i><div><div class="o-t">Full check</div><div class="o-d">About 9 minutes.</div></div></div><div class="k-in" style="margin-top:6px;color:var(--tx)">and the migration dry run on staging</div><div class="row" style="margin-top:8px;font-size:12.5px;color:var(--tx2)"><i data-lucide="panel-top" class="ic s"></i><span class="tr">Attached: Login redirect — two fixes compared</span><span class="btn g" style="height:22px">Open</span></div></div><div class="k-f"><span class="btn p ">Submit answer</span><span class="grow"></span><span class="btn g ">Decline</span></div></div><div class="sp-cap">После ответа и после отказа</div><div class="rc "><i data-lucide="check" class="ic s"></i><span class="nw"><b>You answered</b></span><span class="tr">Fix: Clear the stale session · Scope: only the web app</span><span class="fa num nw" style="margin-left:auto;padding-left:8px">15:14</span></div><div class="rc no"><i data-lucide="x" class="ic s"></i><span class="nw"><b>You declined</b></span><span class="tr">Which checks must pass before the pull request is opened?</span><span class="fa num nw" style="margin-left:auto;padding-left:8px">15:20</span></div></div></div></div><figcaption class="frame-cap">Вопрос. Полоса слева и значок — цветом сигнала; главная кнопка одна. После ответа карточка сворачивается в строку.</figcaption></figure><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="sp-cap">Команда</div><div class="k need"><div class="k-h"><i data-lucide="shield-check" class="ic s"></i><span class="t tr">claude wants to run a command</span></div><div class="k-b" style="padding-bottom:10px"><div class="k-code">pnpm db:migrate --env staging</div><div class="row" style="font-size:12.5px;color:var(--tx2);margin-top:8px"><i data-lucide="folder" class="ic s"></i>~/code/atlas-web</div><div class="haz"><i data-lucide="triangle-alert" class="ic s"></i><span>Writes to a database outside this folder.</span></div></div><div class="k-f"><span class="btn p ">Approve</span><span class="btn s ">Allow for this session</span><span class="grow"></span><span class="btn d ">Deny</span></div></div><div class="sp-cap">Правка файла</div><div class="k need"><div class="k-h"><i data-lucide="file-pen" class="ic s"></i><span class="t tr">claude wants to edit 1 file</span><span class="x"><span class="ok num">+3</span><span class="bad num">−1</span></span></div><div class="k-b" style="padding-bottom:10px"><div class="dif"><div class="hd"><i data-lucide="file-text" class="ic s"></i>src/auth/redirect.ts</div><div class="l">  export function afterSignIn(req) {</div><div class="l r">-   return redirect(req.url);</div><div class="l a">+   const target = safeReturnTo(req.query.returnTo);</div><div class="l a">+   clearStaleSession(req);</div><div class="l a">+   return redirect(target ?? '/');</div><div class="l">  }</div></div></div><div class="k-f"><span class="btn p ">Approve</span><span class="btn s ">Allow edits for this session</span><span class="grow"></span><span class="btn d ">Deny</span></div></div><div class="sp-cap">Вызов инструмента: аргументы строками, а не сырым JSON</div><div class="k need"><div class="k-h"><i data-lucide="plug" class="ic s"></i><span class="t tr">codex wants to call linear · create_issue</span></div><dl class="kv"><dt>team</dt><dd>Atlas</dd><dt>title</dt><dd class="tr">Retry worker mints a new idempotency key per attempt</dd><dt>priority</dt><dd>high</dd></dl><div class="k-f"><span class="btn p ">Approve</span><span class="btn s ">Allow for this session</span><span class="btn g ">Show raw</span><span class="grow"></span><span class="btn d ">Deny</span></div></div><div class="sp-cap">После решения</div><div class="rc "><i data-lucide="check" class="ic s"></i><span class="nw"><b>You approved</b></span><span class="tr">pnpm db:migrate --env staging</span><span class="fa num nw" style="margin-left:auto;padding-left:8px">15:31</span></div><div class="rc no"><i data-lucide="x" class="ic s"></i><span class="nw"><b>You denied</b></span><span class="tr">edit src/auth/redirect.ts</span><span class="fa num nw" style="margin-left:auto;padding-left:8px">15:33</span></div></div></div></div><figcaption class="frame-cap">Одобрение. Что именно будет сделано — крупно; опасное место названо словами.</figcaption></figure><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="sp-cap">План</div><div class="k need"><div class="k-h"><i data-lucide="list-ordered" class="ic s"></i><span class="t tr">Mira proposes a plan</span><span class="m">5 steps</span></div><div class="pl"><div><span>Derive the idempotency key from the order id and the attempt group.</span></div><div><span>Store the key with the first attempt.</span></div><div><span>Add a regression test that replays a timed-out charge.</span></div><div><span>Review the <b>payment_attempts</b> migration.</span></div><div><span>Open the pull request as a draft.</span></div></div><div class="k-f"><span class="btn p ">Approve plan</span><span class="btn s ">Ask for changes</span><span class="grow"></span><span class="btn d ">Decline</span></div></div><div class="sp-cap">Сайт для встроенного браузера</div><div class="k need"><div class="k-h"><i data-lucide="globe" class="ic s"></i><span class="t tr">claude wants to open docs.stripe.com</span></div><div class="k-sub">First visit to this site in this chat. The agent will be able to read and click on its pages.</div><div class="k-f"><span class="btn p ">Approve</span><span class="btn s ">Allow for this session</span><span class="grow"></span><span class="btn d ">Deny</span></div></div><div class="sp-cap">Изменение команды (так же — плагин и инструкции проекта)</div><div class="k need"><div class="k-h"><i data-lucide="users-round" class="ic s"></i><span class="t tr">Mira proposes a change to Dev Team</span><span class="m">3 changes</span><span class="x"><i data-lucide="chevron-up" class="ic s"></i></span></div><div class="chg-l"><div><span class="tag add">added</span><span>Member <b>Reviewer</b> — reads every diff before a pull request</span></div><div><span class="tag mod">changed</span><span>Stage <b>Build</b> — responsible: Kenji → Kenji, Reviewer</span></div><div><span class="tag del">removed</span><span>Instruction block “Ask before every commit”</span></div></div><div class="k-sub" style="padding-bottom:12px"><span class="row" style="gap:14px"><span class="row" style="gap:5px"><i data-lucide="chevron-right" class="ic xs"></i>Members · 5</span><span class="row" style="gap:5px"><i data-lucide="chevron-right" class="ic xs"></i>Stages · 7</span><span class="grow"></span><span class="fa">Writes dev-team.team.yaml</span></span></div><div class="k-f"><span class="btn p ">Approve</span><span class="btn s ">Open team</span><span class="grow"></span><span class="btn d ">Decline</span></div></div></div></div></div><figcaption class="frame-cap">План, сайт для браузера, изменение команды — та же анатомия: что предлагается, одна главная кнопка, отказ справа.</figcaption></figure></div><h3 class="sph">Работа агентов</h3><div class="spx"><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="a-team"><div class="a-team-h"><i data-lucide="users-round" class="ic s"></i><span>Team activity</span><span class="fa" style="font-weight:400">7 calls · 2 running · 1 queued</span></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av t ">T</span></div><div class="grow"><div class="a-ct tr">Regression test for the double charge</div><div class="a-cs tr">Tess · QA — running the payment suite…</div></div><span class="a-chip"><i data-lucide="list-checks" class="ic xs"></i>2/4</span><span class="a-chip">cursor · 1/3</span><span class="a-state  num"><span class="spin"></span>48s</span></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av k ">K</span></div><div class="grow"><div class="a-ct tr">Port the webhook handlers</div><div class="a-cs tr">Kenji · Senior Engineer — is waiting for 2 sub-agents</div></div><span class="a-chip">claude</span><span class="a-state  num"><i data-lucide="pause" class="ic s"></i>3m</span></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av k ">K</span></div><div class="grow"><div class="a-ct tr">Review the payment_attempts migration</div><div class="a-cs tr">Kenji · Senior Engineer — starts when a turn slot frees up</div></div><span class="a-chip">claude</span><span class="a-state fa num">queued</span></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av k ">K</span></div><div class="grow"><div class="a-ct tr">Fix the idempotency key in the retry worker</div><div class="a-cs tr">Kenji · Senior Engineer — key now derives from order id + attempt group</div></div><span class="a-chip">claude</span><span class="a-state ok num"><i data-lucide="check" class="ic s"></i>6m</span></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av t ">T</span></div><div class="grow"><div class="a-ct tr">Run the Safari e2e suite</div><div class="a-cs tr">Tess · QA — run interrupted: the CLI exited with code 1</div></div><span class="a-chip">cursor · 2/3</span><span class="a-state bad num"><i data-lucide="x" class="ic s"></i>2m</span></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av k ">K</span></div><div class="grow"><div class="a-ct tr">Draft the release notes</div><div class="a-cs tr">Kenji · Senior Engineer — stopped by you</div></div><span class="a-chip">claude</span><span class="a-state fa num"><i data-lucide="circle-stop" class="ic s"></i>40s</span></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av t ">T</span></div><div class="grow"><div class="a-ct tr">Check the staging logs</div><div class="a-cs tr">Tess · QA — held after a restart: waiting for you to continue</div></div><span class="a-chip w">cache expired</span><span class="a-chip">cursor · 3/3</span><span class="a-state att num">Continue</span></div></div></div></div></div><figcaption class="frame-cap">Вызовы команды — строки одного блока. Все состояния строки; счётчик задач и CLI — справа.</figcaption></figure><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="a-team"><div class="a-team-h"><i data-lucide="users-round" class="ic s"></i><span>Team activity</span><span class="fa" style="font-weight:400">3 calls · 1 running · 1 queued</span></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av k ">K</span></div><div class="grow"><div class="a-ct tr">Fix the idempotency key in the retry worker</div><div class="a-cs tr">Kenji · Senior Engineer — key now derives from order id + attempt group; 3 files changed</div></div><span class="a-chip">claude</span><span class="a-state ok num"><i data-lucide="check" class="ic s"></i>6m</span></div>
+<div class="a-call" style="padding-bottom:4px"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av t ">T</span></div><div class="grow"><div class="a-ct tr">Regression test for the double charge</div><div class="a-cs tr">Tess · QA — running the payment suite…</div></div><span class="a-chip"><i data-lucide="list-checks" class="ic xs"></i>2/4</span><span class="a-chip">cursor · 1/3</span><span class="a-state num"><span class="spin"></span>48s</span></div>
+<div class="cx"><div class="cx-m"><b>Mira</b> — Replay a charge that timed out at the gateway, then retry it. Assert one charge.</div><div class="cx-m"><b>Tess</b> — The suite has no gateway fake with timeouts. I’m adding one, then the test.</div>
+<div class="a-team" style="background:var(--bg2);margin-top:8px"><div class="a-call" style="padding:7px 10px"><div class="a-call-av"><i data-lucide="bot" class="ic s"></i></div><div class="grow"><div class="a-ct tr" style="font-size:12.5px">Find how other suites fake the gateway</div></div><span class="a-chip">Explore</span><span class="a-state num"><span class="spin"></span>21s</span></div></div>
+<div class="cx-in"><span class="grow tr">Message Tess…</span><i data-lucide="arrow-up" class="ic s"></i></div>
+<div class="cx-fig"><span class="num">14 tools</span><span class="num">context 61k / 200k</span><span class="num">$1.20</span><span class="grow"></span><span>Show the whole conversation</span></div></div>
+<div class="a-call"><div class="a-call-av"><span class="av m ">M</span><i data-lucide="arrow-right" class="ic xs"></i><span class="av k ">K</span></div><div class="grow"><div class="a-ct tr">Review the payment_attempts migration</div><div class="a-cs tr">Kenji · Senior Engineer — starts when a turn slot frees up</div></div><span class="a-chip">claude</span><span class="a-state num fa">queued</span></div></div></div></div></div><figcaption class="frame-cap">Развёрнутый вызов: последние реплики, вложенный вызов, поле для сообщения участнику, цифры.</figcaption></figure><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="sp-cap">Суб-агенты</div><div class="a-team"><div class="a-team-h"><i data-lucide="bot" class="ic s"></i><span>Sub-agents</span><span class="fa" style="font-weight:400">4 · 1 running</span></div><div class="a-call" style="padding:8px 12px"><div class="a-call-av"><i data-lucide="bot" class="ic s"></i></div><div class="grow"><div class="a-ct tr" style="font-weight:400">Audit the token usage</div></div><span class="a-chip">Explore</span><span class="a-state  num"><span class="spin"></span>1m</span><span class="q-ib"><i data-lucide="maximize-2" class="ic xs"></i></span></div><div class="a-call" style="padding:8px 12px"><div class="a-call-av"><i data-lucide="bot" class="ic s"></i></div><div class="grow"><div class="a-ct tr" style="font-weight:400">Trace the shell fold</div></div><span class="a-chip">Explore</span><span class="a-state ok num"><i data-lucide="check" class="ic s"></i>38s</span><span class="q-ib"><i data-lucide="maximize-2" class="ic xs"></i></span></div><div class="a-call" style="padding:8px 12px"><div class="a-call-av"><i data-lucide="bot" class="ic s"></i></div><div class="grow"><div class="a-ct tr" style="font-weight:400">Read the pull-request capture</div></div><span class="a-chip">Plan</span><span class="a-state fa num"><i data-lucide="circle-stop" class="ic s"></i>12s</span><span class="q-ib"><i data-lucide="maximize-2" class="ic xs"></i></span></div><div class="a-call" style="padding:8px 12px"><div class="a-call-av"><i data-lucide="bot" class="ic s"></i></div><div class="grow"><div class="a-ct tr" style="font-weight:400">Review changes</div><div class="a-cs" style="color:var(--warn)">Tracking lost — may still be running</div></div><span class="a-chip">Explore</span><span class="a-state fa num">—</span><span class="q-ib"><i data-lucide="maximize-2" class="ic xs"></i></span></div></div><div class="sp-cap">Фоновые команды</div><div class="k"><div class="a-team-h"><i data-lucide="terminal" class="ic s"></i><span>Background commands</span><span class="fa" style="font-weight:400">3 · 2 running</span></div><div class="sh-r"><i data-lucide="terminal" class="ic s"></i><span class="p tr grow">pnpm dev</span><span class="st num"><span class="spin"></span>12m</span><span class="btn g ">Output</span><span class="btn d ">Stop</span></div><div class="sh-r"><i data-lucide="terminal" class="ic s"></i><span class="p tr grow">pnpm test payments --watch</span><span class="st num"><span class="spin"></span>4m</span><span class="btn g ">Output</span><span class="btn d ">Stop</span></div><div class="sh-r"><i data-lucide="terminal" class="ic s"></i><span class="p tr grow">pnpm lint</span><span class="st num bad"><i data-lucide="x" class="ic xs"></i>exit 1 · 4s</span><span class="btn g ">Output</span></div></div><div class="sp-cap">Мониторы</div><div class="k"><div class="a-team-h"><i data-lucide="radar" class="ic s"></i><span>Monitors</span><span class="fa" style="font-weight:400">1 watching</span></div><div class="sh-r"><i data-lucide="radar" class="ic s"></i><span class="tr grow" style="color:var(--tx)">CI of pull request #482</span><span class="st num">last output 40s ago</span><span class="btn d ">Stop</span></div></div></div></div></div><figcaption class="frame-cap">Суб-агенты и фоновая работа — те же строки.</figcaption></figure><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="sp-cap">Задачи: развёрнут и свёрнут</div><div class="k"><div class="k-h"><i data-lucide="list-checks" class="ic s"></i><span class="t tr">Tasks</span><span class="m">2 of 6</span><span class="x"><i data-lucide="chevron-up" class="ic s"></i></span></div><div class="k-b"><div class="tk dn"><i data-lucide="circle-check" class="ic s"></i><span class="tr">Read the sign-in flow</span></div><div class="tk dn"><i data-lucide="circle-check" class="ic s"></i><span class="tr">Reproduce the redirect loop</span></div><div class="tk cur"><i data-lucide="loader-circle" class="ic s"></i><span class="tr"><b>Decide between the two fixes</b></span></div><div class="tk"><i data-lucide="circle" class="ic s"></i><span class="tr">Write the fix</span></div><div class="tk"><i data-lucide="circle" class="ic s"></i><span class="tr">Cover it with a test</span></div><div class="tk"><i data-lucide="circle" class="ic s"></i><span class="tr">Run the full check</span></div></div></div><div class="k"><div class="k-h"><i data-lucide="list-checks" class="ic s"></i><span class="t tr">Tasks</span><span class="m">2 of 6</span><span class="x"><i data-lucide="chevron-down" class="ic s"></i></span></div></div><div class="sp-cap">Workflow</div><div class="k"><div class="k-h"><i data-lucide="workflow" class="ic s"></i><span class="t tr">Workflow · review-changes</span><span class="m">5 agents</span><span class="x"><i data-lucide="chevron-up" class="ic s"></i></span></div><div class="k-b"><div class="tk dn"><i data-lucide="circle-check" class="ic s"></i><span class="tr">Scope the diff</span><span class="fa" style="margin-left:auto;text-decoration:none">1 agent</span></div><div class="tk cur"><i data-lucide="loader-circle" class="ic s"></i><span class="tr"><b>Review by dimension</b></span><span class="fa" style="margin-left:auto">3 agents · 2 running</span></div><div class="tk"><i data-lucide="circle" class="ic s"></i><span class="tr">Verify the findings</span><span class="fa" style="margin-left:auto">1 agent</span></div></div></div></div></div></div><figcaption class="frame-cap">Список задач и состав динамического workflow.</figcaption></figure></div><h3 class="sph">Результаты</h3><div class="spx"><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="k"><div class="k-h"><i data-lucide="panel-top" class="ic s"></i><span class="t tr">Login redirect — two fixes compared</span><span class="m">page · v2</span><span class="x"><span class="btn s ">Open</span><span class="q-ib"><i data-lucide="ellipsis" class="ic s"></i></span></span></div><div class="art"><div class="art-th"><i style="width:60%"></i><i style="width:90%"></i><i style="width:80%"></i><i style="width:40%;margin-top:6px"></i><i style="width:70%"></i></div><div class="grow" style="font-size:12.5px;color:var(--tx2);min-width:0">Both fixes side by side: what changes, what can break, how to test each.<div style="margin-top:6px;color:var(--tx3);font-size:12px">Updated 15:12 · 2 answers saved on the page</div></div></div></div><div class="sp-cap">Сжатый вид и общий доступ</div><div class="k"><div class="k-h"><i data-lucide="panel-top" class="ic s"></i><span class="t tr">Migration plan</span><span class="m">page · v3 · shared</span><span class="x"><i data-lucide="link" class="ic s"></i><span class="btn s ">Open</span><span class="q-ib"><i data-lucide="ellipsis" class="ic s"></i></span></span></div></div></div></div></div><figcaption class="frame-cap">Страница, которую показал агент: название, версия, одно действие «Open». Новая версия обновляет ту же карточку.</figcaption></figure><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="k"><div class="k-h"><i data-lucide="images" class="ic s"></i><span class="t tr">Sign-in page, before and after</span><span class="m">4 pictures</span><span class="x"><i data-lucide="chevron-up" class="ic s"></i></span></div><div class="gal"><div class="gal-i"><div class="gal-p" style="background:linear-gradient(135deg,var(--bg4),var(--bg0))"><i data-lucide="image" class="ic "></i></div><div class="gal-c tr">Before</div><div class="gal-d">The loop: the page reloads itself.</div></div><div class="gal-i"><div class="gal-p" style="background:linear-gradient(135deg,var(--bg0),var(--bg4))"><i data-lucide="image" class="ic "></i></div><div class="gal-c tr">After — signed out</div><div class="gal-d">Stale session cleared first.</div></div><div class="gal-i"><div class="gal-p" style="background:linear-gradient(315deg,var(--bg4),var(--bg0))"><i data-lucide="image" class="ic "></i></div><div class="gal-c tr">After — signed in</div><div class="gal-d">Lands on the page asked for.</div></div><div class="gal-i"><div class="gal-p" style="background:var(--bad-soft);color:var(--bad)"><i data-lucide="image-off" class="ic "></i></div><div class="gal-c tr">mobile.png</div><div class="gal-d bad">Could not be read</div></div></div></div></div></div></div><figcaption class="frame-cap">Галерея: лента с подписью и описанием под каждой картинкой; сбой загрузки — на своём месте.</figcaption></figure><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="k"><div class="k-h"><i data-lucide="chart-column" class="ic s"></i><span class="t tr">Double charges per day</span><span class="m">last 7 days</span></div><div class="k-b"><svg viewBox="0 0 696 140" width="100%" style="display:block" role="img" aria-label="Bar chart"><line x1="0" y1="118" x2="696" y2="118" stroke="var(--line)"/><line x1="0" y1="64" x2="696" y2="64" stroke="var(--line)" stroke-dasharray="3 4"/><rect x="14" y="80" width="64" height="38" rx="4" fill="var(--c1)"/><text x="46" y="134" text-anchor="middle" font-size="11" fill="var(--tx3)" font-family="Inter,sans-serif">Mon</text><rect x="112" y="66" width="64" height="52" rx="4" fill="var(--c1)"/><text x="144" y="134" text-anchor="middle" font-size="11" fill="var(--tx3)" font-family="Inter,sans-serif">Tue</text><rect x="210" y="71" width="64" height="47" rx="4" fill="var(--c1)"/><text x="242" y="134" text-anchor="middle" font-size="11" fill="var(--tx3)" font-family="Inter,sans-serif">Wed</text><rect x="308" y="44" width="64" height="74" rx="4" fill="var(--c1)"/><text x="340" y="134" text-anchor="middle" font-size="11" fill="var(--tx3)" font-family="Inter,sans-serif">Thu</text><rect x="406" y="57" width="64" height="61" rx="4" fill="var(--c1)"/><text x="438" y="134" text-anchor="middle" font-size="11" fill="var(--tx3)" font-family="Inter,sans-serif">Fri</text><rect x="504" y="96" width="64" height="22" rx="4" fill="var(--c1)"/><text x="536" y="134" text-anchor="middle" font-size="11" fill="var(--tx3)" font-family="Inter,sans-serif">Sat</text><rect x="602" y="109" width="64" height="9" rx="4" fill="var(--c2)"/><text x="634" y="134" text-anchor="middle" font-size="11" fill="var(--tx3)" font-family="Inter,sans-serif">Sun</text></svg></div></div><div class="k"><div class="k-h"><i data-lucide="gauge" class="ic s"></i><span class="t tr">After the fix</span><span class="m">3 figures</span></div><div class="mt"><div><div class="l">Double charges</div><div class="v num">0</div><div class="d ok">−100% vs last week</div></div><div><div class="l">Retries per order</div><div class="v num">1.3</div><div class="d ok">−0.4</div></div><div><div class="l">Suite time</div><div class="v num">14s</div><div class="d bad">+2s</div></div></div></div><div class="k"><div class="k-h"><i data-lucide="scale" class="ic s"></i><span class="t tr">Where the key should live</span><span class="m">pick: order + group</span></div><div class="cmp"><div class="r h"><div></div><div>Per attempt</div><div>Per order</div><div class="pick">Order + group</div></div><div class="r"><div>Stops double charges</div><div class="bad">no</div><div>yes</div><div>yes</div></div><div class="r"><div>Allows a manual re-charge</div><div>yes</div><div class="bad">no</div><div>yes</div></div><div class="r"><div>Migration needed</div><div>none</div><div>none</div><div>one column</div></div></div></div></div></div></div><figcaption class="frame-cap">График, показатели и сравнение — одна шапка, содержимое без лишних рамок.</figcaption></figure><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="sp-cap">Форма (show_ui)</div><div class="k"><div class="k-h"><i data-lucide="square-mouse-pointer" class="ic s"></i><span class="t tr">Release settings</span></div><div class="k-b" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="fld">Version<div class="k-in" style="color:var(--tx)">4.12.0</div></div><div class="fld">Channel<div class="k-in" style="color:var(--tx)">stable<span class="grow"></span><i data-lucide="chevron-down" class="ic xs"></i></div></div></div><div class="k-f"><span class="btn p ">Cut the release</span><span class="btn s ">Dry run</span></div></div><div class="sp-cap">Снимок браузера</div><div class="k"><div class="k-h"><i data-lucide="camera" class="ic s"></i><span class="t tr">Screenshot</span><span class="m">localhost:3000/sign-in</span><span class="x"><span class="btn s ">Open</span></span></div><div class="k-b"><div class="gal-p" style="height:84px;background:linear-gradient(135deg,var(--bg4),var(--bg0))"><i data-lucide="image" class="ic "></i></div></div></div><div class="sp-cap">Рекомендации анализа</div><div class="k"><div class="k-h"><i data-lucide="scan-search" class="ic s"></i><span class="t tr">Analysis of this thread</span><span class="m">4 recommendations</span></div><div class="rec-g">Team instructions</div><div class="rec-i"><i class="chk on"><i data-lucide="check" class="ic xs"></i></i><span>Tell QA to add a gateway fake before writing payment tests.</span></div><div class="rec-i"><i class="chk on"><i data-lucide="check" class="ic xs"></i></i><span>Manager: give the callee the failing order id in the brief.</span></div><div class="rec-g">Knowledge</div><div class="rec-i"><i class="chk"></i><span>New document: “How idempotency keys are built”.</span></div><div class="k-f" style="padding-top:8px"><span class="btn p ">Apply 2 selected</span><span class="grow"></span><span class="btn g ">Dismiss</span></div></div><div class="sp-cap">Уроки после треда</div><div class="k"><div class="k-h"><i data-lucide="lightbulb" class="ic s"></i><span class="t tr">Lessons from this thread</span><span class="m">2 saved · 1 waiting for you</span></div><div class="rec-i"><i data-lucide="check" class="ic s ok"></i><span>When a payment test needs a timeout, use the gateway fake.</span></div><div class="rec-i"><i data-lucide="check" class="ic s ok"></i><span>Idempotency keys belong to the order and the attempt group.</span></div><div class="rec-i"><i data-lucide="circle-dashed" class="ic s att"></i><span class="grow">Always dry-run migrations on staging first.</span><span class="btn s ">Save</span><span class="btn g ">Reject</span></div></div></div></div></div><figcaption class="frame-cap">Форма от агента, снимок браузера, рекомендации анализа и уроки.</figcaption></figure></div><h3 class="sph">Кнопки агента и события</h3><div class="spx"><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="sp-cap">Сообщение</div><div class="k"><div class="k-h"><i data-lucide="mouse-pointer-click" class="ic s"></i><span class="t tr">PR merged</span><span class="m">from Mira</span></div><div class="k-sub">Press when pull request #482 is merged — Mira cleans up the branch and closes the card.</div><div class="k-f"><span class="btn p ">PR merged</span></div></div><div class="sp-cap">Остановить процесс</div><div class="k"><div class="k-h"><i data-lucide="circle-stop" class="ic s"></i><span class="t tr">Stop the preview server</span><span class="m">from Kenji</span></div><div class="k-sub">Stops: <code style="font:400 12px var(--mono)">pnpm dev</code> (pid 4411) and what it started.</div><div class="k-f"><span class="btn s ">Stop the preview server</span></div></div><div class="sp-cap">Запустить команду</div><div class="k"><div class="k-h"><i data-lucide="terminal" class="ic s"></i><span class="t tr">Run the migration</span><span class="m">from Mira</span><span class="x"><span class="bad">exit 1</span></span></div><div class="k-b" style="padding-bottom:10px"><div class="k-code">pnpm db:migrate</div></div><div class="k-f"><span class="btn s ">Run again</span><span class="row fa" style="gap:5px;font-size:12px"><i data-lucide="chevron-right" class="ic xs"></i>Output</span></div></div><div class="sp-cap">Нажата</div><div class="rc "><i data-lucide="check" class="ic s"></i><span class="nw"><b>You pressed</b></span><span class="tr">PR merged</span><span class="fa num nw" style="margin-left:auto;padding-left:8px">16:02</span></div></div></div></div><figcaption class="frame-cap">Кнопка агента: карточка говорит, что произойдёт по нажатию. Кнопка-стоп и кнопка-команда показывают, что именно остановят или запустят.</figcaption></figure><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="ev"><i data-lucide="flag" class="ic s"></i><span class="tr"><b>Milestone</b> — found the cause: a new key on every attempt</span><span class="fa num nw" style="margin-left:auto">15:09</span></div><div class="ev"><i data-lucide="brain" class="ic s"></i><span class="tr"><b>Saved to memory</b> — m1507 · Idempotency keys belong to the order</span><span class="fa num nw" style="margin-left:auto">15:11</span></div><div class="ev"><i data-lucide="book-open" class="ic s"></i><span class="tr"><b>Read knowledge</b> — How the payment worker retries</span><span class="fa num nw" style="margin-left:auto">15:12</span></div><div class="ev"><i data-lucide="notebook-pen" class="ic s"></i><span class="tr"><b>Team note</b> — decision: keep the key on the order</span><span class="fa num nw" style="margin-left:auto">15:14</span></div><div class="ev"><i data-lucide="target" class="ic s"></i><span class="tr"><b>Goal closed</b> — the failing spec passes</span><span class="fa num nw" style="margin-left:auto">15:40</span></div><div class="ev"><i data-lucide="git-pull-request" class="ic s"></i><span class="tr"><b>Pull request opened</b> — #482 Fix the idempotency key</span><span class="fa num nw" style="margin-left:auto">15:44</span></div><div class="ev"><i data-lucide="milestone" class="ic s"></i><span class="tr"><b>Stage</b> — Build → Review (4 of 7)</span><span class="fa num nw" style="margin-left:auto">15:45</span></div><div class="ev"><i data-lucide="mail" class="ic s"></i><span class="tr"><b>From “Migrate billing webhooks to v2”</b> — the signature column is live on staging</span><span class="fa num nw" style="margin-left:auto">15:52</span></div><div class="ev"><i data-lucide="bell" class="ic s"></i><span class="tr"><b>Notified you</b> — the preview server is running</span><span class="fa num nw" style="margin-left:auto">15:58</span></div></div></div></div><figcaption class="frame-cap">События — не карточки, а тихие строки одного вида: значок, что произошло, время.</figcaption></figure><figure class="sp" style="flex-basis:760px"><div class="fit" data-w="760" style="max-width:760px"><div style="width:760px"><div class="mk sp-b sp-col" data-dir="a" data-pal="ink" data-th="dark"><div class="t-err"><div class="h"><i data-lucide="triangle-alert" class="ic s"></i><span>Run interrupted — the daemon stopped while this turn was running</span></div><div class="d">The conversation is kept. Retry carries on from this point.</div><div class="row" style="margin-left:24px;gap:8px"><span class="t-btn"><i data-lucide="rotate-cw" class="ic s"></i>Retry</span><span class="btn g">Show details</span></div></div><div class="n-note" style="align-items:center"><i data-lucide="triangle-alert" class="ic s"></i><span class="grow">cursor is signed out — sign in to carry on with this chat.</span><span class="btn s ">Sign in to cursor</span></div></div></div></div><figcaption class="frame-cap">Ошибка и предупреждение: единственные блоки с цветной заливкой.</figcaption></figure></div></section>
+
+<section><h2>Решения этого шага</h2><p class="lead" style="margin-bottom:16px">Когда закончите — нажмите «Шаг 3 принят» в чате или напишите, что поправить.</p>
+<div class="qs"><div>
+<fieldset class="q"><legend>1. Карточка после вашего ответа</legend><label class="opt"><input type="radio" name="answered-cards" value="receipt" data-geniro-answer="answered-cards"><span><span>Сворачивается в одну строку<span class="rec">рекомендую</span></span><span class="d">«You approved · pnpm db:migrate · 15:31». Разворачивается по нажатию.</span></span></label><label class="opt"><input type="radio" name="answered-cards" value="full" data-geniro-answer="answered-cards"><span><span>Остаётся целиком с отметкой</span><span class="d">Как сейчас: вся карточка и «✓ approved» внизу.</span></span></label></fieldset>
+<fieldset class="q"><legend>2. Вызовы команды</legend><label class="opt"><input type="radio" name="calls-view" value="rows" data-geniro-answer="calls-view"><span><span>Строки одного блока «Team activity»<span class="rec">рекомендую</span></span><span class="d">Развёрнутый вызов раскрывается внутри блока.</span></span></label><label class="opt"><input type="radio" name="calls-view" value="cards" data-geniro-answer="calls-view"><span><span>Отдельная карточка на каждый вызов</span><span class="d">Как сейчас.</span></span></label></fieldset>
+<fieldset class="q"><legend>3. Поле ввода, пока карточка ждёт ответа</legend><label class="opt"><input type="radio" name="waiting-composer" value="one-line" data-geniro-answer="waiting-composer"><span><span>Сжимается до одной строки<span class="rec">рекомендую</span></span><span class="d">Карточке и транскрипту остаётся больше места.</span></span></label><label class="opt"><input type="radio" name="waiting-composer" value="full" data-geniro-answer="waiting-composer"><span><span>Остаётся в полный рост</span><span class="d">Как сейчас.</span></span></label></fieldset>
+</div><div>
+<fieldset class="q"><legend>4. Аргументы инструмента в карточке одобрения</legend><label class="opt"><input type="radio" name="tool-args" value="rows" data-geniro-answer="tool-args"><span><span>Строками «поле — значение», сырой JSON по кнопке<span class="rec">рекомендую</span></span></span></label><label class="opt"><input type="radio" name="tool-args" value="json" data-geniro-answer="tool-args"><span><span>Сырым JSON</span><span class="d">Как сейчас.</span></span></label></fieldset>
+<fieldset class="q"><legend>5. События (веха, память, заметка, цель)</legend><label class="opt"><input type="radio" name="event-rows" value="rows" data-geniro-answer="event-rows"><span><span>Тихие строки одного вида<span class="rec">рекомендую</span></span></span></label><label class="opt"><input type="radio" name="event-rows" value="cards" data-geniro-answer="event-rows"><span><span>Отдельные карточки</span></span></label></fieldset>
+<fieldset class="q"><legend>6. Что поправить на этом экране</legend><textarea data-geniro-answer="notes" aria-label="Комментарии к шагу 3" placeholder="Какой карточки не хватает, что перегружено, что убрать…"></textarea></fieldset>
+</div></div></section>
+
+<section><h2>Как сейчас</h2><p class="lead" style="margin-bottom:16px">Снимки со стенда и ваш снимок с телефона.</p>
+<div class="shots4"><figure><div style="padding:14px 16px;border:1px dashed currentColor;border-radius:8px;opacity:.6;font:12px/1.4 system-ui">The screenshot of the screen before the redesign is not part of the repository copy.</div><figcaption>Вопрос: вкладки, рамка, три кнопки разного вида</figcaption></figure><figure><div style="padding:14px 16px;border:1px dashed currentColor;border-radius:8px;opacity:.6;font:12px/1.4 system-ui">The screenshot of the screen before the redesign is not part of the repository copy.</div><figcaption>Одобрение: аргументы сырым JSON</figcaption></figure><figure><div style="padding:14px 16px;border:1px dashed currentColor;border-radius:8px;opacity:.6;font:12px/1.4 system-ui">The screenshot of the screen before the redesign is not part of the repository copy.</div><figcaption>Задачи, суб-агенты, ошибка — три разных рамки</figcaption></figure><figure><div style="padding:14px 16px;border:1px dashed currentColor;border-radius:8px;opacity:.6;font:12px/1.4 system-ui">The screenshot of the screen before the redesign is not part of the repository copy.</div><figcaption>Вызовы на телефоне</figcaption></figure></div></section>
+
+<section><h2>Дальше</h2><p class="lead">Шаг 4 — панели и окна треда: агенты, контекст, таймлайн, изменения и ревью, браузер, терминал, поиск, заметки, «куда ушло время».</p></section>
+</div><script>(function(){
+var userTheme=false;
+function fitAll(){document.querySelectorAll('.fit').forEach(function(f){var inner=f.firstElementChild,w=+f.dataset.w,cw=f.clientWidth;if(!cw)return;var h=f.dataset.h?+f.dataset.h:inner.offsetHeight;var s=Math.min(1,cw/w);inner.style.transform='scale('+s+')';f.style.height=Math.round(h*s)+'px';f.style.aspectRatio='auto';});}
+function press(attr,v){document.querySelectorAll('['+attr+']').forEach(function(b){b.setAttribute('aria-pressed',String(b.getAttribute(attr)===v));});}
+function setTheme(t){document.querySelectorAll('.mk').forEach(function(m){m.dataset.th=t;});press('data-setth',t);}
+function setPal(p){document.querySelectorAll('.mk').forEach(function(m){m.dataset.pal=p;});press('data-setpal',p);}
+function setList(v){document.querySelectorAll('[data-list]').forEach(function(e){e.hidden=e.dataset.list!==v;});press('data-setlist',v);}
+function hostDark(){try{if(window.geniro&&geniro.theme)return !!geniro.theme().dark;}catch(e){}return window.matchMedia('(prefers-color-scheme: dark)').matches;}
+document.addEventListener('click',function(e){var b=e.target.closest('[data-setpal]');if(b)setPal(b.dataset.setpal);var t=e.target.closest('[data-setth]');if(t){userTheme=true;setTheme(t.dataset.setth);}var l=e.target.closest('[data-setlist]');if(l)setList(l.dataset.setlist);});
+window.addEventListener('geniro:theme',function(){if(!userTheme)setTheme(hostDark()?'dark':'light');});
+window.addEventListener('resize',fitAll);
+if(window.ResizeObserver){var ro=new ResizeObserver(fitAll);document.querySelectorAll('.fit').forEach(function(f){ro.observe(f);ro.observe(f.firstElementChild);});}
+if(window.lucide&&lucide.createIcons)lucide.createIcons();
+setTheme(hostDark()?'dark':'light');setPal('ink');setList('stable');fitAll();
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitAll);
+})();</script></body></html>

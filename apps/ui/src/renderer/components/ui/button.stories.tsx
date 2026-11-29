@@ -55,3 +55,13 @@ export const Sizes: Story = {
 export const Disabled: Story = {
   args: { disabled: true },
 };
+
+export const Busy: Story = {
+  render: (args) => (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button {...args} />
+      <Button {...args} busy />
+      <Button {...args} variant="outline" busy />
+    </div>
+  ),
+};

@@ -23,9 +23,9 @@ const kindVariants = cva(
   {
     variants: {
       kind: {
-        new: 'text-primary',
-        improved: 'text-success',
-        fixed: 'text-warning',
+        new: '[&>svg]:text-info',
+        improved: '[&>svg]:text-success',
+        fixed: '[&>svg]:text-violet',
         internal: 'text-muted-foreground',
       },
     },
@@ -35,9 +35,9 @@ const kindVariants = cva(
 const markerVariants = cva('mt-2 size-1.5 shrink-0 rounded-full', {
   variants: {
     kind: {
-      new: 'bg-primary',
+      new: 'bg-info',
       improved: 'bg-success',
-      fixed: 'bg-warning',
+      fixed: 'bg-violet',
       internal: 'bg-muted-foreground',
     },
   },

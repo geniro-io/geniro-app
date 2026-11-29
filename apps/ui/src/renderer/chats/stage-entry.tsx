@@ -20,7 +20,7 @@ const statusIconVariants = cva('size-3.5 shrink-0', {
   variants: {
     status: {
       done: 'text-success',
-      current: 'text-primary',
+      current: 'text-info',
       pending: 'text-muted-foreground/70',
       skipped: 'text-muted-foreground',
       not_taken: 'text-muted-foreground/70',

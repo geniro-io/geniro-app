@@ -156,9 +156,9 @@ export function PluginProposalCard({
   return (
     <Card
       data-slot="plugin-proposal-card"
-      className="flex flex-col gap-2.5 border-primary/40 p-3">
+      className="flex flex-col gap-2.5 border-attention/40 p-3">
       <div className="flex items-center gap-2">
-        <Puzzle aria-hidden className="size-4 shrink-0 text-primary" />
+        <Puzzle aria-hidden className="size-4 shrink-0 text-attention" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">
           {card.oldText === null
             ? `Save plugin “${card.name}”?`

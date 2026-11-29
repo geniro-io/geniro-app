@@ -816,7 +816,7 @@ function QuestionCard({
     <Card
       data-slot="question-card"
       data-collapsed={collapsed}
-      className="flex flex-col gap-2 border-primary/40 p-3">
+      className="flex flex-col gap-2 border-attention/40 p-3">
       {/* The whole header is the fold control, the way every other transcript
           fold is — a lone chevron at the far edge of a pinned card is a small
           target for the one press that gets the card out of the way. */}
@@ -829,7 +829,7 @@ function QuestionCard({
         className="-m-1 flex min-w-0 items-center gap-2 rounded-md p-1 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50">
         <MessageCircleQuestion
           aria-hidden="true"
-          className="size-4 shrink-0 text-primary"
+          className="size-4 shrink-0 text-attention"
         />
         <span
           data-slot="question-card-title"
@@ -1356,11 +1356,11 @@ function PermissionCard({
       </p>
     );
   return (
-    <Card className="flex flex-col gap-2.5 border-primary/40 p-3">
+    <Card className="flex flex-col gap-2.5 border-attention/40 p-3">
       <div className="flex items-center gap-2">
         <ShieldQuestion
           aria-hidden="true"
-          className="size-4 shrink-0 text-primary"
+          className="size-4 shrink-0 text-attention"
         />
         {/* A proposal is not a request to RUN something — approving it applies
             a change — so it leads with what the change does, and falls back to
@@ -1472,11 +1472,11 @@ function ThreadMessageApproval({
   // Line breaks are control characters the scan would flag, so they are read as spaces.
   const gate = useHazardGate(`${title} ${text}`.replace(/[\n\t\r]/g, ' '));
   return (
-    <Card className="flex min-w-0 flex-col gap-2.5 border-primary/40 p-3">
+    <Card className="flex min-w-0 flex-col gap-2.5 border-attention/40 p-3">
       <div className="flex min-w-0 items-center gap-2">
         <ShieldQuestion
           aria-hidden="true"
-          className="size-4 shrink-0 text-primary"
+          className="size-4 shrink-0 text-attention"
         />
         <span className="min-w-0 flex-1 text-sm font-medium break-words">
           Agent asks to send a message to {title}

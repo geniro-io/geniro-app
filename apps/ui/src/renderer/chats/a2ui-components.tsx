@@ -647,7 +647,7 @@ function FieldFrame({
       className={cn(
         'flex min-w-0 flex-col gap-1 text-sm',
         highlighted &&
-          'rounded-md ring-2 ring-primary/60 ring-offset-2 ring-offset-card',
+          'rounded-md ring-2 ring-attention/60 ring-offset-2 ring-offset-card',
       )}>
       {label === '' ? null : (
         <span className="text-xs font-medium text-muted-foreground">
@@ -656,7 +656,7 @@ function FieldFrame({
       )}
       {children}
       {highlighted ? (
-        <span className="text-xs text-primary">Changed by the agent</span>
+        <span className="text-xs text-attention">Changed by the agent</span>
       ) : null}
       {messages.map((message) => (
         <span key={message} className="text-xs text-destructive">

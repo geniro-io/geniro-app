@@ -76,14 +76,14 @@ const pillVariants = cva(
         selectedError:
           'border-destructive bg-primary/12 font-semibold text-primary',
         done: 'border-success/60 bg-success/12 text-foreground',
-        current: 'border-primary bg-primary/15 font-semibold text-foreground',
+        current: 'border-info bg-info/15 font-semibold text-foreground',
         skipped: 'border-border-strong/50 bg-muted text-muted-foreground',
         not_taken:
           'border-dashed border-border-strong bg-transparent text-muted-foreground',
       } satisfies Record<PillTone, string>,
       ring: {
         none: '',
-        current: 'ring-[3px] ring-primary/20',
+        current: 'ring-[3px] ring-info/20',
         failed: 'ring-[3px] ring-destructive/25',
       },
       highlight: { none: '', on: '', dim: 'opacity-35' },
@@ -104,7 +104,7 @@ const pillIconVariants = cva('size-3 shrink-0', {
   variants: {
     tone: {
       done: 'text-success',
-      current: 'text-primary',
+      current: 'text-info',
       skipped: 'text-muted-foreground',
       not_taken: 'text-muted-foreground',
       error: 'text-destructive',
@@ -118,7 +118,7 @@ const edgeVariants = cva('fill-none transition-[opacity,stroke] duration-150', {
       plain: 'stroke-border-strong/70',
       walked: 'stroke-success/70',
       untaken: 'stroke-border-strong/40',
-      active: 'stroke-primary',
+      active: 'stroke-info',
       loop: 'stroke-destructive',
     } satisfies Record<EdgeTone, string>,
     highlight: { none: '', on: '', dim: 'opacity-20' },

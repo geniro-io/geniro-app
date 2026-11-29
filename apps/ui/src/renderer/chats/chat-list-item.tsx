@@ -599,7 +599,7 @@ export const ChatListItem = memo(function ChatListItem({
         // group's colour rail, which is the section's mark rather than this
         // row's.
         unseen &&
-          'before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-primary',
+          'before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-attention',
         // The wash yields to the ACTIVE row: an open chat has its own
         // highlight, and two backgrounds on one row would read as a third
         // state. Moot in practice — opening a thread is what marks it seen —
@@ -607,7 +607,7 @@ export const ChatListItem = memo(function ChatListItem({
         // A chosen colour outranks the unseen wash (the bar still marks the
         // row unread). The open row keeps its colour a step stronger rather
         // than trading it for the neutral highlight.
-        unseen && !active && color === null && 'bg-primary/10',
+        unseen && !active && color === null && 'bg-attention/10',
         color !== null &&
           (active
             ? GROUP_ROW_ACTIVE_TINT_CLASS[color]
@@ -667,7 +667,7 @@ export const ChatListItem = memo(function ChatListItem({
             title="Not opened since it last reported"
             aria-label="not seen yet"
             role="img"
-            className="size-2.5 shrink-0 rounded-full bg-primary"
+            className="size-2.5 shrink-0 rounded-full bg-attention"
           />
         ) : null}
         {isTeam ? (

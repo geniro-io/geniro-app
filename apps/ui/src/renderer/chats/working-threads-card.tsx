@@ -110,7 +110,7 @@ function ThreadBackground({
       className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-[42px] text-[11px] text-muted-foreground">
       {background.held ? (
         <span data-slot="working-thread-held" className={item}>
-          <CallGlyph live className="size-3.5 text-primary" />
+          <CallGlyph live className="size-3.5 text-info" />
           Turn held for background work
         </span>
       ) : null}
@@ -301,7 +301,7 @@ export function WorkingThreadsCard({
           <div className="flex h-11 min-w-0 items-center gap-2 px-3">
             <CallGlyph
               live={anyWorking}
-              className={cn('size-3.5 shrink-0', anyWorking && 'text-primary')}
+              className={cn('size-3.5 shrink-0', anyWorking && 'text-info')}
             />
             <span className="shrink-0 text-sm font-semibold text-foreground">
               Threads working

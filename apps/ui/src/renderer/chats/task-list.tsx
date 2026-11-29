@@ -45,7 +45,7 @@ const STATUS_ICON: Record<
 
 const STATUS_CLASS: Record<TaskStatus, string> = {
   completed: 'text-success',
-  in_progress: 'text-primary',
+  in_progress: 'text-info',
   pending: 'text-muted-foreground',
 };
 

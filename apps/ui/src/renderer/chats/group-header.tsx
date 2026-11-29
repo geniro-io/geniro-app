@@ -552,7 +552,7 @@ export const GroupHeader = memo(function GroupHeader({
             // 6px it was: this is that mark summarised, and a summary drawn
             // smaller than the thing it summarises is the one that gets missed
             // — on a folded group it is also the only copy left on screen.
-            className="size-2.5 shrink-0 rounded-full bg-primary"
+            className="size-2.5 shrink-0 rounded-full bg-attention"
           />
         ) : null}
         {summary.needsInput ? (
@@ -565,7 +565,7 @@ export const GroupHeader = memo(function GroupHeader({
           <Loader2
             data-slot="group-busy"
             aria-label={`${group.name} has a thread running`}
-            className="size-3 shrink-0 animate-spin text-primary"
+            className="size-3 shrink-0 animate-spin text-info"
           />
         ) : null}
       </div>

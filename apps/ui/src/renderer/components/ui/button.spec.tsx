@@ -53,4 +53,40 @@ describe('Button', () => {
       'aria-disabled:hover:bg-transparent',
     );
   });
+
+  it('keeps its label in place under the spinner while busy, and takes no press', () => {
+    let presses = 0;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(
+        <Button busy onClick={() => (presses += 1)}>
+          Save
+        </Button>,
+      );
+    });
+    const button = container.querySelector('button')!;
+    const label = button.querySelector('[data-slot="button-label"]')!;
+    expect(label.textContent).toBe('Save');
+    expect(label.className).toContain('invisible');
+    expect(button.querySelector('svg')).not.toBeNull();
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    act(() => button.click());
+    expect(presses).toBe(0);
+  });
+
+  it('draws only its label when not busy', () => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root!.render(<Button>Save</Button>);
+    });
+    const button = container.querySelector('button')!;
+    expect(button.querySelector('[data-slot="button-label"]')).toBeNull();
+    expect(button.querySelector('svg')).toBeNull();
+    expect(button.hasAttribute('aria-busy')).toBe(false);
+    expect(button.disabled).toBe(false);
+  });
 });

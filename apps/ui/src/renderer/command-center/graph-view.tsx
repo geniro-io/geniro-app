@@ -354,7 +354,7 @@ const statVariants = cva(
     variants: {
       tone: {
         plain: 'bg-muted text-foreground',
-        working: 'bg-primary/12 text-primary',
+        working: 'bg-info/12 text-info',
         awaiting: 'bg-warning/15 text-warning',
         start: 'bg-accent text-accent-foreground',
       },

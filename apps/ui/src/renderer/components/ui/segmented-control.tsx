@@ -17,16 +17,16 @@ import { cn } from './utils';
  * promise arrow-key roving this does not implement.
  */
 const segmentVariants = cva(
-  'inline-flex items-center gap-1.5 font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50',
+  'inline-flex items-center gap-1.5 font-medium whitespace-nowrap focus-outline transition-colors',
   {
     variants: {
       size: {
         /** The Stats page's page-level control. */
         // A little tighter below `sm`: Stats' five periods then fit a phone's
         // column outright instead of scrolling their last one half out of view.
-        default: 'rounded-sm px-2.5 py-1 text-sm sm:px-3',
+        default: 'rounded-md px-2.5 py-1 text-sm sm:px-3',
         /** Tucked into a narrow column header — the chat sidebar's. */
-        sm: 'h-7 rounded-sm px-2 text-xs [&>svg]:size-3 [&>svg]:shrink-0',
+        sm: 'h-6 rounded-md px-2 text-xs [&>svg]:size-3 [&>svg]:shrink-0',
       },
       selected: {
         true: 'bg-card text-foreground shadow-panel-sm',
@@ -68,7 +68,7 @@ export function SegmentedControl<T extends string>({
         // never wrap outgrew a phone's column — Stats' five periods ran 13px
         // past the cards under them — so a set too wide for its column now
         // scrolls inside itself instead of pushing past it.
-        'flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-md border border-border bg-muted p-1 [scrollbar-width:none]',
+        'flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-muted p-0.5 [scrollbar-width:none]',
         className,
       )}>
       {options.map((option) => (

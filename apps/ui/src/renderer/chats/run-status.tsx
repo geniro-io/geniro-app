@@ -72,7 +72,7 @@ export const RUN_STATUS_META: Record<
     className: 'text-muted-foreground',
     label: 'queued',
   },
-  running: { icon: Loader2, className: 'text-primary', label: 'running' },
+  running: { icon: Loader2, className: 'text-info', label: 'running' },
   // Accent-toned like `running`, because that is what it IS — work is going on
   // and nobody is being waited for. What it must NOT do is spin: the state
   // routinely lasts twenty minutes (a background task with no end holds the
@@ -90,10 +90,10 @@ export const RUN_STATUS_META: Record<
   // `needs-input` badge (`waiting for your answer`), and the sign-in flow's own
   // `CliLoginStatus`. `held` is the daemon's own name for the fact
   // (`turn_held` → `holdingFor`), so the key now names what produced it.
-  held: { icon: Hourglass, className: 'text-primary', label: 'working' },
+  held: { icon: Hourglass, className: 'text-info', label: 'working' },
   // The agent has finished its turn and waits for a monitor it started to
   // report. Still, like `held`: nothing is working until the output arrives.
-  monitoring: { icon: Timer, className: 'text-primary', label: 'waiting' },
+  monitoring: { icon: Timer, className: 'text-info', label: 'waiting' },
   // Warning-toned, not accent: it is the one state that will not advance on
   // its own, so it must read as "you are the blocker" rather than as another
   // shade of busy — and the icon is deliberately not a spinner, for the same

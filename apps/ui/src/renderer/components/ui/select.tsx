@@ -14,7 +14,7 @@ const triggerVariants = cva(
       variant: {
         /** The form field: bordered, filled, sized like Input. */
         default:
-          'h-9 w-full justify-between gap-2 rounded-md border border-border bg-input-background px-3 text-sm transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50',
+          'h-control w-full justify-between gap-2 rounded-control border border-border bg-input-background px-2.5 text-sm transition-colors focus-field disabled:opacity-50',
         /** The composer footer's flat picker chip — see `chip.tsx`. */
         ghost: '',
       },
@@ -139,14 +139,7 @@ export function Select({
         disabled={disabled}
         className={cn(
           ghost
-            ? cn(
-                // Always `active`: a picker chip exists BECAUSE the value is
-                // the user's to change, so there is no such thing as a muted
-                // one. A momentarily disabled picker keeps the tone and says so
-                // through `disabled:opacity-50` instead — see `chip.tsx`.
-                chipVariants({ interactive: true, tone: 'active' }),
-                'focus-visible:ring-[3px] focus-visible:ring-ring/50',
-              )
+            ? chipVariants({ interactive: true, tone: 'active' })
             : triggerVariants({ variant }),
           // Both halves are needed and neither works alone. The wrapper shrinks
           // (above); this makes the button FOLLOW it instead of keeping its

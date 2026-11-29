@@ -9,10 +9,48 @@ const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width <px
   click '<css>'          click the first visible, uncovered match with a real pointer
   text-click '<text>'    click what reads exactly <text> (its text, own text or aria-label), controls first: dialogs, then main, then the page
   reload                 reload ignoring the cache
+  align                  list the centred rows on screen whose items' centres differ by more than 1px
   raw <Method> ['<json>'] any other CDP method
   width <px>             emulate a viewport <px> wide for the rest of this call (0 clears); alone it prints the width
   tab                    list the page targets with their index
   tab <n> <command>      run <command> on the n-th page target (default: the renderer)`;
+
+const ALIGN_PROBE = `(() => {
+  const shown = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const findings = [];
+  let rows = 0;
+  for (const row of document.querySelectorAll('body *')) {
+    if (!shown(row)) continue;
+    const style = getComputedStyle(row);
+    if (!style.display.includes('flex') || style.flexDirection.startsWith('column') || style.alignItems !== 'center') continue;
+    const box = row.getBoundingClientRect();
+    if (box.bottom < 0 || box.top > innerHeight) continue;
+    const items = [...row.children].filter((item) => {
+      if (!shown(item)) return false;
+      const own = getComputedStyle(item);
+      if (own.position === 'absolute' || own.position === 'fixed') return false;
+      if (own.alignSelf !== 'auto' && own.alignSelf !== 'center') return false;
+      const rect = item.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    });
+    if (items.length < 2) continue;
+    const rects = items.map((item) => item.getBoundingClientRect());
+    const tops = rects.map((rect) => rect.top);
+    if (Math.max(...tops) - Math.min(...tops) > box.height) continue;
+    rows += 1;
+    const centres = rects.map((rect) => rect.top + rect.height / 2);
+    const spread = Math.max(...centres) - Math.min(...centres);
+    if (spread > 1) {
+      findings.push({
+        spread: Math.round(spread * 10) / 10,
+        row: (row.getAttribute('data-slot') ?? row.tagName.toLowerCase()) + ' ' + String(row.className).slice(0, 80),
+        text: (row.textContent ?? '').trim().slice(0, 60),
+        items: items.map((item, at) => item.tagName.toLowerCase() + '@' + centres[at].toFixed(1)),
+      });
+    }
+  }
+  return { rows, findings };
+})()`;
 
 const [, , portArg, ...argv] = process.argv;
 if (!portArg || !/^\d+$/.test(portArg) || argv.length === 0) {
@@ -115,6 +153,8 @@ async function run({ call, evaluate }, command, args) {
     case 'reload':
       await call('Page.reload', { ignoreCache: true });
       return 'reloaded';
+    case 'align':
+      return JSON.stringify(await evaluate(ALIGN_PROBE), null, 2);
     case 'raw': {
       if (!args[0]) throw new Error('raw needs a CDP method');
       return JSON.stringify(

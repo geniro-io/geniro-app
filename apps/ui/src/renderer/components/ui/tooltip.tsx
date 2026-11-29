@@ -323,7 +323,7 @@ export function TooltipLayer(): React.JSX.Element | null {
           ? { left: 0, top: 0, visibility: 'hidden' }
           : { left: position.left, top: position.top }
       }
-      className="pointer-events-none fixed inset-auto z-60 m-0 overflow-visible max-w-[min(24rem,calc(100vw-16px))] rounded-lg border border-border bg-popover px-2.5 py-1.5 text-xs leading-snug font-medium break-words whitespace-pre-line text-popover-foreground shadow-panel-lg">
+      className="pointer-events-none fixed inset-auto z-60 m-0 overflow-visible max-w-[min(24rem,calc(100vw-16px))] rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs leading-snug font-medium break-words whitespace-pre-line text-popover-foreground shadow-panel-lg">
       {position === null || position.arrow === null ? null : (
         <span
           aria-hidden

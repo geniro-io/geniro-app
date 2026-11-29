@@ -48,26 +48,26 @@ const LOCAL_PICTURE_PATTERN = `^(?:file:|/(?!/)).*\\.(?:jpeg|${ARTIFACT_IMAGE_EX
  * `artifact-runtime.spec.ts` reads both and fails when this table disagrees.
  */
 const FALLBACK: Record<string, string> = {
-  fg: '#201f1a',
-  muted: '#56534b',
-  bg: '#f3f2ec',
-  surface: '#fbfaf6',
-  subtle: '#e9e7de',
-  border: '#dfdcd1',
-  primary: '#955e2e',
+  fg: '#171717',
+  muted: '#616161',
+  bg: '#fcfcfc',
+  surface: '#ffffff',
+  subtle: '#f0f0f0',
+  border: '#e3e3e3',
+  primary: '#171717',
   'primary-fg': '#ffffff',
-  success: '#4b7038',
-  warning: '#8a6116',
-  danger: '#a8492f',
-  'chart-1': '#8e5829',
-  'chart-2': '#4b7138',
-  'chart-3': '#2e7067',
-  'chart-4': '#555095',
-  'chart-5': '#894d79',
+  success: '#0f8546',
+  warning: '#a2671f',
+  danger: '#d6304f',
+  'chart-1': '#3d3d3d',
+  'chart-2': '#0f8546',
+  'chart-3': '#0b78b8',
+  'chart-4': '#5b3fd0',
+  'chart-5': '#c2338a',
   font: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
   'font-mono':
     "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace",
-  radius: '0.5rem',
+  radius: '8px',
 };
 
 /** Every token a page may read, without the `--geniro-` prefix. */

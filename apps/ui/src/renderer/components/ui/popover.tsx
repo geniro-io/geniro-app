@@ -29,7 +29,7 @@ import { cn } from './utils';
   alone leaves the top edge, which no shadow reaches, undefined.
 */
 export const popoverSurface =
-  'absolute z-50 rounded-xl border border-border/60 bg-popover shadow-panel-lg';
+  'absolute z-50 animate-fade-in rounded-xl border border-border/60 bg-popover shadow-panel-lg';
 
 export const POPOVER_PANEL_SELECTOR = '[data-slot="popover-panel"]';
 

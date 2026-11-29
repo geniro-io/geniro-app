@@ -134,7 +134,7 @@ A worktree's own Electron app and daemon on a scratch profile, beside the instal
 
 ```bash
 node scripts/stand/boot.mjs <worktree> [--slot k] [--seed <scenarios>] [--fresh]   # prints one JSON line: pids, ports, profile, log
-node scripts/stand/cdp.mjs <cdp port> eval|shot|click|text-click|reload|raw|width|tab …
+node scripts/stand/cdp.mjs <cdp port> eval|shot|click|text-click|align|reload|raw|width|tab …
 node scripts/stand/stop.mjs <worktree> [--dry-run]                                  # explicit PIDs from the printed list only
 ```
 

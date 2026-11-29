@@ -664,8 +664,8 @@ describe('ChatListItem', () => {
       );
       const classes = container.querySelector('li')!.className.split(/\s+/);
       expect(classes).toContain('bg-group-teal/15');
-      expect(classes).not.toContain('bg-primary/10');
-      expect(classes).toContain('before:bg-primary');
+      expect(classes).not.toContain('bg-attention/10');
+      expect(classes).toContain('before:bg-attention');
     });
   });
 
@@ -1298,8 +1298,8 @@ describe('ChatListItem — the running row never goes phrase-less', () => {
     );
     const row = container.querySelector('li')!;
 
-    expect(row.className).toContain('before:bg-primary');
-    expect(row.className).toContain('bg-primary/10');
+    expect(row.className).toContain('before:bg-attention');
+    expect(row.className).toContain('bg-attention/10');
     // The dot stays: it is the marker carrying the accessible name, and the
     // group header draws the same one when a fold hides these rows.
     expect(row.querySelector('[data-slot="unseen-dot"]')).not.toBeNull();
@@ -1309,8 +1309,8 @@ describe('ChatListItem — the running row never goes phrase-less', () => {
     const container = await mount(<ChatListItem {...props()} />);
     const row = container.querySelector('li')!;
 
-    expect(row.className).not.toContain('before:bg-primary');
-    expect(row.className).not.toContain('bg-primary/10');
+    expect(row.className).not.toContain('before:bg-attention');
+    expect(row.className).not.toContain('bg-attention/10');
     expect(row.querySelector('[data-slot="unseen-dot"]')).toBeNull();
   });
 
@@ -1322,8 +1322,8 @@ describe('ChatListItem — the running row never goes phrase-less', () => {
     );
     const row = container.querySelector('li')!;
 
-    expect(row.className).not.toContain('bg-primary/10');
-    expect(row.className).toContain('before:bg-primary');
+    expect(row.className).not.toContain('bg-attention/10');
+    expect(row.className).toContain('before:bg-attention');
   });
 
   it('says nothing of the sort once the run has STOPPED', async () => {

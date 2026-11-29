@@ -144,7 +144,7 @@ function StatusFigure({
     <>
       <Icon
         live={live}
-        className={cn('size-3.5 shrink-0', live && 'text-primary')}
+        className={cn('size-3.5 shrink-0', live && 'text-info')}
       />
       <span className="text-muted-foreground tabular-nums">{children}</span>
     </>

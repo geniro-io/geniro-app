@@ -173,7 +173,7 @@ export function TaskCard({
           {agent === null ? null : (
             <span
               className={cn(
-                'flex shrink-0 items-center gap-1 text-primary',
+                'flex shrink-0 items-center gap-1 text-info',
                 owed === null && 'ml-auto',
               )}>
               <Spinner className="size-3" />

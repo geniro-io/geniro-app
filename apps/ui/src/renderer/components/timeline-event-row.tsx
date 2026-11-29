@@ -72,7 +72,7 @@ function RowBody({
             <span
               aria-hidden="true"
               data-slot="timeline-live-dot"
-              className="size-1.5 shrink-0 rounded-pill bg-primary motion-safe:animate-pulse"
+              className="size-1.5 shrink-0 rounded-pill bg-info motion-safe:animate-pulse"
             />
           ) : null}
           <time

@@ -44,7 +44,7 @@ describe('Spinner', () => {
     expect(spinner.tagName).toBe('SPAN');
     expect(spinner.classList.contains('spinner-frames')).toBe(true);
     expect(spinner.className).not.toMatch(/animate-/);
-    expect(spinner.classList.contains('text-primary')).toBe(true);
+    expect(spinner.classList.contains('text-info')).toBe(true);
     expect(spinner.classList.contains('size-4')).toBe(true);
     expect(spinner.getAttribute('aria-hidden')).toBe('true');
     const glyph = spinner.querySelector('svg')!;

@@ -88,7 +88,7 @@ export function Stepper({
     <div
       data-slot="stepper"
       className={cn(
-        'flex h-8 shrink-0 items-center rounded-md border border-input',
+        'flex h-control shrink-0 items-center rounded-control border border-input',
         disabled && 'opacity-50',
         className,
       )}>
@@ -99,7 +99,7 @@ export function Stepper({
         // `rounded-r-none` so the two ends follow the group's own radius and
         // the middle stays square — three separately rounded controls in a
         // bordered box read as three controls that happen to be adjacent.
-        className="size-7 shrink-0 rounded-r-none text-muted-foreground"
+        className="size-[26px] shrink-0 rounded-r-none text-muted-foreground"
         aria-label={`Decrease ${ariaLabel}`}
         disabled={disabled || atMin}
         onClick={() => {
@@ -125,7 +125,7 @@ export function Stepper({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-7 shrink-0 rounded-l-none text-muted-foreground"
+        className="size-[26px] shrink-0 rounded-l-none text-muted-foreground"
         aria-label={`Increase ${ariaLabel}`}
         disabled={disabled || atMax}
         onClick={() => {

@@ -19458,7 +19458,7 @@ describe('Chats — background sub-agents', () => {
     });
 
     const title = document.querySelector(
-      '[role="dialog"] .text-sm.font-semibold',
+      '[role="dialog"] [data-slot="dialog-title"]',
     )?.textContent;
     expect(title).toBe('Sub-agent task-1');
     expect(title).not.toContain('·');

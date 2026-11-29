@@ -5,35 +5,40 @@ import * as React from 'react';
 import { Spinner } from './spinner';
 import { cn } from './utils';
 
+/**
+ * The sheet's button: 28px, radius 7, 12.5/500. Hover and press change tone
+ * only (opacity on primary, a ground on the rest), never size or position.
+ * `destructive` is the sheet's danger kind: crimson text with no fill.
+ * `touch` is the phone's full-width 40px button.
+ */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 focus-outline aria-invalid:border-destructive cursor-pointer",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-control text-[12.5px] leading-none font-medium transition-[background-color,color,opacity,box-shadow] duration-fast ease-standard focus-outline disabled:pointer-events-none disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 is-active:opacity-72 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
   {
     variants: {
       variant: {
-        default:
-          'bg-primary text-primary-foreground hover:bg-primary/85 active:bg-primary/75',
-        destructive:
-          'bg-destructive text-destructive-foreground hover:bg-destructive/90 active:bg-destructive/80',
-        outline:
-          'border border-border bg-card text-foreground hover:bg-accent hover:text-accent-foreground active:bg-secondary',
+        default: 'bg-primary text-primary-foreground is-hover:opacity-88',
         secondary:
-          'bg-secondary text-secondary-foreground hover:bg-secondary/80 active:bg-secondary/65',
-        update:
-          'bg-update text-update-foreground hover:bg-update/90 active:bg-update/80',
-        // A withheld ghost button must not fill on hover: the fill is the only
-        // thing that says it is a button, so it would promise a press that
-        // does nothing.
+          'bg-accent text-foreground is-hover:bg-card is-hover:shadow-[inset_0_0_0_1px_var(--border)]',
+        outline:
+          'bg-accent text-foreground is-hover:bg-card is-hover:shadow-[inset_0_0_0_1px_var(--border)]',
         ghost:
-          'hover:bg-accent hover:text-accent-foreground active:bg-secondary aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent',
-        link: 'text-foreground underline-offset-4 hover:underline',
+          'text-muted-foreground is-hover:bg-card is-hover:text-foreground',
+        destructive: 'text-destructive is-hover:bg-destructive-soft',
+        update: 'bg-update text-update-foreground is-hover:opacity-88',
+        link: 'text-foreground underline-offset-4 is-hover:underline',
       },
       size: {
-        default: 'h-control px-3 has-[>svg]:px-2.5',
-        sm: 'h-control px-2.5 has-[>svg]:px-2',
-        lg: 'h-field px-4 has-[>svg]:px-3',
-        icon: 'size-control',
+        default: 'h-control px-3',
+        sm: 'h-control px-3',
+        lg: 'h-field px-4',
+        icon: 'size-control rounded-md text-muted-foreground',
+        touch: 'h-touch w-full rounded-[11px] px-4 text-[15px]',
       },
     },
+    compoundVariants: [
+      { variant: ['ghost', 'destructive'], size: ['default', 'sm'], class: 'px-2' },
+      { variant: 'ghost', size: 'icon', class: 'is-hover:text-foreground' },
+    ],
     defaultVariants: { variant: 'default', size: 'default' },
   },
 );
@@ -50,7 +55,7 @@ function Button({
 }: React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
-    /** Working on its press: a spinner over the label, the width kept. */
+    /** Working on its press: a spinner before a dimmed label, the width kept. */
     busy?: boolean;
   }): React.JSX.Element {
   const Comp = asChild ? Slot : 'button';

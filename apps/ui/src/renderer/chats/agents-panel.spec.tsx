@@ -4671,9 +4671,9 @@ describe('AgentsPanel — the browser globe', () => {
         />,
       ),
     );
-    expect(globe(el)?.classList.contains('size-6')).toBe(true);
+    expect(globe(el)?.classList.contains('size-control')).toBe(true);
     click(el.querySelector('button[aria-label="Collapse agents panel"]'));
-    expect(globe(el)?.classList.contains('size-7')).toBe(true);
+    expect(globe(el)?.classList.contains('size-control')).toBe(true);
   });
 
   it('draws the rail divider when the globe is the only run control', () => {

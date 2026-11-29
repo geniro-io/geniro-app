@@ -47,7 +47,7 @@ export function AccountButton({
   onSignIn?: () => void;
   onSignOut?: () => void;
 }): React.JSX.Element | null {
-  const size = compact ? 'h-7 gap-1 px-2 text-xs' : undefined;
+  const size = compact ? 'gap-1 px-2 text-xs' : undefined;
   if (loggedIn === true) {
     return onSignOut ? (
       // GHOST, where its sign-in sibling is not. The weight tracks how likely

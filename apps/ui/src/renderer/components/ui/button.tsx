@@ -31,7 +31,7 @@ const buttonVariants = cva(
         default: 'h-control rounded-control px-[12px]',
         sm: 'h-control rounded-control px-[12px]',
         lg: 'h-field rounded-control px-[16px]',
-        icon: 'size-control rounded-md text-muted-foreground',
+        icon: 'size-control rounded-control text-muted-foreground',
         touch: 'h-touch w-full rounded-[11px] px-[16px] text-[15px]',
       },
     },

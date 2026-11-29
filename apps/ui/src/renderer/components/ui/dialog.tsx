@@ -254,7 +254,7 @@ export function Dialog({
               size="icon"
               className={cn(
                 'shrink-0 text-muted-foreground',
-                isViewer ? 'size-[44px]' : 'size-[28px] rounded-md',
+                isViewer ? 'size-[44px]' : 'size-[28px]',
               )}
               aria-label="Close"
               onClick={close}>

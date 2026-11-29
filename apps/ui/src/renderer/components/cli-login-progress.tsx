@@ -127,7 +127,7 @@ export function CliLoginProgress({
   // One place the two weights are decided, so a later edit cannot make the
   // glyph small and leave the words large.
   const glyph = band ? 'size-4 shrink-0' : 'size-3.5 shrink-0';
-  const control = band ? undefined : 'h-5 px-1.5 text-[11px]';
+  const control = band ? undefined : 'px-1.5 text-[11px]';
   const title = headline(session, scope, remote);
   // The CLI's own last line, when it says more than the headline ("Sign-in
   // timed out." under "Not shared — sign-in timed out" says nothing). Held

@@ -2547,44 +2547,26 @@ export function AgentsPanel({
    * One renderer for the row and the rail, at the size and in the direction of
    * whichever draws it — two copies is how the two would drift.
    */
-  const runControls = (
-    size: 'size-6' | 'size-7',
-    direction: 'row' | 'rail',
-  ): React.ReactNode => {
+  const runControls = (direction: 'row' | 'rail'): React.ReactNode => {
     const groups: React.ReactNode[][] = [
       [
         timeline ? (
-          <TimelineButton
-            key="timeline"
-            onOpen={timeline.onOpen}
-            className={size}
-          />
+          <TimelineButton key="timeline" onOpen={timeline.onOpen} />
         ) : null,
-        onSearch ? (
-          <SearchChatButton key="search" onSearch={onSearch} className={size} />
-        ) : null,
+        onSearch ? <SearchChatButton key="search" onSearch={onSearch} /> : null,
       ],
       [
         browserRunId ? (
-          <BrowserToggleButton
-            key="browser"
-            runId={browserRunId}
-            className={size}
-          />
+          <BrowserToggleButton key="browser" runId={browserRunId} />
         ) : null,
         onOpenFolderTerminal ? (
           <OpenFolderTerminalButton
             key="terminal"
             onOpen={onOpenFolderTerminal}
-            className={size}
           />
         ) : null,
         onExportChat ? (
-          <ExportChatButton
-            key="export"
-            onExport={onExportChat}
-            className={size}
-          />
+          <ExportChatButton key="export" onExport={onExportChat} />
         ) : null,
       ],
       [
@@ -2593,7 +2575,6 @@ export function AgentsPanel({
             key="analyze"
             onAnalyze={onAnalyzeThread}
             mark={analysisMark}
-            className={size}
           />
         ) : null,
         onReflectLessons ? (
@@ -2601,21 +2582,18 @@ export function AgentsPanel({
             key="reflect"
             onReflect={onReflectLessons}
             mark={lessonsMark}
-            className={size}
           />
         ) : null,
         waterfall ? (
           <RunWaterfallButton
             key="waterfall"
             onOpen={() => setPopup('waterfall')}
-            className={size}
           />
         ) : null,
         processes ? (
           <RunProcessesButton
             key="processes"
             onOpen={() => setPopup('processes')}
-            className={size}
           />
         ) : null,
         notes ? (
@@ -2623,7 +2601,6 @@ export function AgentsPanel({
             key="notes"
             hasNotes={notes.written}
             onOpen={notes.onOpen}
-            className={size}
           />
         ) : null,
       ],
@@ -2702,7 +2679,7 @@ export function AgentsPanel({
                 reason the rail carries controls at all: a folded panel that
                 dropped them would put the only way to search or navigate the
                 conversation behind unfolding a column first. */}
-            {runControls('size-7', 'rail')}
+            {runControls('rail')}
           </>
         ) : null}
         {popups}
@@ -2749,7 +2726,7 @@ export function AgentsPanel({
       <div className="flex flex-wrap items-center py-1.5 pr-2 pl-2">
         {/* Navigation first, then the two things you DO with the thread, then
             the popups that look at it — see `runControls`. */}
-        {runControls('size-6', 'row')}
+        {runControls('row')}
         {/* Withheld while filling a drawer: the fold is dropped there (see
             `fill`), so this would be a control that does nothing — and the
             drawer's own backdrop is already the way out. */}

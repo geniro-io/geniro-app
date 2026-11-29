@@ -15,6 +15,7 @@ import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import { HeldWorkService } from '../../agents/services/held-work.service';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import {
   carriesUsage,
@@ -71,6 +72,7 @@ export class UsageRecorderService implements OnModuleInit {
     private readonly usageBus: UsageEventBus,
     /** Which CLIs poll their spend — absent in a spec that prices no pool. */
     @Optional() private readonly adapters?: AgentAdapterRegistry,
+    @Optional() private readonly heldWork?: HeldWorkService,
   ) {}
 
   onModuleInit(): void {
@@ -175,11 +177,12 @@ export class UsageRecorderService implements OnModuleInit {
       return;
     }
     const em = this.em.fork();
+    const occurredAt = new Date(item.createdAt);
     const row: UsageEventInput = {
       runId,
       memberId: item.memberId,
       seq: item.seq,
-      occurredAt: new Date(item.createdAt),
+      occurredAt,
       ...(await this.dimensions(
         runId,
         item.memberId,
@@ -188,6 +191,14 @@ export class UsageRecorderService implements OnModuleInit {
         em,
       )),
       ...figures,
+      heldMs:
+        (await this.heldWork?.heldOfTurn(runId, {
+          seq: item.seq,
+          kind: item.kind,
+          payload: JSON.stringify(item.payload),
+          memberId: item.memberId,
+          createdAt: occurredAt,
+        })) ?? null,
     };
     const written = await this.usageDao.recordOnce(row, em);
     // Announced only for a row that is NEW, and only after the write returned:

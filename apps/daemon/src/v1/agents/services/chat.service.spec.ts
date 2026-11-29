@@ -150,6 +150,7 @@ import { ComparisonBroker } from './comparison.broker';
 import { ConfigDirPinService } from './config-dir-pin.service';
 import { EffortsService } from './efforts.service';
 import { GalleryBroker } from './gallery.broker';
+import type { HeldWorkService } from './held-work.service';
 import { HostWakeBus } from './host-wake.bus';
 import { HostWakeChatDelivery } from './host-wake-chat-delivery.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
@@ -523,6 +524,8 @@ class FakeRunDao {
     }
     return {
       workedMs: run.workedMs ?? null,
+      heldMs: run.heldMs ?? null,
+      unfinishedMs: run.unfinishedMs ?? null,
       toolCalls: run.toolCalls ?? null,
       promptCacheExpiresAt: run.promptCacheExpiresAt ?? null,
       promptCacheTtlMs: run.promptCacheTtlMs ?? null,
@@ -1293,6 +1296,8 @@ function setup(
     projectWrites?: Pick<ProjectInstructionsChangeService, 'write'>;
     /** The save_plugin card broker, for a case that raises one. */
     pluginCards?: PluginProposalBroker;
+    /** How long cards held a chat's CLI-timed turns, when a case drives it. */
+    heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
   } = {},
 ) {
   const runDao = new FakeRunDao();
@@ -1600,6 +1605,7 @@ function setup(
     undefined,
     opts.pluginCards,
     questionAttachments,
+    opts.heldWork as HeldWorkService | undefined,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -7172,6 +7178,121 @@ describe('ChatService', () => {
     await drain();
 
     expect(note).toHaveBeenCalledWith(run.id, refused);
+  });
+
+  describe('the card-held time of a chat turn', () => {
+    /** A turn the CLI timed at `durationMs`. */
+    const timedTurn = (durationMs: number) => ({
+      type: 'turn_complete' as const,
+      usage: {
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        thinkingTokens: null,
+        contextTokens: null,
+        contextWindowTokens: null,
+        contextModel: null,
+        costUsd: null,
+        durationMs,
+        apiMs: null,
+        ttftMs: null,
+        timeToRequestMs: null,
+        numTurns: null,
+      },
+      stopReason: 'end_turn' as const,
+      finalText: null,
+    });
+
+    const untimed = {
+      type: 'turn_complete' as const,
+      usage: null,
+      stopReason: 'end_turn' as const,
+      finalText: null,
+    };
+
+    /** A held-time double that records each catch-up it is asked for. */
+    function heldWorkDouble(
+      onCatchUp: (runId: string) => void = () => undefined,
+    ) {
+      const catchUpRun = vi.fn(async (runId: string) => {
+        onCatchUp(runId);
+        return new Map();
+      });
+      return {
+        catchUpRun,
+        held: { catchUpRun } as unknown as Pick<HeldWorkService, 'catchUpRun'>,
+      };
+    }
+
+    it('catches up a CLI-timed turn before its settle is announced', async () => {
+      const settledAtCatchUp: number[] = [];
+      let statusesSeen: { status: string | null }[] = [];
+      const { catchUpRun, held } = heldWorkDouble(() => {
+        settledAtCatchUp.push(
+          statusesSeen.filter((event) => event.status === 'completed').length,
+        );
+      });
+      const { service, claude, statuses } = setup({ heldWork: held });
+      statusesSeen = statuses;
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'one');
+      claude.emit(timedTurn(5_000));
+      claude.finish();
+      await drain();
+
+      expect(catchUpRun).toHaveBeenCalledTimes(1);
+      expect(catchUpRun).toHaveBeenCalledWith(run.id);
+      expect(settledAtCatchUp).toEqual([0]);
+      expect(
+        statuses.filter((event) => event.status === 'completed'),
+      ).toHaveLength(1);
+    });
+
+    it('leaves a turn the CLI did not time to the wall clock', async () => {
+      const { catchUpRun, held } = heldWorkDouble();
+      const { service, claude } = setup({ heldWork: held });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'one');
+      claude.emit(untimed);
+      claude.finish();
+      await drain();
+
+      expect(catchUpRun).not.toHaveBeenCalled();
+    });
+
+    it('catches up a failed turn its CLI timed, so its own time counts too', async () => {
+      const { catchUpRun, held } = heldWorkDouble();
+      const { service, claude } = setup({ heldWork: held });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'one');
+      claude.emit({
+        type: 'error',
+        message: 'the model refused',
+        usage: timedTurn(4_000).usage,
+      });
+      claude.finish();
+      await drain();
+
+      expect(catchUpRun).toHaveBeenCalledWith(run.id);
+    });
+
+    it('catches up a CLI-timed turn that lands between turns', async () => {
+      const { catchUpRun, held } = heldWorkDouble();
+      const { service, claude } = setup({ heldWork: held });
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'one');
+      claude.emit(untimed);
+      claude.finish();
+      await drain();
+      expect(catchUpRun).not.toHaveBeenCalled();
+
+      claude.sessions[0]?.onBetweenTurnEvent?.(timedTurn(5_000));
+      await drain();
+
+      expect(catchUpRun).toHaveBeenCalledTimes(1);
+      expect(catchUpRun).toHaveBeenCalledWith(run.id);
+    });
   });
 
   describe('the wall-clock ledger of a chat turn its CLI did not time', () => {

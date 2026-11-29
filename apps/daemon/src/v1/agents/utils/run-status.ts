@@ -157,6 +157,7 @@ export async function writeRunStatus(
           workedMs: servedWorkedMs(
             stored.workedMs,
             (await deps.wallTurns.chatSums([runId], em)).get(runId),
+            stored,
           ),
         };
   const work =

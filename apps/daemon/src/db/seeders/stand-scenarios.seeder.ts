@@ -5,15 +5,33 @@ import {
   HOST_QUESTION_TOOL,
   type HostQuestion,
 } from '../../v1/agents/chat.types';
+import { NodeStateDao } from '../../v1/agents/dao/node-state.dao';
+import { RunDao } from '../../v1/agents/dao/run.dao';
 import {
   hostCardQuestions,
   hostQuestionCardInput,
 } from '../../v1/agents/utils/host-question';
 import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
+import {
+  carriesUsage,
+  usageFiguresFrom,
+} from '../../v1/agents/utils/usage-figures';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { Item } from '../../v1/runs/entity/item.entity';
+import { NodeState } from '../../v1/runs/entity/node-state.entity';
+import { Run } from '../../v1/runs/entity/run.entity';
 import type { ItemKind } from '../../v1/runs/runs.types';
+import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
+import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
+import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
+import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
+import { TeamLedgerService } from '../../v1/stats/services/team-ledger.service';
+import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { TeamSchema } from '../../v1/teams/teams.types';
-import { teamSnapshotOf } from '../../v1/teams/utils/team-snapshot';
+import {
+  readTeamSnapshot,
+  teamSnapshotOf,
+} from '../../v1/teams/utils/team-snapshot';
 import {
   clearFixtureRuns,
   FIXTURE_ID_PREFIX,
@@ -39,7 +57,11 @@ export const STAND_SCENARIO_NAMES = [
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 
-export type StandScenariosContext = { scenarios: readonly StandScenarioName[] };
+/** `teamsDir` is the team library the scenarios write to; unset, it is the profile's own. */
+export type StandScenariosContext = {
+  scenarios: readonly StandScenarioName[];
+  teamsDir?: string;
+};
 
 /**
  * The scenarios `GENIRO_SEED_SCENARIOS` names, in the order they are known.
@@ -85,11 +107,111 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     context: StandScenariosContext,
   ): Promise<void> {
     await clearFixtureRuns(em, STAND_PREFIX);
+    await em.nativeDelete(UsageEvent, { runId: { $like: `${STAND_PREFIX}%` } });
     const cwd = seedCwd();
     for (const name of context.scenarios) {
       SCENARIOS[name](em, cwd);
     }
+    await em.flush();
+    await replayLiveFigures(em);
+    await em.flush();
+    await stampTeamRunVersions(em);
+    if (context.scenarios.includes('waterfall-figures')) {
+      await saveWaterfallTeam(context.teamsDir);
+    }
   }
+}
+
+/**
+ * Writes the figures the live writers keep, read back off the rows just seeded.
+ *
+ * A turn's CLI time goes onto its run or member, as the chat path and the team
+ * executor add it, and a turn's usage goes into the spend ledger, as the usage
+ * recorder projects it. A stand then holds the figures a real profile would,
+ * and the boot sweep reads them the same way.
+ */
+async function replayLiveFigures(em: EntityManager): Promise<void> {
+  const runs = await em.find(Run, { id: { $like: `${STAND_PREFIX}%` } });
+  const runDao = new RunDao(em);
+  const nodeStateDao = new NodeStateDao(em);
+  const usageDao = new UsageEventDao(em);
+  const activityDao = new UsageActivityDao(em);
+  for (const run of runs) {
+    await activityDao.insertThreadOnce(run.id, run.createdAt, em);
+    await activityDao.markMetricsMeasured(run.id, em);
+    const states = await em.find(NodeState, { runId: run.id });
+    const agentOf = new Map(
+      states.map((state) => [state.memberId, state.agentKind]),
+    );
+    const teamName = readTeamSnapshot(run.teamSnapshot)?.name ?? null;
+    const rows = await em.find(
+      Item,
+      { runId: run.id },
+      { orderBy: { seq: 'asc' } },
+    );
+    for (const row of rows) {
+      const figures = usageFiguresFrom(JSON.parse(row.payload));
+      if (figures === null) {
+        continue;
+      }
+      if (row.kind === 'turn_complete') {
+        if (run.teamId === null) {
+          await runDao.rememberWork(run.id, figures.durationMs, null, em);
+        } else if (row.memberId !== null) {
+          await nodeStateDao.rememberWork(
+            run.id,
+            row.memberId,
+            figures.durationMs,
+            null,
+            em,
+          );
+        }
+      }
+      if (carriesUsage(row.kind)) {
+        await usageDao.recordOnce(
+          {
+            runId: run.id,
+            memberId: row.memberId,
+            seq: row.seq,
+            occurredAt: row.createdAt,
+            agentKind:
+              row.memberId === null
+                ? run.agentKind
+                : (agentOf.get(row.memberId) ?? null),
+            model: null,
+            cwd: run.cwd,
+            teamName,
+            ...figures,
+          },
+          em,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * The ledger's boot sweep: it stamps each team run's thread row with its team and
+ * version and records the version, as a run's creation does on a live profile. Its
+ * bus and change log serve only that live path.
+ */
+async function stampTeamRunVersions(em: EntityManager): Promise<void> {
+  await new TeamLedgerService(
+    em,
+    {} as never,
+    new RunDao(em),
+    new UsageActivityDao(em),
+    new TeamVersionDao(em),
+    {} as never,
+  ).sweep();
+}
+
+/** Puts the waterfall team in the library, the document its run's snapshot holds. */
+async function saveWaterfallTeam(teamsDir: string | undefined): Promise<void> {
+  await new TeamStoreService({ teamsDir }).save(
+    WATERFALL_TEAM_ID,
+    WATERFALL_TEAM,
+  );
 }
 
 type Scenario = (em: EntityManager, cwd: string) => void;
@@ -256,11 +378,43 @@ const WATERFALL_RUN_MINUTES_AGO = 480;
 
 const WATERFALL_TEAM_ID = 'stand-waterfall-team';
 
+const WATERFALL_TEAM = TeamSchema.parse({
+  name: 'Figures team',
+  mode: 'lead',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Runs the work and answers the user',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'builder',
+      name: 'Builder',
+      role: 'Makes the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'reviewer',
+      name: 'Reviewer',
+      role: 'Reviews the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
 /**
  * One team run that puts every figure of the "Where the run went" popup on
  * screen: the lead's turns with approval cards open inside them and between
  * them, two builder conversations running side by side, a failed attempt, a
- * cancelled reviewer turn and a prompt-cache warm-up.
+ * cancelled reviewer turn and a prompt-cache warm-up. The same scenario also
+ * writes a single-agent chat whose question card is held inside a CLI-timed
+ * turn.
  */
 function writeWaterfallFigures(em: EntityManager, cwd: string): void {
   writeChat(em, {
@@ -270,37 +424,7 @@ function writeWaterfallFigures(em: EntityManager, cwd: string): void {
     cwd,
     team: {
       teamId: WATERFALL_TEAM_ID,
-      snapshot: teamSnapshotOf(
-        TeamSchema.parse({
-          name: 'Figures team',
-          mode: 'lead',
-          members: [
-            {
-              id: 'lead',
-              name: 'Lead',
-              role: 'Runs the work and answers the user',
-              agent: 'claude',
-              approval: 'auto',
-            },
-            {
-              id: 'builder',
-              name: 'Builder',
-              role: 'Makes the change',
-              agent: 'claude',
-              approval: 'auto',
-            },
-            {
-              id: 'reviewer',
-              name: 'Reviewer',
-              role: 'Reviews the change',
-              agent: 'claude',
-              approval: 'auto',
-            },
-          ],
-          triggers: [{ kind: 'first-message', member: 'lead' }],
-          instructionBlocks: [],
-        }),
-      ),
+      snapshot: teamSnapshotOf(WATERFALL_TEAM),
       members: [
         {
           id: 'lead',
@@ -313,6 +437,13 @@ function writeWaterfallFigures(em: EntityManager, cwd: string): void {
       ],
     },
     items: waterfallTimeline(),
+  });
+  writeChat(em, {
+    id: 'stand-waterfall-chat',
+    title: 'One chat with a question held',
+    minutesAgo: WATERFALL_RUN_MINUTES_AGO,
+    cwd,
+    items: waterfallChatTimeline(),
   });
 }
 
@@ -498,6 +629,7 @@ function waterfallTimeline(): SeedItem[] {
         ...tokensOf(96_000, 18_000, 1_850_000),
       },
     }),
+    landed(240, 'lead', 'status', { nodeId: 'lead', status: 'completed' }),
     landed(300, 'lead', 'status', { nodeId: 'lead', status: 'running' }),
     ...toolPair(310, 'lead', null, 'lead-edit-4', 'Edit', {
       file_path: 'apps/daemon/src/db/seeders/stand-scenarios.seeder.ts',
@@ -505,6 +637,7 @@ function waterfallTimeline(): SeedItem[] {
     landed(330, 'lead', 'turn_complete', {
       usage: { ...spendOf(0.5, 30), ...tokensOf(12_000, 3_000, 240_000) },
     }),
+    landed(330, 'lead', 'status', { nodeId: 'lead', status: 'completed' }),
     ...card(
       360,
       380,
@@ -521,6 +654,7 @@ function waterfallTimeline(): SeedItem[] {
     landed(400, 'lead', 'turn_complete', {
       usage: { ...spendOf(0.2, 20), ...tokensOf(9_000, 2_000, 180_000) },
     }),
+    landed(400, 'lead', 'status', { nodeId: 'lead', status: 'completed' }),
     landed(
       420,
       'lead',
@@ -559,9 +693,19 @@ function waterfallTimeline(): SeedItem[] {
       callId: 'call-1',
       usage: { ...spendOf(2, 60), ...tokensOf(120_000, 22_000, 2_300_000) },
     }),
+    landed(120, 'builder', 'status', {
+      nodeId: 'builder',
+      status: 'completed',
+      callId: 'call-1',
+    }),
     landed(120, 'builder', 'turn_complete', {
       callId: 'call-2',
       usage: { ...spendOf(1.5, 60), ...tokensOf(88_000, 15_000, 1_700_000) },
+    }),
+    landed(120, 'builder', 'status', {
+      nodeId: 'builder',
+      status: 'completed',
+      callId: 'call-2',
     }),
     landed(150, 'builder', 'status', {
       nodeId: 'builder',
@@ -594,6 +738,11 @@ function waterfallTimeline(): SeedItem[] {
     landed(160, 'reviewer', 'turn_complete', {
       callId: 'call-4',
       usage: { ...spendOf(0.8, 40), ...tokensOf(60_000, 9_000, 900_000) },
+    }),
+    landed(160, 'reviewer', 'status', {
+      nodeId: 'reviewer',
+      status: 'completed',
+      callId: 'call-4',
     }),
     landed(170, 'reviewer', 'status', {
       nodeId: 'reviewer',
@@ -637,6 +786,64 @@ function waterfallTimeline(): SeedItem[] {
   return [...lead, ...builder, ...reviewer, ...results]
     .sort((a, b) => a.at - b.at)
     .map((row) => row.item);
+}
+
+/**
+ * A single-agent chat: a 20-minute turn, then a 3-hour CLI-timed turn with a
+ * question card open for 2 h 30 m inside it. That card is the only hold, so the
+ * chat's worked time is 50 minutes of a 3 h 20 m CLI total.
+ */
+function waterfallChatTimeline(): SeedItem[] {
+  const rows: LandedRow[] = [
+    landed(
+      0,
+      null,
+      'message',
+      { text: 'Walk me through the first figure.' },
+      'user',
+    ),
+    landed(0, null, 'status', { status: 'running' }),
+    landed(
+      20,
+      null,
+      'message',
+      { text: 'The first figure is in.' },
+      'assistant',
+    ),
+    landed(20, null, 'turn_complete', {
+      usage: { ...spendOf(0.3, 20), ...tokensOf(20_000, 4_000, 300_000) },
+    }),
+    landed(
+      30,
+      null,
+      'message',
+      { text: 'Now the second figure, with a question.' },
+      'user',
+    ),
+    landed(30, null, 'status', { status: 'running' }),
+    landed(40, null, 'approval_request', {
+      id: 'stand-chat-card',
+      toolName: 'ask_user_question',
+      requiresUserInteraction: true,
+      input: askUserInput('Keep the reviewer notes in the card?'),
+    }),
+    landed(190, null, 'approval_verdict', {
+      id: 'stand-chat-card',
+      allow: true,
+      answer: 'Keep them',
+    }),
+    landed(
+      209,
+      null,
+      'message',
+      { text: 'The second figure is in.' },
+      'assistant',
+    ),
+    landed(210, null, 'turn_complete', {
+      usage: { ...spendOf(2.5, 180), ...tokensOf(120_000, 30_000, 2_000_000) },
+    }),
+  ];
+  return rows.sort((a, b) => a.at - b.at).map((row) => row.item);
 }
 
 function longReply(step: number): string {

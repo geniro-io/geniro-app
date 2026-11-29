@@ -67,6 +67,7 @@ import { MIGRATION_FAILED_EXIT_CODE } from './v1/migrations/migrations.types';
 import { MigrationRunnerService } from './v1/migrations/services/migration-runner.service';
 import { MigrationFailedError } from './v1/migrations/utils/migration-failed-error';
 import { ShareService } from './v1/shares/services/share.service';
+import { HeldWorkSweepService } from './v1/stats/services/held-work-sweep.service';
 import { TeamLedgerService } from './v1/stats/services/team-ledger.service';
 import { StorageService } from './v1/storage/services/storage.service';
 import { TaskSettleService } from './v1/tasks/services/task-settle.service';
@@ -156,6 +157,7 @@ let restartContinuations: RestartContinuationService | null = null;
 let shares: ShareService | null = null;
 let threadDelivery: ThreadDeliveryService | null = null;
 let wallWork: WallWorkService | null = null;
+let heldWorkSweep: HeldWorkSweepService | null = null;
 let payloadRefs: PayloadRefsSweepService | null = null;
 let memoryUsage: MemoryUsageBackfillService | null = null;
 let memoryMarks: MemoryReviewService | null = null;
@@ -233,6 +235,10 @@ bootstrapper.addExtension(
         // before the wall ledger existed, and the ledger's per-turn key makes
         // it safe beside the live catch-up.
         void wallWork?.sweepAllQuietly();
+        // Off the boot path too: it files the card time inside turns that ended
+        // before it was recorded, and only ever raises a hold the live path
+        // filed beside it.
+        void heldWorkSweep?.sweepAllQuietly();
         // Off the boot path for the same reason: it copies the payload fields
         // lookups filter on into their columns for every row written before
         // the columns existed — a run it has not reached is read the slow way.
@@ -374,6 +380,7 @@ bootstrapper.addExtension(
       shares = app.get(ShareService);
       threadDelivery = app.get(ThreadDeliveryService);
       wallWork = app.get(WallWorkService);
+      heldWorkSweep = app.get(HeldWorkSweepService);
       payloadRefs = app.get(PayloadRefsSweepService);
       memoryUsage = app.get(MemoryUsageBackfillService);
       memoryMarks = app.get(MemoryReviewService);

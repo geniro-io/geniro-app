@@ -136,6 +136,15 @@ export class UsageEvent extends TimestampsEntity {
   @Property({ type: 'integer', nullable: true })
   durationMs: number | null = null;
 
+  /**
+   * Of {@link durationMs}, the time an answered approval card of the turn's own
+   * conversation held it (`utils/card-holds.ts`). Null on a turn the CLI did
+   * not time, and on one recorded before this column whose run was gone by the
+   * boot sweep (`HeldWorkService`).
+   */
+  @Property({ type: 'integer', nullable: true })
+  heldMs: number | null = null;
+
   /** Of that, the part spent inside the model API. */
   @Property({ type: 'integer', nullable: true })
   apiMs: number | null = null;

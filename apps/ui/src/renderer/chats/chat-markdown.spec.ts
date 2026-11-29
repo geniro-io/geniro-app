@@ -38,6 +38,35 @@ function teamDoc(items: ItemDto[]): ChatExportDto {
   return { ...base, run: { ...base.run, teamId: 'dev-team' } };
 }
 
+type NodeDto = ChatExportDto['nodes'][number];
+
+/** A team member's node as the export serves it, its figures from the daemon. */
+function nodeOf(memberId: string, figures: Partial<NodeDto> = {}): NodeDto {
+  return {
+    memberId,
+    status: 'completed',
+    agentKind: 'claude',
+    model: null,
+    agentSessionId: null,
+    startedAt: null,
+    endedAt: null,
+    error: null,
+    workedMs: null,
+    turns: 0,
+    costUsd: null,
+    estimatedCostUsd: null,
+    ...figures,
+  };
+}
+
+/** The spend table of an export, from its heading to the transcript. */
+function spendOf(out: string): string {
+  return out.slice(
+    out.indexOf('### Spend per agent'),
+    out.indexOf('## Transcript'),
+  );
+}
+
 /** The heading line of the row with this seq. */
 function headingOf(out: string, rowSeq: number): string {
   const line = out
@@ -100,6 +129,7 @@ function doc(items: ItemDto[]): ChatExportDto {
       workedMs: null,
     },
     nodes: [],
+    calls: [],
     items,
   };
 }
@@ -470,15 +500,16 @@ describe('chatToMarkdown', () => {
   it('does not count a team pass ending as an agent’s turn in the spend table', () => {
     // A Dev Team export listed `agent | 10 | — | —` — ten passes of the RUN read
     // as ten turns of an agent that does not exist.
-    const out = chatToMarkdown(
-      teamDoc([
+    const out = chatToMarkdown({
+      ...teamDoc([
         nodeRow('engineer', 'turn_complete', {
           usage: { costUsd: 4.25, durationMs: 90_000 },
         }),
         row('turn_complete', { usage: null, stopReason: 'team_completed' }),
         row('turn_complete', { usage: null, stopReason: 'workflow_completed' }),
       ]),
-    );
+      nodes: [nodeOf('engineer', { turns: 1, costUsd: 4.25 })],
+    });
 
     const spend = out.slice(
       out.indexOf('### Spend per agent'),
@@ -633,10 +664,45 @@ describe('chatToMarkdown', () => {
     );
   });
 
+  it("states each agent's worked time as the daemon served it, not as its turns' durations", () => {
+    // A turn's own duration counts the time a card held it; the export reads
+    // the figure the chat header shows, with that time already taken out.
+    const chat = doc([
+      row('turn_complete', { usage: { costUsd: 0.42, durationMs: 9_000 } }),
+    ]);
+    const out = chatToMarkdown({
+      ...chat,
+      totals: { ...chat.totals, turns: 1, workedMs: 3_000 },
+    });
+
+    expect(out).toContain('| claude | 1 | $0.42 | 3s |');
+  });
+
+  it("states a team member's worked time from its node", () => {
+    const team = doc([
+      row('turn_complete', {
+        usage: { costUsd: 1, durationMs: 9_000 },
+      }),
+    ]);
+    const items = team.items.map((item) => ({ ...item, memberId: 'builder' }));
+    const out = chatToMarkdown({
+      ...team,
+      run: { ...team.run, teamId: 'crew' },
+      items,
+      nodes: [nodeOf('builder', { turns: 1, costUsd: 1, workedMs: 4_000 })],
+    });
+
+    expect(out).toContain('| builder | 1 | $1.00 | 4s |');
+  });
+
   it('omits a summary section that would have no rows, and the heading with them', () => {
     // An `### Errors` heading over nothing reads as a rendering failure, and
     // every one of the four is legitimately empty on an ordinary chat.
-    const out = chatToMarkdown(doc([row('message', { text: 'hi' }, 'user')]));
+    const base = doc([row('message', { text: 'hi' }, 'user')]);
+    const out = chatToMarkdown({
+      ...base,
+      totals: { ...base.totals, turns: 0, costUsd: null, workedMs: null },
+    });
 
     expect(out).not.toContain('## Summary');
     expect(out).not.toContain('### Errors');
@@ -656,5 +722,45 @@ describe('chatToMarkdown', () => {
     );
 
     expect(out).toContain('Fix a \\| b and c');
+  });
+
+  it('takes a team member’s turns and spend from its node, a failed turn included', () => {
+    // A turn that failed after spending is in the member's figures, so its row
+    // says what the waterfall says the member did.
+    const out = chatToMarkdown({
+      ...teamDoc([nodeRow('builder', 'error', { message: 'the turn failed' })]),
+      nodes: [nodeOf('builder', { turns: 3, costUsd: 4.2 })],
+    });
+
+    expect(spendOf(out)).toMatch(/\| builder \| 3 \| \$4\.20 \|/);
+  });
+
+  it('leaves out a member that did nothing', () => {
+    const out = chatToMarkdown({
+      ...teamDoc([
+        nodeRow('builder', 'turn_complete', { usage: { costUsd: 1 } }),
+      ]),
+      nodes: [nodeOf('builder', { turns: 1, costUsd: 1 }), nodeOf('idle')],
+    });
+
+    expect(spendOf(out)).toContain('| builder |');
+    expect(spendOf(out)).not.toContain('| idle |');
+  });
+
+  it("states each call's spend as the daemon counts it", () => {
+    const out = chatToMarkdown({
+      ...teamDoc([
+        nodeRow('engineer', 'call_started', {
+          callId: 'call-3',
+          calleeNodeId: 'engineer',
+          title: 'Fix it',
+        }),
+      ]),
+      calls: [
+        { callId: 'call-3', turns: 2, costUsd: 0.7, estimatedCostUsd: null },
+      ],
+    });
+
+    expect(out).toMatch(/\| call-3 \|[^\n]*\| \$0\.70 \|/);
   });
 });

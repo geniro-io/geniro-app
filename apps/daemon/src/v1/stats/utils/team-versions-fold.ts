@@ -3,6 +3,7 @@ import {
   addPolledSpend,
   addUsage,
   emptyTotals,
+  type HeldFigure,
   type UsageFigures,
 } from '../../agents/utils/usage-figures';
 import { isLegacyCanonical } from '../../teams/utils/team-version';
@@ -23,7 +24,8 @@ import {
 
 /** One `usage_events` row as the fold reads it. */
 export type UsageLedgerRow = Pick<UsageEvent, 'runId' | 'seq' | 'agentKind'> &
-  UsageFigures;
+  UsageFigures &
+  HeldFigure;
 
 /** Everything one team's versions table is folded from — every row of its runs. */
 export interface TeamVersionsInput {

@@ -1519,6 +1519,7 @@ export interface FoldedRun {
     | 'member'
     | 'outcome'
     | 'durationMs'
+    | 'workedMs'
     | 'toolCalls'
     | 'inputTokens'
     | 'outputTokens'
@@ -6788,7 +6789,7 @@ export type ShellKillWire = z.infer<typeof ShellKillWireSchema>;
  * field is removed or changes meaning; adding one does not, since a reader that
  * does not know a key ignores it.
  */
-export const CHAT_EXPORT_FORMAT_VERSION = 2;
+export const CHAT_EXPORT_FORMAT_VERSION = 3;
 
 /**
  * The run's own row in an export — every column, including the four the wire
@@ -6919,9 +6920,62 @@ export const ChatExportNodeSchema = z
     startedAt: z.number().nullable(),
     endedAt: z.number().nullable(),
     error: z.string().nullable(),
+    workedMs: z
+      .number()
+      .nullable()
+      .describe(
+        "The member's worked time as the nodes route serves it: its CLI's own time of every turn, less what cards held, plus the wall clock's for turns no CLI timed; null when nothing measured it",
+      ),
+    turns: z
+      .number()
+      .int()
+      .describe(
+        'The member\'s lane of "Where the run went": how many turns it took, failed and stopped ones included',
+      ),
+    costUsd: z
+      .number()
+      .nullable()
+      .describe(
+        'The member\'s lane of "Where the run went": what its turns cost, failed and stopped ones included; null when none of them measured a cost',
+      ),
+    estimatedCostUsd: z
+      .number()
+      .nullable()
+      .describe(
+        'The member\'s lane of "Where the run went": of costUsd, the part geniro priced itself; null when none of it was',
+      ),
   })
   .meta({ id: 'ChatExportNode' });
 export type ChatExportNodeWire = z.infer<typeof ChatExportNodeSchema>;
+
+/**
+ * One agent-to-agent call in an export — what its turns spent, failed and
+ * stopped ones included. Empty for a 1:1 chat, which has no calls.
+ */
+export const ChatExportCallSchema = z
+  .object({
+    callId: z.string(),
+    turns: z
+      .number()
+      .int()
+      .describe(
+        'How many turns the call took, failed and stopped ones included',
+      ),
+    costUsd: z
+      .number()
+      .nullable()
+      .describe(
+        "What the call's turns cost; null when none of them measured a cost",
+      ),
+    estimatedCostUsd: z
+      .number()
+      .nullable()
+      .describe(
+        'Of costUsd, the part geniro priced itself; null when none of it was',
+      ),
+  })
+  .meta({ id: 'ChatExportCall' });
+export type ChatExportCallWire = z.infer<typeof ChatExportCallSchema>;
 
 /**
  * One whole conversation as a file — the thread's settings, its complete
@@ -6953,6 +7007,9 @@ export const ChatExportWireSchema = z.object({
   run: ChatExportRunSchema,
   totals: ChatTotalsWireSchema,
   nodes: z.array(ChatExportNodeSchema),
+  calls: z
+    .array(ChatExportCallSchema)
+    .describe("Each agent-to-agent call's spend; empty for a 1:1 chat"),
   items: z
     .array(ItemWireSchema)
     .describe(
@@ -8128,6 +8185,10 @@ export interface RunStatusEvent {
  */
 export interface SettleFigures {
   workedMs: number | null;
+  /** `Run.heldMs`: what `servedWorkedMs` takes out of {@link workedMs}. */
+  heldMs: number | null;
+  /** `Run.unfinishedMs`: what `servedWorkedMs` adds to {@link workedMs}. */
+  unfinishedMs: number | null;
   toolCalls: number | null;
   promptCacheExpiresAt: Date | null;
   promptCacheTtlMs: number | null;

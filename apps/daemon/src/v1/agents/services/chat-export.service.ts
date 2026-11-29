@@ -7,16 +7,24 @@ import type { NodeState } from '../../runs/entity/node-state.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import {
   CHAT_EXPORT_FORMAT_VERSION,
+  type ChatExportCallWire,
   type ChatExportNodeWire,
   type ChatExportRunWire,
   type ChatExportWire,
+  type RunWaterfallLane,
 } from '../chat.types';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
+import { WallTurnDao } from '../dao/wall-turn.dao';
 import { readAgentOptions } from '../utils/agent-options';
+import { foldConversationTotals } from '../utils/conversation-totals';
 import { readModelParameters } from '../utils/model-parameters';
+import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
+import { servedWorkedMs } from '../utils/wall-worked';
 import { ChatService } from './chat.service';
 import { ChatMetricsService } from './chat-metrics.service';
+import { ChatWaterfallService } from './chat-waterfall.service';
+import { RunKindRowsCache } from './run-kind-rows.cache';
 
 /**
  * One conversation, assembled into a file the user can keep.
@@ -29,7 +37,8 @@ import { ChatMetricsService } from './chat-metrics.service';
  *
  * It COMPOSES and reads nothing itself, which is the rule the module's other
  * services follow: the transcript comes from {@link ChatService.getHistory} and
- * the spend from {@link ChatMetricsService.readTotals}, so an exported item is
+ * the spend from {@link ChatMetricsService.readTotals} and each member's and
+ * call's from the waterfall and the conversation fold, so an exported item is
  * byte-for-byte the item the history route serves and an exported total is the
  * figure the header shows. A second projection here is how the file and the
  * screen would come to disagree about the same conversation.
@@ -47,6 +56,9 @@ export class ChatExportService {
     private readonly nodeStateDao: NodeStateDao,
     private readonly chats: ChatService,
     private readonly metrics: ChatMetricsService,
+    private readonly wallTurns: WallTurnDao,
+    private readonly waterfall: ChatWaterfallService,
+    private readonly kindRows: RunKindRowsCache,
   ) {}
 
   async export(runId: string): Promise<ChatExportWire> {
@@ -60,15 +72,44 @@ export class ChatExportService {
     // client has scrolled through. An export missing its middle is worse than
     // no export, because nothing about the file says a part is absent.
     const items = await this.chats.getHistory(runId);
+    const wallByNode = await this.wallTurns.nodeSums(runId, em);
+    const team = run.teamId !== null;
+    const lanes: readonly RunWaterfallLane[] = team
+      ? ((await this.waterfall.fold(runId))?.lanes ?? [])
+      : [];
+    const laneOf = new Map<string | null, RunWaterfallLane>(
+      lanes.map((lane) => [lane.memberId, lane]),
+    );
+    const calls: ChatExportCallWire[] = team ? await this.callSpend(runId) : [];
     return {
       formatVersion: CHAT_EXPORT_FORMAT_VERSION,
       exportedAt: new Date().toISOString(),
       daemonVersion: DAEMON_VERSION,
       run: exportRun(run),
       totals: await this.metrics.readTotals(runId),
-      nodes: nodes.map(exportNode),
+      nodes: nodes.map((node) =>
+        exportNode(
+          node,
+          wallByNode.get(node.memberId),
+          laneOf.get(node.memberId),
+        ),
+      ),
+      calls,
       items,
     };
+  }
+
+  /** Each agent-to-agent call's spend, failed and stopped turns included. */
+  private async callSpend(runId: string): Promise<ChatExportCallWire[]> {
+    const { byCall } = foldConversationTotals(
+      await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS),
+    );
+    return [...byCall].map(([callId, { totals }]) => ({
+      callId,
+      turns: totals.turns,
+      costUsd: totals.costUsd,
+      estimatedCostUsd: totals.estimatedCostUsd,
+    }));
   }
 }
 
@@ -119,7 +160,11 @@ function exportRun(run: Run): ChatExportRunWire {
   };
 }
 
-function exportNode(node: NodeState): ChatExportNodeWire {
+function exportNode(
+  node: NodeState,
+  wallMs: number | undefined,
+  lane: RunWaterfallLane | undefined,
+): ChatExportNodeWire {
   return {
     memberId: node.memberId,
     status: node.status,
@@ -129,6 +174,10 @@ function exportNode(node: NodeState): ChatExportNodeWire {
     startedAt: node.startedAt,
     endedAt: node.endedAt,
     error: node.error,
+    workedMs: servedWorkedMs(node.workedMs, wallMs, node),
+    turns: lane?.turns ?? 0,
+    costUsd: lane?.costUsd ?? null,
+    estimatedCostUsd: lane?.estimatedCostUsd ?? null,
   };
 }
 

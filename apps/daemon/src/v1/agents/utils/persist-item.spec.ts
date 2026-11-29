@@ -23,6 +23,17 @@ import { persistItemAndEmit, runToWire } from './persist-item';
  * than one so reverting either is not masked by the other passing.
  */
 describe('runToWire', () => {
+  it("serves the worked time net of the card time that held it, plus the chat's wall turns", () => {
+    const run = new Run();
+    run.workedMs = 600_000;
+    run.heldMs = 360_000;
+
+    expect(runToWire(run).workedMs).toBe(240_000);
+    expect(
+      runToWire(run, null, null, 0, null, 0, 0, 0, 0, 30_000).workedMs,
+    ).toBe(270_000);
+  });
+
   it('reads a stored colour the palette no longer names as untinted', () => {
     const run = new Run();
     // The column is a free string; only the wire enforces the palette.

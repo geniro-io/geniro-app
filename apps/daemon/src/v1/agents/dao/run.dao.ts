@@ -33,6 +33,10 @@ import {
   LESSONS_PURPOSES,
   notSystemAnalysis,
 } from '../utils/system-analysis-filter';
+import {
+  WORK_ADJUSTMENT_FIELDS,
+  type WorkAdjustments,
+} from '../utils/wall-worked';
 
 @Injectable()
 export class RunDao extends BaseDao<Run> {
@@ -912,6 +916,27 @@ export class RunDao extends BaseDao<Run> {
   }
 
   /**
+   * Raise the chat's `heldMs` and `unfinishedMs` to these figures where it
+   * holds less — never lower them: `HeldWorkService` recomputes the whole run
+   * each time, so the larger figure is always the newer one.
+   */
+  async rememberAdjustments(
+    runId: string,
+    figures: WorkAdjustments,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    for (const field of WORK_ADJUSTMENT_FIELDS) {
+      const value = figures[field];
+      if (value > 0) {
+        await this.getRepo(txEm).nativeUpdate(
+          { id: runId, $or: [{ [field]: null }, { [field]: { $lt: value } }] },
+          { [field]: value },
+        );
+      }
+    }
+  }
+
+  /**
    * Move this chat's prompt-cache expiry on to `at` plus the cache's lifetime,
    * as one of its turns ends.
    *
@@ -983,6 +1008,8 @@ export class RunDao extends BaseDao<Run> {
     }
     return {
       workedMs: row.workedMs,
+      heldMs: row.heldMs,
+      unfinishedMs: row.unfinishedMs,
       toolCalls: row.toolCalls,
       // Moved by every turn's ending, so it rides the same read: the settle is
       // the only moment it changes, and nothing else refreshes a client's row.

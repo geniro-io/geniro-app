@@ -43,6 +43,8 @@ export interface UsageEventInput {
   cacheCreationTokens: number | null;
   thinkingTokens: number | null;
   durationMs: number | null;
+  /** Absent reads as null: nothing measured a card inside the turn. */
+  heldMs?: number | null;
   apiMs: number | null;
   ttftMs: number | null;
   timeToRequestMs: number | null;

@@ -7,6 +7,7 @@ import type { NodeStateDao } from '../../agents/dao/node-state.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
+import type { HeldWorkService } from '../../agents/services/held-work.service';
 import type { UsageEventDao } from '../dao/usage-event.dao';
 import {
   POLLED_SPEND_SEQ,
@@ -83,6 +84,7 @@ describe('UsageRecorderService', () => {
       polledCostCents: number;
     }[] = [],
     adapters?: AgentAdapterRegistry,
+    heldWork?: HeldWorkService,
   ): void {
     const service = new UsageRecorderService(
       em,
@@ -100,6 +102,7 @@ describe('UsageRecorderService', () => {
       } as unknown as UsageEventDao,
       usageBus,
       adapters,
+      heldWork,
     );
     service.onModuleInit();
   }
@@ -157,6 +160,35 @@ describe('UsageRecorderService', () => {
       timeToRequestMs: 40,
       numTurns: 3,
     });
+  });
+
+  it('records the card time that held the turn, from HeldWorkService', async () => {
+    const heldOfTurn = vi.fn(async (..._args: unknown[]) => 7_200_000);
+    start([], undefined, { heldOfTurn } as unknown as HeldWorkService);
+
+    bus.publish({ runId: 'run-a', item: usageItem() });
+
+    await vi.waitFor(() => expect(recorded).toHaveLength(1));
+    expect(recorded[0]!.heldMs).toBe(7_200_000);
+    expect(heldOfTurn).toHaveBeenCalledWith(
+      'run-a',
+      expect.objectContaining({
+        seq: 4,
+        kind: 'turn_complete',
+        memberId: null,
+      }),
+    );
+  });
+
+  it('records no card time for a turn no card held', async () => {
+    start([], undefined, {
+      heldOfTurn: async () => null,
+    } as unknown as HeldWorkService);
+
+    bus.publish({ runId: 'run-a', item: usageItem() });
+
+    await vi.waitFor(() => expect(recorded).toHaveLength(1));
+    expect(recorded[0]!.heldMs).toBeNull();
   });
 
   it('announces a NEWLY recorded turn, and says nothing for one already held', async () => {

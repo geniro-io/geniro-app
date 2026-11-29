@@ -26,6 +26,16 @@ import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
 import { isUserQuestion } from '../utils/approval-answer';
+import {
+  type CardTime,
+  cardTimeOf,
+  type ClosedCard,
+  closedCards,
+  heldMs,
+  holdsWithin,
+  workedByAgent,
+  workedNetOfCards,
+} from '../utils/card-holds';
 import { asBoolean, asNumber, asRecord, asString } from '../utils/json-util';
 import { splitOf } from '../utils/model-costs';
 import { delegateIdOf } from '../utils/open-delegates';
@@ -255,8 +265,9 @@ export class ChatWaterfallService {
             to,
             pooled,
           );
-    const waits = foldWaits(payloadRows);
-    const cards = cardTimeOf(waits, payloadRows);
+    const closed = closedCards(payloadRows);
+    const waits = foldWaits(closed);
+    const cards = cardTimeOf(closed);
     const turns = withHolds(
       withToolCounts(
         [...finished.turns, ...unfinished].sort(
@@ -317,6 +328,7 @@ export class ChatWaterfallService {
     const lanes = foldLanes({
       spend: spendByMember(payloadRows, agentKinds, pollsSpend),
       warmed: warmupsByMember(isChat ? [] : nodeStates),
+      worked: workedByAgent(payloadRows, cards),
       spine,
       delegated,
       turnStarts: laneTurnStarts(payloadRows),
@@ -349,7 +361,7 @@ export class ChatWaterfallService {
               .filter((row) => carriesUsage(row.kind))
               .map((row) => row.payload),
           ),
-          workedMs: agentTimeNetOfCards(payloadRows, cards),
+          workedMs: workedNetOfCards(payloadRows, cards),
         },
         // A team's own figure judged per TURN, as `ChatMetricsService`
         // totals it: a polled CLI's turns are its bill's to account for.
@@ -1203,60 +1215,26 @@ function boundedLabel(value: string | null): string | null {
 }
 
 /**
- * An approval card and the verdict that answered it.
- *
- * A card the user never answered has no span: its stretch has not ended, and
- * drawing it to the end of the run would report a wait nobody has finished
- * waiting as though they had.
+ * An approval card and the verdict that answered it (`closedCards`). A card the
+ * user never answered has no span.
  */
-function foldWaits(rows: readonly PayloadRow[]): RunWaterfallWait[] {
-  const open = new Map<
-    string,
-    { row: PayloadRow; body: Record<string, unknown> }
-  >();
-  const out: RunWaterfallWait[] = [];
-  for (const row of rows) {
-    const body = parsed(row.payload);
-    const id = asString(body?.id);
-    if (body === null || id === null) {
-      continue;
-    }
-    if (row.kind === 'approval_request') {
-      open.set(id, { row, body });
-      continue;
-    }
-    if (row.kind !== 'approval_verdict') {
-      continue;
-    }
-    const started = open.get(id);
-    if (started === undefined) {
-      continue;
-    }
-    open.delete(id);
-    out.push({
-      memberId: started.row.memberId,
-      // TWO ways a card is a question, because the two channels state it
-      // differently: a CLI with a question tool of its own sets the flag, while
-      // a question raised through geniro's own `ask_user_question` names that
-      // tool and sets nothing — so reading the flag alone labelled every
-      // host-raised question a permission request.
-      question:
-        asBoolean(started.body.requiresUserInteraction) === true ||
-        isUserQuestion(
-          HOST_QUESTION_TOOL,
-          asString(started.body.toolName) ?? '',
-        ),
-      toolName: asString(started.body.toolName),
-      allowed: asBoolean(body.allow),
-      startedAt: started.row.createdAt.toISOString(),
-      seq: started.row.seq,
-      durationMs: Math.max(
-        0,
-        row.createdAt.getTime() - started.row.createdAt.getTime(),
-      ),
-    });
-  }
-  return out;
+function foldWaits(cards: readonly ClosedCard[]): RunWaterfallWait[] {
+  return cards.map((card) => ({
+    memberId: card.memberId,
+    // TWO ways a card is a question, because the two channels state it
+    // differently: a CLI with a question tool of its own sets the flag, while
+    // a question raised through geniro's own `ask_user_question` names that
+    // tool and sets nothing — so reading the flag alone labelled every
+    // host-raised question a permission request.
+    question:
+      asBoolean(card.request.requiresUserInteraction) === true ||
+      isUserQuestion(HOST_QUESTION_TOOL, asString(card.request.toolName) ?? ''),
+    toolName: asString(card.request.toolName),
+    allowed: asBoolean(card.verdict.allow),
+    startedAt: new Date(card.startMs).toISOString(),
+    seq: card.seq,
+    durationMs: card.endMs - card.startMs,
+  }));
 }
 
 /**
@@ -1435,90 +1413,6 @@ function warmupsByMember(
   return byMember;
 }
 
-interface CardStretch {
-  startMs: number;
-  endMs: number;
-}
-
-/**
- * A closed approval card, with the conversation that raised it: `null` for the
- * member's own, a call id for a call's — the `callId` its row carries, as a
- * turn's does. Not `inCall`: a card is filed in its caller's flow.
- */
-interface Card extends CardStretch {
-  conversation: string | null;
-}
-
-/** Per member, the approval cards it raised. */
-type CardTime = ReadonlyMap<string | null, readonly Card[]>;
-
-/** The conversation a usage or card row names. */
-function conversationOf(payload: string): string | null {
-  return boundedLabel(asString(parsed(payload)?.callId));
-}
-
-function cardTimeOf(
-  waits: readonly RunWaterfallWait[],
-  rows: readonly PayloadRow[],
-): CardTime {
-  const conversations = new Map(
-    rows
-      .filter((row) => row.kind === 'approval_request')
-      .map((row) => [row.seq, conversationOf(row.payload)]),
-  );
-  const byMember = new Map<string | null, Card[]>();
-  for (const wait of waits) {
-    const startMs = Date.parse(wait.startedAt);
-    const card = {
-      startMs,
-      endMs: startMs + wait.durationMs,
-      conversation: conversations.get(wait.seq) ?? null,
-    };
-    byMember.set(wait.memberId, [...(byMember.get(wait.memberId) ?? []), card]);
-  }
-  return byMember;
-}
-
-/**
- * The stretches of `[startMs, endMs]` a card of this member's conversation was
- * open, merged so no moment counts twice. A card of another conversation — a
- * parallel instance of the same member answering another call — takes nothing
- * out.
- */
-function holdsWithin(
-  cards: CardTime,
-  memberId: string | null,
-  conversation: string | null,
-  startMs: number,
-  endMs: number,
-): CardStretch[] {
-  const clipped = (cards.get(memberId) ?? [])
-    .filter((card) => card.conversation === conversation)
-    .map((card) => ({
-      startMs: Math.max(card.startMs, startMs),
-      endMs: Math.min(card.endMs, endMs),
-    }))
-    .filter((stretch) => stretch.endMs > stretch.startMs)
-    .sort((a, b) => a.startMs - b.startMs);
-  const merged: CardStretch[] = [];
-  for (const stretch of clipped) {
-    const last = merged[merged.length - 1];
-    if (last !== undefined && stretch.startMs <= last.endMs) {
-      last.endMs = Math.max(last.endMs, stretch.endMs);
-    } else {
-      merged.push({ ...stretch });
-    }
-  }
-  return merged;
-}
-
-function heldMs(stretches: readonly CardStretch[]): number {
-  return stretches.reduce(
-    (sum, stretch) => sum + stretch.endMs - stretch.startMs,
-    0,
-  );
-}
-
 /** Each turn's card stretches, and its span less them as the time it worked. */
 function withHolds(
   turns: readonly RunWaterfallTurn[],
@@ -1545,45 +1439,6 @@ function withHolds(
 }
 
 /**
- * The run's agent time: each usage row's own CLI-timed duration, less the time
- * a card of its conversation was open inside it. Null when no row carried a
- * timing.
- */
-function agentTimeNetOfCards(
-  rows: readonly PayloadRow[],
-  cards: CardTime,
-): number | null {
-  let total: number | null = null;
-  for (const row of rows) {
-    if (!carriesUsage(row.kind)) {
-      continue;
-    }
-    const durationMs =
-      usageFiguresFrom(parsed(row.payload))?.durationMs ?? null;
-    if (durationMs === null) {
-      continue;
-    }
-    const endMs = row.createdAt.getTime();
-    total =
-      (total ?? 0) +
-      Math.max(
-        0,
-        durationMs -
-          heldMs(
-            holdsWithin(
-              cards,
-              row.memberId,
-              conversationOf(row.payload),
-              endMs - durationMs,
-              endMs,
-            ),
-          ),
-      );
-  }
-  return total;
-}
-
-/**
  * One lane per member that did anything, in the order the run first reached it.
  *
  * The tool count is read off the SPINE, which carries no payload — which is
@@ -1606,6 +1461,8 @@ function foldLanes(input: {
   spend: ReadonlyMap<string | null, MemberSpend>;
   /** Per lane, the prompt-cache warm-ups its member's node recorded. */
   warmed: ReadonlyMap<string | null, readonly PromptCacheWarmupSpent[]>;
+  /** Per lane, its CLI-timed usage rows less card holds ({@link workedByAgent}). */
+  worked: ReadonlyMap<string | null, number>;
 }): RunWaterfallLane[] {
   const {
     spine,
@@ -1616,6 +1473,7 @@ function foldLanes(input: {
     polledByNode,
     spend,
     warmed,
+    worked,
   } = input;
   type LaneCounts = {
     toolCalls: number;
@@ -1670,9 +1528,6 @@ function foldLanes(input: {
   return (
     [...lanes.entries()]
       .map(([memberId, lane]) => {
-        const timed = turns.filter(
-          (turn) => turn.memberId === memberId && turn.timingSource === 'cli',
-        );
         const memberSpend = spend.get(memberId);
         const priced = addPromptCacheWarmupSpend(
           {
@@ -1702,13 +1557,10 @@ function foldLanes(input: {
           turns: Math.max(lane.turnRows, turnStarts.get(memberId) ?? 0),
           toolCalls: lane.toolCalls,
           delegateToolCalls: lane.delegateToolCalls,
-          // The CLI's OWN time only, less the cards that held each turn. A
-          // derived span is drawn so the lane is visible; summing it here would
-          // report a measurement nobody made.
-          workedMs:
-            timed.length === 0
-              ? null
-              : timed.reduce((sum, turn) => sum + turn.workedMs, 0),
+          // The CLI's OWN time only — failed and stopped turns included — less
+          // the cards that held each turn. A derived span is drawn so the lane
+          // is visible; summing it here would report a measurement nobody made.
+          workedMs: worked.get(memberId) ?? null,
         } satisfies RunWaterfallLane;
       })
       // A lane survives on EVIDENCE OF WORK — a tool call, or a turn that can

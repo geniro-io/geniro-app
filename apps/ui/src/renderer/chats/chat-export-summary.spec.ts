@@ -22,23 +22,29 @@ function row(
   };
 }
 
-const turn = (
-  usage: Record<string, unknown>,
-  extra: { memberId?: string | null; callId?: string } = {},
-): ItemDto =>
-  row(
-    'turn_complete',
-    { usage, ...(extra.callId ? { callId: extra.callId } : {}) },
-    { memberId: extra.memberId },
-  );
-
 describe('chatExportSummary — spend per agent', () => {
-  it('sums each agent’s own turns, cost and worked time', () => {
-    const summary = chatExportSummary([
-      turn({ costUsd: 1.5, durationMs: 2000 }, { memberId: 'manager' }),
-      turn({ costUsd: 0.5, durationMs: 1000 }, { memberId: 'manager' }),
-      turn({ costUsd: 9, durationMs: 60000 }, { memberId: 'engineer' }),
-    ]);
+  it('takes each agent’s turns, cost and worked time from the daemon, in its order', () => {
+    // A turn's own duration counts the time a card held it, and a failed turn's
+    // spend is counted by the daemon, so neither is summed from the rows here.
+    const summary = chatExportSummary(
+      [
+        row(
+          'turn_complete',
+          { usage: { costUsd: 99 } },
+          { memberId: 'manager' },
+        ),
+      ],
+      new Map([
+        [
+          'manager',
+          { turns: 2, costUsd: 2, estimatedCostUsd: null, workedMs: 2500 },
+        ],
+        [
+          'engineer',
+          { turns: 3, costUsd: 4.2, estimatedCostUsd: null, workedMs: 45000 },
+        ],
+      ]),
+    );
 
     expect(summary.agents).toEqual([
       {
@@ -46,30 +52,38 @@ describe('chatExportSummary — spend per agent', () => {
         turns: 2,
         costUsd: 2,
         estimatedCostUsd: null,
-        workedMs: 3000,
+        workedMs: 2500,
       },
       {
         agent: 'engineer',
-        turns: 1,
-        costUsd: 9,
+        turns: 3,
+        costUsd: 4.2,
         estimatedCostUsd: null,
-        workedMs: 60000,
+        workedMs: 45000,
       },
     ]);
   });
 
-  it('files a 1:1 chat’s turns under one label rather than the run id', () => {
-    // Every row of a chat carries `nodeId: null`, and naming the bucket after the
-    // run would say nothing the facts above the table do not already say.
+  it('files a 1:1 chat’s figures under the label it is given', () => {
+    // Every row of a chat carries `nodeId: null`, so the label the caller passes
+    // is the only name the table can carry.
     expect(
-      chatExportSummary([turn({ costUsd: 0.2, durationMs: 500 })]).agents,
+      chatExportSummary(
+        [row('turn_complete', { usage: { costUsd: 0.2 } })],
+        new Map([
+          [
+            'agent',
+            { turns: 1, costUsd: 0.2, estimatedCostUsd: null, workedMs: 300 },
+          ],
+        ]),
+      ).agents,
     ).toEqual([
       {
         agent: 'agent',
         turns: 1,
         costUsd: 0.2,
         estimatedCostUsd: null,
-        workedMs: 500,
+        workedMs: 300,
       },
     ]);
   });
@@ -79,76 +93,60 @@ describe('chatExportSummary — spend per agent', () => {
     // reports no cost unless its currency is USD, and a `$0.00` in this table
     // would claim a turn that ran free.
     expect(
-      chatExportSummary([
-        turn({ costUsd: null, durationMs: null }),
-        turn({ costUsd: null, durationMs: 400 }),
-      ]).agents,
+      chatExportSummary(
+        [],
+        new Map([
+          [
+            'agent',
+            { turns: 2, costUsd: null, estimatedCostUsd: null, workedMs: null },
+          ],
+        ]),
+      ).agents,
     ).toEqual([
       {
         agent: 'agent',
         turns: 2,
         costUsd: null,
         estimatedCostUsd: null,
-        workedMs: 400,
+        workedMs: null,
       },
     ]);
   });
 
-  it('does not count the settle of a turn answered inside a continuation as a second turn', () => {
-    // Run `74a134dd`: the continuation's row carried the whole turn, and the
-    // settle 4ms later carried nothing — counted, one turn read as two.
-    expect(
-      chatExportSummary([
-        row('turn_complete', {
-          usage: { costUsd: 5.08, durationMs: 584_467 },
-          stopReason: 'end_turn',
-          insideTurn: true,
-        }),
-        row('turn_complete', {
-          usage: null,
-          stopReason: 'end_turn',
-          answeredByContinuation: true,
-        }),
-      ]).agents,
-    ).toEqual([
-      {
-        agent: 'agent',
-        turns: 1,
-        costUsd: 5.08,
-        estimatedCostUsd: null,
-        workedMs: 584_467,
-      },
+  it('lists no agent the daemon gave no figures for, whatever its rows say', () => {
+    const summary = chatExportSummary([
+      row('turn_complete', { usage: { costUsd: 5 } }, { memberId: 'engineer' }),
+      row('turn_complete', { usage: { costUsd: 5 } }, { memberId: 'engineer' }),
     ]);
+
+    expect(summary.agents).toEqual([]);
   });
 });
 
 describe('chatExportSummary — agent calls', () => {
   it('pairs a start with its result, timing and costing the call', () => {
-    const summary = chatExportSummary([
-      row(
-        'call_started',
-        {
-          callId: 'call-1',
-          callerNodeId: 'manager',
-          calleeNodeId: 'engineer',
-          title: 'Build the counter fix',
-          message: 'a much longer brief nobody wants in a table',
-        },
-        { createdAt: '2026-09-18T06:00:00.000Z' },
-      ),
-      turn(
-        { costUsd: 4.25, durationMs: 90000 },
-        {
-          memberId: 'engineer',
-          callId: 'call-1',
-        },
-      ),
-      row(
-        'call_result',
-        { callId: 'call-1', status: 'ok', result: { text: 'done' } },
-        { createdAt: '2026-09-18T06:02:30.000Z' },
-      ),
-    ]);
+    const summary = chatExportSummary(
+      [
+        row(
+          'call_started',
+          {
+            callId: 'call-1',
+            callerNodeId: 'manager',
+            calleeNodeId: 'engineer',
+            title: 'Build the counter fix',
+            message: 'a much longer brief nobody wants in a table',
+          },
+          { createdAt: '2026-09-18T06:00:00.000Z' },
+        ),
+        row(
+          'call_result',
+          { callId: 'call-1', status: 'ok', result: { text: 'done' } },
+          { createdAt: '2026-09-18T06:02:30.000Z' },
+        ),
+      ],
+      new Map(),
+      new Map([['call-1', { costUsd: 4.25, estimatedCostUsd: null }]]),
+    );
 
     expect(summary.calls).toEqual([
       {
@@ -199,22 +197,22 @@ describe('chatExportSummary — agent calls', () => {
     });
   });
 
-  it('does not count a callee’s turn twice — once for the call, once for the agent', () => {
-    // The agent total and the call total are two different questions about the
-    // same turn, so both hold; what must not happen is either being doubled.
-    const summary = chatExportSummary([
-      row('call_started', { callId: 'call-4', calleeNodeId: 'engineer' }),
-      turn(
-        { costUsd: 3, durationMs: 1000 },
-        {
-          memberId: 'engineer',
-          callId: 'call-4',
-        },
-      ),
-    ]);
+  it("takes a call's spend from the daemon, a failed call's included", () => {
+    // A call that failed spent what its turns cost; the figure is the daemon's,
+    // whatever its outcome.
+    const summary = chatExportSummary(
+      [
+        row('call_started', { callId: 'call-4', calleeNodeId: 'engineer' }),
+        row('call_result', { callId: 'call-4', status: 'error', error: 'X' }),
+      ],
+      new Map(),
+      new Map([['call-4', { costUsd: 0.7, estimatedCostUsd: 0.2 }]]),
+    );
 
-    expect(summary.agents[0]?.costUsd).toBe(3);
-    expect(summary.calls[0]?.costUsd).toBe(3);
+    expect(summary.calls[0]).toMatchObject({
+      costUsd: 0.7,
+      estimatedCostUsd: 0.2,
+    });
   });
 });
 

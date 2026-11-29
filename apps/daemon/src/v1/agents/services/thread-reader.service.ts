@@ -61,6 +61,7 @@ import { foldTeamNotes } from '../utils/team-note-fold';
 import {
   callFigures,
   configuredModels,
+  laneWorkedMs,
   modelFigures,
   nodeFigures,
   runFigures,
@@ -75,6 +76,7 @@ import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import { sizedUserInstructionFiles } from '../utils/user-instruction-files';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { goalIdOf } from './goals.service';
+import { HeldWorkService } from './held-work.service';
 import {
   PullRequestAfterDoneService,
   type RunAtSnapshot,
@@ -337,6 +339,7 @@ export class ThreadReaderService {
     @Optional() private readonly goalDao?: GoalDao,
     @Optional() private readonly pullRequestLives?: PullRequestAfterDoneService,
     @Optional() private readonly flagDao?: AgentFlagDao,
+    @Optional() private readonly heldWork?: HeldWorkService,
   ) {}
 
   /**
@@ -382,6 +385,7 @@ export class ThreadReaderService {
       await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS),
       await this.wallTurns.nodeTurnsBySeq(runId, em),
       throughSeq,
+      await this.heldWork?.turnHoldsOf(runId),
     );
   }
 
@@ -1048,6 +1052,18 @@ export class ThreadReaderService {
         };
   }
 
+  /** Each agent's wall-measured turns through the snapshot, by member (null for a chat's). */
+  private async wallWorkedOf(
+    runId: string,
+    team: boolean,
+    throughSeq: number,
+  ): Promise<ReadonlyMap<string | null, number>> {
+    const em = this.em.fork();
+    return team
+      ? this.wallTurns.nodeSums(runId, em, throughSeq)
+      : new Map([[null, await this.wallTurns.runSum(runId, em, throughSeq)]]);
+  }
+
   /** The run's project as the overview names it, or null. */
   private async projectRefOf(
     run: Run,
@@ -1100,9 +1116,19 @@ export class ThreadReaderService {
       return { ...header, timing: null, note: 'The thread has no rows yet.' };
     }
     const { timeline, fold } = reading;
+    const wallWorked = await this.wallWorkedOf(
+      source.sourceRunId,
+      run.teamId !== null,
+      source.snapshotSeq,
+    );
     const lists = {
       nodes: timeline.nodes.map((node) => ({
         node: laneOf(node.memberId),
+        // Summed per conversation like every worked figure; inTurnsMs and busyMs are wall time.
+        workedMs: laneWorkedMs(
+          fold.lanes.find((lane) => lane.memberId === node.memberId),
+          wallWorked,
+        ),
         inTurnsMs: node.inTurnsMs,
         busyMs: node.busyMs,
         waitingOnCalleeMs: node.waitingOnCalleeMs,

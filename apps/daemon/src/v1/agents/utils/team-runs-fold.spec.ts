@@ -35,6 +35,7 @@ function turn(patch: Partial<Turn>): Turn {
     member: null,
     outcome: 'completed',
     durationMs: 1_000,
+    workedMs: patch.durationMs ?? 1_000,
     toolCalls: 2,
     inputTokens: 100,
     outputTokens: 10,
@@ -282,6 +283,18 @@ describe('modelFigures', () => {
       ['claude', 'opus', 'configured', 1, 1, 0],
       ['codex', 'gpt-5-codex', 'reported', 1, 0, 0],
     ]);
+  });
+
+  it('sums the worked time a turn is served, net of the card time that held it, not its CLI duration', () => {
+    const [row] = modelFigures([
+      run('r1', [turn({ durationMs: 600_000, workedMs: 240_000 })]),
+    ]);
+
+    expect(row).toMatchObject({
+      timedTurns: 1,
+      durationMs: 240_000,
+      avgTurnMs: 240_000,
+    });
   });
 
   // cursor reports no timing: its completed turn is drawn from the lane's

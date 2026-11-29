@@ -109,6 +109,7 @@ import {
 import { FlagBroker } from '../../agents/services/flag.broker';
 import { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
+import { HeldWorkService } from '../../agents/services/held-work.service';
 import { failedInside } from '../../agents/services/host-sink.broker';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
@@ -177,6 +178,7 @@ import {
 import { withCarriedContext } from '../../agents/utils/carried-context';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
+import { foldConversationTotals } from '../../agents/utils/conversation-totals';
 import { effortListed } from '../../agents/utils/effort-listed';
 import {
   COMPACTING_ACTIVITY,
@@ -313,6 +315,7 @@ import {
 } from '../../agents/utils/usage-figures';
 import {
   cliTurnDurationMs,
+  endsCliTimedTurn,
   servedWorkedMs,
 } from '../../agents/utils/wall-worked';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
@@ -1116,6 +1119,7 @@ export class TeamExecutorService
     /** The pages a question card is about, optional on `artifacts`' terms. */
     @Optional()
     private readonly questionAttachments?: QuestionAttachmentsService,
+    @Optional() private readonly heldWork?: HeldWorkService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -4240,7 +4244,19 @@ export class TeamExecutorService
     const poolChoices = this.poolChoices.get(runId);
     // Spend over EVERY turn the run wrote, per member, per call and per member's
     // own conversation — the figures a client's loaded window cannot sum.
-    const nodeTotals = new Map<string, ChatTotalsWire>();
+    const usageRows = await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS);
+    // Each turn's worked time on the chat totals' rule: the CLI's own time
+    // less what a card held of it, plus what the daemon measured of a turn
+    // its CLI timed nothing of.
+    const holds =
+      (await this.heldWork?.turnHoldsOf(runId)) ??
+      new Map<number, { heldMs: number }>();
+    const wallBySeq = await this.wallTurns.nodeTurnsBySeq(runId, em);
+    const { byMember, byOwnConversation, byCall } = foldConversationTotals(
+      usageRows,
+      holds,
+      wallBySeq,
+    );
     // The part of each member's spend run on a CLI that prices its own turns —
     // what a polled bill is added to (`withNodePolledSpend`).
     const selfPriced = new Map<string, ChatTotalsWire>();
@@ -4248,30 +4264,31 @@ export class TeamExecutorService
     const stampKinds = new Map(
       rows.map((row) => [row.memberId, row.agentKind]),
     );
-    const mainTotals = new Map<string, ChatTotalsWire>();
-    const callTotals = new Map<
-      string,
-      { memberId: string; totals: ChatTotalsWire }
-    >();
     // Each conversation's newest turn ending and the lifetime last stated for
     // it, per call and per member's own conversation — what its prompt-cache
     // expiry is read from.
     const callCache = new Map<string, TurnCacheClock>();
     const mainCache = new Map<string, TurnCacheClock>();
     const nodeTtl = new Map<string, number>();
+    const totalsIn = <K>(
+      map: Map<K, ChatTotalsWire>,
+      key: K,
+    ): ChatTotalsWire => {
+      const totals = map.get(key) ?? emptyTotals();
+      map.set(key, totals);
+      return totals;
+    };
     const addTo = <K>(
       map: Map<K, ChatTotalsWire>,
       key: K,
       figures: UsageFigures,
     ): void => {
-      const totals = map.get(key) ?? emptyTotals();
-      addUsage(totals, figures);
-      map.set(key, totals);
+      addUsage(totalsIn(map, key), figures);
     };
     // The newest model each member's turns named, on the transcript fold's rule:
     // a turn that named none says nothing about a switch.
     const models = new Map<string, string>();
-    for (const turn of await this.kindRows.rowsOf(runId, USAGE_ITEM_KINDS)) {
+    for (const turn of usageRows) {
       if (turn.memberId === null) {
         continue;
       }
@@ -4321,7 +4338,6 @@ export class TeamExecutorService
       if (figures === null) {
         continue;
       }
-      addTo(nodeTotals, turn.memberId, figures);
       if (
         !pollsSpendFor(
           adapters,
@@ -4333,16 +4349,6 @@ export class TeamExecutorService
           addTo(callSelfPriced, callId, figures);
         }
       }
-      if (callId === null) {
-        addTo(mainTotals, turn.memberId, figures);
-        continue;
-      }
-      const call = callTotals.get(callId) ?? {
-        memberId: turn.memberId,
-        totals: emptyTotals(),
-      };
-      addUsage(call.totals, figures);
-      callTotals.set(callId, call);
     }
     // Each call's START as its own row recorded it, keyed by call — what a
     // client whose window opens after that row needs to title the call's card.
@@ -4430,7 +4436,7 @@ export class TeamExecutorService
     for (const [callId, started] of starts) {
       callNodes.set(callId, started.memberId);
     }
-    for (const [callId, spent] of callTotals) {
+    for (const [callId, spent] of byCall) {
       if (!callNodes.has(callId)) {
         callNodes.set(callId, spent.memberId);
       }
@@ -4467,7 +4473,7 @@ export class TeamExecutorService
       forNode.push({
         callId,
         totals: withNodePolledSpend(
-          callTotals.get(callId)?.totals ?? emptyTotals(),
+          byCall.get(callId)?.totals ?? emptyTotals(),
           callSelfPriced.get(callId) ?? emptyTotals(),
           conversationsBill(
             ledgers.get(memberId) ?? new Map<string, ConversationSpend>(),
@@ -4521,7 +4527,7 @@ export class TeamExecutorService
       // A polled-spend member's turns carry no price; its polled bill stands for
       // them, beside whatever a self-pricing pool member's turns cost.
       totals: withNodePolledSpend(
-        nodeTotals.get(row.memberId) ?? emptyTotals(),
+        byMember.get(row.memberId) ?? emptyTotals(),
         selfPriced.get(row.memberId) ?? emptyTotals(),
         nodePolledSpend(
           row,
@@ -4529,9 +4535,9 @@ export class TeamExecutorService
           poolKinds.get(row.memberId),
         ),
       ),
-      mainTotals: mainTotals.get(row.memberId) ?? emptyTotals(),
+      mainTotals: byOwnConversation.get(row.memberId) ?? emptyTotals(),
       promptCacheExpiresAt: cacheExpiryOf(mainCache.get(row.memberId)),
-      workedMs: servedWorkedMs(row.workedMs, wallByNode.get(row.memberId)),
+      workedMs: servedWorkedMs(row.workedMs, wallByNode.get(row.memberId), row),
       toolCalls: row.toolCalls,
       startedAt: row.startedAt,
       endedAt: row.endedAt,
@@ -5808,6 +5814,15 @@ export class TeamExecutorService
           `wall work for team run ${runId} member ${memberId} not measured: ${err instanceof Error ? err.message : String(err)}`,
         );
       });
+
+    /** How long cards held the run's CLI-timed turns (`HeldWorkService`), on the same terms. */
+    const catchUpHeldWork = async (): Promise<void> => {
+      await this.heldWork?.catchUpRun(runId, em).catch((err: unknown) => {
+        this.logger.warn(
+          `card-held time for team run ${runId} not measured: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    };
 
     /**
      * Drop one member's pending approvals NOW and hand back the work that
@@ -7758,7 +7773,15 @@ export class TeamExecutorService
             // `turn_complete` row, which the fold needs to see the turn end.
             if (cliTurnDurationMs({ usage: event.usage }) === null) {
               enqueue(() => catchUpWallWork(node.id));
+            } else {
+              // Same placement, for the card time inside a CLI-timed turn.
+              enqueue(catchUpHeldWork);
             }
+          }
+          if (event.type !== 'turn_complete' && endsCliTimedTurn(event)) {
+            // A failed or stopped turn's own CLI time counts too, on the same
+            // chain, after its terminal row is written.
+            enqueue(catchUpHeldWork);
           }
           if (event.type === 'error') {
             lastError = event.message;
@@ -8375,6 +8398,8 @@ export class TeamExecutorService
             cliTurnDurationMs({ usage: event.usage }) === null
           ) {
             await catchUpWallWork(node.id);
+          } else if (endsCliTimedTurn(event)) {
+            await catchUpHeldWork();
           }
           // AFTER the terminal row, which is the continuation ENDING: the badge
           // goes back to whatever this stretch took it from.

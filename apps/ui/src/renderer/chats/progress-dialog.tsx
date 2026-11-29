@@ -184,7 +184,7 @@ function ProgressSummary({
           size={64}
           strokeWidth={5}
           label={headline}
-          className={fraction === 1 ? 'text-success' : 'text-primary'}
+          className={fraction === 1 ? 'text-success' : 'text-info'}
         />
         <span className="absolute inset-0 flex items-center justify-center text-sm font-semibold tabular-nums">
           {counted.length === 0 ? (

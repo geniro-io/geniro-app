@@ -1162,10 +1162,10 @@ export function Memory({
         {waitingCount > 0 ? (
           <div
             data-slot="memory-waiting-block"
-            className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/40 bg-primary/5 px-4 py-3">
+            className="flex flex-wrap items-center gap-3 rounded-lg border border-attention/40 bg-attention/5 px-4 py-3">
             <Inbox
               aria-hidden="true"
-              className="size-5 shrink-0 text-primary"
+              className="size-5 shrink-0 text-attention"
             />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-sm font-semibold">

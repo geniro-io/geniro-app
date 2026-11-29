@@ -106,7 +106,7 @@ function NavButton({
         <span
           data-slot="nav-count"
           className={cn(
-            'rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums',
+            'rounded-full bg-attention px-1.5 text-[10px] leading-4 font-semibold text-attention-foreground tabular-nums',
             collapsed ? 'absolute top-0.5 right-0.5' : 'ml-auto',
           )}>
           {count}

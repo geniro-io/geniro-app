@@ -72,6 +72,12 @@
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-violet: var(--violet);
+  --color-violet-foreground: var(--violet-foreground);
   --color-override: var(--override);
   --color-update: var(--update);
   --color-update-foreground: var(--update-foreground);
@@ -89,11 +95,21 @@
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 2px);
   --radius-control: var(--control-radius);
   --radius-card: var(--card-radius);
+  --radius-dialog: var(--dialog-radius);
   --radius-pill: var(--pill-radius);
+  --spacing-control: var(--control-height);
+  --spacing-field: var(--field-height);
+  --transition-duration-fast: var(--motion-fast);
+  --transition-duration-base: var(--motion-base);
+  --transition-duration-panel: var(--motion-panel);
+  --ease-standard: var(--motion-ease);
+  --default-transition-duration: var(--motion-fast);
+  --default-transition-timing-function: var(--motion-ease);
   --color-surface-raised: var(--surface-raised);
+  --color-overlay: var(--overlay);
   --color-field-border: var(--field-border);
   --text-title: var(--title-size);
   --text-title--line-height: var(--title-line-height);
@@ -149,6 +165,33 @@
      site resolve through the theme rather than through the framework. */
   --font-sans: var(--font-family-sans);
   --font-mono: var(--font-family-mono);
+}
+
+@utility focus-outline {
+  outline: none;
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@utility focus-field {
+  outline: none;
+  &:focus-visible {
+    border-color: var(--ring);
+    outline: 2px solid color-mix(in srgb, var(--ring) 35%, transparent);
+    outline-offset: 0;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility animate-fade-in {
+  animation: fade-in var(--motion-base) var(--motion-ease);
 }
 
 @layer base {

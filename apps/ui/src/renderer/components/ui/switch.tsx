@@ -16,7 +16,7 @@ import { cn } from './utils';
  * to agree with another number cannot live on the other side of a prop.
  */
 const switchVariants = cva(
-  'inline-flex shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
+  'inline-flex shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors focus-outline disabled:cursor-not-allowed disabled:opacity-50',
   {
     variants: {
       size: {

@@ -36,7 +36,7 @@ export const TASK_STATUS_META: Record<
   [TaskStatus.InProgress]: {
     label: 'In progress',
     icon: CircleDot,
-    className: 'text-primary',
+    className: 'text-info',
   },
   [TaskStatus.InReview]: {
     label: 'In review',

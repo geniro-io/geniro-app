@@ -111,7 +111,7 @@ function TravelDot({
     return null;
   }
   return (
-    <circle data-slot="contact-dot" r={3.5} className="fill-primary">
+    <circle data-slot="contact-dot" r={3.5} className="fill-info">
       <animateMotion
         dur={`${PULSE_TRAVEL_MS}ms`}
         fill="freeze"

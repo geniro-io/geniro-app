@@ -478,9 +478,12 @@ function LibraryTeamCard({
       role="group"
       aria-labelledby={titleId}
       data-slot="team-proposal-card"
-      className="flex min-w-0 flex-col gap-3 border-primary/40 p-3">
+      className="flex min-w-0 flex-col gap-3 border-attention/40 p-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <TeamIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />
+        <TeamIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-attention"
+        />
         <span id={titleId} className="min-w-0 text-sm font-medium break-words">
           {team.name}
         </span>
@@ -807,9 +810,12 @@ function RunTeamCard({
       aria-labelledby={titleId}
       data-slot="team-proposal-card"
       data-mode={proposal.mode}
-      className="flex min-w-0 flex-col gap-3 border-primary/40 p-3">
+      className="flex min-w-0 flex-col gap-3 border-attention/40 p-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <TeamIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />
+        <TeamIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-attention"
+        />
         <span id={titleId} className="min-w-0 text-sm font-medium break-words">
           {proposal.mode === 'run-start'
             ? 'Run a team in this chat'

@@ -66,7 +66,7 @@ export function BottomTabBar({
             {count > 0 ? (
               <span
                 data-slot="nav-count"
-                className="absolute top-1.5 right-1/4 rounded-full bg-primary px-1 text-[10px] leading-3.5 font-semibold text-primary-foreground tabular-nums">
+                className="absolute top-1.5 right-1/4 rounded-full bg-attention px-1 text-[10px] leading-3.5 font-semibold text-attention-foreground tabular-nums">
                 {count}
               </span>
             ) : null}

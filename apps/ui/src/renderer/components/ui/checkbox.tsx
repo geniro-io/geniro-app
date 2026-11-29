@@ -14,10 +14,7 @@ const checkIndicatorVariants = cva(
       },
       checked: {
         true: 'border-primary bg-primary text-primary-foreground',
-        // NOT `border-input`: that token is tuned for a field's own edge against
-        // page cream, where it is meant to recede. At 16px it disappeared, and an
-        // invisible checkbox is exactly the state this control exists to make visible.
-        false: 'border-muted-foreground/50',
+        false: 'border-border-strong',
       },
     },
     defaultVariants: { shape: 'square', checked: false },
@@ -88,7 +85,7 @@ function Checkbox({
       data-slot="checkbox"
       data-state={checked ? 'checked' : 'unchecked'}
       onClick={() => onCheckedChange(!checked)}
-      className="inline-flex max-w-full cursor-pointer items-start gap-2 rounded-md text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50">
+      className="inline-flex max-w-full cursor-pointer items-start gap-2 rounded-md text-left text-sm focus-outline disabled:cursor-not-allowed disabled:opacity-50">
       <CheckIndicator checked={checked} shape="square" className="mt-0.5" />
       <span className="min-w-0 break-words">{label}</span>
     </button>

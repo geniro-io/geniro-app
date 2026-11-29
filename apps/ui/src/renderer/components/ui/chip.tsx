@@ -30,11 +30,11 @@ import { cn } from './utils';
  * control that is yours as soon as the turn ends.
  */
 const chipVariants = cva(
-  "inline-flex h-8 w-fit min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-medium [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5",
+  "inline-flex h-control w-fit min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2 text-xs font-medium [&>svg]:pointer-events-none [&>svg]:shrink-0 [&>svg:not([class*='size-'])]:size-3.5",
   {
     variants: {
       interactive: {
-        true: 'cursor-pointer outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
+        true: 'cursor-pointer focus-outline transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50',
         false: '',
       },
       tone: {

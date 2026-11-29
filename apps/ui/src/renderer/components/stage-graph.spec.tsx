@@ -411,7 +411,7 @@ describe('StageGraph', () => {
       expect(
         ['a', 'b', 'c', 'd', 'e'].map((id) => pill(id).dataset.ring),
       ).toEqual([undefined, undefined, 'current', 'failed', undefined]);
-      expect(pill('c').className).toContain('ring-primary/20');
+      expect(pill('c').className).toContain('ring-info/20');
       expect(pill('d').className).toContain('ring-destructive/25');
     });
 

@@ -266,7 +266,7 @@ const sectionCountVariants = cva(
       tone: {
         update: 'bg-update text-update-foreground',
         warning: 'bg-warning text-warning-foreground',
-        waiting: 'bg-primary text-primary-foreground',
+        waiting: 'bg-attention text-attention-foreground',
       },
     },
   },

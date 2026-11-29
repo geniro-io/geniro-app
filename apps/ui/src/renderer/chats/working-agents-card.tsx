@@ -133,7 +133,7 @@ function AgentsPanel({
       <div className="flex min-w-0 items-center gap-2 px-3 py-2">
         <CallGlyph
           live={busy}
-          className={cn('size-3.5 shrink-0', busy && 'text-primary')}
+          className={cn('size-3.5 shrink-0', busy && 'text-info')}
         />
         <span className="shrink-0 text-sm font-semibold text-foreground">
           Agents

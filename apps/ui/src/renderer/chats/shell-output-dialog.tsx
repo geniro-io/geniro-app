@@ -133,7 +133,7 @@ export function ShellOutputDialog({
       onClose={onClose}
       title={
         <span className="flex min-w-0 items-center gap-2">
-          {live ? <Spinner className="size-3.5 shrink-0 text-primary" /> : null}
+          {live ? <Spinner className="size-3.5 shrink-0 text-info" /> : null}
           <span className="min-w-0 truncate">Shell output</span>
         </span>
       }

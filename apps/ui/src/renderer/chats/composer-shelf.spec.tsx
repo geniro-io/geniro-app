@@ -323,7 +323,7 @@ describe('RunningSubagentChips', () => {
     expect(trigger.textContent).toBe('1');
     expect(trigger.getAttribute('title')).toBe('Sub-agents · 1 working');
     expect(trigger.querySelector('svg')?.getAttribute('class')).toContain(
-      'text-primary',
+      'text-info',
     );
     expect(
       trigger.querySelector('svg[data-glyph="subagent"] .glyph-eyes-scan'),

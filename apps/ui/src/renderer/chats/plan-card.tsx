@@ -108,11 +108,11 @@ export function PlanCard({
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const { draft, setDraft, tooLong, send } = useVerdictNote(respond);
   return (
-    <Card className="flex flex-col gap-2.5 border-primary/40 p-3">
+    <Card className="flex flex-col gap-2.5 border-attention/40 p-3">
       <div className="flex items-center gap-2">
         <ListChecks
           aria-hidden="true"
-          className="size-4 shrink-0 text-primary"
+          className="size-4 shrink-0 text-attention"
         />
         <span className="min-w-0 flex-1 text-sm font-medium">{plan.title}</span>
       </div>

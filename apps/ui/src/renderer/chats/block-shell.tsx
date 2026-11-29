@@ -44,8 +44,8 @@ export const REVEALABLE_CARD_CLASS =
 /** The pill's tint per translated status — presentation, not vocabulary. */
 const STATUS_BADGE_CLASS: Record<BlockStatus, string> = {
   queued: 'bg-muted text-muted-foreground',
-  running: 'bg-primary/10 text-primary',
-  waiting: 'bg-primary/10 text-primary',
+  running: 'bg-info/10 text-info',
+  waiting: 'bg-info/10 text-info',
   done: 'bg-success/15 text-success',
   error: 'bg-destructive/10 text-destructive',
   stopped: 'bg-muted text-muted-foreground',

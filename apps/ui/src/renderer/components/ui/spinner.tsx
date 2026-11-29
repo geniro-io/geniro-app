@@ -34,7 +34,7 @@ export function Spinner({
         aria-hidden="true"
         data-slot="spinner"
         className={cn(
-          'inline-flex size-3 shrink-0 spinner-frames text-primary',
+          'inline-flex size-3 shrink-0 spinner-frames text-info',
           className,
         )}>
         <Loader2 className="size-full" />
@@ -44,7 +44,7 @@ export function Spinner({
   return (
     <Loader2
       aria-hidden="true"
-      className={cn('size-3 shrink-0 animate-spin text-primary', className)}
+      className={cn('size-3 shrink-0 animate-spin text-info', className)}
     />
   );
 }

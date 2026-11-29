@@ -733,7 +733,7 @@ describe('Dialog — full screen', () => {
     expect(overlay()!.className).toContain('env(safe-area-inset-top)');
     expect(overlay()!.className).toContain('h-dvh');
     expect(overlay()!.querySelector('[tabindex="-1"]')!.className).toContain(
-      'rounded-xl',
+      'rounded-dialog',
     );
 
     const back = vi.spyOn(history, 'back');

@@ -77,9 +77,9 @@ export function BrowserHostCard({
   return (
     <Card
       data-slot="browser-host-card"
-      className="flex min-w-0 flex-col gap-2.5 border-primary/40 p-3">
+      className="flex min-w-0 flex-col gap-2.5 border-attention/40 p-3">
       <div className="flex min-w-0 items-center gap-2">
-        <Globe aria-hidden="true" className="size-4 shrink-0 text-primary" />
+        <Globe aria-hidden="true" className="size-4 shrink-0 text-attention" />
         <span className="min-w-0 flex-1 text-sm font-medium break-words">
           {request.memberName} wants to open {request.host} in the browser
         </span>

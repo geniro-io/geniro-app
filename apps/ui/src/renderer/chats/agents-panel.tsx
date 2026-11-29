@@ -386,7 +386,7 @@ function ReflectNowButton({
       {mark === 'reflecting' ? (
         <span
           aria-hidden
-          className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-primary"
+          className="absolute top-1 right-1 size-1.5 animate-pulse rounded-full bg-info"
         />
       ) : null}
     </Button>
@@ -453,8 +453,8 @@ function AnalyzeThreadButton({
         <span
           aria-hidden
           className={cn(
-            'absolute top-1 right-1 size-1.5 rounded-full bg-primary',
-            mark === 'working' && 'animate-pulse',
+            'absolute top-1 right-1 size-1.5 rounded-full',
+            mark === 'working' ? 'animate-pulse bg-info' : 'bg-attention',
           )}
         />
       ) : null}

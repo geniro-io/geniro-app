@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import { PROFILE_COLORS } from '../../../shared/contracts';
+import { ThemePair } from '../../__stories__/sheet';
 import { PALETTE_LABEL } from './palette';
 import { PaletteDot } from './palette-dot';
 
@@ -29,5 +30,22 @@ export const WholePalette: Story = {
         </span>
       ))}
     </div>
+  ),
+};
+
+export const BesideProjectName: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="flex flex-col gap-2 text-sm text-foreground">
+        {PROFILE_COLORS.slice(0, 4).map((color) => (
+          <span
+            key={color}
+            className="flex items-center gap-2 whitespace-nowrap">
+            <PaletteDot color={color} size="sm" />
+            <span>Atlas</span>
+          </span>
+        ))}
+      </div>
+    </ThemePair>
   ),
 };

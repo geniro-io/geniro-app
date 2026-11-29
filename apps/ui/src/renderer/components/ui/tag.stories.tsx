@@ -1,0 +1,75 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { Bug, Cog, type LucideIcon, Sparkles, TrendingUp } from 'lucide-react';
+
+import { StateGrid, ThemePair } from '../../__stories__/sheet';
+import { Tag, type TagHue } from './tag';
+
+const meta = {
+  title: 'Primitives/Tag',
+  component: Tag,
+  args: { children: 'Current version' },
+  argTypes: {
+    variant: { control: 'select', options: ['neutral', 'type', 'kind'] },
+    hue: {
+      control: 'select',
+      options: ['sky', 'green', 'violet', 'caramel', 'crimson', 'neutral'],
+    },
+  },
+} satisfies Meta<typeof Tag>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Playground: Story = {};
+
+const MEMORY_TYPES: readonly [TagHue, string][] = [
+  ['sky', 'Project'],
+  ['green', 'Reference'],
+  ['violet', 'Feedback'],
+  ['neutral', 'About you'],
+];
+
+const CHANGE_KINDS: readonly [TagHue, string, LucideIcon][] = [
+  ['sky', 'New', Sparkles],
+  ['green', 'Improved', TrendingUp],
+  ['violet', 'Fixed', Bug],
+  ['neutral', 'Internal', Cog],
+];
+
+export const AllTags: Story = {
+  render: () => (
+    <ThemePair>
+      <StateGrid
+        columns={['Neutral', 'Memory type', 'Change kind']}
+        rows={[
+          {
+            label: 'plain',
+            cells: [
+              <Tag>Current version</Tag>,
+              <Tag variant="type" hue="caramel">
+                Waiting
+              </Tag>,
+              <Tag variant="type" hue="crimson">
+                Failed
+              </Tag>,
+            ],
+          },
+          ...MEMORY_TYPES.map(([hue, label], index) => {
+            const [kindHue, kindLabel, Icon] = CHANGE_KINDS[index]!;
+            return {
+              label: hue,
+              cells: [
+                <Tag variant="type" hue={hue}>
+                  {label}
+                </Tag>,
+                <Tag variant="kind" hue={kindHue} icon={<Icon />}>
+                  {kindLabel}
+                </Tag>,
+              ],
+            };
+          }),
+        ]}
+      />
+    </ThemePair>
+  ),
+};

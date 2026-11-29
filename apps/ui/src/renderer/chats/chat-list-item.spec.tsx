@@ -979,7 +979,7 @@ describe('ChatListItem', () => {
     expect(container.textContent).toContain('failed');
   });
 
-  it('tones the status per state (success / destructive / muted)', async () => {
+  it('tones the status per state (success / destructive / hint)', async () => {
     const completed = await mount(<ChatListItem {...props()} />);
     expect(completed.querySelector('svg.text-success')).not.toBeNull();
     const failed = await mount(
@@ -989,7 +989,7 @@ describe('ChatListItem', () => {
     const cancelled = await mount(
       <ChatListItem {...props({ status: 'cancelled' })} />,
     );
-    expect(cancelled.querySelector('svg.text-muted-foreground')).not.toBeNull();
+    expect(cancelled.querySelector('svg.text-hint')).not.toBeNull();
   });
 
   it('shows the team glyph only for team runs', async () => {

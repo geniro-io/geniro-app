@@ -25,9 +25,9 @@ import { EmptyState } from '../../components/empty-state';
 import { ErrorBanner } from '../../components/error-banner';
 import { InlineRenameInput } from '../../components/inline-rename-input';
 import { tabPanelId, TabStrip } from '../../components/tab-strip';
-import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Menu, type MenuGroup } from '../../components/ui/menu';
+import { Tag } from '../../components/ui/tag';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { BrowserAddressField } from './browser-address-field';
 import { BrowserNewTabPage } from './browser-new-tab-page';
@@ -508,15 +508,13 @@ export function BrowserPane({
           data-slot="browser-tab-marks"
           className="flex shrink-0 flex-wrap items-center gap-1.5 px-2 pb-2">
           {active.ownCookiesLabel === null ? null : (
-            <Badge variant="muted">
-              {active.ownCookiesLabel} · own cookies
-            </Badge>
+            <Tag>{active.ownCookiesLabel} · own cookies</Tag>
           )}
           {active.openedBy === null ? null : (
-            <Badge variant="outline" title={`Opened by ${active.openedBy}`}>
+            <Tag title={`Opened by ${active.openedBy}`}>
               <Bot aria-hidden="true" />
               {active.openedBy}
-            </Badge>
+            </Tag>
           )}
         </div>
       )}

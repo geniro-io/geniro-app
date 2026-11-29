@@ -73,7 +73,6 @@ import { InstructionPreview } from '../components/instruction-preview';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ThemePicker } from '../components/theme-picker';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -81,6 +80,7 @@ import { ProgressBar } from '../components/ui/progress-bar';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -2335,9 +2335,9 @@ export function Settings({
                         // this build chose, not something the user set. Without it, a
                         // developer who never opened Settings has no way to learn the
                         // port is open.
-                        <Badge variant="secondary">
+                        <Tag>
                           default for {isPackaged ? 'the installed app' : 'dev'}
-                        </Badge>
+                        </Tag>
                       ) : null}
                       <Switch
                         id="settings-daemon-inspect"

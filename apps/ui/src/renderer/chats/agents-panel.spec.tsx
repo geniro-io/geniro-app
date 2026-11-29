@@ -402,7 +402,7 @@ describe('AgentsPanel', () => {
     const pooled = rows.find((row) => row.textContent?.includes('Reviewer'))!;
     const label = pooled.querySelector('[data-slot="agent-pool-label"]')!;
     // One badge, not a CLI badge beside a `pool of 2` one.
-    expect(label.querySelectorAll('[data-slot="badge"]')).toHaveLength(1);
+    expect(label.querySelectorAll('[data-slot="tag"]')).toHaveLength(1);
     expect(label.textContent).toBe('claude+1');
     expect(pooled.textContent).not.toContain('pool of');
     act(() => {
@@ -874,7 +874,7 @@ describe('AgentsPanel', () => {
     expect(card.textContent).toContain('claude');
     // The name survives; only the duplicate badge goes. Reverting the guard
     // puts a second `claude` back and fails this.
-    expect(card.querySelectorAll('[data-slot="badge"]')).toHaveLength(0);
+    expect(card.querySelectorAll('[data-slot="tag"]')).toHaveLength(0);
 
     // …and the badge is still drawn where it says something the name does not,
     // which is the half a blanket removal would have cost.
@@ -896,7 +896,7 @@ describe('AgentsPanel', () => {
     const reviewer = cards.find((row) =>
       row.textContent?.includes('Reviewer'),
     )!;
-    expect(reviewer.querySelector('[data-slot="badge"]')?.textContent).toBe(
+    expect(reviewer.querySelector('[data-slot="tag"]')?.textContent).toBe(
       'cursor-agent',
     );
     // A named node on the SAME CLI as the doubled case above — the one worth
@@ -906,7 +906,7 @@ describe('AgentsPanel', () => {
     const orchestrator = cards.find((row) =>
       row.textContent?.includes('Orchestrator'),
     )!;
-    expect(orchestrator.querySelector('[data-slot="badge"]')?.textContent).toBe(
+    expect(orchestrator.querySelector('[data-slot="tag"]')?.textContent).toBe(
       'claude',
     );
   });

@@ -15,11 +15,11 @@ import { deletedForGood } from './memory-row-text';
 import type { MemorySortVerdict } from './memory-sort-panel';
 import { ShowAllButton, useShowAll } from './show-all';
 import { tabId, tabPanelId, TabStrip } from './tab-strip';
-import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import { OptionIndicator } from './ui/option-list';
 import { Spinner } from './ui/spinner';
+import { Tag } from './ui/tag';
 
 export type MemoryCleanupTab = 'cold' | 'checks' | 'kept' | 'forgotten';
 
@@ -237,9 +237,9 @@ function RuleBadge({
   warning: MemoryReviewRowWarningEnum;
 }): React.JSX.Element {
   return (
-    <Badge variant="warning" title={WARNING_LABEL[warning]}>
+    <Tag variant="type" hue="caramel" title={WARNING_LABEL[warning]}>
       Looks like a rule
-    </Badge>
+    </Tag>
   );
 }
 

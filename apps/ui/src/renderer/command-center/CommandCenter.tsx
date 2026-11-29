@@ -71,9 +71,9 @@ import {
   type ThreadUnarchiveOf,
 } from '../components/thread-archive';
 import { bareThreadIdentity } from '../components/thread-head';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Select } from '../components/ui/select';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -862,12 +862,14 @@ export function CommandCenter({
                       />
                       <span className="max-sm:sr-only">Needs you</span>
                       {needsCount === 0 ? null : (
-                        <Badge
-                          variant="warning"
+                        <Tag
+                          variant="type"
+                          hue="caramel"
+
                           data-slot="command-center-needs-count"
                           className="px-1.5 py-0 tabular-nums">
                           {needsCount}
-                        </Badge>
+                        </Tag>
                       )}
                     </Button>
                     <Button

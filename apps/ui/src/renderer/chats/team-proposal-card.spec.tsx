@@ -813,7 +813,7 @@ describe('TeamProposalCard', () => {
     const shown = () =>
       [...el.querySelectorAll<HTMLElement>('[data-stage]')].map((item) => [
         item.dataset.stage,
-        item.querySelector('[data-slot="badge"]')?.textContent ?? null,
+        item.querySelector('[data-slot="tag"]')?.textContent ?? null,
       ]);
     expect(shown()).toEqual([
       ['build', 'Changed'],

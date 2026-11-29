@@ -30,12 +30,12 @@ import { AgentGlyph } from '../components/agent-glyph';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorBanner } from '../components/error-banner';
 import { Logo } from '../components/logo';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { OptionIndicator, OptionList } from '../components/ui/option-list';
 import { ProgressBar } from '../components/ui/progress-bar';
 import { Select } from '../components/ui/select';
+import { Tag } from '../components/ui/tag';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -613,12 +613,9 @@ export function Onboarding({
                                 </p>
                               </div>
                               {reason !== null ? (
-                                <Badge
-                                  variant="muted"
-                                  className="rounded-full"
-                                  title={reason}>
+                                <Tag className="rounded-full" title={reason}>
                                   Not available
-                                </Badge>
+                                </Tag>
                               ) : own.length === 0 ? (
                                 list
                               ) : null}

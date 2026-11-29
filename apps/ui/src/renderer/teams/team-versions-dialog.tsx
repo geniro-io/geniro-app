@@ -10,9 +10,9 @@ import { formatUsd, markEstimate } from '../chats/agent-activity';
 import { UnifiedDiff } from '../chats/diff-view';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { DiffFigures } from '../components/diff-figures';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { formatCount, NOT_MEASURED } from '../stats/stats-format';
@@ -107,14 +107,16 @@ function VersionTitle({
           {row.version.slice(0, 8)}
         </span>
       ) : null}
-      {current ? <Badge variant="success">current</Badge> : null}
-      {row.inferred ? <Badge variant="outline">inferred</Badge> : null}
+      {current ? (
+        <Tag variant="type" hue="green">
+          current
+        </Tag>
+      ) : null}
+      {row.inferred ? <Tag>inferred</Tag> : null}
       {row.preTeam ? (
-        <Badge
-          variant="outline"
-          title="Recorded while teams were graphs; its diff is taken over the graph converted to a team">
+        <Tag title="Recorded while teams were graphs; its diff is taken over the graph converted to a team">
           before teams
-        </Badge>
+        </Tag>
       ) : null}
     </span>
   );

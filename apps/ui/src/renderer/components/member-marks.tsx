@@ -1,6 +1,6 @@
 import { cva } from 'class-variance-authority';
 
-import { Badge } from './ui/badge';
+import { Tag, type TagTone } from './ui/tag';
 import { cn } from './ui/utils';
 
 /** What an analysis advised for one member. Twin of the daemon's `MEMBER_VERDICTS`. */
@@ -20,29 +20,33 @@ const VERDICT_BADGE: Record<
   {
     label: string;
     hint: string;
-    variant: 'success' | 'secondary' | 'warning' | 'destructive';
+    tone: TagTone;
   }
 > = {
-  keep: { label: 'Keep', hint: 'It works as it is', variant: 'success' },
+  keep: {
+    label: 'Keep',
+    hint: 'It works as it is',
+    tone: { variant: 'type', hue: 'green' },
+  },
   tune: {
     label: 'Tune',
     hint: 'Change its role or instructions',
-    variant: 'secondary',
+    tone: { variant: 'neutral' },
   },
   reconfigure: {
     label: 'Reconfigure',
     hint: 'Change its model, effort or tools',
-    variant: 'secondary',
+    tone: { variant: 'neutral' },
   },
   replace: {
     label: 'Replace',
     hint: 'Put another agent or model in its place, or rewrite its role',
-    variant: 'warning',
+    tone: { variant: 'type', hue: 'caramel' },
   },
   remove: {
     label: 'Remove',
     hint: 'The team does not need it: merge its work into another member or drop it',
-    variant: 'destructive',
+    tone: { variant: 'type', hue: 'crimson' },
   },
 };
 
@@ -124,13 +128,13 @@ export function MemberVerdictBadge({
 }): React.JSX.Element {
   const badge = VERDICT_BADGE[verdict];
   return (
-    <Badge
+    <Tag
       data-slot="member-verdict"
       data-verdict={verdict}
-      variant={badge.variant}
+      {...badge.tone}
       title={badge.hint}>
       {badge.label}
-    </Badge>
+    </Tag>
   );
 }
 

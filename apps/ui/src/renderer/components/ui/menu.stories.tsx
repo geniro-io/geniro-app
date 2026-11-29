@@ -1,8 +1,49 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { Archive, GitPullRequest, Palette, Pencil, Pin } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { ThemePair } from '../../__stories__/sheet';
 import { Button } from './button';
 import { Menu, type MenuGroup } from './menu';
+
+const SHEET_GROUPS: MenuGroup[] = [
+  {
+    items: [
+      { value: 'rename', label: 'Rename', icon: <Pencil />, hint: 'F2' },
+      { value: 'pin', label: 'Pin', icon: <Pin />, checked: true },
+      {
+        value: 'colour',
+        label: 'Change colour',
+        icon: <Palette />,
+        submenu: [
+          {
+            items: [
+              { value: 'blue', label: 'Blue', accent: 'blue' },
+              { value: 'green', label: 'Green', accent: 'green' },
+              { value: 'orange', label: 'Orange', accent: 'orange' },
+            ],
+          },
+        ],
+      },
+      {
+        value: 'pull-request',
+        label: 'Open pull request',
+        icon: <GitPullRequest />,
+        disabled: true,
+      },
+    ],
+  },
+  {
+    items: [
+      {
+        value: 'archive',
+        label: 'Archive',
+        icon: <Archive />,
+        tone: 'destructive',
+      },
+    ],
+  },
+];
 
 const AGENT_GROUPS: MenuGroup[] = [
   {
@@ -21,12 +62,41 @@ const AGENT_GROUPS: MenuGroup[] = [
   },
 ];
 
+function MenuDemo(): React.JSX.Element {
+  const [open, setOpen] = useState(true);
+  const [value, setValue] = useState('claude');
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  return (
+    <div className="relative inline-block">
+      <Button
+        ref={triggerRef}
+        variant="outline"
+        onClick={() => setOpen((current) => !current)}>
+        {value}
+      </Button>
+      <Menu
+        open={open}
+        groups={AGENT_GROUPS}
+        value={value}
+        side="bottom"
+        // Load-bearing: the outside-click guard falls back to a
+        // `[data-menu-trigger]` lookup, which `Button` does not carry, so
+        // without the ref a press on the trigger closes the menu and the
+        // click reopens it.
+        triggerRef={triggerRef}
+        onSelect={setValue}
+        onClose={() => setOpen(false)}
+      />
+    </div>
+  );
+}
+
 const meta = {
   title: 'Primitives/Menu',
   component: Menu,
   args: {
     open: true,
-    groups: AGENT_GROUPS,
+    groups: SHEET_GROUPS,
     onSelect: () => {},
     onClose: () => {},
   },
@@ -35,119 +105,24 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Open by default, so the catalog shows the panel rather than an empty canvas. */
 export const Playground: Story = {
-  render: () => {
-    function MenuDemo(): React.JSX.Element {
-      const [open, setOpen] = useState(true);
-      const [value, setValue] = useState('claude');
-      const triggerRef = useRef<HTMLButtonElement | null>(null);
-      return (
-        <div className="relative inline-block">
-          <Button
-            ref={triggerRef}
-            variant="outline"
-            onClick={() => setOpen((v) => !v)}>
-            {value}
-          </Button>
-          <Menu
-            open={open}
-            groups={AGENT_GROUPS}
-            value={value}
-            side="bottom"
-            // Load-bearing: the outside-click guard falls back to a
-            // `[data-menu-trigger]` lookup, which `Button` does not carry — so
-            // without the ref, mousedown on the trigger CLOSES the menu and the
-            // click reopens it, and the primitive's own catalog entry
-            // demonstrates a toggle that looks broken.
-            triggerRef={triggerRef}
-            onSelect={setValue}
-            onClose={() => setOpen(false)}
-          />
-        </div>
-      );
-    }
-    return <MenuDemo />;
-  },
+  render: () => <MenuDemo />,
 };
 
-export const WithSearch: Story = {
-  render: () => {
-    function MenuDemo(): React.JSX.Element {
-      const [open, setOpen] = useState(true);
-      const [value, setValue] = useState('claude');
-      const triggerRef = useRef<HTMLButtonElement | null>(null);
-      return (
-        <div className="relative inline-block">
-          <Button
-            ref={triggerRef}
-            variant="outline"
-            onClick={() => setOpen((v) => !v)}>
-            {value}
-          </Button>
-          <Menu
-            open={open}
-            groups={AGENT_GROUPS}
-            value={value}
-            side="bottom"
-            searchPlaceholder="Search agents…"
-            triggerRef={triggerRef}
-            onSelect={setValue}
-            onClose={() => setOpen(false)}
-          />
-        </div>
-      );
-    }
-    return <MenuDemo />;
-  },
-};
-
-const CONFIG_GROUPS: MenuGroup[] = [
-  {
-    label: 'Profiles',
-    items: [
-      {
-        value: '/w',
-        label: 'Work account',
-        subLabel: '/Users/me/acme/.claude',
-        accent: 'blue',
-      },
-      {
-        value: '/p',
-        label: 'Personal account',
-        subLabel: '/Users/me/home/.claude',
-        accent: 'green',
-      },
-    ],
-  },
-  {
-    label: 'Recents',
-    items: [{ value: '/e', label: '…/config-dirs/experiments/.claude' }],
-  },
-];
-
-/**
- * A row whose label NAMES something, with the identity it stands for on a
- * second line — the config-directory picker's shape. The recent below carries
- * no sub-label and stays one line, which is what lets both live in one list
- * without reading as two kinds of row.
- */
-export const NameOverPath: Story = {
-  args: { groups: CONFIG_GROUPS, value: '/w' },
-};
-
-export const Empty: Story = {
+/** Open by default: icons, a hint, a checked row, a submenu, a disabled row and a destructive row set apart. */
+export const Sheet: Story = {
   render: () => (
-    <div className="relative inline-block">
-      <Button variant="outline">No matches</Button>
-      <Menu
-        open
-        groups={[]}
-        emptyLabel="Nothing to show"
-        side="bottom"
-        onSelect={() => {}}
-        onClose={() => {}}
-      />
-    </div>
+    <ThemePair>
+      <div className="relative h-[290px] w-[230px]">
+        <Menu
+          open
+          groups={SHEET_GROUPS}
+          side="bottom"
+          align="start"
+          onSelect={() => {}}
+          onClose={() => {}}
+        />
+      </div>
+    </ThemePair>
   ),
 };

@@ -1,8 +1,6 @@
 # Geniro redesign — spec
 
-> Repository copy of the design record. Start from `README.md`. `references.md` labels every reference screenshot under `shots/`; rejected and alternative drawings, and the screenshots of the app before the redesign (`shots/current*`), are not in the repository. The section "Open questions resolved" near the end overrides earlier steps where they disagree.
-
-Card GEN-363. The redesign is agreed screen by screen with the user, then implemented in one go after the last screen. This file is the running record: what was shown, what was decided, what the implementation must do.
+Card GEN-363. The redesign is agreed screen by screen with the user, then implemented in one go after the last screen. This file is the running record: what was shown, what was decided, what the implementation must do. **Repository copy:** start from `README.md`. `references.md` labels every reference screenshot under `shots/`; rejected and alternative drawings, and the screenshots of the app before the redesign (`shots/current*`), are not in the repository. The section "Open questions resolved" near the end overrides earlier steps where they disagree.
 
 - Mock pages: `step-<n>-*.html` in this folder (self-contained; pictures in `shots/`).
 - Current-state screenshots (main at e25b998b5, 2026-11-29): `shots/current/` (`d-*` desktop 1440x920, `m-*` phone 390 wide, `user-phone.png` the user's own phone screenshot).

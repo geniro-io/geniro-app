@@ -6,10 +6,12 @@ import { PageHeader } from './page-header';
 import { SaveState } from './save-state';
 import { Button } from './ui/button';
 
+const SHEET_COLUMN = 'px-[24px]';
+
 const meta = {
   title: 'Components/PageHeader',
   component: PageHeader,
-  args: { title: 'Projects' },
+  args: { title: 'Projects', column: SHEET_COLUMN },
 } satisfies Meta<typeof PageHeader>;
 
 export default meta;
@@ -42,13 +44,19 @@ export const Sheet: Story = {
   render: () => (
     <ThemePair surface="page" className="w-[640px]">
       <div className="flex flex-col gap-4">
-        <PageHeader title="Chats" />
+        <PageHeader title="Chats" column={SHEET_COLUMN} />
         <PageHeader
           parents={['Settings']}
           title="Memory"
+          column={SHEET_COLUMN}
           saveState={<SaveState state="saved" />}
         />
-        <PageHeader title="Teams" count={3} actions={twoActions} />
+        <PageHeader
+          title="Teams"
+          count={3}
+          actions={twoActions}
+          column={SHEET_COLUMN}
+        />
       </div>
     </ThemePair>
   ),
@@ -58,7 +66,12 @@ export const Phone: Story = {
   render: () => (
     <ThemePair surface="page">
       <PhoneWidth>
-        <PageHeader title="Teams" count={3} actions={twoActions} />
+        <PageHeader
+          title="Teams"
+          count={3}
+          actions={twoActions}
+          column={SHEET_COLUMN}
+        />
       </PhoneWidth>
     </ThemePair>
   ),

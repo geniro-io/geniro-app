@@ -19,12 +19,15 @@ afterEach(() => {
   container = null;
 });
 
-function mount(props: Parameters<typeof PageHeader>[0]): HTMLElement {
+function mount(
+  props: Omit<Parameters<typeof PageHeader>[0], 'column'>,
+  column = 'mx-auto max-w-[880px] px-4 sm:px-6',
+): HTMLElement {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => {
-    root!.render(<PageHeader {...props} />);
+    root!.render(<PageHeader {...props} column={column} />);
   });
   return container;
 }
@@ -54,5 +57,19 @@ describe('PageHeader', () => {
     const actions = host.querySelector('button')!.parentElement!;
     expect(actions.className).toContain('ml-auto');
     expect(actions.className).toContain('items-center');
+  });
+
+  it("lays its row on the page's content column, inside a band that spans the page", () => {
+    const host = mount(
+      { title: 'Teams' },
+      'mx-auto max-w-[880px] px-4 sm:px-6',
+    );
+    const band = host.querySelector('header')!;
+    const row = host.querySelector('h2')!.parentElement!;
+    expect(row.parentElement).toBe(band);
+    expect(row.className.split(' ')).toEqual(
+      expect.arrayContaining(['mx-auto', 'max-w-[880px]', 'px-4', 'sm:px-6']),
+    );
+    expect(band.className).not.toContain('max-w-');
   });
 });

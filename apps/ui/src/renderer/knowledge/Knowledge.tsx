@@ -16,6 +16,7 @@ import { Input } from '../components/ui/input';
 import { Menu } from '../components/ui/menu';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Tag } from '../components/ui/tag';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
   createDaemonApis,
@@ -44,6 +45,8 @@ import {
 import { useKnowledgePlaces } from './use-knowledge-places';
 
 const ALL_PLACES = 'all';
+
+const COLUMN = 'mx-auto max-w-[860px] px-4 sm:px-6';
 
 const STATUS_LABEL: Record<KnowledgeStatusFilter, string> = {
   active: 'Active',
@@ -602,6 +605,7 @@ export function Knowledge({
             <Plus aria-hidden="true" className="shrink-0" /> New document
           </Button>
         }
+        column={COLUMN}
       />
     );
     body = (
@@ -755,7 +759,7 @@ export function Knowledge({
     <div className="flex h-full min-h-0 flex-col">
       {pageHeader}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[860px] min-w-0 flex-col gap-6 px-4 py-8 sm:px-6">
+        <div className={cn(COLUMN, 'flex min-w-0 flex-col gap-6 py-8')}>
           {banners}
           {body}
         </div>

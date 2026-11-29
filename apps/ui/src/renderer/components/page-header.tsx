@@ -1,9 +1,13 @@
 import * as React from 'react';
 
+import { cn } from './ui/utils';
+
 /**
  * The sheet's page header: a 46px band with a hairline under it. The title is
  * the page's one heading; breadcrumb parents, a count and a save state sit
- * beside it, and the actions sit at the right.
+ * beside it, and the actions sit at the right. The band spans the page; its
+ * row takes `column`, the page's own content column (width and side padding),
+ * so the title starts where the page's content does.
  */
 export function PageHeader({
   title,
@@ -11,6 +15,7 @@ export function PageHeader({
   count,
   saveState,
   actions,
+  column,
 }: {
   title: string;
   /** Breadcrumb parents drawn before the title, as `Settings › Memory`. */
@@ -20,10 +25,12 @@ export function PageHeader({
   /** A status beside the title, such as a `SaveState`. */
   saveState?: React.ReactNode;
   actions?: React.ReactNode;
+  /** The classes of the page's content column, shared with the column under the header. */
+  column: string;
 }): React.JSX.Element {
   return (
     <header className="h-page-header border-b border-border">
-      <div className="mx-auto flex h-full max-w-[1120px] items-center gap-[10px] px-[24px]">
+      <div className={cn('flex h-full items-center gap-[10px]', column)}>
         {parents.map((parent) => (
           <React.Fragment key={parent}>
             <span className="shrink-0 whitespace-nowrap text-sm font-normal text-muted-foreground">

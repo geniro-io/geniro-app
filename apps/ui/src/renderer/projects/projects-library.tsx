@@ -5,10 +5,13 @@ import type { TargetTeam } from '../chats/target-select';
 import { EmptyState } from '../components/empty-state';
 import { PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
+import { cn } from '../components/ui/utils';
 import { ProjectCard } from './project-card';
 import type { ProjectQueueReading } from './use-project-queues';
 
 export const LIST_UNREAD = 'The projects could not be read.';
+
+const COLUMN = 'mx-auto max-w-[1080px] px-4 sm:px-6';
 
 /**
  * Every project as a gallery of cards under a header that creates one.
@@ -52,9 +55,10 @@ export function ProjectsLibrary({
         title="Projects"
         count={projects === null ? null : projects.length}
         actions={newProject}
+        column={COLUMN}
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[1080px] flex-col gap-8 px-4 py-8 sm:px-6">
+        <div className={cn(COLUMN, 'flex flex-col gap-8 py-8')}>
           <p className="type-description text-muted-foreground">
             One folder, one board, one set of standing instructions.
           </p>

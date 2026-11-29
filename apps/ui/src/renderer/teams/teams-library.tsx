@@ -5,7 +5,10 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
+import { cn } from '../components/ui/utils';
 import { TeamCard } from './team-card';
+
+const COLUMN = 'mx-auto max-w-[880px] px-4 sm:px-6';
 
 /**
  * The library of teams: a grid of cards, one per `*.team.yaml`, under a header
@@ -55,9 +58,10 @@ export function TeamsLibrary({
             </Button>
           </>
         }
+        column={COLUMN}
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-[880px] flex-col gap-8 px-4 py-8 sm:px-6">
+        <div className={cn(COLUMN, 'flex flex-col gap-8 py-8')}>
           <p className="type-description text-muted-foreground">
             Agents that work together. Runs start from the Chats page.
           </p>

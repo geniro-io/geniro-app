@@ -13,7 +13,8 @@ export interface QuickFilter<T extends string> {
  * A row of filters that narrow what is shown, each always visible with its
  * count: 24px, radius 12, padding 0 9, 12/500 in the secondary text; the one
  * on takes the chips tone and ink. A count is in the hint colour, the one
- * that needs the user in attention 600. On a phone 30px, radius 15, 13.5px.
+ * that needs the user in attention 600, 6px apart. On a phone 30px, radius
+ * 15, padding 0 12, 13.5px.
  *
  * Not `segmented-control`, which switches what a screen IS; not a `Menu`,
  * which hides the counts behind a press.
@@ -37,7 +38,7 @@ export function QuickFilters<T extends string>({
       aria-label={label}
       data-slot="quick-filters"
       className={cn(
-        'flex min-w-0 items-center gap-[4px] overflow-x-auto [scrollbar-width:none]',
+        'flex min-w-0 items-center gap-[6px] overflow-x-auto [scrollbar-width:none]',
         className,
       )}>
       {filters.map((filter) => {
@@ -50,7 +51,7 @@ export function QuickFilters<T extends string>({
             title={filter.label}
             onClick={() => onSelect(filter.id)}
             className={cn(
-              'inline-flex h-[24px] shrink-0 cursor-pointer items-center gap-[5px] rounded-[12px] px-[9px] text-[12px]/[16px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[30px] max-sm:rounded-[15px] max-sm:text-[13.5px]',
+              'inline-flex h-[24px] shrink-0 cursor-pointer items-center gap-[5px] rounded-[12px] px-[9px] text-[12px]/[16px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[30px] max-sm:rounded-[15px] max-sm:px-[12px] max-sm:text-[13.5px]',
               on && 'bg-accent text-foreground',
             )}>
             <span className="max-w-[200px] truncate">{filter.label}</span>

@@ -22,6 +22,7 @@ export function aTask(over: Partial<TaskDto> = {}): TaskDto {
     description: null,
     status: TaskStatus.Todo,
     labels: [],
+    blockedBy: [],
     source: TaskSource.Geniro,
     sourceRef: null,
     folder: null,

@@ -56,6 +56,7 @@ import {
 } from '../utils/board-tools';
 import { reportImagePaths, rewriteReportImages } from '../utils/report-images';
 import { resolveRunTarget } from '../utils/run-target';
+import { parseBlockedBy, unfinishedBlockers } from '../utils/task-blockers';
 import { parseLabels } from '../utils/task-labels';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
@@ -332,11 +333,12 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     const limit = readLimit(args.limit);
     const byId = new Map(projects.map((row) => [row.id, row]));
 
-    const rows = (
+    const listed =
       project === null
         ? await this.taskDao.listAll(em)
-        : await this.taskDao.listForProject(project.id, em)
-    )
+        : await this.taskDao.listForProject(project.id, em);
+    const listedById = new Map(listed.map((task) => [task.id, task]));
+    const rows = listed
       .filter((task) => statuses === null || statuses.includes(task.status))
       .filter(
         (task) =>
@@ -377,6 +379,13 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         labels: parseLabels(task.labels),
         dueDate: task.dueDate,
         hasRun: task.runId !== null,
+        waitingOn: unfinishedBlockers(
+          parseBlockedBy(task.blockedBy),
+          listedById,
+        ).map(
+          (blocker) =>
+            keyOf(blocker, byId.get(blocker.projectId)) ?? blocker.id,
+        ),
         updatedAt: task.updatedAt.toISOString(),
       })),
     );
@@ -407,6 +416,13 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     const fields = Object.fromEntries(
       Object.entries(args).filter(([key]) => key !== 'project'),
     );
+    if (fields.blockedBy !== undefined) {
+      fields.blockedBy = await this.blockerIds(
+        fields.blockedBy,
+        project.id,
+        em,
+      );
+    }
     const parsed = createTaskSchema.safeParse({
       ...fields,
       projectId: project.id,
@@ -447,6 +463,13 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         (field) => [field, args[field]],
       ),
     );
+    if (fields.blockedBy !== undefined) {
+      fields.blockedBy = await this.blockerIds(
+        fields.blockedBy,
+        task.projectId,
+        em,
+      );
+    }
     let patch: z.infer<typeof updateTaskSchema> | null = null;
     if (Object.keys(fields).length > 0) {
       const parsed = updateTaskSchema.safeParse(fields);
@@ -697,6 +720,15 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       status: wire.status,
       priority: wire.priority,
       labels: wire.labels,
+      blockedBy: wire.blockedBy.map((blocker) => ({
+        key: taskIdentifier(project?.taskKey ?? null, blocker.number),
+        id: blocker.id,
+        title: blocker.title,
+        status: blocker.status,
+      })),
+      waitingOnBlockers: wire.blockedBy.some(
+        (blocker) => blocker.status !== 'done',
+      ),
       dueDate: wire.dueDate,
       sourceRef: wire.sourceRef,
       runConfiguration: Object.fromEntries(
@@ -741,7 +773,15 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     return { task, own: held?.id === task.id };
   }
 
-  private async resolveTask(ref: unknown, em: EntityManager): Promise<Task> {
+  /**
+   * The card a key or id names. A key several projects share means the card
+   * of `preferProjectId` when that project holds one.
+   */
+  private async resolveTask(
+    ref: unknown,
+    em: EntityManager,
+    preferProjectId?: string,
+  ): Promise<Task> {
     if (typeof ref !== 'string' || ref.trim() === '') {
       throw invalid("'task' must be a card key like GEN-53, or a card id");
     }
@@ -757,8 +797,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         Number(byKey[2]),
         em,
       );
-      if (found.length === 1) {
-        return found[0]!;
+      const preferred = found.filter(
+        (task) => task.projectId === preferProjectId,
+      );
+      if (found.length === 1 || preferred.length === 1) {
+        return (preferred[0] ?? found[0])!;
       }
       if (found.length > 1) {
         throw invalid(
@@ -775,6 +818,38 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       `UNKNOWN_TASK: there is no card "${value}" — list_tasks finds cards by words, label or column.`,
       true,
     );
+  }
+
+  /**
+   * The ids of the cards a `blockedBy` argument names, a shared key meaning
+   * the card's own project. Whether each may block it is `TasksService`'s to
+   * judge.
+   */
+  private async blockerIds(
+    value: unknown,
+    projectId: string,
+    em: EntityManager,
+  ): Promise<string[]> {
+    if (
+      !Array.isArray(value) ||
+      value.some((entry) => typeof entry !== 'string' || entry.trim() === '')
+    ) {
+      throw invalid(
+        "'blockedBy' must be a list of card keys like GEN-12 or card ids — [] clears it",
+      );
+    }
+    const ids: string[] = [];
+    for (const ref of value as string[]) {
+      try {
+        ids.push((await this.resolveTask(ref, em, projectId)).id);
+      } catch (err) {
+        if (err instanceof BoardAnswer) {
+          throw new BoardAnswer(`'blockedBy': ${err.text}`, true);
+        }
+        throw err;
+      }
+    }
+    return ids;
   }
 
   private async requireProjectOf(

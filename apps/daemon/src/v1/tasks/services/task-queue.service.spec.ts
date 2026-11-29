@@ -793,4 +793,81 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.intakeStatus).toBe('backlog');
     expect(queue.eligible.map((task) => task.title)).toEqual(['in backlog']);
   });
+  describe('cards blocked by other cards', () => {
+    async function blockBy(task: Task, ...blockers: Task[]): Promise<void> {
+      task.blockedBy = JSON.stringify(blockers.map((blocker) => blocker.id));
+      await em.flush();
+    }
+
+    it('holds a card while a card it is blocked by is not done, and hands it out once that one is', async () => {
+      const blocker = await addTask('design system', 'backlog', 0);
+      const card = await addTask('part 1', 'todo', 0);
+      await blockBy(card, blocker);
+
+      const held = await service.read(projectId);
+      expect(held.eligible.map((t) => t.id)).toEqual([]);
+      expect(held.blocked).toEqual([
+        {
+          id: card.id,
+          title: 'part 1',
+          reason: expect.stringContaining('"design system" (backlog)'),
+          kind: 'dependency',
+          retryInMs: null,
+        },
+      ]);
+
+      blocker.status = 'done';
+      await em.flush();
+
+      const freed = await service.read(projectId);
+      expect(freed.eligible.map((t) => t.id)).toEqual([card.id]);
+      expect(freed.blocked).toEqual([]);
+    });
+
+    it('keeps holding while any one of several blockers is unfinished', async () => {
+      const done = await addTask('done one', 'done', 0);
+      const open = await addTask('open one', 'in_review', 0);
+      const card = await addTask('card', 'todo', 0);
+      await blockBy(card, done, open);
+
+      const queue = await service.read(projectId);
+      expect(queue.blocked.map((t) => t.reason)).toEqual([
+        expect.stringContaining('"open one" (in_review)'),
+      ]);
+      expect(queue.blocked[0]!.reason).not.toContain('done one');
+    });
+
+    it('lets a deleted blocker stop blocking', async () => {
+      const blocker = await addTask('gone', 'todo', 1);
+      const card = await addTask('card', 'todo', 0);
+      await blockBy(card, blocker);
+      await taskDao.deleteById(blocker.id);
+      await em.flush();
+
+      const queue = await service.read(projectId);
+      expect(queue.eligible.map((t) => t.id)).toEqual([card.id]);
+      expect(queue.blocked).toEqual([]);
+    });
+
+    it('reports a run-settings problem ahead of the wait, since only a person can fix it', async () => {
+      const blocker = await addTask('blocker', 'backlog', 0);
+      const card = await addTask('ghost', 'todo', 0);
+      card.teamSlug = 'ghost-team';
+      await blockBy(card, blocker);
+
+      expect(
+        (await service.read(projectId)).blocked.map((t) => t.kind),
+      ).toEqual(['missing-team']);
+    });
+
+    it('does not report the hold on a disarmed board, where a Run press is the only start', async () => {
+      const project = await projectDao.getById(projectId);
+      project!.autopilotEnabled = false;
+      const blocker = await addTask('blocker', 'backlog', 0);
+      const card = await addTask('card', 'todo', 0);
+      await blockBy(card, blocker);
+
+      expect((await service.read(projectId)).blocked).toEqual([]);
+    });
+  });
 });

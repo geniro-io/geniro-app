@@ -14,6 +14,7 @@ import {
   BOARD_LIST_TASKS_DEFAULT_LIMIT,
   BOARD_LIST_TASKS_MAX_LIMIT,
   TASK_AGENT_OWN_STATUSES,
+  TASK_BLOCKED_BY_MAX,
   TASK_DESCRIPTION_MAX,
   TASK_LABEL_MAX,
   TASK_LABELS_MAX,
@@ -186,6 +187,21 @@ function cardFieldArgs(nullable: boolean): Record<string, unknown> {
           ? ' REPLACES the whole list — send every label the card should keep; [] removes them all; omit to leave them.'
           : ' Default none.'),
     },
+    blockedBy: {
+      type: 'array',
+      items: { type: 'string' },
+      maxItems: TASK_BLOCKED_BY_MAX,
+      description:
+        `The cards this card waits on — each a card key (e.g. "GEN-12") or id of the SAME project, at most ${TASK_BLOCKED_BY_MAX}. ` +
+        'Use it to say "do this only after that": while any of them is not in `done`, an armed autopilot does not ' +
+        'start this card and lists it as blocked by them; it starts the card once all are done. A person’s Run ' +
+        'press, or a start from the command center, still starts it. Refused, with nothing saved, when a card would ' +
+        'wait on itself, on another project’s card, on a card that does not exist, or on a card that already waits ' +
+        'on it directly or through others (a loop neither could leave). A deleted card stops blocking.' +
+        (nullable
+          ? ' REPLACES the whole list — send every card it should still wait on; [] removes them all; omit to leave them.'
+          : ' Default none.'),
+    },
     dueDate: {
       type: type('string'),
       description: `The day it is due, as a calendar date YYYY-MM-DD (no time, no zone).${clear('clear it')}${nullable ? '' : ' Optional.'}`,
@@ -297,8 +313,9 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
   list_tasks: {
     name: 'list_tasks',
     description:
-      'List cards on the board — key, id, title, column, priority, labels, due date and whether an agent run is ' +
-      'attached — ordered by column then position. Use it when you need to find a card (by words, label or ' +
+      'List cards on the board — key, id, title, column, priority, labels, due date, whether an agent run is ' +
+      'attached, and `waitingOn`: the keys of the cards blocking it that are not done yet (empty when none) — ' +
+      'ordered by column then position. Use it when you need to find a card (by words, label or ' +
       'column) or see what a board holds before filing a duplicate. Do not use it to read one card in full — ' +
       'get_task does that.',
     inputSchema: {
@@ -336,7 +353,9 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
   get_task: {
     name: 'get_task',
     description:
-      'Read one card in full: key, title, description, column, priority, labels, due date, its own run ' +
+      'Read one card in full: key, title, description, column, priority, labels, due date, `blockedBy` (each card ' +
+      'it waits on: key, id, title, column) with `waitingOnBlockers` (true while any of them is not done, so an ' +
+      'armed autopilot will not start it), its own run ' +
       'configuration (null fields inherit the project’s, listed beside them), the agent’s report, its branch, ' +
       'worktree and run, attached files and pull requests. Use it when you need a card’s current state — the user ' +
       'can move a card at any time — or its full brief. When this conversation is WORKING a card, omit `task` to ' +

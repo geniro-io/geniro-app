@@ -89,6 +89,8 @@ export class ProjectQueueService {
       configDir: project.configDir,
       teamSlug: project.teamSlug,
       waitingTasks,
+      cardsById: new Map(tasks.map((task) => [task.id, task])),
+      taskKey: project.taskKey,
       stoppedTaskIds: stopped,
       finishedTaskIds: finished,
       interruptedTasks: new Map(

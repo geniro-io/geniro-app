@@ -416,3 +416,34 @@ describe('TaskCard — its run’s stage line', () => {
     expect(el.getAttribute('aria-label')).not.toContain('stage');
   });
 });
+
+describe('TaskCard — cards it is blocked by', () => {
+  it('draws the lock chip and says who blocks it in its accessible name', () => {
+    const el = card(
+      {
+        blockedBy: [
+          { id: 'a', number: 1, title: 'design system', status: 'todo' },
+          { id: 'b', number: 2, title: 'tokens', status: 'done' },
+        ],
+      },
+      { taskKey: 'GEN' },
+    );
+
+    expect(el.getAttribute('aria-label')).toContain('blocked by GEN-1');
+    expect(el.getAttribute('aria-label')).not.toContain('GEN-2');
+    expect(el.querySelector('[data-slot="task-chip"]')?.textContent).toBe(
+      'GEN-1',
+    );
+  });
+
+  it('names no blocker once all are done', () => {
+    const el = card(
+      {
+        blockedBy: [{ id: 'a', number: 1, title: 'design', status: 'done' }],
+      },
+      { taskKey: 'GEN' },
+    );
+
+    expect(el.getAttribute('aria-label')).not.toContain('blocked by');
+  });
+});

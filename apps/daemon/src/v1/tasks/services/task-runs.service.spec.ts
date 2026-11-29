@@ -682,6 +682,23 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     });
   });
 
+  it('refuses an autopilot start while a card it is blocked by is not done, and lets a Run press through', async () => {
+    const blocker = await tasks.create({ projectId, title: 'design system' });
+    const task = await seed({ title: 'part 1' });
+    await tasks.update(task.id, { blockedBy: [blocker.id] });
+
+    await expect(
+      service.start(task.id, start({ startedBy: 'autopilot' })),
+    ).rejects.toMatchObject({
+      errorCode: 'TASK_BLOCKED_BY_CARDS',
+      message: expect.stringContaining('"design system" (backlog)'),
+    });
+    expect(createChat).not.toHaveBeenCalled();
+
+    await service.start(task.id, start());
+    expect(createChat).toHaveBeenCalledTimes(1);
+  });
+
   it('records the run, its branch and its worktree on the card', async () => {
     const task = await seed();
 

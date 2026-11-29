@@ -280,6 +280,7 @@ describe('BoardColumn — the autopilot banner', () => {
       it.each([
         ['worktree', 'its worktree could not be prepared'],
         ['stopped', 'you stopped its last run'],
+        ['dependency', 'it is blocked by GEN-1 "design system" (todo)'],
       ] as const)(
         'does not offer the run settings when every card is held for a %s reason — a Run press answers it',
         (kind, reason) => {

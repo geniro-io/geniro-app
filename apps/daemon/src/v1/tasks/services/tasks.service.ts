@@ -16,6 +16,7 @@ import {
 import { resolveValidDirectory } from '../../agents/utils/resolve-directory';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
+import { taskIdentifier } from '../../projects/utils/project-key';
 import {
   type AgentKind,
   isTerminalRunStatus,
@@ -31,11 +32,36 @@ import {
   type TaskWire,
 } from '../tasks.types';
 import { releaseTaskRuns } from '../utils/release-task-runs';
+import { blockersRefusal, parseBlockedBy } from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
 import { parseLabels } from '../utils/task-labels';
 import { isWorkFinished } from '../utils/work-finished';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskEventBus } from './task-events.bus';
+
+/** What {@link TasksService.update} may change on a card. */
+export type TaskUpdatePatch = {
+  title?: string;
+  description?: string | null;
+  labels?: string[];
+  /** REPLACES the whole list; `[]` clears it. */
+  blockedBy?: string[];
+  priority?: TaskPriority;
+  dueDate?: string | null;
+  folder?: string | null;
+  agentKind?: AgentKind | null;
+  model?: string | null;
+  effort?: string | null;
+  modelParameters?: Record<string, string> | null;
+  approval?: ChatApprovalMode | null;
+  configDir?: string | null;
+  teamSlug?: string | null;
+  branch?: string | null;
+  worktreePath?: string | null;
+  runId?: string | null;
+  /** The agent's report; `null` clears it. Stamps `reportedAt` either way. */
+  report?: string | null;
+};
 
 /**
  * Tasks: the cards on a project's board.
@@ -356,15 +382,82 @@ export class TasksService implements OnModuleInit {
       .map((task) => task.runId)
       .filter((runId): runId is string => runId !== null);
     const facts = await this.runDao.boardFactsOf(runIds, em);
+    const blockers = await this.blockersOf(tasks, em);
     return tasks.map((task) =>
       task.runId === null
-        ? toWire(task, [], null)
+        ? toWire(task, [], null, blockers)
         : toWire(
             task,
             facts.pullRequests.get(task.runId) ?? [],
             facts.stages.get(task.runId) ?? null,
+            blockers,
           ),
     );
+  }
+
+  /** The live cards the given cards wait on, by id — one query for all of them. */
+  private async blockersOf(
+    tasks: readonly Task[],
+    em: EntityManager,
+  ): Promise<ReadonlyMap<string, Task>> {
+    const ids = [
+      ...new Set(tasks.flatMap((task) => parseBlockedBy(task.blockedBy))),
+    ];
+    if (ids.length === 0) {
+      return new Map();
+    }
+    const found = await this.taskDao.listByIds(ids, em);
+    return new Map(found.map((card) => [card.id, card]));
+  }
+
+  /**
+   * Refuse a list of blockers the card cannot wait on: itself, a card of
+   * another project, one that does not exist, or one that already waits on
+   * this card — directly or through others — which would hold both forever.
+   * `taskId` is null for a card being created.
+   */
+  private async refuseBadBlockers(
+    taskId: string | null,
+    project: Project,
+    blockerIds: readonly string[],
+    em: EntityManager,
+  ): Promise<void> {
+    if (blockerIds.length === 0) {
+      return;
+    }
+    const board = await this.taskDao.listForProject(project.id, em);
+    const byId = new Map(board.map((card) => [card.id, card]));
+    const outside = blockerIds.filter((id) => !byId.has(id));
+    const elsewhere = new Map<string, string>();
+    for (const card of outside.length === 0
+      ? []
+      : await this.taskDao.listByIds(outside, em)) {
+      const owner = await this.projectDao.getById(card.projectId, em);
+      elsewhere.set(card.id, cardName(card, owner));
+    }
+    const refusal = blockersRefusal({
+      taskId,
+      blockerIds,
+      cards: new Map(
+        board.map((card) => [
+          card.id,
+          {
+            id: card.id,
+            title: card.title,
+            status: card.status,
+            blockedBy: parseBlockedBy(card.blockedBy),
+          },
+        ]),
+      ),
+      elsewhere,
+      name: (card) => cardName(byId.get(card.id)!, project),
+    });
+    if (refusal !== null) {
+      throw new BadRequestException(
+        'TASK_BLOCKED_BY_INVALID',
+        `blockedBy refused: ${refusal}. Nothing was saved.`,
+      );
+    }
   }
 
   async get(taskId: string): Promise<TaskWire> {
@@ -419,14 +512,16 @@ export class TasksService implements OnModuleInit {
    * A card with no run costs no query at all.
    */
   private async wireOf(task: Task, em: EntityManager): Promise<TaskWire> {
+    const blockers = await this.blockersOf([task], em);
     if (task.runId === null) {
-      return toWire(task, [], null);
+      return toWire(task, [], null, blockers);
     }
     const facts = await this.runDao.boardFactsOf([task.runId], em);
     return toWire(
       task,
       facts.pullRequests.get(task.runId) ?? [],
       facts.stages.get(task.runId) ?? null,
+      blockers,
     );
   }
 
@@ -436,6 +531,8 @@ export class TasksService implements OnModuleInit {
     description?: string;
     status?: TaskStatus;
     labels?: string[];
+    /** Ids of cards of the same project this card waits on. */
+    blockedBy?: string[];
     priority?: TaskPriority;
     dueDate?: string;
     /** Absent = run in the project's folder. See {@link Task.folder}. */
@@ -469,6 +566,8 @@ export class TasksService implements OnModuleInit {
       // `max(number)`, which would reuse the number of a deleted card and let
       // two commits name different work by one identifier.
       const project = await this.requireProject(input.projectId, tx);
+      const blockedBy = [...new Set(input.blockedBy ?? [])];
+      await this.refuseBadBlockers(null, project, blockedBy, tx);
       project.taskCounter += 1;
       const number = project.taskCounter;
       return this.taskDao.create(
@@ -479,6 +578,7 @@ export class TasksService implements OnModuleInit {
           description: input.description ?? null,
           status,
           labels: JSON.stringify(input.labels ?? []),
+          blockedBy: JSON.stringify(blockedBy),
           priority: input.priority ?? 'none',
           dueDate: input.dueDate ?? null,
           folder:
@@ -521,31 +621,48 @@ export class TasksService implements OnModuleInit {
    * Change a task's own fields. Deliberately NOT its status — that goes
    * through {@link moveStatus}, which is conditional.
    */
-  async update(
+  /** The blockedBy writes in flight, per project — see {@link update}. */
+  private readonly blockerWrites = new Map<string, Promise<unknown>>();
+
+  async update(taskId: string, patch: TaskUpdatePatch): Promise<TaskWire> {
+    if (patch.blockedBy === undefined) {
+      return this.applyUpdate(taskId, patch);
+    }
+    // Serialized per project: the loop check reads the board and the write
+    // lands after it, so two edits crossing (A blocked by B, B by A) would each
+    // pass against a board without the other and save a loop.
+    const { projectId } = await this.require(taskId, this.em.fork());
+    const write = (this.blockerWrites.get(projectId) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => this.applyUpdate(taskId, patch));
+    this.blockerWrites.set(projectId, write);
+    try {
+      return await write;
+    } finally {
+      if (this.blockerWrites.get(projectId) === write) {
+        this.blockerWrites.delete(projectId);
+      }
+    }
+  }
+
+  private async applyUpdate(
     taskId: string,
-    patch: {
-      title?: string;
-      description?: string | null;
-      labels?: string[];
-      priority?: TaskPriority;
-      dueDate?: string | null;
-      folder?: string | null;
-      agentKind?: AgentKind | null;
-      model?: string | null;
-      effort?: string | null;
-      modelParameters?: Record<string, string> | null;
-      approval?: ChatApprovalMode | null;
-      configDir?: string | null;
-      teamSlug?: string | null;
-      branch?: string | null;
-      worktreePath?: string | null;
-      runId?: string | null;
-      /** The agent's report; `null` clears it. Stamps `reportedAt` either way. */
-      report?: string | null;
-    },
+    patch: TaskUpdatePatch,
   ): Promise<TaskWire> {
     const em = this.em.fork();
     const task = await this.require(taskId, em);
+    // Checked before anything is set on the managed row: the board query below
+    // may flush, and a refusal must leave the card exactly as it was.
+    const blockedBy =
+      patch.blockedBy === undefined ? undefined : [...new Set(patch.blockedBy)];
+    if (blockedBy !== undefined) {
+      await this.refuseBadBlockers(
+        task.id,
+        await this.requireProject(task.projectId, em),
+        blockedBy,
+        em,
+      );
+    }
 
     if (patch.title !== undefined) {
       task.title = patch.title;
@@ -564,6 +681,9 @@ export class TasksService implements OnModuleInit {
     }
     if (patch.labels !== undefined) {
       task.labels = JSON.stringify(patch.labels);
+    }
+    if (blockedBy !== undefined) {
+      task.blockedBy = JSON.stringify(blockedBy);
     }
     if (patch.folder !== undefined) {
       // `null` hands the card back to the project's folder; a path is checked
@@ -830,6 +950,8 @@ function toWire(
    */
   pullRequests: readonly RunPullRequest[],
   stage: TaskStageLine | null,
+  /** The live cards this card's blockers name; an id missing here is a deleted card. */
+  blockers: ReadonlyMap<string, Task>,
 ): TaskWire {
   return {
     id: task.id,
@@ -840,6 +962,19 @@ function toWire(
     attachments: parseTaskFiles(task.attachments),
     status: task.status,
     labels: parseLabels(task.labels),
+    blockedBy: parseBlockedBy(task.blockedBy).flatMap((id) => {
+      const card = blockers.get(id);
+      return card === undefined
+        ? []
+        : [
+            {
+              id: card.id,
+              number: card.number,
+              title: card.title,
+              status: card.status,
+            },
+          ];
+    }),
     source: task.source,
     sourceRef: task.sourceRef,
     folder: task.folder,
@@ -870,6 +1005,13 @@ function toWire(
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString(),
   };
+}
+
+/** A card as a refusal names it: its key, else its title. */
+function cardName(task: Task, project: Project | null): string {
+  return (
+    taskIdentifier(project?.taskKey ?? null, task.number) ?? `"${task.title}"`
+  );
 }
 
 /**

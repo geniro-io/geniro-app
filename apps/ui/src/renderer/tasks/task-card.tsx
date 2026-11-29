@@ -16,6 +16,11 @@ import { CARD_BUTTON_CLASS } from '../components/card-hover';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { dueDateView, shortDate } from './due-date';
+import {
+  blockerName,
+  TaskBlockersChip,
+  unfinishedBlockers,
+} from './task-blockers';
 import { TaskChip, TaskLabel } from './task-chip';
 import { taskIdentifier } from './task-identifier';
 import { descriptionPreview } from './task-labels';
@@ -93,7 +98,9 @@ export function TaskCard({
   // is in the card's own panel; a preview names one thing.
   const pullRequest = task.pullRequests.at(-1) ?? null;
   const olderPullRequests = Math.max(task.pullRequests.length - 1, 0);
+  const waitingOn = unfinishedBlockers(task.blockedBy);
   const hasChips =
+    task.blockedBy.length > 0 ||
     projectName !== null ||
     showPriority ||
     due !== null ||
@@ -130,6 +137,9 @@ export function TaskCard({
         owed === null ? null : `its thread: ${WAIT_META[owed].label}`,
         agent === null ? null : `${agent} is working on it`,
         status.label,
+        waitingOn.length === 0
+          ? null
+          : `blocked by ${waitingOn.map((blocker) => blockerName(taskKey, blocker)).join(', ')}`,
         showPriority ? priority.label : null,
         due === null
           ? null
@@ -230,6 +240,7 @@ export function TaskCard({
               />
             </TaskChip>
           ) : null}
+          <TaskBlockersChip blockers={task.blockedBy} taskKey={taskKey} />
           {task.labels.slice(0, VISIBLE_LABELS).map((label) => (
             <TaskLabel key={label} label={label} className="max-w-32" />
           ))}

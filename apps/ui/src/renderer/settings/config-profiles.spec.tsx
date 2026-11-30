@@ -184,7 +184,7 @@ describe('ConfigProfileList', () => {
     // ragged — the delete buttons agreed only because they are pushed against
     // the right edge. jsdom computes no layout, so the emitted class is the
     // observable; it is also the whole mechanism, since the row's other three
-    // cells were already fixed (`w-40`), flexible (`flex-1`) or `shrink-0`.
+    // cells were already fixed (`w-[112px]`), flexible (`flex-1`) or `shrink-0`.
     const { el } = render([
       profile({ color: 'blue' }),
       profile({ id: 'p2', name: 'Personal', color: 'orange' }),
@@ -194,7 +194,7 @@ describe('ConfigProfileList', () => {
     ];
     expect(triggers).toHaveLength(2);
     for (const trigger of triggers) {
-      expect(trigger.className).toContain('w-28');
+      expect(trigger.className).toContain('w-[24px]');
       expect(trigger.className).toContain('shrink-0');
     }
   });

@@ -1,4 +1,4 @@
-import { FolderOpen, LogIn, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { FolderOpen, FolderPlus, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import {
@@ -12,6 +12,7 @@ import {
 import { shortenPath } from '../chats/directory-select';
 import { AccountButton } from '../components/account-button';
 import { HelpHint, HelpHintPart } from '../components/help-hint';
+import { StatusDot } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { PALETTE_LABEL } from '../components/ui/palette';
@@ -192,10 +193,10 @@ export function ConfigProfileList({
   };
 
   return (
-    <div data-slot="config-profiles" className="flex flex-col gap-2">
+    <div data-slot="config-profiles" className="flex flex-col gap-[8px]">
       {!compact ? (
-        <div className="flex flex-col gap-0.5">
-          <span className="flex items-center gap-1.5 text-sm font-medium">
+        <div className="flex flex-col gap-[2px]">
+          <span className="flex items-center gap-[6px] text-[12.5px] font-medium">
             Configurations
             <HelpHint subject="Configurations">
               <p>
@@ -213,7 +214,7 @@ export function ConfigProfileList({
               </HelpHintPart>
             </HelpHint>
           </span>
-          <span className="text-sm text-muted-foreground">
+          <span className="text-[12px] text-muted-foreground">
             Name the config directories you run {agent} as, so a chat can be
             pointed at an account rather than at a path.
           </span>
@@ -227,44 +228,33 @@ export function ConfigProfileList({
         // row already says "Default setup" beside this list, so the compact
         // form is the Add button alone.
         compact ? null : (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-[12.5px] text-muted-foreground">
             None yet — add one to give a config directory a name and a colour.
           </p>
         )
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        <ul className="m-0 flex list-none flex-col p-0">
           {profiles.map((profile) => (
             <li
               key={profile.id}
               data-slot="config-profile-row"
-              // WRAPS below `sm`, which is what "icons … inside Claude
-              // configurations are broken" was on a phone: six cells in one
-              // unbreakable row put the account and delete buttons past the
-              // card's right edge. Narrow, the path and the account control
-              // take a second line of their own; wide, it is one row again.
-              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-card px-2 py-1.5 sm:flex-nowrap">
+              // One centre line on every width: the directory gives way with an
+              // ellipsis, the identity at its start (the name) and its state at
+              // its end stay whole.
+              className="flex min-h-[34px] min-w-0 items-center gap-[9px] text-[12.5px] first:border-t-0 border-t border-border">
               {/* The app's ONE dropdown — never a native `<select>`, whose OS
                   menu ignores every token and cannot draw a swatch at all. The
-                  colour NAME rides the trigger beside the dot: colour is not a
-                  label, and a row of eight identical dots is unreadable to
-                  anyone who cannot tell them apart.
-
-                  FIXED width, and that is what makes the list line up. It was
-                  the one content-sized cell in the row AND the first, so `Blue`
-                  and `Orange` started their neighbours at different x and every
-                  column after them was ragged — the delete buttons agreed only
-                  because they are pushed against the right edge. `w-28` clears
-                  the longest label the palette holds (`Orange`) beside the dot
-                  and the chevron; the row's other three cells were already
-                  fixed, flexible or shrink-0. */}
+                  dot is the colour; its NAME rides the menu and the label the
+                  screen reader hears. A fixed cell, so the names after it line
+                  up on every row. */}
               <Select
-                aria-label={`Colour for ${profile.name}`}
+                aria-label={`Colour for ${profile.name} (${PALETTE_LABEL[profile.color]})`}
                 title="The colour that marks this configuration wherever it is picked."
                 value={profile.color}
                 variant="ghost"
-                className="w-28 shrink-0"
-                leadingIcon={<PaletteDot color={profile.color} size="lg" />}
-                triggerLabel={PALETTE_LABEL[profile.color]}
+                className="w-[24px] shrink-0 justify-center px-0"
+                leadingIcon={<PaletteDot color={profile.color} size="sm" />}
+                triggerLabel=""
                 groups={[
                   {
                     label: 'Colour',
@@ -282,7 +272,7 @@ export function ConfigProfileList({
               <Input
                 aria-label={`Name for ${shortenPath(profile.dir)}`}
                 title="The name shown when you pick this configuration for a chat. Saved when you leave the field."
-                className="min-w-0 flex-1 text-sm sm:w-40 sm:flex-none sm:shrink-0"
+                className="h-[26px] w-[112px] shrink-0 border-transparent bg-transparent px-[6px] text-[12.5px] font-medium shadow-none hover:bg-accent max-sm:w-[104px]"
                 maxLength={MAX_CONFIG_PROFILE_NAME}
                 value={
                   draftName?.id === profile.id ? draftName.value : profile.name
@@ -301,69 +291,56 @@ export function ConfigProfileList({
                   }
                 }}
               />
-              <div className="order-last flex w-full min-w-0 items-center gap-2 sm:order-none sm:w-auto sm:flex-1">
-                {/* The path is the identity and cannot be typed — a hand-edited
-                    one is a directory that may not exist, and the picker is the
-                    only thing that can answer that. Pressing it re-picks. */}
-                <button
-                  type="button"
-                  title={`${profile.dir} — press to point this configuration somewhere else`}
-                  aria-label={`Change the directory for ${profile.name}`}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs font-normal text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-                  onClick={() => {
-                    void onPickDirectory().then((dir) => {
-                      if (dir !== null && !alreadyListed(dir, profile.id)) {
-                        replace(profile.id, { dir });
-                      }
-                    });
-                  }}>
-                  <FolderOpen
-                    aria-hidden="true"
-                    className="size-3.5 shrink-0"
-                  />
-                  {/* TWO segments, not the default three. This cell is the
-                      last thing in a row that has already spent its width on a
-                      colour, a name field and a delete button, and at three
-                      segments the path overran it and was CSS-truncated —
-                      which eats the TAIL, the one end that says which
-                      directory it is. Eliding the head instead is the rule
-                      `shortenPath` exists for. The full path is on the title. */}
-                  <span className="min-w-0 truncate">
-                    {shortenPath(profile.dir, 2)}
-                  </span>
-                </button>
-                {logins[profile.dir] === false ? (
-                  <span
-                    data-slot="config-signed-out"
-                    title="Not signed in"
-                    className="flex shrink-0 items-center text-warning">
-                    <TriangleAlert aria-hidden="true" className="size-3.5" />
-                    <span className="sr-only">Not signed in</span>
-                  </span>
-                ) : null}
-                <AccountButton
-                  compact
-                  account={profile.name}
-                  loggedIn={logins[profile.dir] ?? null}
-                  signingIn={signingIn === profile.dir}
-                  busy={busy}
-                  onSignIn={onSignIn ? () => onSignIn(profile.dir) : undefined}
-                  onSignOut={
-                    onSignOut ? () => onSignOut(profile.dir) : undefined
-                  }
+              {/* The path is the identity and cannot be typed — a hand-edited
+                  one is a directory that may not exist, and the picker is the
+                  only thing that can answer that. Pressing it re-picks. */}
+              <button
+                type="button"
+                title={`${profile.dir} — press to point this configuration somewhere else`}
+                aria-label={`Change the directory for ${profile.name}`}
+                className="type-mono flex min-w-0 flex-1 items-center gap-[6px] rounded-md px-[6px] py-[2px] text-left text-hint is-hover:bg-accent is-hover:text-muted-foreground"
+                onClick={() => {
+                  void onPickDirectory().then((dir) => {
+                    if (dir !== null && !alreadyListed(dir, profile.id)) {
+                      replace(profile.id, { dir });
+                    }
+                  });
+                }}>
+                <FolderOpen
+                  aria-hidden="true"
+                  className="size-[14px] shrink-0"
                 />
-              </div>
+                {/* TWO segments, not the default three: the directory is the
+                    last thing in a row, and eliding the head keeps the end that
+                    says which directory it is. The full path is on the title. */}
+                <span className="min-w-0 truncate">
+                  {shortenPath(profile.dir, 2)}
+                </span>
+              </button>
+              {logins[profile.dir] === false ? (
+                <span data-slot="config-signed-out" className="shrink-0">
+                  <StatusDot tone="warn" word="Not signed in" />
+                </span>
+              ) : null}
+              <AccountButton
+                account={profile.name}
+                loggedIn={logins[profile.dir] ?? null}
+                signingIn={signingIn === profile.dir}
+                busy={busy}
+                onSignIn={onSignIn ? () => onSignIn(profile.dir) : undefined}
+                onSignOut={onSignOut ? () => onSignOut(profile.dir) : undefined}
+              />
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="shrink-0 text-muted-foreground hover:text-destructive"
+                className="shrink-0 text-hint hover:text-destructive"
                 aria-label={`Remove ${profile.name}`}
                 title="Removes this configuration from the list. The folder and its login stay on disk."
                 onClick={() =>
                   onChange(profiles.filter((row) => row.id !== profile.id))
                 }>
-                <Trash2 className="size-3.5 shrink-0" />
+                <Trash2 className="size-[14px] shrink-0" />
               </Button>
             </li>
           ))}
@@ -373,28 +350,28 @@ export function ConfigProfileList({
       {/* Withheld at the cap rather than failing on press: the write would be
           refused by the schema and the user would be told nothing. */}
       {profiles.length < MAX_CONFIG_PROFILES ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-[4px]">
           {onCreateNew ? (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
-              className="w-fit gap-1.5"
+              className="w-fit max-sm:h-touch"
               disabled={busy}
               title={`Makes a new folder for ${agent} in Geniro's data folder and opens the ${agent} sign-in there, in your browser.`}
               onClick={onCreateNew}>
-              <LogIn className="size-3.5 shrink-0" />
+              <Plus className="size-[14px] shrink-0" />
               Sign in to a new configuration
             </Button>
           ) : null}
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="w-fit gap-1.5"
+            className="w-fit max-sm:h-touch"
             title={`Choose a folder ${agent} already uses as a configuration and add it to this list.`}
             onClick={() => void add()}>
-            <Plus className="size-3.5 shrink-0" />
+            <FolderPlus className="size-[14px] shrink-0" />
             {compact
               ? 'Add profile'
               : onCreateNew

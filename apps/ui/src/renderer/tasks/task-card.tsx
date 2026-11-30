@@ -157,7 +157,7 @@ export const TaskCard = memo(function TaskCard({
         'group relative flex w-full min-w-0 flex-col rounded-card bg-card px-[12px] py-[10px] text-left',
         CARD_BUTTON_CLASS,
         failed && 'bg-destructive-soft',
-        selected && 'bg-accent ring-1 ring-border',
+        selected && 'bg-accent ring-1 ring-border ring-inset',
         dragging && 'opacity-40',
       )}>
       {owed === 'asking' ? <AttentionBar /> : null}

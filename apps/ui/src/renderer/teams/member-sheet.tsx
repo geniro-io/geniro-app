@@ -25,7 +25,10 @@ import { Label } from '../components/ui/label';
 import { Menu, type MenuItem } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
 import { Tag } from '../components/ui/tag';
-import { useMediaQuery } from '../components/use-media-query';
+import {
+  TABLET_MAX_WIDTH_PX,
+  useNarrowViewport,
+} from '../components/use-narrow-viewport';
 import { type HeldProblemEntry, HeldProblems } from './held-problems';
 import type { MemberField } from './member-validate';
 import { ProjectTag } from './project-mark';
@@ -45,8 +48,6 @@ export interface MemberSheetProject {
 type MemberTab = 'role' | 'model' | 'tools' | 'results';
 
 const TAB_PREFIX = 'member-sheet';
-
-const TABLET_QUERY = '(max-width: 1023px)';
 
 const TABS: readonly TabStripTab<MemberTab>[] = [
   { id: 'role', label: 'Role' },
@@ -179,7 +180,7 @@ export function MemberSheet({
   onRemove: () => void;
   onClose: () => void;
 }): React.JSX.Element {
-  const tablet = useMediaQuery(TABLET_QUERY);
+  const tablet = useNarrowViewport(TABLET_MAX_WIDTH_PX);
   const { width, minWidth, maxWidth, startResize, resizeTo } = usePanelWidth({
     storageKey: 'teams.memberSheetWidth',
     defaultWidth: 420,

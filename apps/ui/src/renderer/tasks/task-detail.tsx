@@ -38,8 +38,10 @@ import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { useMediaQuery } from '../components/use-media-query';
-import { useNarrowViewport } from '../components/use-narrow-viewport';
+import {
+  TABLET_MAX_WIDTH_PX,
+  useNarrowViewport,
+} from '../components/use-narrow-viewport';
 import { usePersistedFlag } from '../components/use-persisted-flag';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -103,7 +105,6 @@ const MIN_WIDTH = 320;
 const MAX_WIDTH = 760;
 
 /** A tablet is an overlay: the board keeps its columns, the panel covers them. */
-const TABLET_QUERY = '(max-width: 1023px)';
 const TABLET_WIDTH = 404;
 
 const DELETE_WHILE_WORKING =
@@ -244,7 +245,7 @@ export function TaskDetail({
    * is the arm that has the room a page has by itself.
    */
   const phone = useNarrowViewport();
-  const tablet = useMediaQuery(TABLET_QUERY);
+  const tablet = useNarrowViewport(TABLET_MAX_WIDTH_PX);
   const asDialog = preferDialog && !phone;
   const { width, minWidth, maxWidth, startResize, resizeTo } = usePanelWidth({
     storageKey: WIDTH_KEY,

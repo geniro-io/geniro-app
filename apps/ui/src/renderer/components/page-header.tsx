@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import { Button } from './ui/button';
 import { cn } from './ui/utils';
+import { useNarrowViewport } from './use-narrow-viewport';
 
 /**
  * The scroll pane under a `PageHeader`. Both reserve the same scrollbar
@@ -47,9 +48,11 @@ export function PageHeader({
   column: string;
   /** Back to the first parent: its crumb is a press, and a phone draws a ‹. */
   onBack?: () => void;
-  /** A phone's line under the title; given, the save state leaves the phone's title row. */
+  /** Given, a phone draws a line under the title: this, then the save state. */
   phoneSub?: React.ReactNode;
 }): React.JSX.Element {
+  const narrow = useNarrowViewport();
+  const stacked = phoneSub !== undefined && narrow;
   return (
     <header className="h-page-header overflow-hidden border-b border-border [scrollbar-gutter:stable] max-sm:h-[52px] max-sm:border-b-0">
       <div className={cn('flex h-full items-center gap-[10px]', column)}>
@@ -109,17 +112,14 @@ export function PageHeader({
                 {count}
               </span>
             )}
-            {saveState === undefined || phoneSub === undefined ? (
-              saveState
-            ) : (
-              <span className="shrink-0 max-sm:hidden">{saveState}</span>
-            )}
+            {stacked ? null : saveState}
           </div>
-          {phoneSub === undefined ? null : (
-            <span className="hidden min-w-0 truncate text-[12px] text-hint max-sm:block">
+          {stacked ? (
+            <span className="flex min-w-0 items-center gap-[4px] truncate text-[12px] text-hint">
               {phoneSub}
+              {saveState}
             </span>
-          )}
+          ) : null}
         </div>
         {actions === undefined ? null : (
           <div className="ml-auto flex shrink-0 items-center gap-[8px]">

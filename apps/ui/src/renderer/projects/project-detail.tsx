@@ -413,12 +413,7 @@ export function ProjectDetail({
         onBack={onBack}
         column={PROJECT_PAGE_COLUMN}
         saveState={saveStateNode}
-        phoneSub={
-          <>
-            {project.taskKey === null ? null : `${project.taskKey} · `}
-            {saveStateNode}
-          </>
-        }
+        phoneSub={project.taskKey === null ? '' : `${project.taskKey} ·`}
         actions={
           <>
             {apis === null ? null : (

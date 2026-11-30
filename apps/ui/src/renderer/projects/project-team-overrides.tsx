@@ -27,6 +27,7 @@ import { AgentPoolEditor } from '../teams/agent-pool-editor';
 import type { HeldProblem } from '../teams/held-problems';
 import { InstructionSizeCard } from '../teams/instruction-size-card';
 import { MemberMcpRow } from '../teams/member-mcp-row';
+import { MemberMeta } from '../teams/member-meta';
 import { MemberModelGroup } from '../teams/member-model-group';
 import { memberProblemsOf } from '../teams/member-problems';
 import { MemberSheet } from '../teams/member-sheet';
@@ -620,7 +621,13 @@ export function ProjectTeamOverrides({
                       </>
                     }
                     role={effective.role?.trim().split('\n')[0]}
-                    meta={`${agentLabelOf(effective.agent)} · ${effective.model ?? 'default model'}`}
+                    meta={
+                      <MemberMeta
+                        agentsApi={apis.agents}
+                        agent={effective.agent}
+                        model={effective.model}
+                      />
+                    }
                     selected={selectedId === member.id}
                   />
                 );

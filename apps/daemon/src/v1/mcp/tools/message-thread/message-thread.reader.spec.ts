@@ -56,22 +56,19 @@ function textOf(result: { content: { text: string }[] }): string {
 }
 
 describe('readMessageThreadArgs', () => {
-  it('reads the thread and the message, and wakes an idle thread when wake is left out', () => {
+  it('reads the thread and the message', () => {
     expect(
       readMessageThreadArgs({ thread: THREAD, message: 'build is green' }),
     ).toEqual({
       ok: true,
-      query: { thread: THREAD, message: 'build is green', wake: true },
+      query: { thread: THREAD, message: 'build is green' },
     });
   });
 
-  it('reads wake false as false, and a null wake as absent', () => {
+  it('refuses a wake argument, so a sender cannot leave an idle thread asleep', () => {
     expect(
       readMessageThreadArgs({ thread: THREAD, message: 'x', wake: false }),
-    ).toMatchObject({ ok: true, query: { wake: false } });
-    expect(
-      readMessageThreadArgs({ thread: THREAD, message: 'x', wake: null }),
-    ).toMatchObject({ ok: true, query: { wake: true } });
+    ).toMatchObject({ ok: false });
   });
 
   it('refuses a thread that is not a uuid, a missing message, and an unknown key', () => {
@@ -132,7 +129,6 @@ describe('MessageThreadTool', () => {
       },
       toRunId: THREAD,
       text: 'build is green',
-      wake: true,
     });
     expect(result.isError).toBe(false);
     expect(textOf(result)).toBe(
@@ -140,15 +136,9 @@ describe('MessageThreadTool', () => {
     );
   });
 
-  it('hands wake false to the delivery as the sender asked', async () => {
-    const send = vi.fn<ThreadDeliveryService['send']>(() =>
-      Promise.resolve({
-        outcome: 'waiting',
-        reason: 'sender_opted_out',
-        title: 'Build',
-      }),
-    );
-    await tool({
+  it('refuses a call that asks not to wake the thread, sending nothing', async () => {
+    const send = vi.fn<ThreadDeliveryService['send']>();
+    const result = await tool({
       senderTarget: () => Promise.resolve('chat'),
       send,
     }).call(
@@ -157,7 +147,17 @@ describe('MessageThreadTool', () => {
       CONTEXT,
     );
 
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ wake: false }));
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('wake');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('lists no wake argument', () => {
+    const [listed] = tool({}).list(LISTING);
+    expect(Object.keys(listed!.inputSchema.properties as object)).toEqual([
+      'thread',
+      'message',
+    ]);
   });
 
   it('refuses from a chat that reaches no other thread, sending nothing', async () => {

@@ -452,6 +452,7 @@ export function QueuedStrip({
                       event.preventDefault();
                       commit(message.id);
                     } else if (event.key === 'Escape') {
+                      event.preventDefault();
                       setEditingId(null);
                     }
                   }}

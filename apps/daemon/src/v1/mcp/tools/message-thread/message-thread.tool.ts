@@ -63,7 +63,6 @@ export class MessageThreadTool extends BaseMcpTool {
             from: { runId, memberId, conversationId, caller, target },
             toRunId: read.query.thread,
             text: read.query.message,
-            wake: read.query.wake,
           }),
         ),
       );

@@ -5,58 +5,78 @@ import {
   formatPercent,
   NOT_MEASURED,
 } from '../stats/stats-format';
+import { FigureBlock } from './figure-block';
 import { type FigureColumn, FigureTable } from './figure-table';
+import { useNarrowViewport } from './use-narrow-viewport';
 
 /** Rows a table shows; the rest are counted under it. */
 export const TOOL_ROWS = 12;
 
-const TOOL_COLUMNS: readonly FigureColumn<ToolUse>[] = [
-  {
-    header: 'Tool',
-    cell: (row) => (
-      <span className="block max-w-72 truncate">
-        {row.tool}
-        {row.mcpServer === null ? null : (
-          <span className="text-muted-foreground"> · {row.mcpServer}</span>
-        )}
-      </span>
-    ),
-    title: (row) =>
-      row.mcpServer === null ? row.tool : `${row.tool} (${row.mcpServer})`,
-  },
-  { header: 'Calls', align: 'end', cell: (row) => formatCount(row.calls) },
-  { header: 'Errors', align: 'end', cell: (row) => formatCount(row.errors) },
-  {
-    header: 'Avg time',
-    align: 'end',
-    cell: (row) =>
-      row.avgMs === null ? NOT_MEASURED : formatDuration(row.avgMs),
-  },
-];
+const TEMPLATE = 'minmax(0,1.4fr) 64px 84px 64px';
+const COMPACT_TEMPLATE = 'minmax(0,1.3fr) 60px 64px';
 
-const SERVER_COLUMNS: readonly FigureColumn<McpServerUse>[] = [
-  {
-    header: 'MCP server',
-    cell: (row) => (
-      <span className="block max-w-72 truncate">{row.server}</span>
-    ),
-    title: (row) => row.server,
-  },
-  { header: 'Calls', align: 'end', cell: (row) => formatCount(row.calls) },
-  { header: 'Errors', align: 'end', cell: (row) => formatCount(row.errors) },
-  { header: 'Tools', align: 'end', cell: (row) => formatCount(row.tools) },
-];
+function errorShare(row: { calls: number; errors: number }): string {
+  return row.calls === 0
+    ? NOT_MEASURED
+    : formatPercent((row.errors / row.calls) * 100);
+}
+
+function totalTime(row: { totalMs: number | null }): string {
+  return row.totalMs === null ? NOT_MEASURED : formatDuration(row.totalMs);
+}
+
+function columns<
+  Row extends { calls: number; errors: number; totalMs: number | null },
+>(name: FigureColumn<Row>, compact: boolean): readonly FigureColumn<Row>[] {
+  const figures: FigureColumn<Row>[] = [
+    { header: 'Calls', align: 'end', cell: (row) => formatCount(row.calls) },
+    { header: 'Errors', align: 'end', cell: errorShare },
+  ];
+  return compact
+    ? [name, ...figures]
+    : [name, ...figures, { header: 'Time', align: 'end', cell: totalTime }];
+}
+
+const TOOL_NAME: FigureColumn<ToolUse> = {
+  header: 'Name',
+  cell: (row) => (
+    <span className="type-mono">
+      {row.tool}
+      {row.mcpServer === null ? null : (
+        <span className="text-muted-foreground"> · {row.mcpServer}</span>
+      )}
+    </span>
+  ),
+  title: (row) =>
+    row.mcpServer === null ? row.tool : `${row.tool} (${row.mcpServer})`,
+};
+
+const SERVER_NAME: FigureColumn<McpServerUse> = {
+  header: 'Name',
+  cell: (row) => <span className="type-mono">{row.server}</span>,
+  title: (row) => row.server,
+};
+
+function Section({
+  title,
+  framed,
+  children,
+}: {
+  title: string;
+  framed: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return framed ? (
+    <FigureBlock title={title}>{children}</FigureBlock>
+  ) : (
+    <div className="flex min-w-0 flex-col gap-1">{children}</div>
+  );
+}
 
 function toolTitle(row: ToolUse): string {
   const time = row.avgMs === null ? NOT_MEASURED : formatDuration(row.avgMs);
   const server = row.mcpServer === null ? '' : ` (${row.mcpServer})`;
   return `${row.tool}${server} · ${formatCount(row.calls)} calls · ${formatCount(row.errors)} errors · ${time} avg`;
-}
-
-function errorShare(calls: number, errors: number): string {
-  return calls === 0
-    ? NOT_MEASURED
-    : `${formatPercent((errors / calls) * 100)} errors`;
 }
 
 /** The same figures as {@link ToolUsageTables}, one line per tool and per server: name, calls, and the share that errored. */
@@ -86,7 +106,7 @@ function ToolList({
               {formatCount(row.calls)}
             </span>
             <span className="type-meta w-[84px] text-right whitespace-nowrap text-hint tabular-nums">
-              {errorShare(row.calls, row.errors)}
+              {`${errorShare(row)} errors`}
             </span>
           </li>
         ))}
@@ -100,7 +120,7 @@ function ToolList({
               {formatCount(row.calls)}
             </span>
             <span className="type-meta w-[84px] text-right whitespace-nowrap text-hint tabular-nums">
-              {errorShare(row.calls, row.errors)}
+              {`${errorShare(row)} errors`}
             </span>
           </li>
         ))}
@@ -115,21 +135,27 @@ function ToolList({
 }
 
 /**
- * The tools and MCP servers a set of runs called, from the daemon's tool ledger:
- * calls, errors and mean time per tool, and per server over all its tools.
+ * The tools and MCP servers a set of runs called, from the daemon's tool
+ * ledger: one table each, with calls, errors as a share of calls and the total
+ * time of every recorded call. `framed` draws each in its own titled card
+ * (the Stats page); unframed they sit in whatever block the caller gives them.
  */
 export function ToolUsageTables({
   tools,
   mcpServers,
   emptyLabel,
   variant = 'table',
+  framed = false,
 }: {
   tools: readonly ToolUse[];
   mcpServers: readonly McpServerUse[];
   emptyLabel: string;
   /** `list` draws each tool and server as one line of name, calls and error share. */
   variant?: 'table' | 'list';
+  framed?: boolean;
 }): React.JSX.Element {
+  const compact = useNarrowViewport();
+  const template = compact ? COMPACT_TEMPLATE : TEMPLATE;
   if (variant === 'list') {
     return (
       <ToolList tools={tools} mcpServers={mcpServers} emptyLabel={emptyLabel} />
@@ -137,28 +163,34 @@ export function ToolUsageTables({
   }
   const shown = tools.slice(0, TOOL_ROWS);
   return (
-    <div data-slot="tool-usage" className="grid gap-6 lg:grid-cols-[3fr_2fr]">
-      <div className="flex min-w-0 flex-col gap-1">
+    <div
+      data-slot="tool-usage"
+      className="grid grid-cols-1 gap-[12px] lg:grid-cols-2">
+      <Section title="Tools" framed={framed}>
         <FigureTable
           ariaLabel="Tools"
-          columns={TOOL_COLUMNS}
+          emptyLabel={emptyLabel}
+          template={template}
+          columns={columns(TOOL_NAME, compact)}
           rows={shown}
           rowKey={(row) => `${row.mcpServer ?? ''}:${row.tool}`}
-          emptyLabel={emptyLabel}
         />
         {tools.length > shown.length ? (
-          <p className="px-[8px] text-[11.5px] text-muted-foreground">
+          <p className="pt-[8px] text-[12px] text-hint">
             +{formatCount(tools.length - shown.length)} more tools
           </p>
         ) : null}
-      </div>
-      <FigureTable
-        ariaLabel="MCP servers"
-        columns={SERVER_COLUMNS}
-        rows={mcpServers}
-        rowKey={(row) => row.server}
-        emptyLabel="No MCP server was called."
-      />
+      </Section>
+      <Section title="MCP servers" framed={framed}>
+        <FigureTable
+          ariaLabel="MCP servers"
+          emptyLabel="No MCP server was called."
+          template={template}
+          columns={columns(SERVER_NAME, compact)}
+          rows={mcpServers}
+          rowKey={(row) => row.server}
+        />
+      </Section>
     </div>
   );
 }

@@ -18,14 +18,13 @@ const MINUTE = 60_000;
 
 function send(
   text: string,
-  extra: { toRunId?: string; fromMember?: string | null; wake?: boolean } = {},
+  extra: { toRunId?: string; fromMember?: string | null } = {},
 ) {
   return {
     from: FROM,
     fromMember: null,
     toRunId: TARGET,
     text,
-    wake: true,
     ...extra,
   };
 }
@@ -229,7 +228,7 @@ describe("ThreadInboxService.accept — each sender's own limits", () => {
 });
 
 describe('ThreadMessageDao.owedRunIds', () => {
-  it('names each thread once that holds a message a turn still owes, and no other', async () => {
+  it('names each thread once that holds a message a turn still owes, a message stored as sent without waking included, and no other', async () => {
     const h = await threadInboxDb();
     const dao = new ThreadMessageDao(h.em);
     await h.seedMessage({ toRunId: 'owed', reason: null });
@@ -246,23 +245,21 @@ describe('ThreadMessageDao.owedRunIds', () => {
       deliveryId: 'turn-1',
     });
 
-    expect(await dao.owedRunIds()).toEqual(['owed']);
+    expect((await dao.owedRunIds()).sort()).toEqual(['not-woken', 'owed']);
     expect(await dao.listOwed('owed')).toHaveLength(2);
-    expect(await dao.listOwed('not-woken')).toEqual([]);
+    expect(await dao.listOwed('not-woken')).toHaveLength(1);
     expect(await dao.listOwed('stopped')).toEqual([]);
     expect(await dao.listOwed('delivered')).toEqual([]);
   });
 });
 
 describe('ThreadInboxService.accept — the stored row', () => {
-  it('stores the sender title, member, session and wake choice, waiting', async () => {
+  it('stores the sender title, member and session, waiting, with a wake', async () => {
     const h = await threadInboxDb();
     await h.seedRun(TARGET);
     await h.seedRun(FROM.runId, { title: 'Build' });
 
-    const row = await h.service.accept(
-      send('hello', { fromMember: 'Tony', wake: false }),
-    );
+    const row = await h.service.accept(send('hello', { fromMember: 'Tony' }));
 
     expect(row).toMatchObject({
       fromRunId: FROM.runId,
@@ -271,7 +268,7 @@ describe('ThreadInboxService.accept — the stored row', () => {
       fromSessionKey: FROM.runId,
       toRunId: TARGET,
       text: 'hello',
-      wake: false,
+      wake: true,
       status: 'waiting',
       reason: null,
       deliveryId: null,
@@ -528,7 +525,7 @@ describe('ThreadInboxService.joinsInLastHour', () => {
 });
 
 describe('ThreadInboxService.listOwed', () => {
-  it('lists the messages a turn is still owed to carry: waiting, wanting a wake, with no final reason', async () => {
+  it('lists the messages a turn is still owed to carry: waiting with no final reason, one stored as sent without waking included', async () => {
     const h = await threadInboxDb();
     await h.seedMessage({ text: 'owed', reason: null });
     await h.seedMessage({ text: 'running', reason: 'running_turn' });
@@ -550,6 +547,7 @@ describe('ThreadInboxService.listOwed', () => {
 
     expect(owed.map((message) => message.text).sort()).toEqual([
       'asked',
+      'not woken',
       'owed',
       'running',
     ]);
@@ -764,26 +762,22 @@ describe('ThreadInboxService.remove', () => {
   });
 });
 
-describe('ThreadInboxService.requestWake', () => {
-  it('makes a message sent without a wake one a wake may open a turn for', async () => {
+describe('ThreadInboxService.waitingMessage', () => {
+  it('answers a waiting message of that thread as it is stored, writing nothing', async () => {
     const h = await threadInboxDb();
     await h.seedRun(TARGET);
     const message = await h.seedMessage({
       wake: false,
       reason: 'sender_opted_out',
     });
-    expect(await h.service.listOwed(TARGET)).toEqual([]);
 
-    const row = await h.service.requestWake(TARGET, message.id);
+    const row = await h.service.waitingMessage(TARGET, message.id);
 
-    expect(row.wake).toBe(true);
-    expect((await h.service.listOwed(TARGET)).map((owed) => owed.id)).toEqual(
-      [],
-    );
-    await h.service.setReason(TARGET, [message.id], null);
-    expect((await h.service.listOwed(TARGET)).map((owed) => owed.id)).toEqual([
-      message.id,
-    ]);
+    expect(row).toMatchObject({
+      id: message.id,
+      wake: false,
+      reason: 'sender_opted_out',
+    });
   });
 
   it('refuses a message that is not waiting in that thread', async () => {
@@ -796,10 +790,10 @@ describe('ThreadInboxService.requestWake', () => {
     const elsewhere = await h.seedMessage({ toRunId: 'elsewhere' });
 
     await expect(
-      h.service.requestWake(TARGET, delivered.id),
+      h.service.waitingMessage(TARGET, delivered.id),
     ).rejects.toMatchObject({ errorCode: 'THREAD_MESSAGE_NOT_FOUND' });
     await expect(
-      h.service.requestWake(TARGET, elsewhere.id),
+      h.service.waitingMessage(TARGET, elsewhere.id),
     ).rejects.toMatchObject({ errorCode: 'THREAD_MESSAGE_NOT_FOUND' });
   });
 });

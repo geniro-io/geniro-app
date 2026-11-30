@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
@@ -8,9 +9,9 @@ import {
   cornerWindow,
   FloatingWindow,
   resizeWindow,
-  WINDOW_HEAD_HEIGHT,
   WINDOW_MIN_SIZE,
 } from './floating-window';
+import { pushEscapeLayer } from './ui/escape-layers';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -70,6 +71,8 @@ describe('FloatingWindow', () => {
       BOUNDS.height,
     );
     Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => true);
   });
 
   afterEach(() => {
@@ -95,16 +98,28 @@ describe('FloatingWindow', () => {
   const windowOf = (el: HTMLElement): HTMLElement =>
     el.querySelector<HTMLElement>('[data-slot="floating-window"]')!;
 
-  const press = (target: Element, type: string, x: number, y: number): void => {
+  const press = (
+    target: Element,
+    type: string,
+    x: number,
+    y: number,
+    buttons = type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+  ): void => {
     act(() => {
       target.dispatchEvent(
         new MouseEvent(type, {
           bubbles: true,
           button: 0,
+          buttons,
           clientX: x,
           clientY: y,
         }),
       );
+    });
+  };
+  const lostCapture = (target: Element): void => {
+    act(() => {
+      target.dispatchEvent(new Event('lostpointercapture', { bubbles: true }));
     });
   };
 
@@ -122,6 +137,64 @@ describe('FloatingWindow', () => {
     press(head, 'pointerup', 2000, 2000);
     expect(windowOf(el).style.left).toBe('600px');
     expect(windowOf(el).style.top).toBe('300px');
+  });
+
+  it('ends a head move on a move with no button held, leaving the window where it was last followed', () => {
+    const el = draw();
+    const head = el.querySelector('[data-slot="floating-window-head"]')!;
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointermove', 40, 160);
+    press(head, 'pointermove', 2000, 2000, 0);
+
+    expect(windowOf(el).style.left).toBe('440px');
+    expect(windowOf(el).style.top).toBe('260px');
+    expect(windowOf(el).className).not.toContain('will-change-transform');
+    press(head, 'pointermove', 600, 600);
+    expect(windowOf(el).style.left).toBe('440px');
+    expect(windowOf(el).style.top).toBe('260px');
+  });
+
+  it('ends a head move when the window loses focus, leaving the window where it was last followed', () => {
+    const el = draw();
+    const head = el.querySelector('[data-slot="floating-window-head"]')!;
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointermove', 40, 160);
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    press(head, 'pointermove', 2000, 2000);
+
+    expect(windowOf(el).style.left).toBe('440px');
+    expect(windowOf(el).style.top).toBe('260px');
+  });
+
+  it('ends an edge resize when its pointer capture is lost, keeping the size last followed', () => {
+    const el = draw();
+    const left = el.querySelector(
+      '[data-slot="floating-window-resize"][data-edge="w"]',
+    )!;
+    press(left, 'pointerdown', 500, 300);
+    press(left, 'pointermove', 400, 300);
+    lostCapture(left);
+    press(left, 'pointermove', 300, 300);
+
+    expect(windowOf(el).style.left).toBe('400px');
+    expect(windowOf(el).style.width).toBe('500px');
+  });
+
+  it('starts a new press from the place last committed after a lost release', () => {
+    const el = draw();
+    const head = el.querySelector('[data-slot="floating-window-head"]')!;
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointermove', 40, 160);
+    press(head, 'pointermove', 2000, 2000, 0);
+
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointermove', 100, 120);
+    press(head, 'pointerup', 100, 120);
+
+    expect(windowOf(el).style.left).toBe('440px');
+    expect(windowOf(el).style.top).toBe('280px');
   });
 
   it('draws on a layer of its own while its head is held, and in the page again once let go', () => {
@@ -167,34 +240,6 @@ describe('FloatingWindow', () => {
     expect(windowOf(el).style.width).toBe('500px');
   });
 
-  it('minimises to its head and restores, keeping what it holds mounted', () => {
-    const el = draw();
-    act(() =>
-      el
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="floating-window-minimise"]',
-        )!
-        .click(),
-    );
-    expect(windowOf(el).dataset.state).toBe('minimised');
-    expect(windowOf(el).style.height).toBe(`${WINDOW_HEAD_HEIGHT}px`);
-    const body = el.querySelector<HTMLElement>(
-      '[data-slot="floating-window-body"]',
-    )!;
-    expect(body.hidden).toBe(true);
-    expect(el.querySelector('[data-slot="window-content"]')).not.toBeNull();
-
-    act(() =>
-      el
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="floating-window-minimise"]',
-        )!
-        .click(),
-    );
-    expect(windowOf(el).dataset.state).toBe('open');
-    expect(windowOf(el).style.height).toBe('400px');
-  });
-
   it('maximises to fill the page and restores to where it stood', () => {
     const el = draw();
     const maximise = (): void =>
@@ -218,10 +263,56 @@ describe('FloatingWindow', () => {
     expect(windowOf(el).style.width).toBe('400px');
   });
 
+  it('has no minimise control in any state, and its window is only ever open or maximised', () => {
+    const el = draw();
+    const headButton = (control: string): HTMLButtonElement =>
+      el.querySelector<HTMLButtonElement>(
+        `[data-slot="floating-window-${control}"]`,
+      )!;
+    const pressHead = (control: string): void =>
+      act(() => headButton(control).click());
+    const noMinimise = (): void => {
+      expect(
+        el.querySelector('[data-slot="floating-window-minimise"]'),
+      ).toBeNull();
+    };
+
+    expect(windowOf(el).dataset.state).toBe('open');
+    noMinimise();
+
+    pressHead('maximise');
+    expect(windowOf(el).dataset.state).toBe('maximised');
+    noMinimise();
+
+    pressHead('maximise');
+    expect(windowOf(el).dataset.state).toBe('open');
+    noMinimise();
+
+    const head = el.querySelector('[data-slot="floating-window-head"]')!;
+    act(() => {
+      head.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(windowOf(el).dataset.state).toBe('maximised');
+    act(() => {
+      head.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(windowOf(el).dataset.state).toBe('open');
+    noMinimise();
+  });
+
+  it('gives the maximise and close controls a 44px target on a touch pointer', () => {
+    const el = draw();
+    for (const control of ['maximise', 'close']) {
+      expect(
+        el.querySelector(`[data-slot="floating-window-${control}"]`)!.className,
+      ).toContain('pointer-coarse:size-[44px]');
+    }
+  });
+
   it('gives each head control its own icon, name and title in every state', () => {
     const el = draw();
     const head = (): { icon: string; label: string; title: string }[] =>
-      ['minimise', 'maximise', 'close'].map((control) => {
+      ['maximise', 'close'].map((control) => {
         const button = el.querySelector<HTMLButtonElement>(
           `[data-slot="floating-window-${control}"]`,
         )!;
@@ -235,7 +326,7 @@ describe('FloatingWindow', () => {
       controls: { icon: string; label: string; title: string }[],
     ): void => {
       for (const key of ['icon', 'label', 'title'] as const) {
-        expect(new Set(controls.map((control) => control[key])).size).toBe(3);
+        expect(new Set(controls.map((control) => control[key])).size).toBe(2);
       }
     };
     const pressHead = (control: string): void =>
@@ -248,17 +339,7 @@ describe('FloatingWindow', () => {
       );
 
     distinct(head());
-
-    pressHead('minimise');
-    expect(windowOf(el).dataset.state).toBe('minimised');
-    const minimised = head();
-    distinct(minimised);
-    expect(minimised[0]).toMatchObject({
-      label: 'Restore Manager chat',
-      title: 'Restore',
-      icon: expect.stringContaining('lucide-chevron-up'),
-    });
-    expect(minimised[1]).toMatchObject({
+    expect(head()[0]).toMatchObject({
       label: 'Maximise Manager chat',
       title: 'Maximise',
       icon: expect.stringContaining('lucide-maximize'),
@@ -267,25 +348,11 @@ describe('FloatingWindow', () => {
     pressHead('maximise');
     expect(windowOf(el).dataset.state).toBe('maximised');
     distinct(head());
-  });
-
-  it('reports a press anywhere in it, its head and its body alike', () => {
-    const onActivate = vi.fn();
-    const el = draw({ onActivate });
-    press(
-      el.querySelector('[data-slot="window-content"]')!,
-      'pointerdown',
-      600,
-      400,
-    );
-    expect(onActivate).toHaveBeenCalledTimes(1);
-    press(
-      el.querySelector('[data-slot="floating-window-maximise"]')!,
-      'pointerdown',
-      860,
-      220,
-    );
-    expect(onActivate).toHaveBeenCalledTimes(2);
+    expect(head()[0]).toMatchObject({
+      label: 'Restore Manager chat',
+      title: 'Restore',
+      icon: expect.stringContaining('lucide-minimize'),
+    });
   });
 
   it('closes from its head', () => {
@@ -298,6 +365,92 @@ describe('FloatingWindow', () => {
         )!
         .click(),
     );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on Escape pressed inside it', () => {
+    const onClose = vi.fn();
+    const el = draw({ onClose });
+    act(() => {
+      el.querySelector('[data-slot="window-content"]')!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an Escape that an element inside it already took', () => {
+    const onClose = vi.fn();
+    const el = render(
+      <FloatingWindow
+        label="Manager chat"
+        title="Manager"
+        open
+        onClose={onClose}>
+        <input
+          data-slot="composer"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+            }
+          }}
+        />
+      </FloatingWindow>,
+    );
+    act(() => {
+      el.querySelector('[data-slot="composer"]')!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('leaves an Escape pressed in a dialog or menu it portals out of its DOM', () => {
+    const onClose = vi.fn();
+    render(
+      <FloatingWindow
+        label="Manager chat"
+        title="Manager"
+        open
+        onClose={onClose}>
+        {createPortal(
+          <button type="button" data-slot="portalled">
+            menu
+          </button>,
+          document.body,
+        )}
+      </FloatingWindow>,
+    );
+    act(() => {
+      document
+        .querySelector('[data-slot="portalled"]')!
+        .dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        );
+    });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('leaves an Escape to an open overlay, and closes on Escape again once none is open', () => {
+    const onClose = vi.fn();
+    const el = draw({ onClose });
+    const escape = (): void => {
+      act(() => {
+        el.querySelector('[data-slot="window-content"]')!.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        );
+      });
+    };
+
+    const release = pushEscapeLayer({ close: () => undefined });
+    try {
+      escape();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
+
+    escape();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

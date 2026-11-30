@@ -209,7 +209,6 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         },
         toRunId: thread.runId,
         text,
-        wake: true,
         replyCreditUntil,
       });
       return {

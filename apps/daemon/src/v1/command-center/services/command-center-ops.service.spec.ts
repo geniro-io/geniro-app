@@ -140,7 +140,6 @@ describe('CommandCenterOpsService', () => {
           from: unknown;
           toRunId: string;
           text: string;
-          wake: boolean;
           replyCreditUntil: Date | null;
         };
         expect(draft).toMatchObject({
@@ -153,7 +152,6 @@ describe('CommandCenterOpsService', () => {
           },
           toRunId: thread.runId,
           text: 'rebase on main',
-          wake: true,
         });
         expect(draft.replyCreditUntil!.getTime()).toBeGreaterThanOrEqual(
           before + REPLY_CREDIT_MS,

@@ -1,13 +1,15 @@
 import { useId, useState } from 'react';
 
-import { ErrorText } from '../components/error-text';
-import { Field } from '../components/field';
-import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
-import { MdEditor } from '../components/ui/md-editor';
+import { MarkdownContent } from '../chats/markdown-content';
+import { FieldError, Input } from '../components/ui/input';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
+import { Textarea } from '../components/ui/textarea';
+import { cn } from '../components/ui/utils';
+import { formatBytes } from '../format-bytes';
 import {
   handleFromTitle,
+  KNOWLEDGE_BODY_MAX_BYTES,
   KNOWLEDGE_TITLE_MAX_CHARS,
   KNOWLEDGE_WHEN_MAX_CHARS,
   type KnowledgePlace,
@@ -27,6 +29,8 @@ export interface KnowledgeFieldErrors {
   handle?: string;
   body?: string;
 }
+
+type TextMode = 'write' | 'preview';
 
 function refuseEmpty(value: KnowledgeFormValue): KnowledgeFieldErrors {
   return {
@@ -59,38 +63,68 @@ export function placeGroups(places: readonly KnowledgePlace[]): SelectGroup[] {
   ].filter((group) => group.items.length > 0);
 }
 
+function FormField({
+  label,
+  hint,
+  htmlFor,
+  error,
+  className,
+  children,
+}: {
+  label: string;
+  hint?: React.ReactNode;
+  htmlFor?: string;
+  error?: string;
+  className?: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className={cn('flex min-w-0 flex-col', className)}>
+      <div className="mb-[5px] flex min-h-[24px] items-center gap-[6px] text-[12px] text-muted-foreground max-sm:text-[13px]">
+        <label htmlFor={htmlFor}>{label}</label>
+        {hint === undefined ? null : (
+          <span className="ml-auto flex items-center gap-[8px] text-hint">
+            {hint}
+          </span>
+        )}
+      </div>
+      {children}
+      <FieldError>{error}</FieldError>
+    </div>
+  );
+}
+
 /**
- * A document's fields. A new one's handle follows its title until the user
- * edits it, and it picks a place; an existing one says what a renamed handle
- * costs. The text opens without its preview pane: a live preview re-renders a
- * 256 KB document on every key.
+ * A document's fields, in the document pane. A new one's handle follows its
+ * title until the user edits it, and it picks a place; an existing one keeps
+ * its place. The text opens as a plain editor without a preview pane (a live
+ * preview re-renders a 256 KB document on every key); Preview draws it only
+ * when pressed. Save is the head's button, submitting this form by its id.
  */
 export function KnowledgeForm({
+  formId,
   value,
   places,
   isNew,
-  busy,
   errors,
-  submitLabel,
   onChange,
-  onCancel,
   onSubmit,
 }: {
+  formId: string;
   value: KnowledgeFormValue;
   places: readonly KnowledgePlace[];
   isNew: boolean;
-  busy: boolean;
   /** What the daemon refused, on the field it belongs to. */
   errors: KnowledgeFieldErrors;
-  submitLabel: string;
   onChange: (value: KnowledgeFormValue) => void;
-  onCancel: () => void;
   onSubmit: () => void;
 }): React.JSX.Element {
   const id = useId();
   const [local, setLocal] = useState<KnowledgeFieldErrors>({});
   const [handleEdited, setHandleEdited] = useState(!isNew);
+  const [mode, setMode] = useState<TextMode>('write');
   const shown = { ...errors, ...local };
+  const bytes = new TextEncoder().encode(value.body).length;
 
   const set = (patch: Partial<KnowledgeFormValue>): void => {
     setLocal({});
@@ -99,7 +133,9 @@ export function KnowledgeForm({
 
   return (
     <form
-      className="flex min-w-0 flex-col gap-4"
+      id={formId}
+      data-slot="knowledge-form"
+      className="flex min-w-0 flex-col"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -109,92 +145,138 @@ export function KnowledgeForm({
           onSubmit();
         }
       }}>
-      <Field label="Title" htmlFor={`${id}-title`}>
-        <Input
-          id={`${id}-title`}
-          value={value.title}
-          maxLength={KNOWLEDGE_TITLE_MAX_CHARS}
-          aria-invalid={shown.title !== undefined}
-          onChange={(event) => {
-            const title = event.target.value;
-            set(
-              handleEdited
-                ? { title }
-                : { title, handle: handleFromTitle(title) },
-            );
-          }}
-        />
-        {shown.title ? <ErrorText>{shown.title}</ErrorText> : null}
-      </Field>
-      <Field
-        label="When to read"
-        htmlFor={`${id}-when`}
-        hint={
-          shown.whenToRead
-            ? undefined
-            : 'Agents choose by this line. Say when the document helps, not what it holds.'
-        }>
-        <Input
-          id={`${id}-when`}
-          value={value.whenToRead}
-          maxLength={KNOWLEDGE_WHEN_MAX_CHARS}
-          aria-invalid={shown.whenToRead !== undefined}
-          onChange={(event) => set({ whenToRead: event.target.value })}
-        />
-        {shown.whenToRead ? <ErrorText>{shown.whenToRead}</ErrorText> : null}
-      </Field>
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-        <Field
+      <div className="grid min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-x-[12px] max-sm:grid-cols-1">
+        <FormField
+          label="Title"
+          htmlFor={`${id}-title`}
+          error={shown.title}
+          className="order-1">
+          <Input
+            id={`${id}-title`}
+            value={value.title}
+            maxLength={KNOWLEDGE_TITLE_MAX_CHARS}
+            aria-invalid={shown.title !== undefined}
+            onChange={(event) => {
+              const title = event.target.value;
+              set(
+                handleEdited
+                  ? { title }
+                  : { title, handle: handleFromTitle(title) },
+              );
+            }}
+          />
+        </FormField>
+        <FormField
+          label="Place"
+          htmlFor={`${id}-place`}
+          className="order-2 max-sm:order-3">
+          <Select
+            id={`${id}-place`}
+            aria-label="Place"
+            groups={placeGroups(places)}
+            side="bottom"
+            disabled={!isNew}
+            value={value.place}
+            onValueChange={(place) => set({ place })}
+          />
+        </FormField>
+        <FormField
+          label="When to read"
+          htmlFor={`${id}-when`}
+          hint={
+            <span className="max-sm:hidden">
+              agents see this line in their index
+            </span>
+          }
+          error={shown.whenToRead}
+          className="order-3 max-sm:order-2">
+          <Textarea
+            id={`${id}-when`}
+            rows={1}
+            value={value.whenToRead}
+            maxLength={KNOWLEDGE_WHEN_MAX_CHARS}
+            aria-invalid={shown.whenToRead !== undefined}
+            className="min-h-[32px] py-[7px] leading-[1.45] [field-sizing:content]"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+              }
+            }}
+            onChange={(event) =>
+              set({ whenToRead: event.target.value.replace(/\s*\n\s*/g, ' ') })
+            }
+          />
+        </FormField>
+        <FormField
           label="Handle"
           htmlFor={`${id}-handle`}
-          hint={
-            shown.handle
-              ? undefined
-              : isNew
-                ? 'How instructions name this document. Follows the title until you edit it.'
-                : 'Instructions that name the old handle stop finding this document.'
-          }>
+          error={shown.handle}
+          className="order-4">
           <Input
             id={`${id}-handle`}
             value={value.handle}
+            title={
+              isNew
+                ? 'How instructions name this document. Follows the title until you edit it.'
+                : 'Instructions that name the old handle stop finding this document.'
+            }
+            className="type-mono"
             aria-invalid={shown.handle !== undefined}
             onChange={(event) => {
               setHandleEdited(true);
               set({ handle: event.target.value });
             }}
           />
-          {shown.handle ? <ErrorText>{shown.handle}</ErrorText> : null}
-        </Field>
-        {isNew ? (
-          <Field label="Place">
-            <Select
-              aria-label="Place"
-              groups={placeGroups(places)}
-              side="bottom"
-              value={value.place}
-              onValueChange={(place) => set({ place })}
-            />
-          </Field>
-        ) : null}
+        </FormField>
       </div>
-      <Field label="Text">
-        <MdEditor
-          value={value.body}
-          preview="edit"
-          highlight={false}
-          height={420}
-          onChange={(body) => set({ body })}
-        />
-        {shown.body ? <ErrorText>{shown.body}</ErrorText> : null}
-      </Field>
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={busy}>
-          {submitLabel}
-        </Button>
-      </div>
+      <FormField
+        label="Text"
+        htmlFor={`${id}-body`}
+        error={shown.body}
+        hint={
+          <>
+            <span
+              className={cn(
+                'type-figures',
+                bytes > KNOWLEDGE_BODY_MAX_BYTES && 'text-destructive',
+              )}>
+              <span className="max-sm:hidden">Markdown · </span>
+              {formatBytes(bytes)}
+              <span className="max-sm:hidden">
+                {' '}
+                of {formatBytes(KNOWLEDGE_BODY_MAX_BYTES)}
+              </span>
+            </span>
+            <span className="max-sm:hidden">
+              <SegmentedControl<TextMode>
+                ariaLabel="Text view"
+                value={mode}
+                onSelect={setMode}
+                options={[
+                  { id: 'write', label: 'Write' },
+                  { id: 'preview', label: 'Preview' },
+                ]}
+              />
+            </span>
+          </>
+        }>
+        {mode === 'write' ? (
+          <Textarea
+            id={`${id}-body`}
+            value={value.body}
+            spellCheck={false}
+            aria-invalid={shown.body !== undefined}
+            className="min-h-[220px] resize-y rounded-card bg-card px-[14px] py-[12px] font-mono text-[12.5px] leading-[1.65] [field-sizing:content] [font-variant-ligatures:none]"
+            onChange={(event) => set({ body: event.target.value })}
+          />
+        ) : (
+          <div
+            data-slot="knowledge-preview"
+            className="min-h-[220px] min-w-0 rounded-card bg-card px-[14px] py-[12px]">
+            <MarkdownContent content={value.body} />
+          </div>
+        )}
+      </FormField>
     </form>
   );
 }

@@ -11,6 +11,8 @@ import {
   formatDuration,
   formatLineCount,
   formatPercent,
+  formatPeriodDates,
+  formatRate,
   formatTurns,
   formatUsdAxis,
 } from './stats-format';
@@ -353,5 +355,45 @@ describe('durationAxisTicks', () => {
 
   it('has nothing to scale when nothing was measured', () => {
     expect(durationAxisTicks(0)).toBeUndefined();
+  });
+});
+
+describe('formatPeriodDates', () => {
+  const at = (y: number, m: number, d: number): string =>
+    new Date(y, m - 1, d, 12).toISOString();
+
+  it('names the two days across months, the range inside a month once', () => {
+    expect(formatPeriodDates(at(2026, 10, 31), at(2026, 11, 29), false)).toBe(
+      'Oct 31 – Nov 29',
+    );
+    expect(formatPeriodDates(at(2026, 11, 23), at(2026, 11, 29), false)).toBe(
+      'Nov 23 – 29',
+    );
+  });
+
+  it('states one day once, which Today makes ordinary', () => {
+    expect(formatPeriodDates(at(2026, 11, 29), at(2026, 11, 29), false)).toBe(
+      'Nov 29',
+    );
+  });
+
+  it('says "since" for all time', () => {
+    expect(formatPeriodDates(at(2026, 8, 4), at(2026, 11, 29), true)).toBe(
+      'since Aug 4',
+    );
+  });
+
+  it('adds the year only when the two ends are in different years', () => {
+    expect(formatPeriodDates(at(2025, 12, 30), at(2026, 1, 5), false)).toBe(
+      'Dec 30, 2025 – Jan 5, 2026',
+    );
+  });
+});
+
+describe('formatRate', () => {
+  it('keeps one decimal and none for a whole rate', () => {
+    expect(formatRate(3.6)).toBe('3.6');
+    expect(formatRate(2)).toBe('2');
+    expect(formatRate(1.04)).toBe('1');
   });
 });

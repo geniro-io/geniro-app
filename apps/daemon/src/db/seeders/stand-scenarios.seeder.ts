@@ -53,6 +53,7 @@ export const STAND_SCENARIO_NAMES = [
   'waiting-question',
   'long-transcript',
   'waterfall-figures',
+  'large-team-transcript',
 ] as const;
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
@@ -220,6 +221,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-question': writeWaitingQuestion,
   'long-transcript': writeLongTranscript,
   'waterfall-figures': writeWaterfallFigures,
+  'large-team-transcript': writeLargeTeamTranscript,
 };
 
 const WAITING_QUESTIONS: HostQuestion[] = [
@@ -369,6 +371,129 @@ function writeLongTranscript(em: EntityManager, cwd: string): void {
     title: 'Migration plan — every step',
     minutesAgo: 12,
     cwd,
+    items,
+  });
+}
+
+const LARGE_TEAM_ID = 'stand-large-team';
+
+/** The large team thread's id, before {@link fixtureId}. */
+export const LARGE_TEAM_TRANSCRIPT = 'stand-large-team-transcript';
+
+const LARGE_TEAM = TeamSchema.parse({
+  name: 'Large thread team',
+  mode: 'lead',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Runs the work and answers the user',
+      agent: 'claude',
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
+/** Steps of the large team thread: each adds two tool calls with their results, and a reply. */
+const LARGE_TEAM_STEPS = 4_000;
+/** How many worktrees of its repository the large team thread names. */
+export const LARGE_TEAM_WORKTREES = 12;
+const LARGE_RESULT_LINE = 'M src/components/design-card.tsx\n';
+const LARGE_RESULT = LARGE_RESULT_LINE.repeat(
+  Math.ceil(2_000 / LARGE_RESULT_LINE.length),
+);
+const LARGE_WRITE_LINE =
+  "export const designCard = { title: 'Design card', padding: 12, radius: 10 };\n";
+const LARGE_WRITE = LARGE_WRITE_LINE.repeat(
+  Math.ceil(16_000 / LARGE_WRITE_LINE.length),
+);
+
+/** The `n`th worktree of `repo` the large team thread names. */
+export function largeTeamWorktree(repo: string, n: number): string {
+  return `${repo}/.claude/worktrees/stand-large-wt-${n}`;
+}
+
+/**
+ * A linked worktree's repository is the checkout it was made from, so the
+ * worktrees a thread names sit under that checkout's `.claude/worktrees`.
+ */
+function repositoryOf(cwd: string): string {
+  const cut = cwd.indexOf('/.claude/worktrees/');
+  return cut === -1 ? cwd : cwd.slice(0, cut);
+}
+
+/**
+ * A team run of about 20 000 rows, for measuring how long a long team thread
+ * takes to open: each step is a `git status` and a file write of about 16 KB
+ * in one of the repository's worktrees, each answered by a large result, then
+ * a short reply.
+ */
+function writeLargeTeamTranscript(em: EntityManager, cwd: string): void {
+  const repo = repositoryOf(cwd);
+  const items: SeedItem[] = [
+    say('Implement the design cards one worktree at a time.'),
+  ];
+  for (let step = 1; step <= LARGE_TEAM_STEPS; step += 1) {
+    const worktree = largeTeamWorktree(repo, step % LARGE_TEAM_WORKTREES);
+    const callId = `stand-large-${step}`;
+    items.push(
+      {
+        kind: 'tool_call',
+        memberId: 'lead',
+        payload: {
+          id: callId,
+          name: 'Bash',
+          input: { command: `git -C ${worktree} status --short` },
+        },
+      },
+      {
+        kind: 'tool_result',
+        memberId: 'lead',
+        payload: {
+          id: callId,
+          name: 'Bash',
+          result: `step ${step}\n${LARGE_RESULT}`,
+          isError: false,
+        },
+      },
+      {
+        kind: 'tool_call',
+        memberId: 'lead',
+        payload: {
+          id: `${callId}-write`,
+          name: 'Write',
+          input: {
+            file_path: `${worktree}/src/step-${step}.ts`,
+            content: `// step ${step}\n${LARGE_WRITE}`,
+          },
+        },
+      },
+      {
+        kind: 'tool_result',
+        memberId: 'lead',
+        payload: {
+          id: `${callId}-write`,
+          name: 'Write',
+          result: `Wrote src/step-${step}.ts\n${LARGE_RESULT}`,
+          isError: false,
+        },
+      },
+      { ...reply(`Step ${step} is clean.`), memberId: 'lead' },
+    );
+  }
+  items.push(turnComplete());
+  writeChat(em, {
+    id: LARGE_TEAM_TRANSCRIPT,
+    title: 'Implement the design cards — large thread',
+    minutesAgo: 90,
+    cwd,
+    team: {
+      teamId: LARGE_TEAM_ID,
+      snapshot: teamSnapshotOf(LARGE_TEAM),
+      members: [{ id: 'lead', agentKind: 'claude' }],
+    },
     items,
   });
 }

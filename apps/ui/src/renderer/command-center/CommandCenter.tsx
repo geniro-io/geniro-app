@@ -196,7 +196,6 @@ export function CommandCenter({
   const identities = useContext(AgentIdentityContext);
   const narrow = useNarrowViewport();
   const [chatOpen, setChatOpen] = useState(false);
-  const [front, setFront] = useState<'manager' | 'cards'>('manager');
   const cardOpeners = useRef(new Map<string, Element | null>());
   const [teamFaces, setTeamFaces] = useState<ReadonlyMap<string, TeamFace>>(
     () => new Map(),
@@ -506,7 +505,6 @@ export function CommandCenter({
     if (card !== undefined) {
       cardOpeners.current.delete(runId);
       cards.toggle(runId, bandOf(card));
-      setFront('cards');
     }
   };
   const closeCard = useLatestCallback((runId: string): void => {
@@ -523,7 +521,6 @@ export function CommandCenter({
     }
     if (runId === managerRunId) {
       setChatOpen(true);
-      setFront('manager');
       return;
     }
     const card = board.cards.find((entry) => entry.run.id === runId);
@@ -546,9 +543,6 @@ export function CommandCenter({
       cardOpeners.current.set(runId, document.activeElement);
     }
     cards.open(runId, bandOf(card), fromWindow);
-    if (!fromWindow) {
-      setFront('cards');
-    }
     focusSeq.current += 1;
     setFocus({ runId, seq: focusSeq.current });
   };
@@ -820,20 +814,6 @@ export function CommandCenter({
     doneDismissals,
   });
   const needsCount = attention.counts.total;
-  const finishedThreads = useMemo(
-    () =>
-      attention.cards.flatMap((card) =>
-        card.kind === 'finished'
-          ? [
-              {
-                runId: card.card.run.id,
-                title: card.card.run.title ?? 'Untitled thread',
-              },
-            ]
-          : [],
-      ),
-    [attention.cards],
-  );
   const needsSplit = attentionSplitText(attention.counts);
   const openFromGallery = useLatestCallback((runId: string): void => {
     setGalleryOpen(false);
@@ -882,8 +862,6 @@ export function CommandCenter({
             onOrderBlock={blockOrders.order}
             onResetLayout={resetLayout}
             renderCardChat={renderCardChat}
-            cardsInFront={front === 'cards'}
-            onActivateCards={() => setFront('cards')}
             focus={focus}
             onFocused={(seq) =>
               setFocus((last) => (last?.seq === seq ? null : last))
@@ -997,7 +975,6 @@ export function CommandCenter({
                         className="absolute right-4 bottom-4 z-20 rounded-full shadow-panel-md"
                         onClick={() => {
                           setChatOpen((open) => !open);
-                          setFront('manager');
                         }}>
                         <MessageSquare aria-hidden="true" className="size-5" />
                         {unresolvedNotices > 0 ? (
@@ -1033,7 +1010,6 @@ export function CommandCenter({
                       open={chatOpen}
                       phone={narrow}
                       initialRect={managerWindowRect}
-                      onActivate={() => setFront('manager')}
                       onClose={() => setChatOpen(false)}>
                       {managerRunId === null ? (
                         managerChoice.choice === null ? null : (
@@ -1064,7 +1040,6 @@ export function CommandCenter({
                           threadIdentities={threadIdentities}
                           threadReports={threadReports}
                           workingThreads={managerWorkingThreads}
-                          finishedThreads={finishedThreads}
                           onOpenThread={showThreadFromWindow}
                           onOpenMemoryConflicts={onOpenMemoryConflicts}
                           managerNotices={managerNotices}

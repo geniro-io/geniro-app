@@ -52,6 +52,7 @@ const FEATURE_NAMESPACES = {
   projects: 'Projects/',
   knowledge: 'Knowledge/',
   settings: 'Settings/',
+  'stats/charts': 'Stats/',
   'command-center': 'Command center/',
 };
 

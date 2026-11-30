@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -171,7 +171,7 @@ export class UiFixturesSeeder extends Seeder {
     // `readLaunchHandle` refuses; those two are listed only because `shell_open`
     // says they were detached. Both halves have to be here, or the fixture
     // proves whichever one it happens to contain.
-    const shells = writeShellLogs();
+    const shells = writeShellLogs(em.config.get('dbName'));
     writeChat(em, {
       id: 'shells-detached',
       title: 'Shells — four detached commands',
@@ -572,8 +572,9 @@ export function writeChat(
      * A `running` row is only true for as long as this daemon lives: the next
      * boot reconciles every orphaned running chat run to `failed`, on purpose
      * (`ChatService`), because a run whose process died mid-turn must not sit
-     * there claiming to work. So a fixture that needs one is a re-seed away
-     * rather than permanent — which is fine, since seeding takes a second and
+     * there claiming to work. Only a planned restart or update would continue
+     * it instead, and the seed entry drops that stop note (`seed.ts`). So a
+     * fixture that needs one is a re-seed away rather than permanent — which is fine, since seeding takes a second and
      * the alternative is a seeder that writes rows the daemon is right to
      * distrust.
      */
@@ -671,7 +672,7 @@ export function writeChat(
  * repo's own pre-commit hook refuses a `.ts` file git would classify as binary,
  * and the escape and the byte are the same code unit at runtime.
  */
-function writeShellLogs(): {
+function writeShellLogs(profileDb: string): {
   dev: string;
   live: { command: string; log: string };
 } {
@@ -704,25 +705,33 @@ function writeShellLogs(): {
     { mode: 0o600 },
   );
 
-  // A REAL process, because polling is only observable against a file that is
-  // still growing — and BOUNDED, which is what makes it safe to put in a
-  // fixture at all. Nothing in this repo would reap it: the daemon's child
-  // journal only knows children the DAEMON spawned, so an endless loop here
-  // would outlive every window and be nobody's to stop. 1800 seconds outlasts a
-  // session of hand-testing and not the day. Detached and unref'd so the seeder
-  // can exit while it runs.
   const log = join(dir, 'watch-build.log');
   writeFileSync(log, '', { mode: 0o600 });
-  const command = 'pnpm --filter @geniro/ui build --watch';
-  const child = spawn(
+  startLiveLog(log, profileDb).unref();
+
+  return {
+    dev,
+    live: { command: 'pnpm --filter @geniro/ui build --watch', log },
+  };
+}
+
+/**
+ * A REAL process appending a line a second to `log`, because polling is only
+ * observable against a file that is still growing. Nothing in this repo would
+ * reap it (the daemon's child journal only knows children the DAEMON spawned),
+ * so it is BOUNDED twice: it stops once `whileExists` (the seeded profile's
+ * database) is gone, so a deleted scratch profile takes it along, and after
+ * 1800 seconds in any case. Detached so the seeder can exit while it runs.
+ */
+export function startLiveLog(log: string, whileExists: string): ChildProcess {
+  return spawn(
     '/bin/sh',
     [
       '-c',
-      'for i in $(seq 1 1800); do date "+%T  rebuilt in 88ms"; sleep 1; done',
+      'i=0; while [ "$i" -lt 1800 ] && [ -e "$1" ]; do date "+%T  rebuilt in 88ms"; sleep 1; i=$((i + 1)); done',
+      'live-log',
+      whileExists,
     ],
     { detached: true, stdio: ['ignore', openSync(log, 'a'), 'ignore'] },
   );
-  child.unref();
-
-  return { dev, live: { command, log } };
 }

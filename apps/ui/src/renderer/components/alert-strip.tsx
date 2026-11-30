@@ -348,16 +348,18 @@ function AlertActions({
 function DismissButton({
   alertId,
   onDismiss,
+  className,
 }: {
   alertId: string;
   onDismiss: (alertId: string) => void;
+  className?: string;
 }): React.JSX.Element {
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      className="size-[24px]"
+      className={cn('size-[24px]', className)}
       aria-label="Dismiss alert"
       onClick={() => onDismiss(alertId)}>
       <X aria-hidden="true" />
@@ -417,11 +419,11 @@ function MoreAlerts({
                   className="mt-[2px] size-[15px] shrink-0 text-attention"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[12.5px]/[1.4] font-medium text-foreground">
+                  <p className="text-[12.5px]/[1.4] font-medium wrap-anywhere text-foreground">
                     {line.headline}
                   </p>
                   {line.culprit === null ? null : (
-                    <p className="mt-[1px] text-[12px]/[1.4] text-muted-foreground">
+                    <p className="mt-[1px] text-[12px]/[1.4] wrap-anywhere text-muted-foreground">
                       {line.culprit}
                     </p>
                   )}
@@ -436,6 +438,7 @@ function MoreAlerts({
                 <DismissButton
                   alertId={line.alert.id}
                   onDismiss={actions.onDismiss}
+                  className="-mt-[3.25px] shrink-0"
                 />
               </li>
             );

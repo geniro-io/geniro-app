@@ -312,6 +312,14 @@ describe('AlertStrip', () => {
     const lines = [...item.querySelectorAll('p')].map((p) => p.textContent);
     expect(lines[0]).toContain('“Landing polish” is using 9.0 GB.');
     expect(lines[1]).toContain('claude runs node (1.0 GB)');
+    for (const line of item.querySelectorAll('p')) {
+      expect(line.classList.contains('wrap-anywhere')).toBe(true);
+    }
+    expect(
+      item
+        .querySelector('button[aria-label="Dismiss alert"]')
+        ?.classList.contains('-mt-[3.25px]'),
+    ).toBe(true);
     expect(
       item.querySelector('button[aria-label="Dismiss alert"]'),
     ).not.toBeNull();

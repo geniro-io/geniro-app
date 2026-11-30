@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,6 +39,7 @@ import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { ThreadMessage } from '../../v1/runs/entity/thread-message.entity';
+import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
 import { WallTurn } from '../../v1/runs/entity/wall-turn.entity';
 import { LineBaselineDao } from '../../v1/stats/dao/line-baseline.dao';
 import { MemberAssessmentDao } from '../../v1/stats/dao/member-assessment.dao';
@@ -105,6 +107,7 @@ async function standFixtureDb() {
         MemberAssessmentRecord,
         TeamRecommendation,
         TeamVersion,
+        UiSurface,
       ],
       allowGlobalContext: true,
       namingStrategy: UnderscoreNamingStrategy,
@@ -156,6 +159,7 @@ describe('standScenariosFrom', () => {
       'long-transcript',
       'waterfall-figures',
       'large-team-transcript',
+      'chat-cards',
     ]);
   });
 
@@ -175,15 +179,18 @@ describe('standScenariosFrom', () => {
 describe('StandScenariosSeeder', () => {
   let db: Db;
   let libraryDir: string;
+  let userDataRoot: string;
 
   beforeEach(async () => {
     db = await standFixtureDb();
     libraryDir = await mkdtemp(join(tmpdir(), 'stand-library-'));
+    userDataRoot = await mkdtemp(join(tmpdir(), 'stand-userdata-'));
   });
 
   afterEach(async () => {
     await db.orm.close(true);
     await rm(libraryDir, { recursive: true, force: true });
+    await rm(userDataRoot, { recursive: true, force: true });
   });
 
   async function seed(scenarios: readonly StandScenarioName[]): Promise<void> {
@@ -191,6 +198,7 @@ describe('StandScenariosSeeder', () => {
     await new StandScenariosSeeder().run(em, {
       scenarios,
       teamsDir: libraryDir,
+      userDataDir: userDataRoot,
     });
     await em.flush();
   }
@@ -454,6 +462,110 @@ describe('StandScenariosSeeder', () => {
       expect(manager.commandCenter).toBe(true);
       const kinds = (await itemsOf(MANAGER)).map((item) => item.kind);
       expect(kinds).not.toContain('approval_request');
+    });
+  });
+
+  describe('chat-cards', () => {
+    const MIGRATE = `${PREFIX}cards-migrate`;
+    const REDIRECT = `${PREFIX}cards-redirect`;
+    const LINEAR = `${PREFIX}cards-linear`;
+    const RELEASE = `${PREFIX}cards-release`;
+    const METRICS = `${PREFIX}cards-metrics`;
+
+    it('writes the five chats the card pictures draw from, each settled, with the form, the screenshot and the verdicts they show', async () => {
+      await seed(['chat-cards']);
+      const runs = await db.em
+        .fork()
+        .find(Run, { id: { $like: `${PREFIX}%` } });
+      expect(runs.map((run) => [run.id, run.status]).sort()).toEqual(
+        [LINEAR, METRICS, MIGRATE, REDIRECT, RELEASE].map((id) => [
+          id,
+          'completed',
+        ]),
+      );
+      expect(runs.find((run) => run.id === MIGRATE)?.agentKind).toBe('codex');
+
+      const kinds = async (runId: string): Promise<string[]> =>
+        (await itemsOf(runId)).map((row) => row.kind);
+      expect(await kinds(MIGRATE)).toEqual([
+        'message',
+        'task_list',
+        'message',
+        'approval_request',
+      ]);
+      expect(await kinds(REDIRECT)).toEqual([
+        'message',
+        'message',
+        'approval_request',
+        'approval_verdict',
+        'approval_request',
+        'approval_verdict',
+        'message',
+        'approval_request',
+      ]);
+      expect(await kinds(LINEAR)).toEqual([
+        'message',
+        'message',
+        'approval_request',
+      ]);
+      expect(await kinds(METRICS)).toEqual([
+        'message',
+        'message',
+        'show_chart',
+        'show_metrics',
+        'show_comparison',
+        'turn_complete',
+      ]);
+      expect(await kinds(RELEASE)).toEqual([
+        'message',
+        'message',
+        'show_ui',
+        'tool_call',
+        'tool_result',
+        'tool_call',
+        'tool_result',
+        'recommendations',
+        'lessons',
+        'lesson_outcome',
+        'lesson_outcome',
+      ]);
+
+      const verdicts = (await itemsOf(REDIRECT))
+        .filter((row) => row.kind === 'approval_verdict')
+        .map(
+          (row) => JSON.parse(row.payload) as { id: string; allow: boolean },
+        );
+      expect(verdicts).toEqual([
+        { id: 'stand-card-redirect-migrate', allow: true },
+        { id: 'stand-card-redirect-first', allow: false },
+      ]);
+
+      const surface = await db.em.fork().findOneOrFail(UiSurface, {
+        runId: RELEASE,
+        surfaceId: 'stand-release-form',
+      });
+      expect(surface.version).toBe(1);
+      expect(surface.title).toBe('Release settings');
+      const drawn = JSON.parse(surface.snapshot) as {
+        components: { id: string }[];
+      };
+      expect(drawn.components.map((component) => component.id)).toEqual(
+        expect.arrayContaining(['version', 'channel', 'cut', 'dry']),
+      );
+
+      const shot = join(
+        userDataRoot,
+        'attachments',
+        RELEASE,
+        'stand-sign-in.png',
+      );
+      expect(existsSync(shot)).toBe(true);
+      const result = (await itemsOf(RELEASE)).find(
+        (row) =>
+          row.kind === 'tool_result' &&
+          row.payload.includes('Saved screenshot'),
+      );
+      expect(result?.payload).toContain(`Saved screenshot: ${shot}`);
     });
   });
 

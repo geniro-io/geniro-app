@@ -1,12 +1,24 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
+
 import { Seeder } from '@mikro-orm/seeder';
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import { environment } from '../../environments';
+import { CODEX_TOOL_NAMES } from '../../v1/agents/adapters/codex/codex.const';
 import {
   HOST_QUESTION_TOOL,
   type HostQuestion,
+  SINGLE_AGENT_NODE,
 } from '../../v1/agents/chat.types';
 import { NodeStateDao } from '../../v1/agents/dao/node-state.dao';
 import { RunDao } from '../../v1/agents/dao/run.dao';
+import {
+  applyA2uiMessages,
+  type SurfaceApplied,
+} from '../../v1/agents/utils/a2ui/a2ui-apply';
+import { readA2uiMessages } from '../../v1/agents/utils/a2ui/a2ui-validate';
 import {
   hostCardQuestions,
   hostQuestionCardInput,
@@ -20,7 +32,8 @@ import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
-import type { ItemKind } from '../../v1/runs/runs.types';
+import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
+import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
@@ -54,6 +67,7 @@ export const STAND_SCENARIO_NAMES = [
   'long-transcript',
   'waterfall-figures',
   'large-team-transcript',
+  'chat-cards',
 ] as const;
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
@@ -62,6 +76,8 @@ export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
 export type StandScenariosContext = {
   scenarios: readonly StandScenarioName[];
   teamsDir?: string;
+  /** The profile's data folder the scenarios write files into; unset, it is the profile's own. */
+  userDataDir?: string;
 };
 
 /**
@@ -109,9 +125,11 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
   ): Promise<void> {
     await clearFixtureRuns(em, STAND_PREFIX);
     await em.nativeDelete(UsageEvent, { runId: { $like: `${STAND_PREFIX}%` } });
+    await em.nativeDelete(UiSurface, { runId: { $like: `${STAND_PREFIX}%` } });
     const cwd = seedCwd();
+    const userDataDir = context.userDataDir ?? environment.userDataDir;
     for (const name of context.scenarios) {
-      SCENARIOS[name](em, cwd);
+      SCENARIOS[name](em, cwd, userDataDir);
     }
     await em.flush();
     await replayLiveFigures(em);
@@ -215,13 +233,14 @@ async function saveWaterfallTeam(teamsDir: string | undefined): Promise<void> {
   );
 }
 
-type Scenario = (em: EntityManager, cwd: string) => void;
+type Scenario = (em: EntityManager, cwd: string, userDataDir: string) => void;
 
 const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-question': writeWaitingQuestion,
   'long-transcript': writeLongTranscript,
   'waterfall-figures': writeWaterfallFigures,
   'large-team-transcript': writeLargeTeamTranscript,
+  'chat-cards': writeChatCards,
 };
 
 const WAITING_QUESTIONS: HostQuestion[] = [
@@ -977,4 +996,656 @@ function longReply(step: number): string {
     { length: 8 },
     (_, index) => `${index + 1}. ${paragraph}`,
   ).join('\n\n');
+}
+
+/** The chats the redesign's card references are drawn from, each settled. */
+function writeChatCards(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  writeApprovalChats(em, cwd);
+  writeReleaseChat(em, cwd, userDataDir);
+  writeMetricsChat(em, cwd);
+}
+
+const SESSION_APPROVAL_OPTION = {
+  id: 'session',
+  label: 'Allow for this session',
+  allow: true,
+  scope: 'session',
+};
+
+function approvalRequest(
+  id: string,
+  toolName: string,
+  input: unknown,
+  options?: readonly unknown[],
+): SeedItem {
+  return {
+    kind: 'approval_request',
+    payload: {
+      id,
+      toolName,
+      input,
+      ...(options === undefined ? {} : { options }),
+    },
+  };
+}
+
+const EDIT_SESSION_APPROVAL_OPTION = {
+  id: 'session',
+  label: 'Allow edits for this session',
+  allow: true,
+  scope: 'session',
+};
+
+function approvalVerdict(id: string, allow: boolean): SeedItem {
+  return { kind: 'approval_verdict', payload: { id, allow } };
+}
+
+const REDIRECT_OLD = [
+  'export function afterSignIn(req) {',
+  '  return redirect(req.url);',
+  '}',
+].join('\n');
+const REDIRECT_FIRST = [
+  'export function afterSignIn(req) {',
+  '  return redirect(safeReturnTo(req.query.returnTo));',
+  '}',
+].join('\n');
+const REDIRECT_NEW = [
+  'export function afterSignIn(req) {',
+  '  const target = safeReturnTo(req.query.returnTo);',
+  '  clearStaleSession(req);',
+  "  return redirect(target ?? '/');",
+  '}',
+].join('\n');
+
+/** Three pending approvals of three chats, and two answered ones earlier in the second. */
+function writeApprovalChats(em: EntityManager, cwd: string): void {
+  writeChat(em, {
+    id: 'stand-cards-migrate',
+    title: 'Migrate billing webhooks to v2',
+    minutesAgo: 14,
+    cwd,
+    agentKind: AgentKind.Codex,
+    items: [
+      say(
+        'Port the billing webhooks to the v2 signature. Keep the old handlers until staging agrees.',
+      ),
+      {
+        kind: 'task_list',
+        payload: {
+          tasks: [
+            {
+              id: '1',
+              title: 'Port the webhook handlers to v2',
+              status: 'completed',
+            },
+            { id: '2', title: 'Add the signature column', status: 'completed' },
+            {
+              id: '3',
+              title: 'Run the migration on staging',
+              status: 'in_progress',
+            },
+          ],
+        },
+      },
+      reply(
+        'The handlers are ported. I need to run the migration on staging to check the new signature column.',
+      ),
+      approvalRequest(
+        'stand-card-migrate',
+        CODEX_TOOL_NAMES.command,
+        { command: 'pnpm db:migrate --env staging' },
+        [SESSION_APPROVAL_OPTION],
+      ),
+    ],
+  });
+  writeChat(em, {
+    id: 'stand-cards-redirect',
+    title: 'Return address after sign-in',
+    minutesAgo: 9,
+    cwd,
+    items: [
+      say(
+        'After sign-in the user lands on /, not on the page they asked for. Fix it.',
+      ),
+      reply(
+        'I will run the staging migration first, then change the redirect.',
+      ),
+      approvalRequest('stand-card-redirect-migrate', 'Bash', {
+        command: 'pnpm db:migrate --env staging',
+      }),
+      approvalVerdict('stand-card-redirect-migrate', true),
+      approvalRequest('stand-card-redirect-first', 'Edit', {
+        file_path: 'src/auth/redirect.ts',
+        old_string: REDIRECT_OLD,
+        new_string: REDIRECT_FIRST,
+      }),
+      approvalVerdict('stand-card-redirect-first', false),
+      reply(
+        'Understood. I will keep the return address and clear the stale session too.',
+      ),
+      approvalRequest(
+        'stand-card-redirect',
+        'Edit',
+        {
+          file_path: 'src/auth/redirect.ts',
+          old_string: REDIRECT_OLD,
+          new_string: REDIRECT_NEW,
+        },
+        [EDIT_SESSION_APPROVAL_OPTION],
+      ),
+    ],
+  });
+  writeChat(em, {
+    id: 'stand-cards-linear',
+    title: 'File the retry worker bug',
+    minutesAgo: 5,
+    cwd,
+    agentKind: AgentKind.Codex,
+    items: [
+      say(
+        'File the retry bug in Linear for Atlas: every attempt mints a new idempotency key.',
+      ),
+      reply('I will open the issue in Linear.'),
+      {
+        kind: 'approval_request',
+        payload: {
+          id: 'stand-card-linear',
+          toolName: 'mcp__linear__create_issue',
+          input: {
+            team: 'Atlas',
+            title: 'Retry worker mints a new idempotency key per attempt',
+            priority: 'high',
+          },
+          options: [SESSION_APPROVAL_OPTION],
+        },
+      },
+    ],
+  });
+}
+
+const RELEASE_SURFACE = 'stand-release-form';
+
+const RELEASE_FORM = [
+  {
+    version: '1.0',
+    createSurface: {
+      surfaceId: RELEASE_SURFACE,
+      components: [
+        { id: 'root', component: 'Column', children: ['fields', 'actions'] },
+        { id: 'fields', component: 'Row', children: ['version', 'channel'] },
+        {
+          id: 'version',
+          component: 'TextField',
+          label: 'Version',
+          value: { '@path': '/release/version' },
+        },
+        {
+          id: 'channel',
+          component: 'ChoicePicker',
+          label: 'Channel',
+          options: [
+            { label: 'stable', value: 'stable' },
+            { label: 'beta', value: 'beta' },
+          ],
+          value: { '@path': '/release/channel' },
+        },
+        { id: 'actions', component: 'Row', children: ['cut', 'dry'] },
+        {
+          id: 'cut',
+          component: 'Button',
+          variant: 'primary',
+          child: 'cut_label',
+          action: { event: { name: 'cut_release', context: {} } },
+        },
+        { id: 'cut_label', component: 'Text', text: 'Cut the release' },
+        {
+          id: 'dry',
+          component: 'Button',
+          child: 'dry_label',
+          action: { event: { name: 'dry_run', context: {} } },
+        },
+        { id: 'dry_label', component: 'Text', text: 'Dry run' },
+      ],
+    },
+  },
+  {
+    version: '1.0',
+    updateDataModel: {
+      surfaceId: RELEASE_SURFACE,
+      path: '/release',
+      value: { version: '4.12.0', channel: 'stable' },
+    },
+  },
+];
+
+/** The form as the live show_ui path stores it: the messages validated whole, then applied to an empty surface. */
+function releaseFormSnapshot(): SurfaceApplied {
+  const reading = readA2uiMessages(RELEASE_FORM);
+  if (!reading.ok) {
+    throw new Error(`release form refused: ${reading.error}`);
+  }
+  return applyA2uiMessages(null, false, reading.messages);
+}
+
+function analysisItem(
+  fields: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    territory: 'process',
+    location: 'Team instructions',
+    change: fields.title,
+    rootCause: 'The payment test waited on the live gateway until its timeout.',
+    minutesSaved: 15,
+    costSavedUsd: null,
+    outcome: null,
+    basis: 'The same wait happened on two payment tests in this thread.',
+    confidence: 0.8,
+    risk: 'low',
+    riskNote: 'Changes only what the agent is told before it starts.',
+    addressesFlags: [],
+    evidence: [
+      {
+        runId: null,
+        seq: 12,
+        ts: null,
+        nodeId: null,
+        quote: 'The payment test waited on the live gateway until the timeout.',
+      },
+    ],
+    ...fields,
+  };
+}
+
+function writeReleaseChat(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  const runId = fixtureId('stand-cards-release');
+  const browserTool = (tool: string): string =>
+    `mcp__geniro-${runId.slice(0, 8)}__${tool}`;
+  const screenshot = writeScreenshotFile(
+    join(userDataDir, 'attachments', runId),
+    'stand-sign-in.png',
+  );
+  const form = releaseFormSnapshot();
+  const items: SeedItem[] = [
+    say('Cut release 4.12.0 on the stable channel once the checks are green.'),
+    reply(
+      'Here is the release form. Check the values, then cut the release or run a dry run first.',
+    ),
+    {
+      kind: 'show_ui',
+      payload: {
+        surfaceId: RELEASE_SURFACE,
+        version: 1,
+        op: 'create',
+        title: 'Release settings',
+      },
+    },
+    {
+      kind: 'tool_call',
+      payload: {
+        id: 'stand-open-sign-in',
+        name: browserTool('browser_open'),
+        input: {
+          name: 'Sign-in',
+          color: 'blue',
+          url: 'http://localhost:3000/sign-in',
+        },
+      },
+    },
+    {
+      kind: 'tool_result',
+      payload: {
+        id: 'stand-open-sign-in',
+        name: browserTool('browser_open'),
+        result: 'Opened tab "Sign-in" at http://localhost:3000/sign-in.',
+        isError: false,
+      },
+    },
+    {
+      kind: 'tool_call',
+      payload: {
+        id: 'stand-shot',
+        name: browserTool('browser_screenshot'),
+        input: { tab: 'Sign-in' },
+      },
+    },
+    {
+      kind: 'tool_result',
+      payload: {
+        id: 'stand-shot',
+        name: browserTool('browser_screenshot'),
+        result: `Saved screenshot: ${screenshot}`,
+        isError: false,
+      },
+    },
+    {
+      kind: 'recommendations',
+      payload: {
+        summary: null,
+        timing: null,
+        teamStats: null,
+        hotspots: [],
+        members: [],
+        sourceKind: 'chat',
+        items: [
+          analysisItem({
+            id: 'R-1',
+            target: 'team',
+            kind: 'instruction',
+            location: 'QA',
+            title:
+              'Tell QA to add a gateway fake before writing payment tests.',
+          }),
+          analysisItem({
+            id: 'R-2',
+            target: 'team',
+            kind: 'instruction',
+            location: 'Manager',
+            title:
+              'Manager: give the callee the failing order id in the brief.',
+          }),
+          analysisItem({
+            id: 'K-1',
+            target: 'knowledge',
+            kind: 'new_document',
+            location: 'Project knowledge',
+            title: 'How idempotency keys are built',
+            change: 'New document: How idempotency keys are built',
+            document: {
+              place: 'project',
+              handle: null,
+              title: 'How idempotency keys are built',
+            },
+          }),
+        ],
+      },
+    },
+    {
+      kind: 'lessons',
+      payload: {
+        reflectionRunId: fixtureId('stand-cards-release-reflection'),
+        segmentId: 'stand-cards-release-segment',
+        agentKind: AgentKind.Claude,
+        model: null,
+        proposals: [
+          lessonProposal(
+            'stand-lesson-timeout',
+            'When a payment test needs a timeout, use the gateway fake.',
+            'memory',
+            'project',
+            'feedback',
+          ),
+          lessonProposal(
+            'stand-lesson-keys',
+            'Idempotency keys belong to the order and the attempt group.',
+            'memory',
+            'project',
+            'project',
+          ),
+          lessonProposal(
+            'stand-lesson-dry-run',
+            'Always dry-run migrations on staging first.',
+            'memory',
+            'global',
+            'feedback',
+          ),
+        ],
+        places: { project: true, team: true, projectId: null, members: [] },
+        check: null,
+      },
+    },
+    lessonSaved(
+      'stand-lesson-timeout',
+      'When a payment test needs a timeout, use the gateway fake.',
+      'project',
+      'feedback',
+    ),
+    lessonSaved(
+      'stand-lesson-keys',
+      'Idempotency keys belong to the order and the attempt group.',
+      'project',
+      'project',
+    ),
+  ];
+  writeChat(em, {
+    id: 'stand-cards-release',
+    title: 'Release cards',
+    minutesAgo: 7,
+    cwd,
+    items,
+  });
+  em.create(UiSurface, {
+    runId,
+    surfaceId: RELEASE_SURFACE,
+    version: 1,
+    title: 'Release settings',
+    snapshot: JSON.stringify(form.snapshot),
+    drafts: '{}',
+    agentWrites: JSON.stringify(form.writes),
+    overriddenDrafts: '[]',
+    oneShotPressed: '[]',
+    media: '{}',
+    memberId: SINGLE_AGENT_NODE,
+    conversationId: null,
+    callId: null,
+    agentLabel: null,
+    firstSeq: items.findIndex((item) => item.kind === 'show_ui') + 1,
+    removedAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+}
+
+function lessonProposal(
+  id: string,
+  title: string,
+  kind: 'memory',
+  scope: string,
+  type: string,
+): Record<string, unknown> {
+  return {
+    id,
+    title,
+    rule: title,
+    why: 'The same wait or retry happened earlier in this thread.',
+    signalKind: 'user_correction',
+    evidence: { seq: 4, quote: title },
+    target: { kind, scope, type },
+    dedup: { verdict: 'new', handle: null },
+  };
+}
+
+function lessonSaved(
+  proposalId: string,
+  title: string,
+  scope: string,
+  type: string,
+): SeedItem {
+  return {
+    kind: 'lesson_outcome',
+    payload: {
+      proposalId,
+      status: 'saved',
+      by: 'auto',
+      title,
+      rule: title,
+      target: { kind: 'memory', scope, type },
+      memoryHandle: null,
+      resultRef: null,
+      reason: null,
+    },
+  };
+}
+
+/** A metrics chat: a daily bar chart, the figures after the fix, and the key comparison. */
+function writeMetricsChat(em: EntityManager, cwd: string): void {
+  writeChat(em, {
+    id: 'stand-cards-metrics',
+    title: 'Double charges',
+    minutesAgo: 3,
+    cwd,
+    items: [
+      say(
+        'Show me double charges per day for the last week, and what the fix changed.',
+      ),
+      reply(
+        'Double charges fell to zero after the fix. Here are the daily count, the scorecard and the key comparison.',
+      ),
+      {
+        kind: 'show_chart',
+        payload: {
+          title: 'Double charges per day',
+          kind: 'bar',
+          labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+          series: [{ name: 'Double charges', values: [5, 6, 6, 9, 7, 3, 1] }],
+          xLabel: null,
+          yLabel: null,
+        },
+      },
+      {
+        kind: 'show_metrics',
+        payload: {
+          title: 'After the fix',
+          metrics: [
+            {
+              label: 'Double charges',
+              value: '0',
+              delta: '−100%',
+              sentiment: 'good',
+              note: 'vs last week',
+            },
+            {
+              label: 'Retries per order',
+              value: '1.3',
+              delta: '−0.4',
+              sentiment: 'good',
+              note: null,
+            },
+            {
+              label: 'Suite time',
+              value: '14s',
+              delta: '+2s',
+              sentiment: 'bad',
+              note: null,
+            },
+          ],
+        },
+      },
+      {
+        kind: 'show_comparison',
+        payload: {
+          title: 'Where the key should live',
+          options: [
+            { name: 'Per attempt', note: null },
+            { name: 'Per order', note: null },
+            { name: 'Order + group', note: null },
+          ],
+          criteria: [
+            {
+              label: 'Stops double charges',
+              cells: [
+                { value: 'no', verdict: 'bad' },
+                { value: 'yes', verdict: 'good' },
+                { value: 'yes', verdict: 'good' },
+              ],
+            },
+            {
+              label: 'Allows a manual re-charge',
+              cells: [
+                { value: 'yes', verdict: 'good' },
+                { value: 'no', verdict: 'bad' },
+                { value: 'yes', verdict: 'good' },
+              ],
+            },
+            {
+              label: 'Migration needed',
+              cells: [
+                { value: 'none', verdict: 'neutral' },
+                { value: 'none', verdict: 'neutral' },
+                { value: 'one column', verdict: 'bad' },
+              ],
+            },
+          ],
+          recommendation: {
+            option: 'Order + group',
+            reason:
+              'It stops double charges and still allows a manual re-charge. The cost is one column.',
+          },
+        },
+      },
+      { kind: 'turn_complete', payload: {} },
+    ],
+  });
+}
+
+/** A solid PNG of a sign-in page, synthetic and small. */
+function syntheticScreenshot(width: number, height: number): Buffer {
+  const stride = width * 3 + 1;
+  const raw = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = y * stride + 1 + x * 3;
+      const [red, green, blue] = screenshotPixel(x, y, width, height);
+      raw[at] = red;
+      raw[at + 1] = green;
+      raw[at + 2] = blue;
+    }
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function screenshotPixel(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): [number, number, number] {
+  const onButton =
+    x > width * 0.38 &&
+    x < width * 0.62 &&
+    y > height * 0.62 &&
+    y < height * 0.72;
+  if (onButton) {
+    return [29, 78, 216];
+  }
+  const onCard =
+    x > width * 0.3 && x < width * 0.7 && y > height * 0.2 && y < height * 0.8;
+  return onCard ? [255, 255, 255] : [241, 243, 246];
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, 'ascii');
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(
+    crc32(Buffer.concat([Buffer.from(type, 'ascii'), data])),
+    0,
+  );
+  return Buffer.concat([head, data, crc]);
+}
+
+function writeScreenshotFile(dir: string, name: string): string {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, name);
+  writeFileSync(path, syntheticScreenshot(480, 300));
+  return path;
 }

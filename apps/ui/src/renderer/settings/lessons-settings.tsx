@@ -27,12 +27,14 @@ import { Switch } from '../components/ui/switch';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { MEMORY_SETTINGS } from './catalog/memory';
 import { LessonsHistory } from './lessons-history';
 import {
   blankTriageChoice,
   blankTriageChoiceFor,
   ChoiceModelSettings,
 } from './memory-triage-settings';
+import { settingRow } from './settings-catalog';
 
 const SPEND_REFRESH_MS = 30_000;
 
@@ -282,7 +284,7 @@ export function LessonsSettingsPanel({
       )}
       <SettingsPanel>
         <SettingsPanelRow
-          label="Reflections"
+          {...settingRow(MEMORY_SETTINGS.reflections)}
           hint="A reflection is a model reading one finished chat to find lessons. Automatically means it happens by itself whenever you archive a chat, and it uses your agent's account, so it costs a little each time. Off stops that. You can still press Reflect now on any chat."
           description="Off: lessons are found only when you press Reflect now on a chat.">
           <SegmentedControl
@@ -295,7 +297,7 @@ export function LessonsSettingsPanel({
         </SettingsPanelRow>
         <SettingsPanelRow
           layout="block"
-          label="Memory model"
+          {...settingRow(MEMORY_SETTINGS.memoryModel)}
           hint="Which agent and model do the memory work. Same as the thread uses exactly what that chat ran with, so you need to set nothing. Choose an agent lets you pick a cheaper or different one for all reflections; the list shows only agents installed on this Mac."
           description="The agent that reads chats for lessons.">
           <div
@@ -346,7 +348,7 @@ export function LessonsSettingsPanel({
           </div>
         </SettingsPanelRow>
         <SettingsPanelRow
-          label="Check found lessons with"
+          {...settingRow(MEMORY_SETTINGS.checkFoundLessons)}
           hint="Turn it on to have a second model double-check each lesson before it is saved. It catches weak or wrong lessons but adds a small cost per lesson. Leave it off if you review lessons yourself anyway."
           htmlFor="settings-lessons-check"
           description="A second model checks each lesson before it is saved.">
@@ -369,7 +371,7 @@ export function LessonsSettingsPanel({
         {current.checker === null ? null : (
           <SettingsPanelRow
             layout="block"
-            label="Checked with"
+            {...settingRow(MEMORY_SETTINGS.checkedWith)}
             hint="The agent and model that do the double-check. A cheaper one costs less but judges less well. Its cost is counted apart from the reflection's."
             description="The agent that double-checks lessons.">
             <div

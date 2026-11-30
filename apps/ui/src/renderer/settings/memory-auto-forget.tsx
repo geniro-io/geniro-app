@@ -4,6 +4,8 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { SettingsPanelRow } from '../components/settings-panel';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { describeDaemonError } from '../daemon-api';
+import { MEMORY_SETTINGS } from './catalog/memory';
+import { settingRow } from './settings-catalog';
 import { entries } from './use-memory-cleanup';
 
 /** What the sweep with one window would take now, as the daemon counts it. */
@@ -101,9 +103,8 @@ export function MemoryAutoForgetRow({
   return (
     <>
       <SettingsPanelRow
-        label="Forget cold entries automatically"
+        {...settingRow(MEMORY_SETTINGS.forgetColdEntries)}
         htmlFor="settings-memory-auto-forget"
-        hint="Entries nobody has read, edited or restored for the chosen number of days are moved to Forgotten once a day, so the memory does not fill up with stale notes. Nothing is deleted, entries you marked Keep are left alone, and every run can be undone from Clean up. Off does nothing on its own."
         description={
           days === null || days === undefined
             ? 'Moves them to Forgotten, with Undo. Never deletes, never asks a model, never touches kept entries or entries with a warning.'

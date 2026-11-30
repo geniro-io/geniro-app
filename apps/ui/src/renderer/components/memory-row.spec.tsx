@@ -120,6 +120,35 @@ describe('MemoryRow', () => {
     );
   });
 
+  it('draws a caramel bar with Approve, Forget and Edit in reach on a note the pane marks as waiting', () => {
+    const el = row('pending', { waiting: true });
+
+    expect(el.querySelector('[data-slot="attention-bar"]')).not.toBeNull();
+    const buttons = [...el.querySelectorAll('button')];
+    expect(
+      buttons.some((button) => button.textContent?.trim() === 'Approve'),
+    ).toBe(true);
+    expect(
+      buttons.some((button) => button.textContent?.trim() === 'Forget'),
+    ).toBe(true);
+    expect(
+      buttons.some((button) =>
+        button.getAttribute('aria-label')?.startsWith('Edit '),
+      ),
+    ).toBe(true);
+  });
+
+  it('draws no caramel bar and no inline Forget or Edit on a waiting note the pane does not mark', () => {
+    const el = row('pending');
+
+    expect(el.querySelector('[data-slot="attention-bar"]')).toBeNull();
+    expect(
+      [...el.querySelectorAll('button')].some(
+        (button) => button.textContent?.trim() === 'Forget',
+      ),
+    ).toBe(false);
+  });
+
   it('offers only Restore on a forgotten note and badges it', async () => {
     const el = row('forgotten');
 

@@ -1448,6 +1448,11 @@ describe('Teams — the team mode', () => {
     await wait(900);
 
     expect(lastSaved().mode).toBe('relay');
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="About Stages"]')!
+        .click();
+    });
     expect(
       document.querySelector('[data-slot="relay-note"]')?.textContent,
     ).toContain('your messages go to whoever leads now');

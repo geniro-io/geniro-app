@@ -1294,6 +1294,8 @@ export function Teams({
     [api],
   );
 
+  const teamScopes = useTeamScopes(api, activeSlug, active);
+
   if (!handle) {
     return <EmptyState>Connecting to the daemon…</EmptyState>;
   }
@@ -1588,7 +1590,6 @@ export function Teams({
     </>
   );
 
-  const teamScopes = useTeamScopes(api, activeSlug, active);
   const defaultFor = teamScopes.failed
     ? []
     : teamScopes.scopes
@@ -1663,7 +1664,6 @@ export function Teams({
                       ) : null}
                       {hasProblem ? (
                         <WarnPill
-                          data-slot="member-problem-mark"
                           tone={blocking ? 'destructive' : 'attention'}
                           icon={
                             <TriangleAlert
@@ -1696,6 +1696,15 @@ export function Teams({
 
         <SettingsGroup
           title="Stages"
+          hint={
+            <p
+              className="m-0"
+              data-slot={team.mode === 'relay' ? 'relay-note' : 'lead-note'}>
+              {team.mode === 'relay'
+                ? "Relay: each stage is led by its first responsible member, who can call the others for help. Finishing a stage hands the run to the next stage's lead, and your messages go to whoever leads now."
+                : 'One lead: the member that takes your first message runs the whole job and calls the others when it needs them. Stages are the steps every run walks.'}
+            </p>
+          }
           count={
             stages.length === 0
               ? null

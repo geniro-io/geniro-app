@@ -612,6 +612,21 @@ describe('TurnBlock reasoning', () => {
     );
   });
 
+  it('draws a settled thought on the summary line, not under it', () => {
+    renderReasoning('Weighing the two fixes before touching the daemon.', {
+      thoughtMs: 12_400,
+    });
+
+    const row = container.querySelector('[data-role="reasoning"]');
+    const siblings = Array.from(row?.children ?? []);
+    expect(
+      siblings.some((el) => el.getAttribute('data-slot') === 'thought-for'),
+    ).toBe(false);
+    expect(row?.querySelector('[data-slot="thought-for"]')?.textContent).toBe(
+      'Thought for 12s',
+    );
+  });
+
   it('says no duration for a thought that recorded none', () => {
     renderReasoning('Weighing the two fixes before touching the daemon.');
 

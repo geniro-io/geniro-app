@@ -92,6 +92,7 @@ function FailureBlock({
   onToggle: () => void;
 }): React.JSX.Element {
   const signIn = recovery?.label === 'Sign in';
+  const retry = recovery?.label === 'Retry';
   const [firstLine = ''] = message.split('\n');
   const headline = detail ?? firstLine;
   if (signIn && recovery) {
@@ -140,6 +141,13 @@ function FailureBlock({
           {headline}
         </span>
       </div>
+      {retry ? (
+        <p
+          data-slot="error-note"
+          className="m-0 pl-[22px] text-[12px] text-muted-foreground">
+          The conversation is kept. Retry carries on from this point.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-[12px] pl-[22px]">
         {recovery ? (
           <Button

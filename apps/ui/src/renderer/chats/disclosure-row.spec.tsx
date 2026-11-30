@@ -58,6 +58,27 @@ describe('DisclosureRow', () => {
   });
 
   describe('a failure and a sign-in problem', () => {
+    it('says the conversation is kept beside a retry', () => {
+      act(() =>
+        root.render(
+          <DisclosureRow
+            caption="error"
+            message="Run interrupted"
+            recovery={{
+              label: 'Retry',
+              icon: null,
+              title: 'Carry on',
+              onClick: () => undefined,
+            }}
+          />,
+        ),
+      );
+
+      expect(container.textContent).toContain(
+        'The conversation is kept. Retry carries on from this point.',
+      );
+    });
+
     it('wears the failure tint for a failed turn', () => {
       act(() =>
         root.render(

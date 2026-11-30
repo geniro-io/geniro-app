@@ -171,6 +171,12 @@ export function thoughtMsOf(payload: unknown): number | null {
   return null;
 }
 
+/** The `Thought for …` lead of a settled reasoning row, or null under a second. */
+export function thoughtLeadOf(payload: unknown): React.JSX.Element | null {
+  const ms = thoughtMsOf(payload);
+  return ms === null || ms < 1_000 ? null : <ThoughtFor ms={ms} />;
+}
+
 /**
  * One reasoning stretch: what the agent is thinking, or — where its CLI will
  * not say — how much that thinking has cost, and for how long either way.
@@ -349,7 +355,7 @@ export function WorkingRow({
       : waiting !== null
         ? awaitingPhrase(waiting)
         : (heldPhrase ?? activity);
-  const paused = writing === null && waiting === null && heldPhrase !== null;
+  const paused = writing === null && (waiting !== null || heldPhrase !== null);
   return (
     <LiveRow
       paused={paused}
@@ -420,7 +426,7 @@ function LiveRow({
 }: {
   /** What is happening — arbitrary length, so this is the half that gives way. */
   text: string;
-  /** Held on background work rather than working: a pause glyph, no spinner. */
+  /** Waiting on background work or a call rather than working: a pause glyph, no spinner. */
   paused?: boolean;
   /**
    * The rotating word, when {@link text} IS one — the key the fade is played

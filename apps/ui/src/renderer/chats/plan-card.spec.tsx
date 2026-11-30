@@ -4,8 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { openReceipt } from '../__tests__/receipt';
+import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
-import { PROPOSE_PLAN, readPlan } from './plan-card';
+import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -100,6 +101,46 @@ describe('readPlan', () => {
     ]) {
       expect(readPlan(input)).toBeNull();
     }
+  });
+});
+
+describe('PlanCard in the gallery layout', () => {
+  it('centres Approve plan and Decline in the footer, the refusal last and not pushed right', () => {
+    const el = render(
+      <CardLayoutProvider value="gallery">
+        <PlanCard
+          plan={readPlan(PLAN)!}
+          verdict={null}
+          expired={false}
+          onRespond={vi.fn()}
+        />
+      </CardLayoutProvider>,
+    );
+    const footer = el.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(footer.dataset.layout).toBe('gallery');
+    const buttons = [...footer.querySelectorAll('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'Approve plan',
+      'Decline',
+    ]);
+    expect(buttons[1]!.className).not.toContain('ml-auto');
+    expect(buttons[1]!.parentElement!.className).toContain('justify-center');
+  });
+});
+
+describe('PlanCard in the manager chat', () => {
+  it('keeps Decline pushed to the far end of its row', () => {
+    const el = render(
+      <PlanCard
+        plan={readPlan(PLAN)!}
+        verdict={null}
+        expired={false}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(buttonNamed(el, 'Decline').className).toContain('ml-auto');
   });
 });
 

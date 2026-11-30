@@ -1466,6 +1466,7 @@ function PermissionCard({
   ) => void;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
+  const gallery = useCardLayout() === 'gallery';
   // A file edit under review reads as a diff, not as raw JSON — the same
   // red/green view the tool-group rows use once the call has run.
   const diff = editDiffOf(toolName, input);
@@ -1661,6 +1662,7 @@ function PermissionCard({
                   key={option.id}
                   type="button"
                   variant="ghost"
+                  className={gallery ? GALLERY_ACTION_CLASS : undefined}
                   title={optionScopeHint(option)}
                   disabled={option.allow && gate.blocksApprove}
                   onClick={() =>
@@ -1675,6 +1677,7 @@ function PermissionCard({
             <Button
               type="button"
               variant="ghost"
+              className={gallery ? GALLERY_ACTION_CLASS : undefined}
               aria-expanded={showRaw}
               onClick={() => setShowRaw(!showRaw)}>
               Show raw

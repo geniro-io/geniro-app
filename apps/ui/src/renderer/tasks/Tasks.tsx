@@ -17,6 +17,7 @@ import { ErrorBanner } from '../components/error-banner';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { createDaemonApis, type DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import {
@@ -229,6 +230,7 @@ export function Tasks({
    */
   const [runConfigOpen, setRunConfigOpen] = useState(false);
   const [autopilotOpen, setAutopilotOpen] = useState(false);
+  const phone = useNarrowViewport();
   /** The status a phone shows; on wider screens every column is shown. */
   const [phoneStatus, setPhoneStatus] = useState<string | null>(null);
   /**
@@ -522,6 +524,22 @@ export function Tasks({
     columns[0] ??
     null;
   const runningCount = board.queue?.running ?? 0;
+  const pausedChips =
+    openProject !== null
+      ? null
+      : board.projects.filter(autopilotIsPaused).map((project) => (
+          <AutopilotControl
+            key={project.id}
+            project={project}
+            named
+            onUpdate={(patch) => {
+              void board.updateAutopilot(patch, project.id);
+            }}
+            onRearm={() => {
+              void board.rearmAutopilot(project.id);
+            }}
+          />
+        ));
   const phoneStatusLine = [
     runningCount > 0 ? runningCount + ' running' : null,
     openProject?.autopilotEnabled === true
@@ -588,20 +606,8 @@ export function Tasks({
                 <RunningTasks running={board.queue?.running ?? null} />
               </div>
             </>
-          ) : (
-            board.projects.filter(autopilotIsPaused).map((project) => (
-              <AutopilotControl
-                key={project.id}
-                project={project}
-                named
-                onUpdate={(patch) => {
-                  void board.updateAutopilot(patch, project.id);
-                }}
-                onRearm={() => {
-                  void board.rearmAutopilot(project.id);
-                }}
-              />
-            ))
+          ) : phone ? null : (
+            pausedChips
           )}
           {board.projects.length === 0 ? null : (
             <div className="ml-auto flex shrink-0 items-center gap-[6px] max-sm:gap-[4px]">
@@ -702,9 +708,17 @@ export function Tasks({
                     );
                   })}
                 </div>
-                <p className="min-h-[18px] shrink-0 px-[16px] pt-[6px] text-[12px] text-muted-foreground sm:hidden">
-                  {phoneStatusLine}
-                </p>
+                {phone && pausedChips !== null && pausedChips.length > 0 ? (
+                  <div
+                    data-slot="phone-paused-autopilots"
+                    className="flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[8px]">
+                    {pausedChips}
+                  </div>
+                ) : (
+                  <p className="min-h-[18px] shrink-0 px-[16px] pt-[6px] text-[12px] text-muted-foreground sm:hidden">
+                    {phoneStatusLine}
+                  </p>
+                )}
                 <div className="relative flex min-h-0 flex-1">
                   {/* The COLUMNS scroll horizontally and each scrolls its own cards; the page itself never scrolls. */}
                   <div className="flex min-h-0 flex-1 gap-[12px] overflow-x-auto px-[16px] pt-[12px] max-sm:px-[12px]">

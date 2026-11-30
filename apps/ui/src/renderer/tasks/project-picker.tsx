@@ -115,9 +115,9 @@ export function ProjectPicker({
         }
         placeholder="No projects yet"
         triggerLabel={
-          selected === null ? undefined : (
+          selected === null && projects.length === 0 ? undefined : (
             <span className="text-[14px] font-semibold max-sm:text-[22px]">
-              {selected.name}
+              {selected?.name ?? 'All projects'}
             </span>
           )
         }

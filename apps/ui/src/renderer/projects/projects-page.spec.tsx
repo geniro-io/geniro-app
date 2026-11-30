@@ -1176,7 +1176,13 @@ describe('Projects page', () => {
     expect(section()?.textContent).not.toContain('Elsewhere');
 
     await act(async () => {
-      buttonNamed('Delete Review').click();
+      buttonNamed('More actions for Review').click();
+    });
+    const deleteRow = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((node) => node.textContent?.trim() === 'Delete');
+    await act(async () => {
+      deleteRow!.click();
     });
     await act(async () => {
       buttonNamed('Confirm delete Review').click();

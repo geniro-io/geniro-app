@@ -7,7 +7,6 @@ import {
   withSubsetOrder,
 } from '../chats/run-config';
 import { RunConfigPicker } from '../chats/run-config-picker';
-import { SettingsGroup } from '../components/settings-group';
 import type { DaemonApis } from '../daemon-api';
 import type { RunConfigSources } from './use-run-config-sources';
 
@@ -40,41 +39,37 @@ export function ProjectRunConfigs({
   };
 
   return (
-    <SettingsGroup
-      title="Run configurations"
-      description="Saved new-chat setups.">
-      <RunConfigPicker
-        asDialog={false}
-        open
-        configs={own}
-        totalCount={sources.runConfigs.length}
-        showProject={false}
-        homeFolder={project.folder}
-        emptyNote="A configuration names the folder, branch, agent and its options a new chat of this project starts with."
-        agentsApi={agentsApi}
-        teams={sources.teams}
-        projects={projects}
-        cliDetections={sources.cliDetections}
-        recentFolders={sources.recentFolders}
-        recentConfigDirsFor={sources.recentConfigDirsFor}
-        configProfilesFor={sources.configProfilesFor}
-        approvalCapabilityFor={sources.approvalCapabilityFor}
-        configDirReasonFor={sources.configDirReasonFor}
-        captureCurrent={(name): RunConfigDraft =>
-          blankRunConfigDraft({
-            name,
-            cwd: project.folder,
-            projectId: project.id,
-          })
-        }
-        onSave={(draft, id) =>
-          write((current) => upsertRunConfig(current, draft, id))
-        }
-        onDelete={(id) =>
-          write((current) => current.filter((config) => config.id !== id))
-        }
-        onReorder={(next) => write((current) => withSubsetOrder(current, next))}
-      />
-    </SettingsGroup>
+    <RunConfigPicker
+      asDialog={false}
+      open
+      configs={own}
+      totalCount={sources.runConfigs.length}
+      showProject={false}
+      homeFolder={project.folder}
+      emptyNote="A configuration names the folder, branch, agent and its options a new chat of this project starts with."
+      agentsApi={agentsApi}
+      teams={sources.teams}
+      projects={projects}
+      cliDetections={sources.cliDetections}
+      recentFolders={sources.recentFolders}
+      recentConfigDirsFor={sources.recentConfigDirsFor}
+      configProfilesFor={sources.configProfilesFor}
+      approvalCapabilityFor={sources.approvalCapabilityFor}
+      configDirReasonFor={sources.configDirReasonFor}
+      captureCurrent={(name): RunConfigDraft =>
+        blankRunConfigDraft({
+          name,
+          cwd: project.folder,
+          projectId: project.id,
+        })
+      }
+      onSave={(draft, id) =>
+        write((current) => upsertRunConfig(current, draft, id))
+      }
+      onDelete={(id) =>
+        write((current) => current.filter((config) => config.id !== id))
+      }
+      onReorder={(next) => write((current) => withSubsetOrder(current, next))}
+    />
   );
 }

@@ -106,6 +106,36 @@ describe('PageHeader', () => {
     expect(title.className.split(' ')).toContain('max-sm:type-phone-title');
   });
 
+  it('draws a detail page on a phone as a 54px bar with its hairline and a 15px title over its line', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 639px)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      const host = mount({
+        title: 'Atlas',
+        parents: ['Projects'],
+        onBack: () => {},
+        phoneSub: 'ATL',
+        saveState: <span>Saved</span>,
+      });
+      const band = host.querySelector('header')!;
+      const title = host.querySelector('h2')!;
+      const bandClasses = band.className.split(' ');
+
+      expect(bandClasses).toContain('h-[54px]');
+      expect(bandClasses).not.toContain('max-sm:border-b-0');
+      expect(title.className.split(' ')).toContain('text-[15px]');
+      expect(title.className).not.toContain('type-phone-title');
+      expect(title.parentElement!.nextElementSibling?.textContent).toBe(
+        'ATLSaved',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('reserves the same scrollbar gutter as the scroll pane under it', () => {
     const host = mount({ title: 'Teams' });
     const band = host.querySelector('header')!;

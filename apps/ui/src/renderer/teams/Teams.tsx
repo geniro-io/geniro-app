@@ -1683,7 +1683,9 @@ export function Teams({
                               className="size-[12px]"
                             />
                           }>
-                          {firstFix ?? 'Needs setup'}
+                          <span className="max-sm:sr-only">
+                            {firstFix ?? 'Needs setup'}
+                          </span>
                         </WarnPill>
                       ) : null}
                     </>

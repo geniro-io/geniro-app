@@ -212,6 +212,28 @@ describe('a paused autopilot on the every-project board', () => {
     ).toBeNull();
   });
 
+  it('moves the named chips out of a phone header, under the status tabs', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 639px)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      mocks.listProjects.mockResolvedValue([paused, waiting, running]);
+
+      const el = await board();
+
+      expect(el.querySelector('header')?.textContent).not.toContain(
+        'Autopilot stopped',
+      );
+      const row = el.querySelector('[data-slot="phone-paused-autopilots"]');
+      expect(row?.textContent).toContain('Paused · Autopilot stopped');
+      expect(row?.textContent).toContain('Waiting · Autopilot waits');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('re-arms the project of the pressed chip', async () => {
     mocks.listProjects.mockResolvedValue([paused, running]);
     mocks.rearmProjectAutopilot.mockResolvedValue({

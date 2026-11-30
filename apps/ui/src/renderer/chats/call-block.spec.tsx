@@ -522,7 +522,7 @@ describe('CallBlock', () => {
     expect(container.querySelector('[data-slot="call-folder"]')).toBeNull();
   });
 
-  it('puts the recorded title on the header’s FIRST line, with the caller→callee pair under it', () => {
+  it('puts the recorded title on the header’s FIRST line, with the callee under it', () => {
     act(() =>
       root.render(
         <TranscriptEntryView
@@ -536,15 +536,16 @@ describe('CallBlock', () => {
     expect(container.textContent).toContain(
       'Get concrete UAT links from the DB',
     );
-    // The pair survives on a line of its OWN, under the title: the title says
-    // what this call is for, the pair says who is talking.
+    // The callee's line sits under the title: the title says what this call is
+    // for, the line says who is doing it. The caller → callee pair is the two
+    // avatars of the row and the disclosure's name, not a line of text.
     const identity = container.querySelector('[data-slot="call-identity"]');
-    expect(identity?.textContent).toBe('Orchestrator → Poet');
+    expect(identity?.textContent).toBe('Poet');
     // ORDER, not merely presence — the title is the line above the pair, which
     // is the whole of "на первой строке тайтл, на второй «Менеджер инженер»".
     expect(
       container.textContent?.indexOf('Get concrete UAT links from the DB'),
-    ).toBeLessThan(container.textContent?.indexOf('Orchestrator → Poet') ?? 0);
+    ).toBeLessThan(container.textContent?.indexOf('Poet') ?? 0);
     // The reason is not folded INTO the pair's line.
     expect(identity?.textContent).not.toContain(
       'Get concrete UAT links from the DB',
@@ -557,14 +558,15 @@ describe('CallBlock', () => {
     ).toBe('Get concrete UAT links from the DB — Orchestrator → Poet call');
   });
 
-  it('keeps today’s header exactly when no title was recorded', () => {
+  it('shows the caller → callee pair as the title when no title was recorded', () => {
     act(() =>
       root.render(<TranscriptEntryView entry={makeBlock()} nodes={NODES} />),
     );
 
-    // No demoted identity marker — the pair IS the header's own line, as
-    // before this field existed.
-    expect(container.querySelector('[data-slot="call-identity"]')).toBeNull();
+    // The pair is the header's title; the callee's line sits under it.
+    expect(
+      container.querySelector('[data-slot="call-identity"]')?.textContent,
+    ).toBe('Poet');
     expect(container.textContent).toContain('Orchestrator → Poet');
     expect(
       container

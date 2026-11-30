@@ -20,6 +20,19 @@ const nodes: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
   ],
 ]);
 
+const teamNodes: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
+  ['manager', { name: 'Manager', kind: 'agent', agent: 'claude' }],
+  [
+    'engineer',
+    {
+      name: 'Engineer',
+      kind: 'agent',
+      agent: 'claude',
+      role: 'Senior Engineer',
+    },
+  ],
+]);
+
 function row(
   seq: number,
   kind: ItemDto['kind'],
@@ -230,6 +243,25 @@ function teamCallRows(): ItemDto[] {
     }
     return rows;
   };
+  const queuedRows: ItemDto[] = [
+    row(
+      61,
+      'call_started',
+      {
+        callId: 'call-6',
+        calleeNodeId: 'engineer',
+        title: 'Review the payment_attempts migration',
+        message: 'Review the migration.',
+      },
+      'manager',
+    ),
+    row(62, 'system', {
+      callId: 'call-6',
+      severity: 'info',
+      queuedCall: { cap: 2 },
+      message: 'Queued — 2 agent turns of this run are already working.',
+    }),
+  ];
   return [
     ...call(
       1,
@@ -266,6 +298,7 @@ function teamCallRows(): ItemDto[] {
       'cancelled',
       null,
     ),
+    ...queuedRows,
   ];
 }
 
@@ -278,14 +311,14 @@ function teamActivityBlocks(): CallBlockEntry[] {
 export const TeamActivityStates: Story = {
   args: { block: pooledBlock() },
   render: () => (
-    <CallActivityBlock blocks={teamActivityBlocks()} nodes={nodes} />
+    <CallActivityBlock blocks={teamActivityBlocks()} nodes={teamNodes} />
   ),
 };
 
 export const TeamActivityOpened: Story = {
   args: { block: pooledBlock() },
   render: () => (
-    <CallActivityBlock blocks={teamActivityBlocks()} nodes={nodes} />
+    <CallActivityBlock blocks={teamActivityBlocks()} nodes={teamNodes} />
   ),
   play: async ({ canvasElement }) => {
     await userEvent.click(

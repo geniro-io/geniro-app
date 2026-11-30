@@ -24,6 +24,7 @@ import {
   collectSubagentBlocks,
   countTools,
   entryStartSeq,
+  groupCallActivity,
   groupTranscript,
   indexCallBlocks,
   isCallContinuation,
@@ -7516,5 +7517,39 @@ describe('show_ui rows', () => {
     ]);
 
     expect(entries).toEqual([]);
+  });
+});
+
+describe('groupCallActivity', () => {
+  it('draws the adjacent calls of a turn as one activity unit, and an entry between them splits the run', () => {
+    const started = (n: number): ChatItem =>
+      item(
+        'call_started',
+        { callId: `call-${n}`, calleeNodeId: 'poet', message: `brief ${n}` },
+        'orch',
+      );
+    const units = groupCallActivity(
+      groupTranscript([
+        started(1),
+        started(2),
+        item('system', { message: 'a note between the calls' }, 'orch'),
+        started(3),
+      ]),
+    );
+    expect(units.map((unit) => unit.type)).toEqual([
+      'call-activity',
+      'entry',
+      'call-activity',
+    ]);
+    const [first, middle, last] = units;
+    expect(first).toMatchObject({
+      type: 'call-activity',
+      blocks: [{ callId: 'call-1' }, { callId: 'call-2' }],
+    });
+    expect(middle).toMatchObject({ type: 'entry' });
+    expect(last).toMatchObject({
+      type: 'call-activity',
+      blocks: [{ callId: 'call-3' }],
+    });
   });
 });

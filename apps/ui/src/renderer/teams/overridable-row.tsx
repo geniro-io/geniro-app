@@ -1,31 +1,33 @@
 import { RotateCcw } from 'lucide-react';
 import { useId } from 'react';
 
-import { InheritedTag } from '../components/inherited-tag';
+import type { ProfileColor } from '../../shared/contracts';
 import { SettingRow } from '../components/setting-row';
 import { Button } from '../components/ui/button';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { ProjectTag } from './project-mark';
 
 /** Where a row's value comes from in a project's scope; null in the shared scope. */
 export interface RowScope {
   projectName: string;
+  /** The project's colour: the dot of the tag that marks what it overrides. */
+  projectColor?: ProfileColor | null;
   overridden: boolean;
   teamValue: string;
   onReset: () => void;
 }
 
-/** The accent bar down the left edge of a row this project overrides. */
-const OVERRIDDEN_EDGE = 'shadow-[inset_2px_0_0_var(--override)]';
-
 /**
- * The trailing column every overridable setting shares: a quiet Team while it
- * shows the team's value; the project's name and a reset once it is the
- * project's own. Fixed at the row's end, so a card's marks line up whatever
- * width each picker takes.
+ * The trailing mark every overridable setting shares: a quiet Team tag while it
+ * shows the team's value; the project's dot and name and a reset once it is the
+ * project's own. Fixed at the end, so a card's marks line up whatever width each
+ * picker takes.
  */
 function ScopeMark({
   label,
   projectName,
+  projectColor = null,
   overridden,
   teamValue,
   onReset,
@@ -35,20 +37,22 @@ function ScopeMark({
 }): React.JSX.Element {
   if (!overridden) {
     return (
-      <InheritedTag
-        variant="team"
+      <Tag
+        variant="neutral"
         className="ml-auto"
-        title={`The team’s value; change it to set ${label} for ${projectName} only`}
-      />
+        data-slot="scope-mark"
+        data-scope="team"
+        title={`The team’s value; change it to set ${label} for ${projectName} only`}>
+        Team
+      </Tag>
     );
   }
   return (
-    <span className="ml-auto flex shrink-0 items-center gap-1">
-      <span
-        data-slot="scope-mark"
-        className="max-w-28 truncate rounded-pill bg-override/10 px-1.5 py-0.5 text-[10px] font-medium text-override">
-        {projectName}
-      </span>
+    <span
+      data-slot="scope-mark"
+      data-scope="project"
+      className="ml-auto flex shrink-0 items-center gap-[4px]">
+      <ProjectTag projectName={projectName} color={projectColor} />
       <Button
         type="button"
         variant="ghost"
@@ -57,7 +61,7 @@ function ScopeMark({
         aria-label={`Reset ${label} to the team’s for ${projectName}`}
         title={`Back to the team’s: ${teamValue}`}
         onClick={onReset}>
-        <RotateCcw className="size-3.5" />
+        <RotateCcw className="size-[14px]" />
       </Button>
     </span>
   );
@@ -65,8 +69,8 @@ function ScopeMark({
 
 /**
  * A member setting in a project's scope. The control is always live: changing
- * it makes the value this project's own, marked by the accent edge, the
- * project's name and a reset that brings the team's value back.
+ * it makes the value this project's own, marked by the project's tag and a
+ * reset that brings the team's value back.
  */
 export function OverridableRow({
   label,
@@ -80,8 +84,7 @@ export function OverridableRow({
   return (
     <div
       data-slot="overridable-row"
-      data-overridden={scope.overridden || undefined}
-      className={cn(scope.overridden && OVERRIDDEN_EDGE)}>
+      data-overridden={scope.overridden || undefined}>
       <SettingRow width="compact" label={label}>
         <div className="flex w-full min-w-0 items-center gap-2 self-stretch">
           <div
@@ -92,9 +95,7 @@ export function OverridableRow({
           <ScopeMark label={label} {...scope} />
         </div>
         {scope.overridden ? (
-          <span
-            id={teamId}
-            className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          <span id={teamId} className="sr-only">
             Team: {scope.teamValue}
           </span>
         ) : null}
@@ -123,11 +124,7 @@ export function OverridableGroup({
     <div
       data-slot="overridable-group"
       data-overridden={scope.overridden || undefined}
-      className={cn(
-        'flex flex-col',
-        bare && 'gap-2',
-        !bare && scope.overridden && OVERRIDDEN_EDGE,
-      )}>
+      className={cn('flex flex-col', bare && 'gap-2')}>
       <div
         className={cn('flex min-w-0 items-center gap-2', !bare && 'px-3 pt-2')}>
         <span className="min-w-0 truncate text-sm text-muted-foreground">
@@ -136,13 +133,7 @@ export function OverridableGroup({
         <ScopeMark label={label} {...scope} />
       </div>
       {scope.overridden ? (
-        <span
-          className={cn(
-            'min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]',
-            !bare && 'px-3',
-          )}>
-          Team: {scope.teamValue}
-        </span>
+        <span className="sr-only">Team: {scope.teamValue}</span>
       ) : null}
       {children}
     </div>

@@ -50,7 +50,7 @@ export class ThreadMessage extends TimestampsEntity {
   @Property({ type: 'text' })
   text!: string;
 
-  /** False when the sender asked not to wake an idle thread. */
+  /** Written true and read by nothing: the column is NOT NULL on existing profiles. */
   @Property({ type: 'boolean' })
   wake!: boolean;
 

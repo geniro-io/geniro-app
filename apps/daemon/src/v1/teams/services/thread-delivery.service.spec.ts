@@ -124,7 +124,6 @@ function harness(
     accept: vi.fn(
       async (draft: {
         text: string;
-        wake: boolean;
         from: HostWakeOwner;
         toRunId: string;
         replyCreditUntil?: Date | null;
@@ -143,7 +142,7 @@ function harness(
           fromTitle: 'Sender',
           fromMember: null,
           text: draft.text,
-          wake: draft.wake,
+          wake: true,
           wokeAt: null,
           wakes: 0,
           reason: null,
@@ -158,10 +157,10 @@ function harness(
       messages.filter(
         (row) =>
           row.status === 'waiting' &&
-          row.wake &&
           (row.reason === null ||
             row.reason === 'running_turn' ||
-            row.reason === 'question'),
+            row.reason === 'question' ||
+            row.reason === 'sender_opted_out'),
       ),
     ),
     owedRunIds: vi.fn(async () =>
@@ -207,14 +206,13 @@ function harness(
         row.wakes += 1;
       }
     }),
-    requestWake: vi.fn(async (_run: string, messageId: string) => {
+    waitingMessage: vi.fn(async (_run: string, messageId: string) => {
       const row = messages.find(
         (message) => message.id === messageId && message.status === 'waiting',
       );
       if (row === undefined) {
         throw new NotFoundException('THREAD_MESSAGE_NOT_FOUND', 'gone');
       }
-      row.wake = true;
       return row;
     }),
     spendReplyCredit: vi.fn(async (fromRunId: string, toRunId: string) => {
@@ -346,8 +344,24 @@ function harness(
         setImmediate(resolve);
       });
     },
-    send: (wake = true, text = 'hello') =>
-      service.send({ from, toRunId: TARGET, text, wake }),
+    send: (text = 'hello') => service.send({ from, toRunId: TARGET, text }),
+    storeQuiet: (id = 'quiet') => {
+      const row: Row = {
+        id,
+        fromRunId: SENDER,
+        fromTitle: 'Sender',
+        fromMember: null,
+        text: 'hello',
+        wake: false,
+        wokeAt: null,
+        wakes: 0,
+        reason: 'sender_opted_out',
+        status: 'waiting',
+        deliveryId: null,
+      };
+      messages.push(row);
+      return row;
+    },
   };
 }
 
@@ -388,12 +402,10 @@ describe('ThreadDeliveryService: an idle chat', () => {
   });
 
   it.each([
-    ['the sender opted out', {}, {}, false, 'sender_opted_out'],
     [
       'the thread was woken six times this hour',
       {},
       { wakes: 6 },
-      true,
       'wake_limit',
     ],
     [
@@ -405,18 +417,17 @@ describe('ThreadDeliveryService: an idle chat', () => {
         contextWindowTokens: 1_000_000,
       },
       {},
-      true,
       'cold_and_large',
     ],
-    ['the user stopped it', { status: 'cancelled' }, {}, true, 'stopped'],
-    ['its last turn failed', { status: 'failed' }, {}, true, 'failed'],
-    ['it never started', { status: 'pending' }, {}, true, 'not_started'],
+    ['the user stopped it', { status: 'cancelled' }, {}, 'stopped'],
+    ['its last turn failed', { status: 'failed' }, {}, 'failed'],
+    ['it never started', { status: 'pending' }, {}, 'not_started'],
   ] as const)(
     'starts nothing when %s, and says why',
-    async (_label, target, opts, wake, reason) => {
+    async (_label, target, opts, reason) => {
       const h = harness(target, opts);
 
-      const answer = await h.send(wake);
+      const answer = await h.send();
 
       expect(answer).toEqual({ outcome: 'waiting', reason, title: 'Target' });
       expect(h.published).toEqual([]);
@@ -431,6 +442,18 @@ describe('ThreadDeliveryService: an idle chat', () => {
 
     await expect(h.send()).resolves.toMatchObject({ reason: 'question' });
     expect(h.published).toEqual([]);
+  });
+
+  it('wakes an idle thread at the next release for a message stored as sent without waking it', async () => {
+    const h = harness();
+    const message = h.storeQuiet();
+
+    await h.service.republishOwed();
+
+    expect(h.published).toHaveLength(1);
+    expect(h.published[0]!.prompt).toBe(THREAD_WAKE_PROMPT);
+    expect(message.reason).toBeNull();
+    expect(message.wokeAt).not.toBeNull();
   });
 
   it('allows the sixth wake of an hour', async () => {
@@ -450,23 +473,16 @@ describe('ThreadDeliveryService: an idle chat', () => {
 });
 
 describe('ThreadDeliveryService: the user’s Deliver now', () => {
-  const sentQuietly = async (h: ReturnType<typeof harness>) => {
-    await h.send(false);
-    h.published.length = 0;
-    return h.messages[0]!;
-  };
-
-  it('opens a turn for a message its sender sent without waking the thread', async () => {
+  it('opens a turn for a message stored as sent without waking the thread', async () => {
     const h = harness();
-    const message = await sentQuietly(h);
-    expect(message.reason).toBe('sender_opted_out');
+    const message = h.storeQuiet();
 
     const answer = await h.service.deliverNow(TARGET, message.id);
 
     expect(answer).toEqual({ outcome: 'woken', reason: null });
     expect(h.published).toHaveLength(1);
     expect(h.published[0]!.prompt).toBe(THREAD_WAKE_PROMPT);
-    expect(message).toMatchObject({ wake: true, reason: null });
+    expect(message).toMatchObject({ reason: null });
     expect(message.wokeAt).not.toBeNull();
   });
 
@@ -486,7 +502,7 @@ describe('ThreadDeliveryService: the user’s Deliver now', () => {
     'is not held back by %s, which only limit an agent’s wake',
     async (_label, target, opts) => {
       const h = harness(target, opts);
-      const message = await sentQuietly(h);
+      const message = h.storeQuiet();
 
       await expect(h.service.deliverNow(TARGET, message.id)).resolves.toEqual({
         outcome: 'woken',
@@ -504,7 +520,7 @@ describe('ThreadDeliveryService: the user’s Deliver now', () => {
     'starts nothing on a thread that is %s, and says why',
     async (reason, target) => {
       const h = harness(target);
-      const message = await sentQuietly(h);
+      const message = h.storeQuiet();
 
       await expect(h.service.deliverNow(TARGET, message.id)).resolves.toEqual({
         outcome: 'waiting',
@@ -517,7 +533,7 @@ describe('ThreadDeliveryService: the user’s Deliver now', () => {
 
   it('starts nothing past a question waiting for the user', async () => {
     const h = harness();
-    const message = await sentQuietly(h);
+    const message = h.storeQuiet();
     h.chats.awaitsCardAnswer.mockReturnValue(true);
 
     await expect(h.service.deliverNow(TARGET, message.id)).resolves.toEqual({
@@ -529,19 +545,7 @@ describe('ThreadDeliveryService: the user’s Deliver now', () => {
 
   it('joins a running turn, past the hour’s budget of joins', async () => {
     const h = harness({ status: 'running' }, { running: true, joins: 30 });
-    h.messages.push({
-      id: 'quiet',
-      fromRunId: SENDER,
-      fromTitle: 'Sender',
-      fromMember: null,
-      text: 'hello',
-      wake: false,
-      wokeAt: null,
-      wakes: 0,
-      reason: 'sender_opted_out',
-      status: 'waiting',
-      deliveryId: null,
-    });
+    h.storeQuiet();
 
     await expect(h.service.deliverNow(TARGET, 'quiet')).resolves.toEqual({
       outcome: 'joined',
@@ -553,7 +557,7 @@ describe('ThreadDeliveryService: the user’s Deliver now', () => {
 
   it('wakes a team’s idle lead', async () => {
     const h = harness({ teamId: 'team' });
-    const message = await sentQuietly(h);
+    const message = h.storeQuiet();
 
     await expect(h.service.deliverNow(TARGET, message.id)).resolves.toEqual({
       outcome: 'woken',
@@ -564,7 +568,7 @@ describe('ThreadDeliveryService: the user’s Deliver now', () => {
 
   it('refuses a message that no longer waits', async () => {
     const h = harness();
-    const message = await sentQuietly(h);
+    const message = h.storeQuiet();
     message.status = 'cancelled';
 
     await expect(
@@ -621,12 +625,6 @@ describe('ThreadDeliveryService: a running chat', () => {
     expect(options.deliveryId).toBe(h.messages[0]!.deliveryId);
     expect(options.hostRow.threadMessages?.[0]?.text).toBe('hello');
     expect(h.published).toEqual([]);
-  });
-
-  it('joins even when the sender asked not to wake: a running turn wakes nobody', async () => {
-    const h = harness({ status: 'running' }, { running: true });
-
-    await expect(h.send(false)).resolves.toMatchObject({ outcome: 'joined' });
   });
 
   it('leaves it waiting on a CLI whose follow-up interrupts, then wakes when the turn ends', async () => {
@@ -738,23 +736,24 @@ describe('ThreadDeliveryService: a turn parked on the user’s question', () => 
     });
   });
 
-  it('says the sender opted out, not question, for a message that asked not to wake', async () => {
+  it('holds a message stored as sent without waking behind the question, and wakes for it once answered', async () => {
     const h = harness({ status: 'running' }, { running: true });
     h.approvals.awaitingFor.mockReturnValue('question');
-
-    await expect(h.send(false)).resolves.toMatchObject({
-      outcome: 'waiting',
-      reason: 'sender_opted_out',
-    });
+    h.storeQuiet();
     h.runs.set(TARGET, runOf({ status: 'completed' }));
-    h.approvals.awaitingFor.mockReturnValue(null);
+
     await h.settle('completed');
 
     expect(h.published).toEqual([]);
     expect(h.messages[0]).toMatchObject({
       status: 'waiting',
-      reason: 'sender_opted_out',
+      reason: 'question',
     });
+
+    h.approvals.awaitingFor.mockReturnValue(null);
+    await h.settle('completed');
+
+    expect(h.published).toHaveLength(1);
   });
 
   it('lists such a thread as needing the user, not as working', async () => {
@@ -1039,11 +1038,21 @@ describe('ThreadDeliveryService: a team', () => {
     const h = harness({ teamId: 'team-1', status: 'completed' });
     await h.send();
 
-    await expect(h.send(true, 'again')).resolves.toMatchObject({
+    await expect(h.send('again')).resolves.toMatchObject({
       outcome: 'woken',
     });
     await h.settle('completed');
     expect(h.executor.wakeLeadForThreadMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('wakes the lead when its turn ends, for a message stored as sent without waking the thread', async () => {
+    const h = harness({ teamId: 'team-1', status: 'completed' });
+    const message = h.storeQuiet();
+
+    await h.endTurn('lead');
+
+    expect(h.executor.wakeLeadForThreadMessage).toHaveBeenCalledTimes(1);
+    expect(message.reason).toBeNull();
   });
 
   it('starts nothing more when the woken lead’s turn ended with the message unread', async () => {
@@ -1060,7 +1069,7 @@ describe('ThreadDeliveryService: a team', () => {
     const h = harness({ teamId: 'team-1', status: 'completed' });
     await h.send();
     h.messages[0]!.status = 'delivered';
-    await h.send(true, 'past the turn’s budget');
+    await h.send('past the turn’s budget');
 
     await h.endTurn('lead');
 
@@ -1153,7 +1162,6 @@ describe('ThreadDeliveryService: a team', () => {
       from: { ...from, target: 'team', memberId: 'lead' },
       toRunId: TARGET,
       text: 'hi',
-      wake: true,
     });
 
     expect(h.inbox.accept).toHaveBeenCalledWith(
@@ -1325,11 +1333,10 @@ describe('ThreadDeliveryService: the reply credit', () => {
       from,
       toRunId: TARGET,
       text: 'rebase on main',
-      wake: true,
       replyCreditUntil,
     });
   const replyToManager = (h: ReturnType<typeof harness>, text = 'done') =>
-    h.service.send({ from: replyFrom, toRunId: SENDER, text, wake: true });
+    h.service.send({ from: replyFrom, toRunId: SENDER, text });
 
   it('wakes a manager over its wake budget once, for the first reply to its expect_reply message', async () => {
     const h = harness({}, { wakes: THREAD_WAKES_PER_HOUR });

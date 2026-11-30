@@ -173,7 +173,8 @@ describe('TeamStatsTab', () => {
     expect(tile('Cost').textContent).toContain('incl. $6.40 estimated');
     expect(figure('turns').textContent).toContain('312');
     expect(tile('Worked').textContent).toContain('14h 0m');
-    expect(tile('Outcomes').textContent).toContain('6 of 9');
+    expect(tile('Outcomes').textContent).toContain('6 done');
+    expect(tile('Outcomes').title).toBe('6 of 9 accepted');
 
     render({
       ...STATS,
@@ -256,16 +257,19 @@ describe('TeamStatsTab', () => {
     expect(figure('goals achieved').title).toContain('2 of 3 goals');
     expect(figure('hand-offs').textContent).toContain('4');
     const calls = container.querySelector(
-      'table[aria-label="Calls between members"]',
+      'ul[aria-label="Calls between members"]',
     );
     expect(calls?.textContent).toContain('Engineer');
     expect(calls?.textContent).toContain('gone-member (removed)');
-    expect(calls?.textContent).toContain('3 (1 failed)');
-    const tools = container.querySelector('table[aria-label="Tools"]');
-    expect(tools?.textContent).toContain('codegraph_explore · codegraph');
+    expect(calls?.textContent).toContain('3 calls (1 failed)');
+    const tools = container.querySelector(
+      'ul[aria-label="Tools and MCP servers"]',
+    );
+    expect(tools?.textContent).toContain('codegraph_explore');
     expect(
-      container.querySelector('table[aria-label="MCP servers"]')?.textContent,
-    ).toContain('codegraph');
+      tools?.querySelector('li[title^="codegraph_explore (codegraph) ·"]'),
+    ).not.toBeNull();
+    expect(tools?.querySelector('li[title^="codegraph ·"]')).not.toBeNull();
     expect(
       container.querySelector('table[aria-label="Stages"]')?.textContent,
     ).toContain('build');
@@ -406,14 +410,7 @@ describe('TeamStatsTab', () => {
       [
         ...container.querySelectorAll('table[aria-label="By member"] thead th'),
       ].map((th) => th.textContent),
-    ).toEqual([
-      'Member',
-      'Runs',
-      'Turns',
-      'Cost',
-      'Share of cost',
-      'Worked time',
-    ]);
+    ).toEqual(['Member', 'Runs', 'Turns', 'Cost', 'Share of cost', 'Worked']);
   });
 
   it('says calls, tools and stages were not measured when no run was', () => {

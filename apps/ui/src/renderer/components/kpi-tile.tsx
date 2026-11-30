@@ -192,6 +192,7 @@ export function KpiTile({
   layout = 'strip',
   sub = null,
   reason = null,
+  footer,
   selected = false,
   onSelect,
   loading = false,
@@ -210,6 +211,8 @@ export function KpiTile({
   sub?: string | null;
   /** Why a hero's figure is "—"; replaces the sub-figure. */
   reason?: string | null;
+  /** The hero's line under the figure in place of the sub-figure, such as a bar. */
+  footer?: React.ReactNode;
   /** The hero tile that is picked. */
   selected?: boolean;
   /** Makes the hero a button; absent, it is a plain tile. */
@@ -250,12 +253,16 @@ export function KpiTile({
           <span data-slot="kpi-reason" className="type-meta mt-[4px] text-hint">
             {reason}
           </span>
-        ) : (
+        ) : footer === undefined ? (
           <span
             data-slot="kpi-sub"
             className="type-meta mt-[2px] truncate text-hint">
             {sub ?? '\u00a0'}
           </span>
+        ) : (
+          <div data-slot="kpi-footer" className="mt-auto">
+            {footer}
+          </div>
         )}
         {trend === null || unmeasured ? null : <HeroSparkline values={trend} />}
       </>
@@ -302,29 +309,43 @@ export function KpiTile({
   );
 }
 
-const kpiStripVariants = cva('grid rounded-card bg-card ring-1 ring-border', {
+const kpiStripVariants = cva('grid rounded-card ring-1 ring-border', {
   variants: {
     columns: {
       3: 'grid-cols-1 @lg:grid-cols-3',
       4: 'grid-cols-2 @3xl:grid-cols-4',
     },
+    divided: {
+      true: 'gap-px overflow-hidden bg-border [&>*]:rounded-none',
+      false: 'bg-card',
+    },
   },
+  compoundVariants: [
+    { columns: 4, divided: true, class: 'grid-cols-2 @lg:grid-cols-4' },
+  ],
+  defaultVariants: { divided: false },
 });
 
 /**
  * The strip of KPI tiles: one frame around them, no lines between. `columns`
- * is how many tiles it holds, so every row it draws is full.
+ * is how many tiles it holds, so every row it draws is full. `divided` draws a
+ * hairline between hero tiles instead: two columns, then four from `@lg`.
  */
 export function KpiStrip({
   columns = 4,
+  divided = false,
   children,
 }: {
   columns?: 3 | 4;
+  divided?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
     <div className="@container">
-      <div data-slot="kpi-strip" className={kpiStripVariants({ columns })}>
+      <div
+        data-slot="kpi-strip"
+        data-divided={divided}
+        className={kpiStripVariants({ columns, divided })}>
         {children}
       </div>
     </div>

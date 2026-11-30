@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { KpiTile } from './kpi-tile';
+import { KpiStrip, KpiTile } from './kpi-tile';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -74,6 +74,22 @@ describe('KpiTile hero', () => {
     expect(el.querySelector('[data-slot="kpi-sparkline"]')).not.toBeNull();
   });
 
+  it('draws its footer in place of the sub-figure', () => {
+    const el = render(
+      <KpiTile
+        layout="hero"
+        caption="Outcomes"
+        value="31 done"
+        sub="accepted"
+        footer={<span data-slot="probe-footer">bar</span>}
+      />,
+    );
+    expect(el.querySelector('[data-slot="kpi-sub"]')).toBeNull();
+    expect(
+      el.querySelector('[data-slot="kpi-footer"] [data-slot="probe-footer"]'),
+    ).not.toBeNull();
+  });
+
   it('reads a figure nothing measured as a dash with its reason, not a zero', () => {
     const el = render(
       <KpiTile
@@ -117,6 +133,32 @@ describe('KpiTile hero', () => {
     );
     expect(el.querySelectorAll('[data-slot="skeleton"]').length).toBe(3);
     expect(el.textContent).toBe('');
+  });
+});
+
+describe('KpiStrip', () => {
+  it('draws a hairline between tiles only when divided', () => {
+    const el = render(
+      <KpiStrip divided>
+        <KpiTile layout="hero" caption="Runs" value="1" />
+        <KpiTile layout="hero" caption="Cost" value="2" />
+      </KpiStrip>,
+    );
+    const strip = el.querySelector('[data-slot="kpi-strip"]')!;
+    expect(strip.getAttribute('data-divided')).toBe('true');
+    expect(strip.className).toContain('gap-px');
+    act(() => {
+      root?.unmount();
+    });
+    el.remove();
+    const plain = render(
+      <KpiStrip>
+        <KpiTile caption="Runs" value="1" />
+      </KpiStrip>,
+    );
+    const plainStrip = plain.querySelector('[data-slot="kpi-strip"]')!;
+    expect(plainStrip.getAttribute('data-divided')).toBe('false');
+    expect(plainStrip.className).not.toContain('gap-px');
   });
 });
 

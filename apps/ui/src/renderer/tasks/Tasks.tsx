@@ -532,7 +532,7 @@ export function Tasks({
   }
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="relative flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[20px] max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-[8px] max-sm:py-[10px] max-sm:pl-[16px]">
           <ProjectPicker
@@ -856,6 +856,8 @@ export function Tasks({
           agentsApi={apis?.agents ?? null}
           capabilitiesApi={apis?.capabilities ?? null}
           tasksApi={apis?.tasks ?? null}
+          chatsApi={apis?.chats ?? null}
+          runClient={client}
           onClose={() => {
             setOpenTaskId(null);
           }}

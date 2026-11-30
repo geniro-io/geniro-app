@@ -113,11 +113,37 @@ const buttonNamed = (el: HTMLElement, text: string): HTMLButtonElement =>
     (node.textContent ?? '').includes(text),
   ) as HTMLButtonElement;
 
-/** The trash icon — ICON-ONLY, so it has no text and is found by its name. */
-const DELETE_ICON = 'button[aria-label="Delete task"]';
-const deleteIcon = (el: HTMLElement): HTMLButtonElement =>
-  el.querySelector(DELETE_ICON) as HTMLButtonElement;
-/** The confirmation that icon opens, or null while it is shut. */
+/** The panel's ⋯ menu button, wherever the panel is drawn: beside the board or in the popup. */
+const moreButton = (): HTMLButtonElement =>
+  document.body.querySelector(
+    'button[aria-label="More actions"]',
+  ) as HTMLButtonElement;
+/** A row of the open ⋯ menu, by its words. */
+const menuRow = (name: string): HTMLElement | null =>
+  [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (node) => (node.textContent ?? '').includes(name),
+  ) ?? null;
+const isDisabled = (node: HTMLElement): boolean =>
+  node.getAttribute('aria-disabled') === 'true' ||
+  (node as HTMLButtonElement).disabled === true;
+/** Opens the ⋯ menu and presses one of its rows. */
+function pickFromMore(name: string): void {
+  act(() => {
+    moreButton().click();
+  });
+  act(() => {
+    menuRow(name)?.click();
+  });
+}
+/** The Task | Result tab with this label. */
+function openTab(el: HTMLElement, label: string): void {
+  act(() => {
+    buttonNamed(el, label).click();
+  });
+}
+const sendButton = (el: HTMLElement): HTMLButtonElement =>
+  el.querySelector('button[aria-label="Send"]') as HTMLButtonElement;
+/** The confirmation the ⋯ menu's Delete task opens, or null while it is shut. */
 const deletePopup = (_el: HTMLElement): HTMLElement | null =>
   Array.from(
     document.body.querySelectorAll<HTMLElement>(
@@ -246,14 +272,12 @@ describe('TaskDetail', () => {
   });
 
   it('deletes the card only once its popup confirms', async () => {
-    // A card cannot be brought back, so the trash icon only ASKS — the popup
-    // it opens is where the delete actually happens.
+    // A card cannot be brought back, so the ⋯ menu's Delete task only ASKS —
+    // the popup it opens is where the delete actually happens.
     const onDelete = vi.fn();
     const el = detail({ onDelete });
 
-    act(() => {
-      deleteIcon(el).click();
-    });
+    pickFromMore('Delete task');
     expect(onDelete).not.toHaveBeenCalled();
     const popup = deletePopup(el);
     expect(popup).not.toBeNull();
@@ -268,9 +292,7 @@ describe('TaskDetail', () => {
     const onDelete = vi.fn();
     const el = detail({ onDelete });
 
-    act(() => {
-      deleteIcon(el).click();
-    });
+    pickFromMore('Delete task');
     act(() => {
       buttonNamed(deletePopup(el) as HTMLElement, 'Cancel').click();
     });
@@ -281,20 +303,30 @@ describe('TaskDetail', () => {
 
   it('refuses to delete a card an agent is working, and says why beside it', () => {
     // The card's worktree is collected with it — the directory the agent is
-    // writing in — so the icon is disabled, with the reason as visible text:
-    // a disabled button receives no hover, so a tooltip could never be read.
-    const el = detail({
+    // writing in — so the row is disabled, with the reason as visible text:
+    // a disabled row receives no hover, so a tooltip could never be read.
+    detail({
       onRun: vi.fn(),
       onDelete: vi.fn(),
       task: aTask({ status: TaskStatus.InProgress, runId: 'run-1' }),
     });
 
-    expect(deleteIcon(el).disabled).toBe(true);
-    expect(el.textContent).toContain('can be deleted once it has stopped');
+    act(() => {
+      moreButton().click();
+    });
+    expect(isDisabled(menuRow('Delete task') as HTMLElement)).toBe(true);
+    expect(menuRow('Delete task')?.textContent).toContain(
+      'can be deleted once it has stopped',
+    );
   });
 
   it('offers no delete where nothing can delete', () => {
-    expect(detail().querySelector(DELETE_ICON)).toBeNull();
+    detail();
+
+    act(() => {
+      moreButton().click();
+    });
+    expect(menuRow('Delete task')).toBeNull();
   });
 
   it('names the branch the agent is working on', () => {
@@ -331,41 +363,33 @@ describe('TaskDetail', () => {
 });
 
 describe('the header row', () => {
-  it('keeps every icon-only control in the group at the right edge', () => {
+  it('keeps the thread, the ⋯ menu and ✕ together at the right edge of the head', () => {
     // REPORTED as "those icons should be from right side". A glyph with no
-    // label is read by POSITION, so one adrift among the labelled controls
-    // while two more sit in the corner reads as two groups that disagree.
-    // jsdom computes no layout, so the observable is which element they are
-    // IN and what that element carries — and here the class IS the mechanism:
-    // `ml-auto` on the group is what puts the run of them at the edge.
+    // label is read by POSITION, so the controls that act on the card sit in
+    // one group at the edge of the head, with the ✕ last.
     const el = detail({ runId: 'run-1', onOpenThread: vi.fn() });
 
-    const actions = el.querySelector(
-      '[data-slot="task-detail-actions"]',
-    ) as HTMLElement;
-    expect(actions.className).toContain('ml-auto');
+    const group = el.querySelector('[data-slot="side-sheet-top-bar"]')
+      ?.lastElementChild as HTMLElement;
     expect(
-      [...actions.querySelectorAll('button')].map((node) =>
-        node.getAttribute('aria-label'),
+      [...group.querySelectorAll('button')].map(
+        (node) => node.getAttribute('aria-label') ?? node.textContent,
       ),
-    ).toEqual(['Open the thread', 'Open in a popup', 'Close']);
+    ).toEqual(['Open thread', 'More actions', 'Close']);
   });
 
-  it('holds the group at the edge on a card with no thread', () => {
-    // The `ml-auto` belongs to the GROUP rather than to whichever control
-    // renders first: hung off the thread button it would vanish with it, and
-    // the toggle and the ✕ would float in the middle of the row.
+  it('holds the menu and ✕ at the right edge on a card with no thread', () => {
+    // The group belongs to the head as a whole rather than to whichever control
+    // renders first: the ⋯ menu and the ✕ stay together with Run in front of them.
     const el = detail();
 
-    const actions = el.querySelector(
-      '[data-slot="task-detail-actions"]',
-    ) as HTMLElement;
-    expect(actions.className).toContain('ml-auto');
+    const group = el.querySelector('[data-slot="side-sheet-top-bar"]')
+      ?.lastElementChild as HTMLElement;
     expect(
-      [...actions.querySelectorAll('button')].map((node) =>
-        node.getAttribute('aria-label'),
+      [...group.querySelectorAll('button')].map(
+        (node) => node.getAttribute('aria-label') ?? node.textContent,
       ),
-    ).toEqual(['Open in a popup', 'Close']);
+    ).toEqual(['Run task', 'More actions', 'Close']);
   });
 });
 
@@ -515,6 +539,7 @@ describe('priority and due date', () => {
     // right from task": reading the report and having something to say about
     // it is one gesture, and it used to be four.
     const { el } = withFollowUp();
+    openTab(el, 'Result');
 
     expect(el.querySelector('#task-follow-up')).not.toBeNull();
   });
@@ -529,6 +554,7 @@ describe('priority and due date', () => {
 
   it('sends what was typed, trimmed, and empties the box once the run is confirmed', async () => {
     const { el, onFollowUp } = withFollowUp();
+    openTab(el, 'Result');
     const box = el.querySelector('#task-follow-up') as HTMLTextAreaElement;
     const setValue = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
@@ -540,7 +566,7 @@ describe('priority and due date', () => {
     });
 
     await act(async () => {
-      buttonNamed(el, 'Send').click();
+      sendButton(el).click();
     });
 
     expect(onFollowUp).toHaveBeenCalledWith('Now do the other half.');
@@ -559,6 +585,7 @@ describe('priority and due date', () => {
     // surfaces the reason through the board's own error strip. A rejecting
     // handler would be a shape no call site can produce.
     const { el, onFollowUp } = withFollowUp({}, () => Promise.resolve(false));
+    openTab(el, 'Result');
     const box = el.querySelector('#task-follow-up') as HTMLTextAreaElement;
     const setValue = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
@@ -570,7 +597,7 @@ describe('priority and due date', () => {
     });
 
     await act(async () => {
-      buttonNamed(el, 'Send').click();
+      sendButton(el).click();
     });
 
     expect(onFollowUp).toHaveBeenCalledWith('Now do the other half.');
@@ -579,48 +606,47 @@ describe('priority and due date', () => {
     ).toBe('Now do the other half.');
   });
 
-  it('withholds the box while an agent is working the card', () => {
+  it('holds the box while an agent is working the card, and says when it opens', () => {
     // Rather than queueing: this box has no queue and no strip to show one, so
     // an accepted message would vanish into a run the card cannot display. The
-    // sentence that replaces it says where the live conversation is.
+    // box is disabled and says when it will take words.
     const { el } = withFollowUp({ status: 'in_progress' });
+    openTab(el, 'Result');
 
-    expect(el.querySelector('#task-follow-up')).toBeNull();
-    expect(el.textContent).toContain('Open its thread');
+    const box = el.querySelector('#task-follow-up') as HTMLTextAreaElement;
+    expect(box.closest('fieldset')?.disabled).toBe(true);
+    expect(box.placeholder).toBe('You can follow up when the agent stops');
   });
-
-  /** The report section's caption, found by its alarm tone. */
-  const alarmCaption = (el: HTMLElement): Element | null =>
-    el.querySelector('h3.text-destructive');
 
   it('frames the report of a FAILED card as a failure', () => {
     // REPORTED as "for report with error it should have design with some
-    // problem". The agent moved its own card to `failed` and said why.
+    // problem". The agent moved its own card to `failed` and said why: the
+    // failure is its own notice, and the report stays readable under it.
     const el = detail({
       status: 'failed',
       report: 'Could not reproduce the crash on this branch.',
     });
 
-    expect(alarmCaption(el)?.textContent).toBe('Failed');
-    // Case-SENSITIVE and on the source word: the caption is uppercased in CSS,
-    // so `textContent` still reads `Report` if the framing regresses.
-    expect(el.textContent).not.toContain('Report');
+    expect(
+      el.querySelector('[data-slot="task-failed"]')?.textContent,
+    ).toContain('Failed');
     expect(el.textContent).toContain('Could not reproduce the crash');
   });
 
   it('says so even when the failed run left no report behind', () => {
     // The commonest failure: the agent died before it could call the tool.
-    // With the section withheld the status chip was the only word on it.
+    // With the notice withheld the status chip was the only word on it.
     const el = detail({ status: 'failed', report: null });
 
-    expect(alarmCaption(el)?.textContent).toBe('Failed');
-    expect(el.textContent).toContain('left no report');
+    expect(
+      el.querySelector('[data-slot="task-failed"]')?.textContent,
+    ).toContain('left no report');
   });
 
   it('draws NO failure section for a card that merely has no report', () => {
     const el = detail({ status: 'in_review', report: null });
 
-    expect(alarmCaption(el)).toBeNull();
+    expect(el.querySelector('[data-slot="task-failed"]')).toBeNull();
     expect(el.textContent).not.toContain('left no report');
   });
 });
@@ -643,6 +669,7 @@ describe('the card’s pull requests', () => {
 
   it('links what the card’s run opened, without opening the thread', () => {
     const el = detail({ pullRequests: [opened] });
+    openTab(el, 'Result');
 
     expect(el.textContent).toContain('Pull requests');
     // `gh` is never asked in this environment, so the row renders from the ref
@@ -805,13 +832,19 @@ describe('status', () => {
   // REPORTED as "first we should see parameters, and then only description".
   // Asserted on DOCUMENT ORDER rather than on geometry, which jsdom does not
   // compute — and document order is what the reading order actually is.
-  it('puts the properties above the description', () => {
+  it('puts the description above the properties, as the card reads', () => {
+    // REPORTED as "first we should see parameters, and then only description",
+    // which the reference reverses: the description leads, then the properties
+    // a reader opens the panel to change. Asserted on DOCUMENT ORDER, which is
+    // the reading order jsdom can show.
     const el = detailWith({ projectFolder: '/repo' });
 
-    const folder = el.querySelector('[data-slot="task-folder"]')!;
-    const description = el.querySelector('[aria-label="Edit description"]')!;
+    const description = el.querySelector(
+      'button[aria-label="Edit description"]',
+    )!;
+    const priority = el.querySelector('[aria-label="Priority"]')!;
     expect(
-      folder.compareDocumentPosition(description) &
+      description.compareDocumentPosition(priority) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
@@ -844,22 +877,15 @@ describe('status', () => {
   });
 
   describe('the popup', () => {
-    const toggle = (name: string): HTMLButtonElement =>
-      document.body.querySelector<HTMLButtonElement>(
-        `[aria-label="${name}"]`,
-      ) as HTMLButtonElement;
-
     afterEach(() => {
       localStorage.clear();
     });
 
     it('opens the card as a modal, keeping the same body', () => {
-      const el = detailWith({ projectFolder: '/repo' });
+      detailWith({ projectFolder: '/repo' });
       expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 
-      act(() => {
-        toggle('Open in a popup').click();
-      });
+      pickFromMore('Open in a popup');
 
       const dialog = document.body.querySelector('[role="dialog"]');
       expect(dialog).not.toBeNull();
@@ -868,12 +894,12 @@ describe('status', () => {
       // draws are the properties the popup draws.
       expect(dialog?.querySelector('[data-slot="task-folder"]')).not.toBeNull();
       expect(dialog?.querySelector('[aria-label="Status"]')).not.toBeNull();
-      void el;
     });
 
-    it('is the ONLY arm at phone width, with no toggle back to a panel', () => {
-      // Beside the board, the panel left the board a sliver whose toolbar
-      // printed over the task's own title — reported with a screenshot.
+    it('is a full-screen page at phone width, with no popup choice', () => {
+      // Beside the board the panel left the board a sliver whose toolbar
+      // printed over the task's own title — reported with a screenshot. A phone
+      // gets the page, never the popup.
       const real = window.matchMedia;
       window.matchMedia = ((query: string) => ({
         matches: query.includes('max-width'),
@@ -884,9 +910,15 @@ describe('status', () => {
       try {
         detailWith({});
 
-        expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-        expect(toggle('Open in a popup')).toBeNull();
-        expect(toggle('Show in the side panel')).toBeNull();
+        expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+        expect(
+          document.body.querySelector('[data-slot="side-sheet-phone-bar"]'),
+        ).not.toBeNull();
+        act(() => {
+          moreButton().click();
+        });
+        expect(menuRow('Open in a popup')).toBeNull();
+        expect(menuRow('Show in the side panel')).toBeNull();
       } finally {
         window.matchMedia = real;
       }
@@ -895,9 +927,7 @@ describe('status', () => {
     it('drops the resize handle, which a centred modal has no edge for', () => {
       detailWith({});
 
-      act(() => {
-        toggle('Open in a popup').click();
-      });
+      pickFromMore('Open in a popup');
 
       expect(document.body.querySelector('[role="separator"]')).toBeNull();
     });
@@ -907,9 +937,7 @@ describe('status', () => {
       // is the shape a shared header takes when neither shell gives one up.
       detailWith({});
 
-      act(() => {
-        toggle('Open in a popup').click();
-      });
+      pickFromMore('Open in a popup');
 
       expect(
         document.body.querySelectorAll('[aria-label="Close"]'),
@@ -919,12 +947,8 @@ describe('status', () => {
     it('goes back to the side panel from inside the popup', () => {
       detailWith({});
 
-      act(() => {
-        toggle('Open in a popup').click();
-      });
-      act(() => {
-        toggle('Show in the side panel').click();
-      });
+      pickFromMore('Open in a popup');
+      pickFromMore('Show in the side panel');
 
       expect(document.body.querySelector('[role="dialog"]')).toBeNull();
       expect(document.body.querySelector('[role="separator"]')).not.toBeNull();
@@ -934,9 +958,7 @@ describe('status', () => {
       // A preference rather than a per-open gesture: the panel is REMOUNTED
       // per task id, so component state would forget this on the next card.
       detailWith({});
-      act(() => {
-        toggle('Open in a popup').click();
-      });
+      pickFromMore('Open in a popup');
 
       act(() => {
         root?.unmount();
@@ -962,9 +984,9 @@ describe('TaskDetail — the card’s own thread', () => {
   // is also the whole of what a screen reader gets, and therefore the thing
   // worth pinning.
   const threadButton = (el: HTMLElement): HTMLElement | null =>
-    el.querySelector(
-      '[aria-label="Follow the agent"], [aria-label="Open the thread"]',
-    );
+    [...el.querySelectorAll<HTMLElement>('button')].find((node) =>
+      /Follow the agent|Open thread/.test(node.textContent ?? ''),
+    ) ?? null;
 
   it('offers it, and hands back the run to open', () => {
     const onOpenThread = vi.fn();
@@ -991,12 +1013,8 @@ describe('TaskDetail — the card’s own thread', () => {
       onOpenThread: vi.fn(),
     });
 
-    expect(threadButton(working)?.getAttribute('aria-label')).toBe(
-      'Follow the agent',
-    );
-    expect(threadButton(reviewed)?.getAttribute('aria-label')).toBe(
-      'Open the thread',
-    );
+    expect(threadButton(working)?.textContent).toContain('Follow the agent');
+    expect(threadButton(reviewed)?.textContent).toContain('Open thread');
   });
 
   it('draws nothing for a card that has never been run', () => {
@@ -1024,21 +1042,18 @@ describe('TaskDetail — the card’s own thread', () => {
  * заголовок переместить".
  */
 describe('TaskDetail — where things live', () => {
-  const slot = (el: HTMLElement, name: string): Element | null => {
-    const rows = [...el.querySelectorAll('div')];
-    return (
-      rows.find((row) => row.firstElementChild?.textContent === name) ?? null
-    );
-  };
-
-  it('puts Status among the properties, and not in the header', () => {
+  it('puts the Status picker in the header, beside the identifier', () => {
     const el = detail({ status: 'todo' });
 
     // The picker is still a picker — moving a card was reachable only by
     // dragging it across the board before it existed.
     const status = el.querySelector('[aria-label="Status"]');
     expect(status).not.toBeNull();
-    expect(slot(el, 'Status')?.contains(status as Node)).toBe(true);
+    expect(
+      el
+        .querySelector('[data-slot="side-sheet-top-bar"]')
+        ?.contains(status as Node),
+    ).toBe(true);
   });
 
   it('leads the HEADER with Run, above the title', () => {
@@ -1057,16 +1072,14 @@ describe('TaskDetail — where things live', () => {
 
   it('states when it was created directly under the title, not at the foot', () => {
     const el = detail({});
-    // Found by its `<time>` elements rather than by a word, so the assertion
-    // survives a rewording of the line it is about.
-    const stamp = [...el.querySelectorAll('p')].find(
-      (node) => node.querySelector('time') !== null,
-    );
-    const properties = el.querySelector('h3');
+    // Found by its `<time>` elements, which the line draws, and set against
+    // the first caption of the body below it.
+    const stamp = el.querySelector('time');
+    const firstCaption = el.querySelector('h3');
 
-    expect(stamp).toBeDefined();
+    expect(stamp).not.toBeNull();
     expect(
-      stamp!.compareDocumentPosition(properties as Node) &
+      stamp!.compareDocumentPosition(firstCaption as Node) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
@@ -1074,11 +1087,9 @@ describe('TaskDetail — where things live', () => {
   it('says only WHEN, never where the card came from', () => {
     // `TASK_SOURCES` holds one member, so the word was a constant — and on a
     // board called Geniro it rendered as `geniro`, which reads as the project
-    // name two rows above it. REPORTED as exactly that duplication.
+    // name beside it. REPORTED as exactly that duplication.
     const el = detail({ projectName: 'Geniro' });
-    const stamp = [...el.querySelectorAll('p')].find(
-      (node) => node.querySelector('time') !== null,
-    );
+    const stamp = el.querySelector('time')?.parentElement;
 
     expect(stamp?.textContent).not.toContain('geniro');
     expect(stamp?.textContent).toContain('Created');
@@ -1091,11 +1102,7 @@ describe('TaskDetail — where things live', () => {
       (node) => node.textContent,
     );
 
-    expect(captions).toEqual([
-      'Properties',
-      'Run configuration',
-      'Description',
-    ]);
+    expect(captions).toEqual(['Description', 'Runs as']);
   });
 });
 
@@ -1317,7 +1324,7 @@ describe('TaskDetail — a property name beside a stacked value', () => {
     // The name takes a box of the panel's own row height, which is what the
     // list's first row also takes — so the two line up by construction rather
     // than by an offset somebody has to re-tune.
-    expect(row?.firstElementChild?.className).toContain('min-h-8');
+    expect(row?.firstElementChild?.className).toContain('min-h-[22px]');
   });
 
   it('leaves a one-line row CENTRED, which is right for it', () => {
@@ -1353,15 +1360,76 @@ describe('TaskDetail — the value column’s left edge', () => {
     expect(value?.className).toContain('px-2');
   });
 
-  it('drops the glyph from the STATUS trigger, keeping it on the rows', () => {
-    // The label beside it already says `Status`, so the mark said nothing the
-    // word did not — while costing this row its place in the column. The menu
-    // keeps its icons, where they help a reader pick.
+  it('keeps the status glyph in the head picker, beside its word', () => {
+    // The reference draws the card's state as a mark and its word, so the
+    // picker keeps the mark; the chevron is the picker's own affordance.
     const el = detail({ status: 'backlog' });
     const trigger = el.querySelector('[aria-label="Status"]');
 
     expect(trigger?.textContent).toContain('Backlog');
-    // The chevron is the picker's own affordance and is not a leading mark.
-    expect(trigger?.querySelectorAll('svg').length).toBe(1);
+    expect(trigger?.querySelectorAll('svg').length).toBe(2);
+  });
+});
+
+describe('TaskDetail — the run’s own figures', () => {
+  const totalsReader = (workedMs: number, costUsd: number) =>
+    vi.fn(async () => ({
+      totals: {
+        turns: 3,
+        costedTurns: 3,
+        costUsd,
+        estimatedCostUsd: null,
+        inputTokens: null,
+        outputTokens: null,
+        cacheReadTokens: null,
+        cacheCreationTokens: null,
+        thinkingTokens: null,
+        workedMs,
+      },
+      activeSpans: [],
+      pausedSpans: [],
+    }));
+
+  it('shows the run’s worked time and spend once the daemon has read them', async () => {
+    const readChatTotals = totalsReader(42 * 60_000, 3.18);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <TaskDetail
+          task={task({
+            runId: 'run-1',
+            status: 'in_review',
+            agentKind: 'claude',
+          })}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+          chatsApi={{ readChatTotals }}
+        />,
+      );
+    });
+
+    expect(readChatTotals).toHaveBeenCalledWith({ runId: 'run-1' });
+    expect(container.textContent).toContain('claude · worked 42m · $3.18');
+  });
+
+  it('reads nothing for a card that has no run', async () => {
+    const readChatTotals = totalsReader(0, 0);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <TaskDetail
+          task={task({ runId: null })}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+          chatsApi={{ readChatTotals }}
+        />,
+      );
+    });
+
+    expect(readChatTotals).not.toHaveBeenCalled();
   });
 });

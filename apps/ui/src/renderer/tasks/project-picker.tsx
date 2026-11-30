@@ -116,7 +116,9 @@ export function ProjectPicker({
         placeholder="No projects yet"
         triggerLabel={
           selected === null ? undefined : (
-            <span className="text-[14px] font-semibold">{selected.name}</span>
+            <span className="text-[14px] font-semibold max-sm:text-[22px]">
+              {selected.name}
+            </span>
           )
         }
         title={selected?.folder}

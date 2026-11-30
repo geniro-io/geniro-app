@@ -93,6 +93,19 @@ describe('TaskPropertyChips', () => {
     expect(chip('Status').textContent).toContain('Backlog');
   });
 
+  it('reads Priority on the chip while no priority is set', () => {
+    render();
+
+    expect(chip('Priority').textContent).toContain('Priority');
+    expect(chip('Priority').textContent).not.toContain('No priority');
+  });
+
+  it('names the priority the card holds on its chip', () => {
+    render({ value: { ...blank, priority: TaskPriority.High } });
+
+    expect(chip('Priority').textContent).toContain('High');
+  });
+
   it('sends a priority picked from its menu', () => {
     const { onChange } = render();
 

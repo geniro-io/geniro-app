@@ -192,6 +192,26 @@ describe('LabelInstructionsDialog', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('opens the first existing label, its instructions in the editor', async () => {
+    const { api } = stubApi([
+      row({ id: 'li1', label: 'payments', instructions: 'Ask for a reason.' }),
+      row({ id: 'li2', label: 'security', instructions: 'Check scopes.' }),
+    ]);
+    await render(api);
+
+    const text = document.body.querySelector<HTMLTextAreaElement>(
+      '#label-instructions-text',
+    );
+    expect(text?.value).toBe('Ask for a reason.');
+  });
+
+  it('opens no editor when no label has instructions yet', async () => {
+    const { api } = stubApi([]);
+    await render(api);
+
+    expect(document.body.querySelector('#label-instructions-text')).toBeNull();
+  });
+
   it('saves only once both a label and instructions are given', async () => {
     const { api } = stubApi([]);
     await render(api);

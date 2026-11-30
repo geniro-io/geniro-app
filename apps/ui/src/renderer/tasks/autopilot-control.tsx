@@ -147,7 +147,10 @@ export function AutopilotControl({
         asChild
         interactive
         tone={armed ? 'active' : 'muted'}
-        className={cn('max-w-full', paused && 'text-attention')}
+        className={cn(
+          'max-w-full max-sm:size-[36px] max-sm:justify-center max-sm:rounded-full max-sm:px-0',
+          paused && 'text-attention',
+        )}
         data-menu-trigger>
         <button
           type="button"
@@ -161,10 +164,17 @@ export function AutopilotControl({
           onClick={() => {
             setOpen(!open);
           }}>
-          {paused ? <CirclePause aria-hidden /> : <Zap aria-hidden />}
+          {paused ? (
+            <CirclePause
+              aria-hidden
+              className="size-[14px] max-sm:size-[18px]"
+            />
+          ) : (
+            <Zap aria-hidden className="size-[14px] max-sm:size-[18px]" />
+          )}
           {/* The STATE, not the word alone: a chip reading only "Autopilot"
               makes the reader open it to learn the one thing they wanted. */}
-          <span className="min-w-0 truncate">
+          <span className="min-w-0 truncate max-sm:sr-only">
             {named ? `${project.name} · ` : ''}
             {stopped
               ? 'Autopilot stopped'
@@ -174,7 +184,9 @@ export function AutopilotControl({
                   ? `Autopilot · ${taskStatusMeta(project.autopilotIntakeStatus).label}`
                   : 'Autopilot off'}
           </span>
-          <ChipChevron />
+          <span className="max-sm:hidden">
+            <ChipChevron />
+          </span>
         </button>
       </Chip>
       <Popover

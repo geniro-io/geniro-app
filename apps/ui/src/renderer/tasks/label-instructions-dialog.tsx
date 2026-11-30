@@ -61,28 +61,43 @@ export function LabelInstructionsDialog({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const load = useLatestCallback(async (): Promise<void> => {
+  const load = useLatestCallback(async (): Promise<LabelInstructionDto[]> => {
     if (api === null) {
-      return;
+      return [];
     }
     try {
-      setRows(
-        await api.listLabelInstructions(
-          selectedProjectId === null ? {} : { projectId: selectedProjectId },
-        ),
+      const loaded = await api.listLabelInstructions(
+        selectedProjectId === null ? {} : { projectId: selectedProjectId },
       );
+      setRows(loaded);
+      return loaded;
     } catch (err: unknown) {
       setError(describeDaemonError(err));
+      return [];
     }
   }, [api, selectedProjectId]);
+
+  const editRow = useLatestCallback((row: LabelInstructionDto): void => {
+    setDraft({
+      id: row.id,
+      label: row.label,
+      projectId: row.projectId,
+      instructions: row.instructions,
+    });
+  }, []);
 
   useEffect(() => {
     if (open) {
       setDraft(null);
       setError(null);
-      void load();
+      void load().then((loaded) => {
+        const first = loaded.at(0);
+        if (first !== undefined) {
+          editRow(first);
+        }
+      });
     }
-  }, [open, load]);
+  }, [open, load, editRow]);
 
   const scopeName = (projectId: string | null): string =>
     projectId === null
@@ -197,12 +212,7 @@ export function LabelInstructionsDialog({
                 <RowActions
                   label={row.label}
                   onEdit={() => {
-                    setDraft({
-                      id: row.id,
-                      label: row.label,
-                      projectId: row.projectId,
-                      instructions: row.instructions,
-                    });
+                    editRow(row);
                   }}
                   onDelete={() => {
                     void remove(row);

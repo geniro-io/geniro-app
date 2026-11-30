@@ -19,6 +19,8 @@ import { Popover } from '../components/ui/popover';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { TaskAttachments } from './task-attachments';
 import {
+  PropertyGroup,
+  PropertyRow,
   type TaskFieldsContext,
   type TaskFieldsValue,
   TaskRunConfigRows,
@@ -352,52 +354,101 @@ function RunsAsLine({
   context: TaskFieldsContext;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const phone = useNarrowViewport();
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const attachTrigger = (node: HTMLElement | null): void => {
+    triggerRef.current = node;
+  };
+  const hint = fromProject ? 'from the project' : 'set on this task';
+  const toggle = (): void => {
+    setOpen((current) => !current);
+  };
+  const panel = (
+    <Popover
+      open={open}
+      onClose={() => {
+        setOpen(false);
+      }}
+      triggerRef={triggerRef}
+      anchor="viewport"
+      side="bottom"
+      align="start"
+      label="Runs as"
+      className="w-[420px] p-[11px]">
+      <div className="flex flex-col gap-[8px]">
+        <TaskRunConfigRows
+          value={value}
+          onChange={onChange}
+          context={context}
+        />
+      </div>
+    </Popover>
+  );
+
+  if (phone) {
+    return (
+      <>
+        <div
+          ref={attachTrigger}
+          role="button"
+          tabIndex={0}
+          aria-label="Runs as"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={toggle}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              toggle();
+            }
+          }}
+          className="focus-outline rounded-card">
+          <PropertyGroup name="Runs as" hint={hint}>
+            <PropertyRow name="Agent">
+              {who === null ? null : <MemberAvatar name={who} size={20} />}
+              <span className="min-w-0 truncate">{who ?? 'No agent'}</span>
+              <ChipChevron />
+            </PropertyRow>
+            <PropertyRow name="Folder">
+              <span className="min-w-0 truncate font-mono">
+                {where === null ? 'project folder' : shortenPath(where)}
+              </span>
+              <ChipChevron />
+            </PropertyRow>
+          </PropertyGroup>
+        </div>
+        {panel}
+      </>
+    );
+  }
+
   return (
     <>
       <button
-        ref={triggerRef}
+        ref={attachTrigger}
         type="button"
         aria-label="Runs as"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => {
-          setOpen((current) => !current);
-        }}
-        className="flex min-w-0 items-center gap-[6px] self-start rounded-md px-[4px] py-[2px] text-[11.5px] text-muted-foreground is-hover:bg-accent is-hover:text-foreground">
-        <span className="text-hint">Runs as</span>
+        onClick={toggle}
+        className="flex max-w-full min-w-0 items-center gap-[6px] self-start whitespace-nowrap rounded-md px-[4px] py-[2px] text-[11.5px] text-muted-foreground is-hover:bg-accent is-hover:text-foreground">
+        <span className="shrink-0 text-hint">Runs as</span>
         {who === null ? null : <MemberAvatar name={who} size={20} />}
-        <span className="truncate text-foreground">{who ?? 'No agent'}</span>
+        <span className="min-w-0 shrink truncate text-foreground">
+          {who ?? 'No agent'}
+        </span>
         {where === null ? null : (
           <>
-            <span>in</span>
-            <span className="truncate font-mono">{shortenPath(where)}</span>
+            <span className="shrink-0">in</span>
+            <span className="min-w-0 shrink truncate font-mono">
+              {shortenPath(where)}
+            </span>
           </>
         )}
-        <span className="text-hint">
-          · {fromProject ? 'from the project' : 'set on this task'}
-        </span>
+        <span className="shrink-0 text-hint">· {hint}</span>
         <ChipChevron />
       </button>
-      <Popover
-        open={open}
-        onClose={() => {
-          setOpen(false);
-        }}
-        triggerRef={triggerRef}
-        anchor="viewport"
-        side="bottom"
-        align="start"
-        label="Runs as"
-        className="w-[420px] p-[11px]">
-        <div className="flex flex-col gap-[8px]">
-          <TaskRunConfigRows
-            value={value}
-            onChange={onChange}
-            context={context}
-          />
-        </div>
-      </Popover>
+      {panel}
     </>
   );
 }

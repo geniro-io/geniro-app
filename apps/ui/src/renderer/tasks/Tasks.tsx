@@ -34,6 +34,7 @@ import { RunTaskDialog } from './run-task-dialog';
 import { RunningTasks } from './running-tasks';
 import type { CardTeam } from './task-card';
 import { TaskDetail } from './task-detail';
+import { runTargetOf } from './task-fields';
 import { taskStatusMeta } from './task-status';
 import { targetOf } from './task-target';
 import { BOARD_COLUMNS, boardColumns, useBoard } from './use-board';
@@ -452,6 +453,8 @@ export function Tasks({
   const openTaskProject =
     openTask === null ? null : (projectsById.get(openTask.projectId) ?? null);
   const runTask = board.tasks.find((row) => row.id === runTaskId) ?? null;
+  const runTaskProject =
+    runTask === null ? null : (projectsById.get(runTask.projectId) ?? null);
 
   /**
    * Which cards have an agent working them, by task id.
@@ -484,8 +487,10 @@ export function Tasks({
   const teamOf = useLatestCallback(
     (task: TaskDto): CardTeam | null => {
       const project = projectsById.get(task.projectId);
-      const target =
-        targetOf(task) ?? (project === undefined ? null : targetOf(project));
+      const target = runTargetOf(
+        task,
+        project === undefined ? null : targetOf(project),
+      );
       const slug = target === null ? null : teamSlugOf(target);
       return slug === null ? null : (cardTeams.get(slug) ?? null);
     },
@@ -546,20 +551,22 @@ export function Tasks({
           />
           {openProject !== null ? (
             <>
-              <ProjectRunConfig
-                project={openProject}
-                teams={teams}
-                cliDetections={cliDetections}
-                agentsApi={apis?.agents ?? null}
-                capabilitiesApi={apis?.capabilities ?? null}
-                recentConfigDirs={recentConfigDirs}
-                configProfiles={configProfiles}
-                open={runConfigOpen}
-                onOpenChange={setRunConfigOpen}
-                onUpdate={(patch) => {
-                  void board.updateProject(patch);
-                }}
-              />
+              <div className="contents max-sm:hidden">
+                <ProjectRunConfig
+                  project={openProject}
+                  teams={teams}
+                  cliDetections={cliDetections}
+                  agentsApi={apis?.agents ?? null}
+                  capabilitiesApi={apis?.capabilities ?? null}
+                  recentConfigDirs={recentConfigDirs}
+                  configProfiles={configProfiles}
+                  open={runConfigOpen}
+                  onOpenChange={setRunConfigOpen}
+                  onUpdate={(patch) => {
+                    void board.updateProject(patch);
+                  }}
+                />
+              </div>
               <AutopilotControl
                 project={openProject}
                 blocked={board.queue?.blocked ?? []}
@@ -910,6 +917,9 @@ export function Tasks({
           runTask === null
             ? null
             : (projectsById.get(runTask.projectId)?.taskKey ?? null)
+        }
+        projectTarget={
+          runTaskProject === null ? null : targetOf(runTaskProject)
         }
         starting={board.startingTaskId === runTaskId}
         onClose={() => {

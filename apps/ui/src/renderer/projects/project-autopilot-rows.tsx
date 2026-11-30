@@ -33,7 +33,7 @@ export function ProjectAutopilotRows({
   return (
     <div className="flex flex-col gap-[8px]">
       <PropertyGroup>
-        <PropertyRow name="Autopilot">
+        <PropertyRow name="Autopilot" dense>
           <span className="flex min-w-0 flex-1 items-center gap-[10px]">
             {paused ? (
               <>
@@ -64,7 +64,7 @@ export function ProjectAutopilotRows({
           />
         </PropertyRow>
         {armed ? (
-          <PropertyRow name="Intake column">
+          <PropertyRow name="Intake column" dense>
             <Select
               aria-label="Intake column"
               variant="ghost"
@@ -85,7 +85,7 @@ export function ProjectAutopilotRows({
           </PropertyRow>
         ) : null}
         {armed ? (
-          <PropertyRow name="Runs at once">
+          <PropertyRow name="Runs at once" dense>
             <Stepper
               value={project.autopilotMaxConcurrent}
               min={1}

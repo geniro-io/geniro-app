@@ -243,11 +243,13 @@ describe('TaskCard — the state mark', () => {
     expect(el.className).not.toContain('ring-primary');
   });
 
-  it('names the project in front of the identifier on a board showing several', () => {
+  it('names the project after the identifier on a board showing several', () => {
     const el = card({ number: 5 }, { taskKey: 'GEN', projectName: 'Atlas' });
+    const text = el.textContent ?? '';
 
-    expect(el.textContent).toContain('Atlas');
-    expect(el.textContent).toContain('GEN-5');
+    expect(text).toContain('Atlas');
+    expect(text.indexOf('GEN-5')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('GEN-5')).toBeLessThan(text.indexOf('Atlas'));
   });
 });
 

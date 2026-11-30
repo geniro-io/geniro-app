@@ -49,6 +49,7 @@ export function MessageComposer({
   actions,
   notice,
   look = 'thread',
+  fastActions,
   children,
 }: {
   attachments: StagedAttachment[];
@@ -60,6 +61,7 @@ export function MessageComposer({
   actions: ReactNode;
   notice?: ReactNode;
   look?: ComposerLook;
+  fastActions?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   const [dragging, setDragging] = useState(false);
@@ -93,6 +95,7 @@ export function MessageComposer({
         onFiles={onAttachFiles}
         disabled={textareaProps.disabled}
       />
+      {fastActions}
       {children}
     </>
   );

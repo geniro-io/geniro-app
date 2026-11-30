@@ -345,6 +345,22 @@ describe('ContextMeter', () => {
   });
 });
 
+describe('the composer ring figures', () => {
+  it('keeps "used / window" on one line beside the ring, so a narrow composer wraps the field and not the figures', () => {
+    render(
+      <ContextMeter
+        contextTokens={67_100}
+        contextWindowTokens={1_000_000}
+        withFigures
+      />,
+    );
+    const figures = [
+      ...container.querySelectorAll<HTMLElement>('span.tabular-nums'),
+    ].find((el) => el.textContent === '67.1k / 1M');
+    expect(figures?.classList.contains('whitespace-nowrap')).toBe(true);
+  });
+});
+
 describe('where the meter lives', () => {
   const CONTEXT = { contextTokens: 250_000, contextWindowTokens: 1_000_000 };
 

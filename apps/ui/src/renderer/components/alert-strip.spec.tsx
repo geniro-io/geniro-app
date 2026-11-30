@@ -145,7 +145,7 @@ describe('AlertStrip', () => {
   it('draws one 32px line: the message, then the actions, then the dismiss', () => {
     render({ alerts: [alert('a1')] });
 
-    expect(row().className).toContain('h-[32px]');
+    expect(row().className).toContain('h-alert-strip');
     const kids = [...row().children];
     const message = kids.findIndex(
       (kid) => kid.getAttribute('data-slot') === 'alert-strip-message',
@@ -342,7 +342,7 @@ describe('AlertStrip', () => {
       ],
     });
     expect(row()).toBe(before);
-    expect(row().className).toContain('h-[32px]');
+    expect(row().className).toContain('h-alert-strip');
   });
 
   it('grows in once, on the frame after it mounts', async () => {
@@ -366,7 +366,7 @@ describe('AlertStrip', () => {
     });
 
     expect(row().className).toContain('min-h-[40px]');
-    expect(row().className).not.toContain('h-[32px]');
+    expect(row().className).not.toContain('h-alert-strip');
     expect(button('Retry')?.className).toContain('h-[30px]');
     const reason = [...row().querySelectorAll('span')].find(
       (span) => span.textContent === 'websocket error',
@@ -377,7 +377,7 @@ describe('AlertStrip', () => {
   it('keeps the desktop connection line at 32px with a 24px Retry', () => {
     render({ connection: connection({ reason: 'websocket error' }) });
 
-    expect(row().className).toContain('h-[32px]');
+    expect(row().className).toContain('h-alert-strip');
     expect(button('Retry')?.className).toContain('h-[24px]');
   });
 

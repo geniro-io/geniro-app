@@ -1354,6 +1354,20 @@ describe('ChatListItem — a HELD row reads as live, not as history', () => {
   });
 });
 
+describe('an archived row', () => {
+  it('draws its title dimmed in regular weight, whatever its status', async () => {
+    // Reference: the archive reads as history, so a row there drops its title
+    // to the muted ink and the regular weight, as a finished row does.
+    const container = await mount(
+      <ChatListItem {...props({ status: 'failed', archived: true })} />,
+    );
+    const label = container.querySelector('[data-slot="chat-row-label"]');
+
+    expect(label?.className).toContain('font-normal');
+    expect(label?.className).toContain('text-muted-foreground');
+  });
+});
+
 describe('a title being worked out', () => {
   it('pulses the LABEL while the daemon is naming the run, and nothing else', async () => {
     // Asked for once the wait became visible: naming a claude chat costs a whole

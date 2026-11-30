@@ -699,7 +699,7 @@ export const ChatListItem = memo(function ChatListItem({
             data-slot="chat-row-label"
             className={cn(
               'flex-1 text-[13px] font-medium text-foreground',
-              settled &&
+              (settled || archived) &&
                 !unseen &&
                 !active &&
                 'font-normal text-muted-foreground',

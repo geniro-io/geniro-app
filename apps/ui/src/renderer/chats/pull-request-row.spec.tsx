@@ -170,6 +170,26 @@ describe('PullRequestBadge', () => {
     expect(badge.getAttribute('title')).toContain('open');
   });
 
+  it('draws a merged pull request in muted ink with no fill, and an open one in info', async () => {
+    // Asked for: the list row's chip reads as a plain label. Only an open
+    // pull request is coloured; merged, closed and draft stay grey.
+    await mount(<PullRequestBadge pullRequest={pr('merged')} />);
+    const merged = container.querySelector(
+      '[data-slot="current-pull-request"]',
+    )!;
+    expect(merged.querySelector('svg')?.getAttribute('class')).toContain(
+      'text-muted-foreground',
+    );
+    expect(merged.className).not.toMatch(/\bbg-(?!transparent)/);
+
+    await mount(<PullRequestBadge pullRequest={pr('open')} />);
+    expect(
+      container
+        .querySelector('[data-slot="current-pull-request"] svg')
+        ?.getAttribute('class'),
+    ).toContain('text-info');
+  });
+
   it('renders NO anchor — the sidebar row owns the click', async () => {
     // The row is itself an activatable element: an anchor nested in one is
     // invalid markup and steals the row's own click, so this is a correctness

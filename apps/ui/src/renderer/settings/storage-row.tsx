@@ -11,12 +11,16 @@ import { cn } from '../components/ui/utils';
  * The grid every Storage row shares: the name over its description, one bar on
  * the page's scale, the size, and an action slot that keeps its width when it
  * is empty. Under 28rem of container width the name takes a line of its own and
- * the rest wraps beneath it.
+ * the rest wraps beneath it; below the desktop width the bar, size and action
+ * columns narrow so the description keeps its room.
  */
 const FIGURES_CLASS = 'flex min-w-0 items-center gap-[14px] @[28rem]:contents';
 
 const ROW_CLASS =
-  'flex min-h-[46px] flex-col gap-[6px] px-[14px] py-[8px] @[28rem]:grid @[28rem]:grid-cols-[minmax(0,1fr)_110px_62px_116px] @[28rem]:items-center @[28rem]:gap-x-[14px]';
+  'flex min-h-[46px] flex-col gap-[6px] px-[14px] py-[8px] @[28rem]:grid @[28rem]:grid-cols-[minmax(0,1fr)_110px_62px_116px] @[28rem]:items-center @[28rem]:gap-x-[14px] max-lg:@[28rem]:grid-cols-[minmax(0,1fr)_64px_58px_104px] max-lg:@[28rem]:gap-x-[10px]';
+
+const SIZE_WIDTH_CLASS = '@[28rem]:w-[62px] max-lg:@[28rem]:w-[58px]';
+const ACTION_WIDTH_CLASS = '@[28rem]:w-[116px] max-lg:@[28rem]:w-[104px]';
 
 export interface StorageRowProps {
   name: string;
@@ -69,7 +73,7 @@ export function StorageRow({
               <HelpHint subject={name}>{hint}</HelpHint>
             )}
           </span>
-          <span className="text-[12.5px] leading-[1.4] text-muted-foreground">
+          <span className="text-[12px] leading-[1.4] text-muted-foreground">
             {description}
           </span>
         </div>
@@ -89,12 +93,18 @@ export function StorageRow({
           </div>
           <span
             data-slot="storage-size"
-            className="text-right text-[12.5px] whitespace-nowrap tabular-nums @[28rem]:w-[62px]">
+            className={cn(
+              'text-right text-[12.5px] whitespace-nowrap tabular-nums',
+              SIZE_WIDTH_CLASS,
+            )}>
             {size}
           </span>
           <div
             data-slot="storage-row-actions"
-            className="flex items-center justify-end gap-[4px] @[28rem]:w-[116px]">
+            className={cn(
+              'flex items-center justify-end gap-[4px]',
+              ACTION_WIDTH_CLASS,
+            )}>
             {fold === undefined ? null : (
               <Button
                 type="button"
@@ -139,10 +149,10 @@ export function StorageRowSkeleton(): React.JSX.Element {
         <div className="flex min-w-0 flex-1 items-center @[28rem]:flex-none">
           <Skeleton variant="line" className="h-[6px] w-full rounded-[3px]" />
         </div>
-        <div className="flex justify-end @[28rem]:w-[62px]">
+        <div className={cn('flex justify-end', SIZE_WIDTH_CLASS)}>
           <Skeleton variant="line" className="h-[10px] w-[44px]" />
         </div>
-        <span className="@[28rem]:w-[116px]" />
+        <span className={ACTION_WIDTH_CLASS} />
       </div>
     </div>
   );

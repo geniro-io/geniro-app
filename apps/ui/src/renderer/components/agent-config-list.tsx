@@ -521,11 +521,10 @@ function AgentRowGroup({
       type="button"
       variant={variant}
       size="sm"
-      busy={isUpdating}
       disabled={isUpdating}
       title="Runs this agent's own updater on this Mac and replaces the installed program with its newest version."
       onClick={() => onUpdate?.(kind)}>
-      {isUpdating ? 'Updating…' : 'Update'}
+      Update
     </Button>
   );
   const signInButton = (
@@ -551,11 +550,13 @@ function AgentRowGroup({
     ? { tone: 'bad' as const, label: 'Not installed' }
     : signedOut
       ? { tone: 'warn' as const, label: 'Not signed in' }
-      : updateRow?.tone === 'bad'
-        ? { tone: 'bad' as const, label: 'Update failed' }
-        : updateOnRow && updateRow?.tone === 'news'
-          ? { tone: 'unknown' as const, label: updateRow.text }
-          : { tone: status.tone, label: status.label };
+      : isUpdating
+        ? { tone: 'unknown' as const, label: 'Updating…' }
+        : updateRow?.tone === 'bad'
+          ? { tone: 'bad' as const, label: 'Update failed' }
+          : updateOnRow && updateRow?.tone === 'news'
+            ? { tone: 'unknown' as const, label: updateRow.text }
+            : { tone: status.tone, label: status.label };
 
   const defaultName =
     profileScopedKinds?.has(kind) === true ? 'Default profile' : name;

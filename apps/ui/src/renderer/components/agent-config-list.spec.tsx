@@ -623,8 +623,6 @@ describe('AgentConfigList — the update band', () => {
     onBrowse: vi.fn(),
   };
 
-  // `Updat`, not `Update`: a running card's button reads `Updating…`, so the
-  // obvious substring silently drops the very button the disabled case is about.
   const updateButtons = (el: HTMLElement): HTMLButtonElement[] =>
     shownButtons(el).filter((b) => b.textContent?.startsWith('Updat'));
 
@@ -716,7 +714,7 @@ describe('AgentConfigList — the update band', () => {
     expect(rows[0]!.contains(updateButtons(el)[0]!)).toBe(true);
   });
 
-  it('keeps the header saying "Updating…" while main runs that CLI’s update', () => {
+  it('says "Updating…" in the row’s state and holds Update while main runs that CLI’s update', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -726,7 +724,8 @@ describe('AgentConfigList — the update band', () => {
       />,
     );
 
-    expect(updateButtons(el)[0]!.textContent).toBe('Updating…');
+    expect(el.textContent).toContain('Updating…');
+    expect(updateButtons(el)[0]!.textContent).toBe('Update');
     expect(updateButtons(el)[0]!.disabled).toBe(true);
   });
 

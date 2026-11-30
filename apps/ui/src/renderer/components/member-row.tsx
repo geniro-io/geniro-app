@@ -66,7 +66,7 @@ export function MemberRow({
       </span>
       <span className="flex min-w-0 shrink-[2] items-center gap-[8px] pl-[8px] text-[12px] whitespace-nowrap text-hint tabular-nums">
         {meta === undefined ? null : (
-          <span className="min-w-0 truncate">{meta}</span>
+          <span className="min-w-0 truncate max-sm:hidden">{meta}</span>
         )}
         {size === undefined ? null : (
           <span className="w-[44px] shrink-0 text-right">{size}</span>

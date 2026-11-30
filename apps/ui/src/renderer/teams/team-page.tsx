@@ -74,7 +74,13 @@ export function TeamPage({
         <PageHeader
           parents={['Teams']}
           title={title}
-          saveState={saveState}
+          saveState={
+            saveState === undefined ? undefined : (
+              <span className="flex min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:overflow-hidden">
+                {saveState}
+              </span>
+            )
+          }
           actions={headerActions}
           column={TEAM_COLUMN}
           onBack={onBack}

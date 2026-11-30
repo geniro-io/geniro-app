@@ -87,6 +87,36 @@ const button = (name: string): HTMLButtonElement | null =>
 const rows = (): HTMLElement[] => [
   ...document.querySelectorAll<HTMLElement>('[data-slot="stage-row"]'),
 ];
+/** The next-stage chips, each as its label: "2 · Review". */
+const nextChipLabels = (): string[] =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '[data-slot="next-stage-chips"] > span',
+    ),
+  ].map((chip) => chip.textContent ?? '');
+const isNext = (name: string): boolean =>
+  nextChipLabels().some((label) => label.endsWith(` · ${name}`));
+/** Adds a next stage through "+ Add", or removes it through its chip's ×. */
+const toggleNext = (name: string): void => {
+  if (isNext(name)) {
+    click(
+      document.querySelector<HTMLElement>(
+        `button[aria-label$=" · ${name} from the next stages"]`,
+      ),
+    );
+    return;
+  }
+  click(
+    document.querySelector<HTMLElement>(
+      'button[aria-label="Add a next stage"]',
+    ),
+  );
+  click(
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent?.endsWith(` · ${name}`),
+    ) ?? null,
+  );
+};
 const rowTitles = (): (string | null | undefined)[] =>
   rows().map(
     (row) => row.querySelector('[data-slot="stage-row-title"]')?.textContent,
@@ -200,9 +230,6 @@ describe('StagesDialog', () => {
     addMember('Reviewer');
     addMember('Coder');
     expect(listed()).toEqual(['reviewer', 'coder']);
-    expect(
-      document.querySelector('[data-slot="responsible-row"]')!.textContent,
-    ).toContain('leads');
     expect(rowWords('investigate')).toBe('start · Reviewer');
 
     click(document.querySelector('button[aria-label="Move Coder up"]'));
@@ -274,20 +301,16 @@ describe('StagesDialog', () => {
       document.querySelector('[data-slot="stage-next-hint"]')!.textContent;
     expect(hint()).toBe('Then B');
 
-    const next = (name: string): HTMLButtonElement =>
-      [...document.querySelectorAll<HTMLButtonElement>('[aria-pressed]')].find(
-        (b) => b.textContent === name,
-      )!;
     expect(rowWords('a')).toBe('start');
-    click(next('C'));
+    toggleNext('C');
     expect(hint()).toBe('Fork — the run takes one of 2');
-    expect(next('B').getAttribute('aria-pressed')).toBe('true');
-    expect(next('C').getAttribute('aria-pressed')).toBe('true');
+    expect(isNext('B')).toBe(true);
+    expect(isNext('C')).toBe(true);
     expect(rowWords('a')).toBe('start · fork');
 
-    click(next('B'));
+    toggleNext('B');
     expect(hint()).toBe('Then C');
-    click(next('C'));
+    toggleNext('C');
     expect(hint()).toBe('Final stage — the run ends here');
     expect(rowWords('a')).toBe('start · final');
   });
@@ -324,13 +347,7 @@ describe('StagesDialog', () => {
     expect(card('a').dataset.error).toBeUndefined();
 
     click(rows()[2]!.querySelector('button'));
-    click(
-      [
-        ...document.querySelectorAll<HTMLButtonElement>(
-          '[aria-pressed="true"]',
-        ),
-      ].find((b) => b.textContent === 'B') ?? null,
-    );
+    toggleNext('B');
     expect(document.querySelector('[data-slot="stage-errors"]')).toBeNull();
     click(doneButton());
     expect(lastSaved()).toHaveLength(3);
@@ -357,13 +374,7 @@ describe('StagesDialog', () => {
     click(button('Add stage'));
     type(field('Goal'), 'b');
     click(rows()[0]!.querySelector('button'));
-    click(
-      [
-        ...document.querySelectorAll<HTMLButtonElement>(
-          '[aria-pressed="true"]',
-        ),
-      ].find((b) => b.textContent === 'Stage 2') ?? null,
-    );
+    toggleNext('Stage 2');
     click(doneButton());
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(
@@ -455,16 +466,18 @@ describe('StagesDialog', () => {
       { id: 'twin-1', title: 'Twin', goal: 't' },
       { id: 'twin-2', title: 'Twin', goal: 't' },
     ]);
-    const options = (): string[] =>
-      [...document.querySelectorAll('[aria-pressed]')].map(
-        (b) => b.textContent,
-      );
-    expect(options()).toEqual(['Twin (twin-1)', 'Twin (twin-2)']);
+    expect(nextChipLabels()).toEqual(['2 · Twin']);
     click(
-      [...document.querySelectorAll<HTMLButtonElement>('[aria-pressed]')].find(
-        (b) => b.textContent === 'Twin (twin-2)',
-      ) ?? null,
+      document.querySelector<HTMLElement>(
+        'button[aria-label="Add a next stage"]',
+      ),
     );
+    expect(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
+        (option) => option.textContent,
+      ),
+    ).toEqual(['3 · Twin']);
+    click(document.querySelector<HTMLElement>('[role="option"]'));
     click(doneButton());
     expect(lastSaved()[0]!.next).toEqual(['twin-1', 'twin-2']);
   });

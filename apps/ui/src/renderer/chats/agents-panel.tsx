@@ -37,7 +37,7 @@ import { CopyButton } from '../components/copy-button';
 import { ErrorBanner } from '../components/error-banner';
 import type { McpConfigActions } from '../components/mcp-add-dialog';
 import { McpDialogButton } from '../components/mcp-dialog-button';
-import { MemberAvatar } from '../components/member-avatar';
+import { avatarToneOf, MemberAvatar } from '../components/member-avatar';
 import { ModelPrice } from '../components/model-price';
 import { PanelActionRow } from '../components/panel-link-row';
 import { PanelSection } from '../components/panel-section';
@@ -278,6 +278,34 @@ function OpenInCliButton({
  * Drawn on the RAIL as well, so folding the panel away does not take it with
  * it — one component for both, or the two would drift.
  */
+/** A member's terminal: a plain shell in the run's folder, named for the member and its CLI. */
+function AgentTerminalButton({
+  name,
+  label,
+  cwd,
+  color,
+  onOpen,
+}: {
+  name: string;
+  label: string;
+  cwd: string | null;
+  color: string;
+  onOpen: (target: AgentTerminalTarget) => void;
+}): React.JSX.Element {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={`Open terminal for ${name}`}
+      title={`Open a terminal for ${label}`}
+      onClick={() => onOpen({ label, cwd, color })}
+      className="size-6 shrink-0 text-muted-foreground">
+      <TerminalIcon className="size-3.5" />
+    </Button>
+  );
+}
+
 export function OpenFolderTerminalButton({
   onOpen,
   className,
@@ -451,6 +479,13 @@ export function AnalyzeThreadButton({
  *
  * One at a time, because each is a modal dialog.
  */
+/** A terminal a member's card asks the owner to open: its name, folder and tint. */
+export interface AgentTerminalTarget {
+  label: string;
+  cwd: string | null;
+  color: string | null;
+}
+
 export type AgentsPanelPopup = 'waterfall' | 'processes';
 
 /**
@@ -1941,6 +1976,8 @@ export function AgentsTab({
   onDismissMcpToggleError,
   onMcpOpenChange,
   onOpenThread,
+  onOpenAgentTerminal,
+  workFolder = null,
   onOpenSubagent,
   pluginBlocks,
   timeline,
@@ -2117,6 +2154,14 @@ export function AgentsTab({
   onMcpOpenChange?: (open: boolean) => void;
   /** Open a terminal mirroring one thread of one agent. */
   onOpenThread: (agent: AgentDisplay, thread: AgentThread) => void;
+  /**
+   * Open a terminal for one member of the run: a plain shell in the run's
+   * folder, named for the member and its CLI and tinted with its avatar. Absent,
+   * a card keeps its own terminal control, which mirrors the member's thread.
+   */
+  onOpenAgentTerminal?: (target: AgentTerminalTarget) => void;
+  /** The folder the run works in; each member's terminal opens there. Null when it has none. */
+  workFolder?: string | null;
   /**
    * Show one sub-agent's timeline and conversation, by the id of the tool call
    * that launched it. Absent leaves sub-agent rows listed but inert — the
@@ -2410,6 +2455,7 @@ export function AgentsTab({
       ) : null}
     </>
   );
+  const working = agents.filter((agent) => agent.status === 'running').length;
   return (
     <div data-slot="agents-tab" className="flex min-h-0 flex-1 flex-col">
       {mcpToggleError !== null && onDismissMcpToggleError ? (
@@ -2424,6 +2470,19 @@ export function AgentsTab({
           the last agent card rather than pinned to the bottom of the panel
           with a gap between them. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {agents.length === 0 ? null : (
+          <h3
+            data-slot="agents-members-head"
+            className="m-0 flex items-baseline gap-1.5 px-3 pt-3 type-group-title">
+            {agents.length === 1 ? 'Agent' : 'Members'}
+            {agents.length === 1 ? null : (
+              <span className="font-normal text-hint tabular-nums">
+                {agents.length}
+                {working === 0 ? '' : ` · ${working} working`}
+              </span>
+            )}
+          </h3>
+        )}
         <ul
           // Named because the card list is no longer the only `ul` in here: a
           // card draws its delegate rows in a nested one, so `ul > li` reaches
@@ -2480,6 +2539,10 @@ export function AgentsTab({
                 agent.threads.find((thread) => thread.kind === 'main') ?? null;
               const mainTerminal =
                 mainThread !== null && terminal !== null ? mainThread : null;
+              const memberLabel =
+                agent.agent === null
+                  ? agent.name
+                  : `${agent.name} · ${agent.agent}`;
               // Everything this agent is doing, split by the CONVERSATION it
               // belongs to (`agent-instances.ts`). A node that has been CALLED
               // holds one conversation per call, and each is drawn below as its
@@ -2544,7 +2607,7 @@ export function AgentsTab({
               return (
                 <li
                   key={agent.id}
-                  className="flex flex-col rounded-lg border border-border bg-card shadow-panel-sm">
+                  className="flex flex-col rounded-card bg-card">
                   {/* Line 1 — WHO this is: the name, and which CLI drives it.
                     A plain row, not a control: the thread list opens from the
                     button in the control row below, beside the MCP one, so
@@ -2557,11 +2620,17 @@ export function AgentsTab({
                           name={agent.name}
                           colorKey={agent.id}
                           avatar={nodes.get(agent.id)?.avatar}
+                          size={28}
                         />
                       ) : null}
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      <span className="min-w-0 max-w-[60%] shrink truncate text-[13px] font-medium">
                         {agent.name}
                       </span>
+                      {nodes?.get(agent.id)?.role ? (
+                        <span className="min-w-0 flex-1 truncate type-meta text-hint">
+                          {nodes.get(agent.id)?.role}
+                        </span>
+                      ) : null}
                       {departure === null ? null : (
                         <span
                           data-slot="agent-departure"
@@ -2721,10 +2790,22 @@ export function AgentsTab({
                           // their glyphs are 14px inside a 24px button, so left as
                           // content-width it sat 5px tighter against the terminal
                           // control than that control sits against the plug.
-                          className="size-6 justify-center"
+                          withFigures
+                          className="justify-end gap-1.5"
                         />
                       )}
-                      {mainTerminal ? (
+                      {onOpenAgentTerminal !== undefined ? (
+                        <AgentTerminalButton
+                          name={agent.name}
+                          label={memberLabel}
+                          cwd={workFolder}
+                          color={avatarToneOf(
+                            agent.id,
+                            nodes?.get(agent.id)?.avatar,
+                          )}
+                          onOpen={onOpenAgentTerminal}
+                        />
+                      ) : mainTerminal ? (
                         <OpenInCliButton
                           agent={agent}
                           thread={mainTerminal}

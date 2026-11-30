@@ -1,4 +1,4 @@
-import { ChevronLeft, X } from 'lucide-react';
+import { ChevronLeft, Folder, GitBranch, X } from 'lucide-react';
 import type { ComponentProps } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
@@ -69,7 +69,7 @@ function tabsFor(
   }));
 }
 
-function ChangesTab({
+export function ChangesTab({
   summary,
   truncated,
   onReview,
@@ -120,9 +120,14 @@ function ChangesTab({
         <section aria-label="Work folder" className="flex flex-col gap-2">
           <h3 className="m-0 type-group-title">Work folder</h3>
           <div className="flex min-w-0 items-center gap-2 type-description">
+            <Folder className="size-4 shrink-0 text-hint" aria-hidden />
             <span className="min-w-0 truncate type-mono">{folder}</span>
             {branch === null ? null : (
-              <span className="ml-auto shrink-0 truncate type-meta text-muted-foreground">
+              <span className="ml-auto flex shrink-0 items-center gap-1 truncate type-meta text-muted-foreground">
+                <GitBranch
+                  className="size-3.5 shrink-0 text-hint"
+                  aria-hidden
+                />
                 {branch}
               </span>
             )}
@@ -206,7 +211,13 @@ export function ThreadInspector({
 
   if (placement === 'overlay') {
     return (
-      <SideSheet open onClose={onClose} title="Thread" scrim tabs={strip}>
+      <SideSheet
+        open
+        onClose={onClose}
+        title="Thread"
+        scrim
+        hideTitle
+        tabs={strip}>
         {body}
       </SideSheet>
     );

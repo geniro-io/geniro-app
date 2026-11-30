@@ -107,11 +107,12 @@ export function NotesBody({
         <section
           aria-label="Your notes"
           className="flex shrink-0 flex-col gap-2">
-          {hasTeamNotes ? (
-            <h3 className="m-0 text-xs font-medium text-muted-foreground">
-              Your notes
-            </h3>
-          ) : null}
+          <h3 className="m-0 flex items-baseline gap-2 type-group-title">
+            Your notes
+            <span className="type-meta font-normal text-hint">
+              only you see these
+            </span>
+          </h3>
           {/* Mounted only while open, so closing the popup is the field's
               way out: its owed text is saved then. */}
           <ThreadNotes
@@ -120,11 +121,8 @@ export function NotesBody({
             onSave={threadNotes.onSave}
             autoFocus={autoFocusNotes}
           />
-          <p
-            data-slot="thread-notes-hint"
-            className="m-0 text-xs text-muted-foreground">
-            Only you see these — they are never sent to the agent. Saved as you
-            type.
+          <p data-slot="thread-notes-hint" className="m-0 type-meta text-hint">
+            Saved as you type · never sent to the agent
           </p>
         </section>
       )}
@@ -132,9 +130,17 @@ export function NotesBody({
         <section
           aria-label="Team notes"
           className="flex min-h-0 flex-1 flex-col gap-2">
-          <h3 className="m-0 text-xs font-medium text-muted-foreground">
-            Team notes
-          </h3>
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <h3 className="m-0 flex items-baseline gap-2 type-group-title">
+              Team notes
+              <span className="type-meta font-normal text-hint tabular-nums">
+                {matching.length === teamNotes.length
+                  ? `${teamNotes.length} ${teamNotes.length === 1 ? 'note' : 'notes'}`
+                  : `${matching.length} of ${teamNotes.length}`}
+              </span>
+            </h3>
+            <TeamNotesFilter filters={filters} />
+          </div>
           <div className="flex min-w-0 items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <Search
@@ -150,12 +156,6 @@ export function NotesBody({
                 className="pl-8"
               />
             </div>
-            <TeamNotesFilter filters={filters} />
-            <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-              {matching.length === teamNotes.length
-                ? `${teamNotes.length} ${teamNotes.length === 1 ? 'note' : 'notes'}`
-                : `${matching.length} of ${teamNotes.length}`}
-            </span>
           </div>
           {matching.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-12 text-sm text-muted-foreground">

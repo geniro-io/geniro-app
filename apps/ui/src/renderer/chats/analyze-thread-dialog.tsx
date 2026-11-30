@@ -1,5 +1,5 @@
 import { CalendarDays, FolderOpen } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type {
   AnalysisConfig,
@@ -178,6 +178,7 @@ export function AnalyzeThreadDialog({
   const [error, setError] = useState<string | null>(null);
   const [judge, setJudge] = useState<AnalysisJudgeCheckDto | null>(null);
   const attachments = useAttachments();
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const [refusedFiles, setRefusedFiles] = useState<string | null>(null);
 
   // Reset on OPEN, the new-task dialog's rule: every exit (✕, Escape, the
@@ -428,6 +429,7 @@ export function AnalyzeThreadDialog({
           onClose();
         }
       }}
+      initialFocus={cancelRef}
       title={team === null ? 'Analyze thread' : 'Analyze team'}
       className="max-w-[480px]">
       <div data-slot="analyze-thread" className="flex flex-col gap-3.5">
@@ -456,8 +458,8 @@ export function AnalyzeThreadDialog({
         </div>
 
         <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
-            <span>Run as</span>
+          <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+            <span className="shrink-0">Run as</span>
             <WhoChip
               target={kind}
               teams={[]}
@@ -610,7 +612,11 @@ export function AnalyzeThreadDialog({
         )}
 
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={starting} onClick={onClose}>
+          <Button
+            ref={cancelRef}
+            variant="ghost"
+            disabled={starting}
+            onClick={onClose}>
             Cancel
           </Button>
           <Button

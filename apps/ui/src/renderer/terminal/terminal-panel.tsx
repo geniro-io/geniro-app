@@ -71,71 +71,75 @@ export function TerminalPanel({
         max={maxWidth}
         onResize={resizeTo}
       />
-      <div className="flex h-[34px] shrink-0 items-center gap-[4px] px-[8px]">
-        <div
-          role="group"
-          aria-label="Terminals"
-          className="flex min-w-0 flex-1 items-center gap-[2px] overflow-x-auto [scrollbar-width:none]">
+      <div
+        data-slot="terminal-card"
+        className="mx-[19px] mt-[19px] mb-[19px] flex min-h-0 flex-1 flex-col overflow-hidden rounded-card border border-border/60">
+        <div className="flex h-[34px] shrink-0 items-center gap-[4px] px-[8px]">
+          <div
+            role="group"
+            aria-label="Terminals"
+            className="flex min-w-0 flex-1 items-center gap-[2px] overflow-x-auto [scrollbar-width:none]">
+            {tabs.map((tab) => (
+              <TerminalTabButton
+                key={tab.key}
+                tab={tab}
+                active={tab.key === activeKey}
+                onSelect={() => terminals.selectTab(tab.key)}
+                onClose={() => terminals.closeTab(tab.key)}
+                onRename={(name) => terminals.renameTab(tab.key, name)}
+                onRecolor={(color) => terminals.setTabColor(tab.key, color)}
+              />
+            ))}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="shrink-0"
+            aria-label="New terminal"
+            title="New terminal"
+            onClick={onNewTab}>
+            <Plus className="size-[14px] shrink-0" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="shrink-0"
+            aria-label="Hide the terminal panel"
+            title="Hide — the shells keep running (⌃`)"
+            onClick={() => terminals.hide()}>
+            <ChevronDown className="size-[14px] shrink-0" />
+          </Button>
+        </div>
+        <Suspense fallback={null}>
           {tabs.map((tab) => (
-            <TerminalTabButton
+            <TerminalView
               key={tab.key}
-              tab={tab}
-              active={tab.key === activeKey}
-              onSelect={() => terminals.selectTab(tab.key)}
-              onClose={() => terminals.closeTab(tab.key)}
-              onRename={(name) => terminals.renameTab(tab.key, name)}
-              onRecolor={(color) => terminals.setTabColor(tab.key, color)}
+              cwd={tab.cwd}
+              shown={open && tab.key === activeKey}
+              onEnded={(ending) => {
+                // A shell the user worked in closes its tab whatever its code: a
+                // bare `exit` or ⌃D returns the LAST command's status. A kill, a
+                // shell that never started, or one that died before any input — a
+                // broken login rc — keeps the tab, so what went wrong stays readable.
+                if (
+                  ending.kind === 'exited' &&
+                  ending.signal === null &&
+                  ending.used
+                ) {
+                  terminals.closeTab(tab.key);
+                } else {
+                  terminals.markExited(
+                    tab.key,
+                    ending.kind === 'exited' ? ending.exitCode : 1,
+                  );
+                }
+              }}
             />
           ))}
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="shrink-0"
-          aria-label="New terminal"
-          title="New terminal"
-          onClick={onNewTab}>
-          <Plus className="size-[14px] shrink-0" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="shrink-0"
-          aria-label="Hide the terminal panel"
-          title="Hide — the shells keep running (⌃`)"
-          onClick={() => terminals.hide()}>
-          <ChevronDown className="size-[14px] shrink-0" />
-        </Button>
+        </Suspense>
       </div>
-      <Suspense fallback={null}>
-        {tabs.map((tab) => (
-          <TerminalView
-            key={tab.key}
-            cwd={tab.cwd}
-            shown={open && tab.key === activeKey}
-            onEnded={(ending) => {
-              // A shell the user worked in closes its tab whatever its code: a
-              // bare `exit` or ⌃D returns the LAST command's status. A kill, a
-              // shell that never started, or one that died before any input — a
-              // broken login rc — keeps the tab, so what went wrong stays readable.
-              if (
-                ending.kind === 'exited' &&
-                ending.signal === null &&
-                ending.used
-              ) {
-                terminals.closeTab(tab.key);
-              } else {
-                terminals.markExited(
-                  tab.key,
-                  ending.kind === 'exited' ? ending.exitCode : 1,
-                );
-              }
-            }}
-          />
-        ))}
-      </Suspense>
     </aside>
   );
 }

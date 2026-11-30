@@ -1,4 +1,4 @@
-import { GitFork, HelpCircle, Route, ZoomIn, ZoomOut } from 'lucide-react';
+import { GitFork, HelpCircle, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
@@ -17,6 +17,7 @@ import { ModelPrice } from '../components/model-price';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { usePersistedFlag } from '../components/use-persisted-flag';
@@ -371,6 +372,7 @@ export function RunWaterfallDialog({
             {scale}×
           </button>
           <Button
+            ref={startRef}
             size="icon"
             variant="ghost"
             aria-label="Zoom in"
@@ -408,15 +410,20 @@ export function RunWaterfallDialog({
           <div className="flex min-w-0 flex-col gap-6">
             <Section title="Who worked when, and what it cost">
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  ref={startRef}
-                  size="sm"
-                  variant={critical ? 'secondary' : 'ghost'}
-                  aria-pressed={critical}
-                  onClick={() => setCritical(!critical)}>
-                  <Route aria-hidden="true" className="size-3.5" />
-                  Critical path
-                </Button>
+                <Select
+                  variant="ghost"
+                  aria-label="Which work to mark"
+                  value={critical ? 'critical' : 'everything'}
+                  groups={[
+                    {
+                      items: [
+                        { value: 'critical', label: 'Critical path' },
+                        { value: 'everything', label: 'Everything' },
+                      ],
+                    },
+                  ]}
+                  onValueChange={(next) => setCritical(next === 'critical')}
+                />
                 <Button
                   size="sm"
                   variant="ghost"
@@ -761,9 +768,8 @@ function Insights({
                 'flex h-full w-full cursor-pointer flex-col gap-[2px] rounded-lg px-[14px] py-[10px] text-left transition-colors duration-fast focus-outline',
                 insight.tone === 'danger' &&
                   'bg-destructive-soft hover:bg-[color-mix(in_srgb,var(--destructive)_20%,transparent)]',
-                insight.tone === 'warning' &&
+                insight.tone !== 'danger' &&
                   'bg-attention-soft hover:bg-[color-mix(in_srgb,var(--attention)_20%,transparent)]',
-                insight.tone === 'neutral' && 'bg-card hover:bg-accent',
                 active && 'ring-1 ring-inset ring-border',
               )}>
               <span className="text-[13px] font-medium text-foreground">

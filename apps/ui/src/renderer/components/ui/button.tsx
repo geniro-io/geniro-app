@@ -67,6 +67,7 @@ function Button({
   return (
     <Comp
       data-slot="button"
+      data-size={size ?? 'default'}
       aria-busy={busy || undefined}
       disabled={disabled || busy}
       className={cn(

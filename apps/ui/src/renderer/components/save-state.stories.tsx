@@ -20,14 +20,32 @@ export const Sheet: Story = {
   render: () => (
     <ThemePair surface="page">
       <StateGrid
-        columns={['Saved', 'Saving', 'Not saved', 'Changed elsewhere']}
+        columns={[
+          'Saved',
+          'Saving',
+          'Chat working',
+          'Not saved',
+          'Not saved, reason',
+          'Changed elsewhere',
+        ]}
         rows={[
           {
             label: 'Save state',
             cells: [
               <SaveState key="saved" state="saved" />,
               <SaveState key="saving" state="saving" />,
+              <SaveState
+                key="chat"
+                state="chat-working"
+                chatWorkingLabel="The builder chat is changing this team"
+                onOpenChat={() => undefined}
+              />,
               <SaveState key="error" state="error" />,
+              <SaveState
+                key="error-reason"
+                state="error"
+                errorReason="the settings file is read-only"
+              />,
               <SaveState key="changed" state="changed-elsewhere" />,
             ],
           },

@@ -533,7 +533,7 @@ describe('SystemAnalysisPage', () => {
     expect(listed[0]!.textContent).toContain('4 failed tool calls');
   });
 
-  it('keeps the kind badge and the score on the line of a title too long to fit', async () => {
+  it('keeps a long title on one line and the strength bar on its row', async () => {
     const longTitle =
       'A thread title that runs on far past the width of the dialog '
         .repeat(6)
@@ -548,17 +548,16 @@ describe('SystemAnalysisPage', () => {
       '[data-slot="system-analysis-thread"]',
     );
     const line = row!.firstElementChild as HTMLElement;
-    const [title, badge, score] = [...line.children] as HTMLElement[];
+    const [text, bar] = [...line.children] as HTMLElement[];
+    const title = text!.firstElementChild as HTMLElement;
 
-    expect(line.children).toHaveLength(3);
+    expect(line.children).toHaveLength(2);
     expect(line.classList.contains('flex-wrap')).toBe(false);
-    expect(title!.textContent).toBe(longTitle);
-    expect(title!.classList.contains('min-w-0')).toBe(true);
-    expect(title!.classList.contains('flex-1')).toBe(false);
-    expect(title!.classList.contains('truncate')).toBe(true);
-    expect(badge!.textContent).toBe('Chat');
-    expect(score!.textContent).toBe('score 5');
-    expect(score!.classList.contains('ml-auto')).toBe(true);
-    expect(score!.classList.contains('shrink-0')).toBe(true);
+    expect(title.textContent).toBe(longTitle);
+    expect(title.classList.contains('truncate')).toBe(true);
+    expect(bar!.getAttribute('title')).toBe(
+      'How strongly its signals point at it',
+    );
+    expect(bar!.classList.contains('shrink-0')).toBe(true);
   });
 });

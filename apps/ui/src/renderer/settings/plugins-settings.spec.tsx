@@ -236,12 +236,29 @@ describe('PluginsSettings', () => {
     expect(api.deletePlugin).toHaveBeenCalledWith({ slug: 'deploys' });
   });
 
+  it('marks a changed plugin with the caramel bar and its word, and leaves an approved one unmarked', async () => {
+    api.listPlugins.mockResolvedValue({
+      plugins: [
+        aPlugin({ slug: 'changed', name: 'Changed', state: 'changed' }),
+        aPlugin({ slug: 'fine', name: 'Fine' }),
+      ],
+    });
+    await mount();
+
+    expect(
+      row('changed').querySelector('[data-slot="attention-bar"]'),
+    ).not.toBeNull();
+    expect(row('changed').textContent).toContain('Changed since approved');
+    expect(row('fine').querySelector('[data-slot="attention-bar"]')).toBeNull();
+  });
+
   it('shows the empty state when no plugin exists yet', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [] });
     const el = await mount();
 
+    expect(el.textContent).toContain('No plugins yet');
     expect(el.textContent).toContain(
-      'No plugins yet. Ask an agent in a chat to make one — for example, “make a plugin that shows the last prod deploys”.',
+      'Ask an agent in a chat to make one — for example, “make a plugin that shows the last prod deploys”.',
     );
   });
 
@@ -315,7 +332,7 @@ describe('PluginsSettings', () => {
 
     expect(
       row('deploys').querySelector('[data-slot="plugin-buttons"]')?.textContent,
-    ).toBe('Buttons: redeploy (asks first) · smoke');
+    ).toBe('Buttons: redeploy (asks first), smoke');
   });
 
   it('suggests the recent chat folders when adding a folder', async () => {

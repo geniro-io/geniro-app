@@ -1,19 +1,8 @@
-import { cva } from 'class-variance-authority';
 import {
-  BookOpen,
-  Brain,
-  Check,
+  ChevronLeft,
   ChevronRight,
-  HardDrive,
-  type LucideIcon,
-  Puzzle,
-  ScanSearch,
-  Search,
-  Share2,
-  SlidersHorizontal,
-  Smartphone,
-  Sparkles,
-  Zap,
+  ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -56,18 +45,22 @@ import type {
 import { CHANGELOG } from '../changelog/changelog-data';
 import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { openSystemChat } from '../chats/system-chat';
+import { signedOutAccounts } from '../cli-sign-ins';
 import { AgentConfigList } from '../components/agent-config-list';
 import { AppUpdateActions } from '../components/app-update-actions';
 import { ErrorText } from '../components/error-text';
 import { ExpandableTextarea } from '../components/expandable-textarea';
 import { InstructionPreview } from '../components/instruction-preview';
+import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
+import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
-import { ThemePicker } from '../components/theme-picker';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { Kbd } from '../components/ui/kbd';
 import { Label } from '../components/ui/label';
 import { ProgressBar } from '../components/ui/progress-bar';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
@@ -89,6 +82,10 @@ import { useUpdateState } from '../updates/use-update-state';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, useCliLogin } from '../use-cli-login';
+import { AGENTS_SETTINGS } from './catalog/agents';
+import { SETTINGS_CATALOG } from './catalog/every-setting';
+import { GENERAL_SETTINGS } from './catalog/general';
+import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
 import { ChangelogPage } from './changelog';
 import { ConfigProfileList, newConfigProfile } from './config-profiles';
 import { type FastActionDraft, FastActionsPane } from './fast-actions';
@@ -106,6 +103,19 @@ import {
 import { PluginsSettings } from './plugins-settings';
 import { RemoteAccess } from './remote-access';
 import { SearchSettings } from './search';
+import {
+  type CatalogEntry,
+  searchSettings,
+  settingRow,
+} from './settings-catalog';
+import { SettingsNav } from './settings-nav';
+import { SettingsSaveContext, useSettingsSaveState } from './settings-save';
+import {
+  type MemoryTab,
+  SECTION_LABEL,
+  SECTION_LEAD,
+  type SettingsSection,
+} from './settings-sections';
 import { Sharing } from './sharing';
 import { Storage } from './storage';
 import { SystemAnalysisPage } from './system-analysis';
@@ -149,6 +159,13 @@ const ARCHIVE_RETENTION_OPTIONS: SelectGroup[] = [
       { value: '365', label: 'Delete after a year' },
     ],
   },
+];
+
+/** The Appearance segments: the stored preference, under the words the mock uses. */
+const THEME_OPTIONS: readonly { id: ThemePreference; label: string }[] = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
 ];
 
 /**
@@ -229,125 +246,16 @@ function normalizedCliPaths(
 
 const NO_PROJECTS: ProjectDto[] = [];
 
-/**
- * Which pane of Settings is on screen.
- *
- * A UNION rather than an index: the sections are named things the app links to
- * (the `+` menu's "Manage fast actions" opens this screen straight at
- * `fast-actions`), and a number would make that link break silently the day a
- * section is inserted above it.
- */
-export type SettingsSection =
-  | 'general'
-  | 'fast-actions'
-  | 'remote-access'
-  | 'sharing'
-  | 'memory'
-  | 'knowledge'
-  | 'plugins'
-  | 'search'
-  | 'system-analysis'
-  | 'storage'
-  | 'changelog';
+export type { SettingsSection } from './settings-sections';
 
-const sectionCountVariants = cva(
-  'rounded-full px-1.5 text-xs leading-5 font-medium tabular-nums',
-  {
-    variants: {
-      tone: {
-        update: 'bg-update text-update-foreground',
-        warning: 'bg-warning text-warning-foreground',
-        waiting: 'bg-attention text-attention-foreground',
-      },
-    },
-  },
-);
+/** The content column: 680px of content on the pages' shared left edge. */
+const SETTINGS_COLUMN = 'w-full max-w-[728px] px-[24px] max-sm:px-[16px]';
 
-const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
-  general: SlidersHorizontal,
-  'fast-actions': Zap,
-  'remote-access': Smartphone,
-  sharing: Share2,
-  memory: Brain,
-  knowledge: BookOpen,
-  plugins: Puzzle,
-  search: Search,
-  'system-analysis': ScanSearch,
-  storage: HardDrive,
-  changelog: Sparkles,
-};
+/** How long a row found by search stays tinted. */
+const FOUND_HIGHLIGHT_MS = 1600;
 
-function SectionIcon({
-  section,
-  className,
-}: {
-  section: SettingsSection;
-  className?: string;
-}): React.JSX.Element {
-  const Icon = SECTION_ICON[section];
-  return (
-    <Icon aria-hidden="true" className={cn('size-4 shrink-0', className)} />
-  );
-}
-
-const SECTION_LABEL: Record<SettingsSection, string> = {
-  general: 'General',
-  'fast-actions': 'Fast actions',
-  'remote-access': 'Remote access',
-  sharing: 'Sharing',
-  memory: 'Memory',
-  knowledge: 'Knowledge',
-  plugins: 'Plugins',
-  search: 'Search',
-  'system-analysis': 'System analysis',
-  storage: 'Storage',
-  changelog: 'What’s new',
-};
-
-/**
- * The one line under each section's heading — a RECORD beside the labels
- * rather than a ternary at the call site, so adding a section is one row here
- * instead of another branch in a chain that already had three arms.
- */
-const SECTION_NOTE: Record<SettingsSection, string> = {
-  general:
-    'Configure the CLI agents Geniro drives. Changes are saved automatically.',
-  'fast-actions':
-    'Your own buttons under the composer. Each one is a name and a piece of text; pressing it writes that text into the message box, whatever agent and folder you happen to be set to.',
-  'remote-access':
-    'Serve this app to your Wi-Fi so a phone can open the same live chats — a device pairs with a code shown here.',
-  memory:
-    'The notes every agent shares, whatever its CLI — saved by agents as they work, or by you. New chats list the ones you wrote, imported or approved.',
-  knowledge:
-    'The documents agents read and save, whatever their CLI. How they may save is set below.',
-  plugins:
-    'Panels an agent builds for a chat’s right side. Each runs a command you approved and shows its result. Turn one on or off, choose its folders, or delete it.',
-  search:
-    'How agents find notes, knowledge documents and chats — by their words and by what they mean.',
-  'system-analysis':
-    'An agent reads the troubled threads of a period — flags agents raised, failed tools, unmet goals, Geniro’s own analyses — and proposes what to fix in Geniro, your agent instructions and memory.',
-  sharing:
-    'Share a page as an encrypted link anyone holding it can open — uploaded through your own gcloud, aws or command, never a Geniro server.',
-  storage:
-    'What Geniro keeps on this Mac and how much room each part takes. Clean up what is safe to delete; every delete asks first.',
-  changelog:
-    'What changed in every Geniro version, newest first. After an update Geniro opens the part you have not seen yet.',
-};
-
-/** Nav order — General first, because it is what Settings has always been. */
-const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  'general',
-  'fast-actions',
-  'remote-access',
-  'sharing',
-  'memory',
-  'knowledge',
-  'plugins',
-  'search',
-  'system-analysis',
-  'storage',
-  'changelog',
-];
+/** How long a search jump waits for its row to be drawn (a section reads its data first). */
+const FOUND_WAIT_MS = 3000;
 
 /**
  * Post-onboarding configuration. Reuses the onboarding agent-config UI
@@ -360,7 +268,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
  */
 export function Settings({
   handle,
-  section = 'general',
+  section = 'agents',
   onSectionChange,
   sectionOpen = false,
   onSectionOpenChange,
@@ -373,7 +281,13 @@ export function Settings({
   memoryWaiting = null,
   onClisDetected,
   onOpenThread,
+  onLeave,
+  onOpenKnowledge,
 }: {
+  /** Settings → Knowledge's Documents row: the Knowledge page. */
+  onOpenKnowledge?: () => void;
+  /** The phone section list's back press, to More. */
+  onLeave?: () => void;
   handle: DaemonHandle | null;
   /** The live socket, for the panes that follow the daemon's announcements. */
   client?: DaemonClient | null;
@@ -434,9 +348,105 @@ export function Settings({
   const cliUpdatesAvailable =
     clis === null ? 0 : countCliUpdatesAvailable(clis);
   const cliSignInsNeeded = clis === null ? 0 : countCliSignInsNeeded(clis);
-  const sectionHasBadge = (key: SettingsSection): boolean =>
-    (key === 'general' && (cliUpdatesAvailable > 0 || cliSignInsNeeded > 0)) ||
-    (key === 'memory' && (memoryWaiting ?? 0) > 0);
+  const agentsWaiting = cliUpdatesAvailable + cliSignInsNeeded;
+  const navCounts: Partial<Record<SettingsSection, number>> = {
+    agents: agentsWaiting,
+    memory: memoryWaiting ?? 0,
+  };
+  const navCountTitles: Partial<Record<SettingsSection, string>> = {
+    agents: [
+      cliUpdatesAvailable > 0
+        ? `${cliUpdatesAvailable} agent ${cliUpdatesAvailable === 1 ? 'update' : 'updates'} available`
+        : null,
+      cliSignInsNeeded > 0 ? signInsNeededText(cliSignInsNeeded) : null,
+    ]
+      .filter((line) => line !== null)
+      .join(' · '),
+    memory: `${memoryWaiting ?? 0} waiting for your review`,
+  };
+  const readyAgents =
+    clis === null
+      ? null
+      : clis.filter((cli) => cli.found && signedOutAccounts(cli) === 0).length;
+  const [remoteAccessOn, setRemoteAccessOn] = useState(false);
+  useEffect(
+    () =>
+      window.geniro.onSettingsChanged(() => {
+        void window.geniro.getSettings().then((s) => {
+          setRemoteAccessOn(s.remoteAccessEnabled);
+        });
+      }),
+    [],
+  );
+  const navValues: Partial<Record<SettingsSection, string>> = {
+    ...(readyAgents === null ? {} : { agents: `${readyAgents} ready` }),
+    ...(remoteAccessOn ? { 'remote-access': 'On' } : {}),
+  };
+  const saveState = useSettingsSaveState();
+  const headerSaveState =
+    saveState.kind === null ? null : (
+      <SaveState
+        state={saveState.kind}
+        onRetry={saveState.retry ?? undefined}
+        errorReason={saveState.reason ?? undefined}
+      />
+    );
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchResults = useMemo(
+    () => searchSettings(SETTINGS_CATALOG, searchQuery, isRemoteRuntime()),
+    [searchQuery],
+  );
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [found, setFound] = useState<CatalogEntry | null>(null);
+  const [memoryTab, setMemoryTab] = useState<MemoryTab>('entries');
+  const [seenChangelog, setSeenChangelog] = useState<string | null>(null);
+  const pickSetting = useLatestCallback(
+    (entry: CatalogEntry): void => {
+      onSectionChange?.(entry.section);
+      onSectionOpenChange?.(true);
+      if (entry.tab !== undefined) {
+        setMemoryTab(entry.tab);
+      }
+      setFound(entry);
+    },
+    [onSectionChange, onSectionOpenChange],
+  );
+  useEffect(() => {
+    const pane = scrollRef.current;
+    if (found === null || found.section !== section || pane === null) {
+      return undefined;
+    }
+    const selector = `[data-setting-id="${found.id}"]`;
+    const show = (row: HTMLElement): void => {
+      setFound(null);
+      row.scrollIntoView({ block: 'center' });
+      row.dataset.highlight = 'true';
+      setTimeout(() => {
+        delete row.dataset.highlight;
+      }, FOUND_HIGHLIGHT_MS);
+    };
+    const ready = pane.querySelector<HTMLElement>(selector);
+    if (ready !== null) {
+      show(ready);
+      return undefined;
+    }
+    const watcher = new MutationObserver(() => {
+      const row = pane.querySelector<HTMLElement>(selector);
+      if (row !== null) {
+        watcher.disconnect();
+        show(row);
+      }
+    });
+    watcher.observe(pane, { childList: true, subtree: true });
+    const giveUp = setTimeout(() => {
+      watcher.disconnect();
+      setFound(null);
+    }, FOUND_WAIT_MS);
+    return () => {
+      watcher.disconnect();
+      clearTimeout(giveUp);
+    };
+  }, [found, section]);
   /**
    * The fast actions, read from settings.json here rather than handed down from
    * Chats, so this screen owns its own data and works whether or not a chat has
@@ -504,19 +514,13 @@ export function Settings({
   // reads, so this screen cannot show a stale reading of a running download.
   const update = useUpdateState();
   const updateLine = update.state ? updateStatusText(update.state) : '';
-  const updateWorking =
-    update.state?.phase === 'downloading' ||
-    update.state?.phase === 'installing';
-  // A check pressed mid-download would be answered with the download's own
-  // state and read as having done nothing.
-  const updateBusy = updateWorking || update.state?.phase === 'checking';
+  const updatePhase = update.state?.phase;
   // The STORED tri-state, not the effective one: `null` means "not chosen",
   // and the switch below renders what that resolves to for this build.
   const [storedInspect, setStoredInspect] = useState<boolean | null>(null);
   const [isPackaged, setIsPackaged] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [savedFlash, setSavedFlash] = useState(false);
   const checkForUpdatesDirtyRef = useRef(false);
   const themeDirtyRef = useRef(false);
   const notificationsDirtyRef = useRef(false);
@@ -591,17 +595,8 @@ export function Settings({
     binaryPathsRef.current = binaryPaths;
   }, [binaryPaths]);
   const pathTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The instructions field flushes as the screen goes and its save is answered
-  // after that, so `flashSaved` can run on a screen that is already gone and arm
-  // a timer nothing is left to clear.
-  const mountedRef = useRef(true);
   useEffect(() => {
-    // Set again on setup: StrictMode runs the cleanup, then the setup, before
-    // the screen is really in use.
-    mountedRef.current = true;
     return () => {
-      mountedRef.current = false;
       if (pathTimer.current) {
         clearTimeout(pathTimer.current);
         pathTimer.current = null;
@@ -613,16 +608,13 @@ export function Settings({
             console.error('failed to flush CLI path settings on unmount', err);
           });
       }
-      // The instructions field owns its own flush — see `useDebouncedPersist`,
-      // which is where the nulled-handle rule that makes it safe now lives.
-      if (flashTimer.current) {
-        clearTimeout(flashTimer.current);
-      }
     };
   }, []);
 
   useEffect(() => {
     void window.geniro.getSettings().then((s) => {
+      setSeenChangelog(s.lastSeenChangelogVersion);
+      setRemoteAccessOn(s.remoteAccessEnabled);
       // Seed saved overrides; the detection effect backfills the rest.
       setBinaryPaths((prev) => ({ ...s.cliPaths, ...prev }));
       if (!checkForUpdatesDirtyRef.current) {
@@ -706,17 +698,6 @@ export function Settings({
     });
   }, [clis]);
 
-  const flashSaved = useLatestCallback((): void => {
-    if (!mountedRef.current) {
-      return;
-    }
-    setSavedFlash(true);
-    if (flashTimer.current) {
-      clearTimeout(flashTimer.current);
-    }
-    flashTimer.current = setTimeout(() => setSavedFlash(false), 1500);
-  }, []);
-
   const persist = useLatestCallback(
     async (patch: Partial<SettingsShape>): Promise<void> => {
       const domain =
@@ -738,18 +719,17 @@ export function Settings({
       const generation = ++persistGenerationRef.current[domain];
       setError(null);
       try {
-        await window.geniro.updateSettings(patch);
+        await saveState.save.track(() => window.geniro.updateSettings(patch));
         if (generation !== persistGenerationRef.current[domain]) {
           return;
         }
-        flashSaved();
       } catch (err) {
         if (generation === persistGenerationRef.current[domain]) {
           setError(String(err));
         }
       }
     },
-    [flashSaved],
+    [saveState.save],
   );
 
   /**
@@ -769,15 +749,17 @@ export function Settings({
       // chained onto it could never fire — the screen would keep showing an
       // action settings.json does not have, and every later save would fail on
       // the same entry since the full array is re-sent.
-      void window.geniro
-        .updateSettings({ fastActions: next })
-        .then(flashSaved)
+      void saveState.save
+        .track(
+          () => window.geniro.updateSettings({ fastActions: next }),
+          () => persistFastActions(next, previous),
+        )
         .catch((err: unknown) => {
           setFastActions(previous);
           setError(String(err));
         });
     },
-    [flashSaved],
+    [saveState.save],
   );
 
   /**
@@ -795,15 +777,17 @@ export function Settings({
     (next: ConfigProfile[], previous: ConfigProfile[]): void => {
       setConfigProfiles(next);
       setError(null);
-      void window.geniro
-        .updateSettings({ configProfiles: next })
-        .then(flashSaved)
+      void saveState.save
+        .track(
+          () => window.geniro.updateSettings({ configProfiles: next }),
+          () => persistConfigProfiles(next, previous),
+        )
         .catch((err: unknown) => {
           setConfigProfiles(previous);
           setError(String(err));
         });
     },
-    [flashSaved],
+    [saveState.save],
   );
 
   /**
@@ -1187,9 +1171,10 @@ export function Settings({
           configProfiles.filter((profile) => profile.agent === kind).length,
         ),
       ];
-      await window.geniro.updateSettings({ configProfiles: next });
+      await saveState.save.track(() =>
+        window.geniro.updateSettings({ configProfiles: next }),
+      );
       setConfigProfiles(next);
-      flashSaved();
       setNewConfigFor(null);
       setOpen((prev) => ({ ...prev, [kind]: true }));
       await signInToCli(kind, dir);
@@ -1199,7 +1184,7 @@ export function Settings({
         );
       }
     },
-    [apis, configProfiles, flashSaved, signInToCli],
+    [apis, configProfiles, saveState.save, signInToCli],
   );
 
   const onToggleUpdates = useLatestCallback(
@@ -1313,16 +1298,18 @@ export function Settings({
       // would leave the two disagreeing — a dark page under light traffic
       // lights — which is the split main-side application exists to prevent.
       setError(null);
-      void window.geniro
-        .updateSettings({ theme: next })
-        .then(flashSaved)
+      void saveState.save
+        .track(
+          () => window.geniro.updateSettings({ theme: next }),
+          () => onThemeChange(next),
+        )
         .catch((err: unknown) => {
           setTheme(previous);
           setThemePreference(previous);
           setError(String(err));
         });
     },
-    [flashSaved, theme],
+    [saveState.save, theme],
   );
 
   const onToggleCollapseToolSteps = useLatestCallback(
@@ -1402,318 +1389,166 @@ export function Settings({
   );
 
   return (
-    /*
-      TWO elements, and the split is the point. REPORTED as "scroll should be
-      for all page, not just in the middle": one element was both the centred
-      42rem reading column AND the scroll container, so the scrollbar was drawn
-      at the column's own right edge — floating inside the pane with dead page
-      background either side of it, and nowhere near the window edge every other
-      scrollbar on the machine lives at.
-
-      The pane scrolls; the column is what it scrolls. `Stats` was already built
-      this way, so this is the house pattern rather than a new one.
-
-      `scrollbar-gutter: stable` because the bar here is a real one that takes
-      width — the reporter runs macOS with "always show scrollbars" on, which is
-      why it is visible in the screenshot at all — and without the gutter the
-      centred column jumps sideways by half its width the moment the content
-      grows past one screen.
-    */
-    // The screen is a NAV COLUMN beside a scrolling pane, and only the pane
-    // scrolls — the same split the pane already made internally between the
-    // scroll container and the 42rem reading column it scrolls, extended one
-    // level out. A nav that scrolled with the content would leave the sections
-    // unreachable from the bottom of a long page.
-    // At phone width the nav and the section are two PAGES rather than two
-    // columns — the list of sections first, a section on a tap; the Settings
-    // tab or the phone's back returns to the list — so the one not on show
-    // is `max-sm:hidden`.
-    <div className="flex h-full min-h-0">
-      <nav
-        aria-label="Settings sections"
-        className={cn(
-          'flex w-48 shrink-0 flex-col gap-0.5 border-r border-border p-3 max-sm:w-full max-sm:gap-1 max-sm:border-r-0',
-          sectionOpen && 'max-sm:hidden',
-        )}>
-        {SETTINGS_SECTIONS.map((key) => (
-          <button
-            key={key}
-            type="button"
-            // On a phone's list of sections no section is on screen, so none
-            // is the current page.
-            aria-current={
-              section === key && (sectionOpen || !narrowViewport)
-                ? 'page'
-                : undefined
-            }
-            onClick={() => {
-              onSectionChange?.(key);
-              onSectionOpenChange?.(true);
-            }}
-            className={cn(
-              'group/section flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-sm transition-colors',
-              // A full-width row a thumb can hit, leading to its page.
-              'max-sm:px-3 max-sm:py-3 max-sm:text-base',
-              section === key
-                ? 'bg-sidebar-accent font-medium text-foreground max-sm:bg-transparent max-sm:font-normal'
-                : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground max-sm:text-foreground',
-            )}>
-            <SectionIcon
-              section={key}
-              className={cn(section === key && 'text-primary')}
+    <SettingsSaveContext.Provider value={saveState.save}>
+      <div className="flex h-full min-h-0">
+        <SettingsNav
+          section={section}
+          sectionOpen={sectionOpen}
+          narrow={narrowViewport}
+          onOpen={(key) => {
+            onSectionChange?.(key);
+            onSectionOpenChange?.(true);
+          }}
+          counts={navCounts}
+          countTitles={navCountTitles}
+          values={navValues}
+          query={searchQuery}
+          onQueryChange={setSearchQuery}
+          results={searchResults}
+          onPick={pickSetting}
+          resultCount={(entry) =>
+            entry.tab === 'waiting' ? (memoryWaiting ?? 0) : 0
+          }
+          onBack={onLeave}
+        />
+        <div
+          className={cn(
+            'flex min-w-0 flex-1 flex-col',
+            !sectionOpen && 'max-sm:hidden',
+          )}>
+          <div className="max-sm:hidden">
+            <PageHeader
+              title={SECTION_LABEL[section]}
+              column={SETTINGS_COLUMN}
+              saveState={headerSaveState}
             />
-            {SECTION_LABEL[key]}
-            {sectionHasBadge(key) ? (
-              <span className="ml-auto flex items-center gap-1">
-                {key === 'general' && cliUpdatesAvailable > 0 ? (
-                  <span
-                    data-slot="section-updates"
-                    title={`${cliUpdatesAvailable} agent ${cliUpdatesAvailable === 1 ? 'update' : 'updates'} available`}
-                    className={sectionCountVariants({ tone: 'update' })}>
-                    {cliUpdatesAvailable}
-                  </span>
-                ) : null}
-                {key === 'general' && cliSignInsNeeded > 0 ? (
-                  <span
-                    data-slot="section-sign-in"
-                    title={signInsNeededText(cliSignInsNeeded)}
-                    className={sectionCountVariants({ tone: 'warning' })}>
-                    {cliSignInsNeeded}
-                  </span>
-                ) : null}
-                {key === 'memory' && (memoryWaiting ?? 0) > 0 ? (
-                  <span
-                    data-slot="section-waiting"
-                    title={`${memoryWaiting} waiting for your review`}
-                    className={sectionCountVariants({ tone: 'waiting' })}>
-                    {memoryWaiting}
-                  </span>
-                ) : null}
+          </div>
+          <header className="hidden h-[52px] shrink-0 items-center gap-[6px] px-[10px] max-sm:flex">
+            <button
+              type="button"
+              title="Back to Settings"
+              aria-label="Back to Settings"
+              onClick={() => onSectionOpenChange?.(false)}
+              className="flex size-[32px] items-center justify-center rounded-control text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-outline">
+              <ChevronLeft aria-hidden="true" className="size-[20px]" />
+            </button>
+            <div className="flex min-w-0 flex-col">
+              <h1 className="truncate text-[17px] leading-[1.25] font-semibold text-foreground">
+                {SECTION_LABEL[section]}
+              </h1>
+              <span className="text-[12px] leading-[1.3] text-hint">
+                Settings
               </span>
-            ) : null}
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                'size-4 text-muted-foreground sm:hidden',
-                !sectionHasBadge(key) && 'ml-auto',
-              )}
-            />
-          </button>
-        ))}
-      </nav>
-      <div
-        className={cn(
-          'h-full min-w-0 flex-1 overflow-y-auto',
-          !sectionOpen && 'max-sm:hidden',
-        )}
-        style={{ scrollbarGutter: 'stable' }}>
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-8 py-8 max-sm:gap-5 max-sm:px-4 max-sm:py-5">
-          <header className="flex items-start gap-4 border-b border-border pb-6 max-sm:pb-4">
-            <span
-              aria-hidden="true"
-              className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary max-sm:hidden">
-              <SectionIcon section={section} className="size-5" />
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex items-center justify-between gap-3">
-                <h1 className="text-2xl">{SECTION_LABEL[section]}</h1>
-                {savedFlash && !error ? (
-                  <span className="flex items-center gap-1.5 text-sm text-success">
-                    <Check className="size-4" />
-                    Saved
-                  </span>
-                ) : null}
-              </div>
-              <p className="max-w-3xl text-sm text-muted-foreground">
-                {SECTION_NOTE[section]}
-              </p>
             </div>
+            <div className="ml-auto flex shrink-0">{headerSaveState}</div>
           </header>
-
-          {section === 'general' && onOpenOnboarding ? (
-            <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-card p-4">
-              <div>
-                <h2 className="text-sm font-semibold">Getting started</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Revisit agent setup, profiles, and your first team.
-                </p>
-              </div>
-              <Button
-                variant="outline"
-                title="Open the guide that walks you through installing and signing in to agents, profiles and your first team. Nothing you already set is changed."
-                onClick={onOpenOnboarding}>
-                Open setup guide
-              </Button>
-            </div>
-          ) : null}
-          {section === 'fast-actions' ? (
-            <FastActionsPane
-              actions={fastActions}
-              onSave={saveFastAction}
-              onDelete={deleteFastAction}
-            />
-          ) : section === 'remote-access' ? (
-            <RemoteAccess />
-          ) : section === 'sharing' ? (
-            <Sharing api={apis?.shares ?? null} />
-          ) : section === 'storage' ? (
-            <Storage
-              api={apis?.storage ?? null}
-              search={apis?.embeddings ?? null}
-            />
-          ) : section === 'memory' ? (
-            <Memory
-              api={apis?.memories ?? null}
-              client={client}
-              teams={apis?.teams ?? null}
-              projects={projects}
-              focus={memoryFocus}
-              onFocusDone={onMemoryFocusDone}
-              openConflicts={memoryConflicts}
-              onConflictsOpened={onMemoryConflictsOpened}
-              agentsApi={apis?.agents ?? null}
-              capabilities={capabilities}
-              capabilitiesLoading={capabilitiesLoading}
-              lessonsApi={apis?.lessons ?? null}
-              knowledgeApi={apis?.knowledge ?? null}
-              lessonsClient={client}
-              cliDetections={clis}
-            />
-          ) : section === 'knowledge' ? (
-            <Knowledge />
-          ) : section === 'plugins' ? (
-            <PluginsSettings api={apis?.plugins ?? null} client={client} />
-          ) : section === 'search' ? (
-            <SearchSettings api={apis?.embeddings ?? null} events={client} />
-          ) : section === 'changelog' ? (
-            <ChangelogPage releases={CHANGELOG} current={appVersion} />
-          ) : section === 'system-analysis' ? (
-            <SystemAnalysisPage
-              api={apis?.systemAnalyses ?? null}
-              client={client}
-              agentsApi={apis?.agents ?? null}
-              cliDetections={clis}
-              capabilities={capabilities}
-              capabilitiesLoading={capabilitiesLoading}
-              onOpenReport={openSystemReport}
-            />
-          ) : (
-            <>
-              {/* The sign-in's own error lives in its progress panel — but a sign-in that
+          <div ref={scrollRef} className={PAGE_BODY_SCROLL}>
+            <div
+              className={cn(
+                SETTINGS_COLUMN,
+                'flex flex-col gap-[20px] pt-[16px] pb-[32px] max-sm:gap-[18px] max-sm:pt-[4px]',
+              )}>
+              <p className="text-[13px] leading-[1.5] text-muted-foreground max-sm:hidden">
+                {SECTION_LEAD[section]}
+              </p>
+              {section === 'agents' ? (
+                <SettingsGroups>
+                  {/* The sign-in's own error lives in its progress panel — but a sign-in that
           failed to START has no panel to live in, and would otherwise be a
           button press with no visible outcome. It falls through to here. */}
-              {(error ?? (login.login === null ? login.error : null)) ? (
-                <ErrorText>
-                  {error ?? (login.login === null ? login.error : null)}
-                </ErrorText>
-              ) : null}
-
-              <SettingsGroups>
-                <SettingsGroup
-                  title="Agents"
-                  description="The coding agents Geniro runs for you, and how long they stay ready."
-                  hint={
-                    <>
-                      <p>
-                        Geniro does not have its own AI. It drives the agent
-                        programs installed on this Mac, listed below, and each
-                        one uses your own account with its vendor.
-                      </p>
-                      <p>
-                        Each card shows whether that program is installed, its
-                        version and whether you are signed in. Open a card to
-                        install, update, sign in, or point Geniro at a specific
-                        copy of the program.
-                      </p>
-                    </>
-                  }
-                  actions={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      title="Look for each agent program on this Mac again: whether it is installed, its version and whether you are signed in. Use it after installing or signing in from a terminal."
-                      onClick={() => void recheckClis()}>
-                      Re-check
-                    </Button>
-                  }>
-                  <AgentConfigList
-                    clis={clis}
-                    open={open}
-                    onToggle={toggle}
-                    binaryPaths={binaryPaths}
-                    onBinaryPathChange={(kind, value) => {
-                      setBinaryPaths((prev) => ({ ...prev, [kind]: value }));
-                      schedulePathPersist();
-                    }}
-                    onBrowse={(kind) => void browse(kind)}
-                    // Withheld until the daemon answers: `AgentConfigList` renders no
-                    // control for an absent handler, which is the honest state on a slow
-                    // launch. Passed unconditionally, the button would resolve nothing
-                    // and report nothing — `signInToCli` cannot even set an error,
-                    // because it has no transport to fail on.
-                    onSignIn={
-                      apis ? (kind) => void signInToCli(kind) : undefined
-                    }
-                    onSignOut={
-                      apis ? (kind) => void signOutFromCli(kind) : undefined
-                    }
-                    // The press is answered before the daemon replies. That reply is
-                    // held until the CLI prints its URL — measured at 4001ms — and the
-                    // panel below only appears once it lands, so without this the
-                    // button sits unchanged while a browser tab opens behind the
-                    // window.
-                    signingIn={
-                      login.starting?.server === null
-                        ? login.starting.kind
-                        : null
-                    }
-                    // Needs no daemon, unlike the account controls above: this
-                    // runs the user's own binary through main, so it works on a
-                    // launch where the daemon has not answered yet.
-                    onUpdate={(kind) => void cliUpdates.update(kind)}
-                    updating={cliUpdates.updating}
-                    updateResults={cliUpdates.results}
-                    // Like Update, needs no daemon: main runs the vendor's
-                    // installer. Only the sign-in that follows does.
-                    onInstall={(kind) => void cliInstall.install(kind)}
-                    installing={cliInstall.installing}
-                    installResults={cliInstall.results}
-                    profileScopedKinds={profileScopedKinds}
-                    // Whatever is true of ONE CLI lives on that CLI's card —
-                    // built from `GET /v1/capabilities` `options[]`, never a
-                    // hand-written switch per CLI — so a CLI's settings are
-                    // never split between its card and a section elsewhere.
-                    agentSettings={Object.fromEntries(
-                      CLI_KINDS.map((kind) => [
-                        kind,
-                        <Fragment key={kind}>
-                          {(agentOptionsByAgent.get(kind) ?? []).map(
-                            (option) => (
-                              <AgentSetting
-                                key={option.id}
-                                id={`settings-agent-option-${kind}-${option.id}`}
-                                checked={
-                                  agentOptions[kind]?.[option.id] ??
-                                  option.defaultValue
-                                }
-                                onCheckedChange={(next) =>
-                                  onToggleAgentOption(kind, option.id, next)
-                                }
-                                label={option.label}
-                                note={option.description}
-                              />
-                            ),
-                          )}
-                          {/* Asked for HERE rather than as a section of its own
-                            ("should be in claude settings menu"), which is also
-                            the rule the switches above already follow. Rendered
-                            on every card whose CLI can actually take a config
-                            directory — the daemon's own answer, never an
-                            allowlisted name — which is what withholds it on a
-                            card whose picker `configDirReasonFor` already
-                            renders inert. */}
-                          {configDirCapability.unavailableReasonFor(kind) ===
+                  {(error ?? (login.login === null ? login.error : null)) ? (
+                    <ErrorText>
+                      {error ?? (login.login === null ? login.error : null)}
+                    </ErrorText>
+                  ) : null}
+                  <SettingsGroup
+                    title="Agents"
+                    actions={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        title="Look for each agent program on this Mac again: whether it is installed, its version and whether you are signed in. Use it after installing or signing in from a terminal."
+                        onClick={() => void recheckClis()}>
+                        <RefreshCw aria-hidden="true" />
+                        Re-check
+                      </Button>
+                    }>
+                    <AgentConfigList
+                      clis={clis}
+                      open={open}
+                      onToggle={toggle}
+                      binaryPaths={binaryPaths}
+                      onBinaryPathChange={(kind, value) => {
+                        setBinaryPaths((prev) => ({ ...prev, [kind]: value }));
+                        schedulePathPersist();
+                      }}
+                      onBrowse={(kind) => void browse(kind)}
+                      // Withheld until the daemon answers: `AgentConfigList` renders no
+                      // control for an absent handler, which is the honest state on a slow
+                      // launch. Passed unconditionally, the button would resolve nothing
+                      // and report nothing — `signInToCli` cannot even set an error,
+                      // because it has no transport to fail on.
+                      onSignIn={
+                        apis ? (kind) => void signInToCli(kind) : undefined
+                      }
+                      onSignOut={
+                        apis ? (kind) => void signOutFromCli(kind) : undefined
+                      }
+                      // The press is answered before the daemon replies. That reply is
+                      // held until the CLI prints its URL — measured at 4001ms — and the
+                      // panel below only appears once it lands, so without this the
+                      // button sits unchanged while a browser tab opens behind the
+                      // window.
+                      signingIn={
+                        login.starting?.server === null
+                          ? login.starting.kind
+                          : null
+                      }
+                      // Needs no daemon, unlike the account controls above: this
+                      // runs the user's own binary through main, so it works on a
+                      // launch where the daemon has not answered yet.
+                      onUpdate={(kind) => void cliUpdates.update(kind)}
+                      updating={cliUpdates.updating}
+                      updateResults={cliUpdates.results}
+                      // Like Update, needs no daemon: main runs the vendor's
+                      // installer. Only the sign-in that follows does.
+                      onInstall={(kind) => void cliInstall.install(kind)}
+                      installing={cliInstall.installing}
+                      installResults={cliInstall.results}
+                      profileScopedKinds={profileScopedKinds}
+                      // Whatever is true of ONE CLI lives on that CLI's card —
+                      // built from `GET /v1/capabilities` `options[]`, never a
+                      // hand-written switch per CLI — so a CLI's settings are
+                      // never split between its card and a section elsewhere.
+                      agentSettings={Object.fromEntries(
+                        CLI_KINDS.map((kind) => [
+                          kind,
+                          <Fragment key={kind}>
+                            {(agentOptionsByAgent.get(kind) ?? []).map(
+                              (option) => (
+                                <AgentSetting
+                                  key={option.id}
+                                  id={`settings-agent-option-${kind}-${option.id}`}
+                                  checked={
+                                    agentOptions[kind]?.[option.id] ??
+                                    option.defaultValue
+                                  }
+                                  onCheckedChange={(next) =>
+                                    onToggleAgentOption(kind, option.id, next)
+                                  }
+                                  label={option.label}
+                                  note={option.description}
+                                />
+                              ),
+                            )}
+                          </Fragment>,
+                        ]),
+                      )}
+                      agentConfigurations={Object.fromEntries(
+                        CLI_KINDS.map((kind) => [
+                          kind,
+                          configDirCapability.unavailableReasonFor(kind) ===
                           null ? (
                             <ConfigProfileList
                               agent={kind}
@@ -1769,581 +1604,559 @@ export function Settings({
                                   ?.profileLogins
                               }
                             />
-                          ) : null}
-                        </Fragment>,
-                      ]),
-                    )}
-                    login={
-                      login.login
-                        ? {
-                            kind: login.login.kind,
-                            session: login.login.session,
-                            error: login.error,
-                            onSubmitCode: (code) => void login.submitCode(code),
-                            onCancel: () => void login.cancel(),
-                            onDismiss: login.dismiss,
-                          }
-                        : null
-                    }
-                  />
-                  {newConfigFor !== null ? (
-                    <NewConfigProfileDialog
-                      agent={newConfigFor}
-                      open
-                      sources={newConfigSources}
-                      readSource={readNewConfigSource}
-                      onCreate={(request) =>
-                        createConfiguration(newConfigFor, request)
+                          ) : null,
+                        ]),
+                      )}
+                      login={
+                        login.login
+                          ? {
+                              kind: login.login.kind,
+                              session: login.login.session,
+                              error: login.error,
+                              onSubmitCode: (code) =>
+                                void login.submitCode(code),
+                              onCancel: () => void login.cancel(),
+                              onDismiss: login.dismiss,
+                            }
+                          : null
                       }
-                      onClose={() => setNewConfigFor(null)}
                     />
-                  ) : null}
-                  {/* Beside the cards rather than in one: the window is the same
-                    for every CLI, and for a card's run as for a chat. */}
-                  <SettingsPanel>
-                    <SettingsPanelRow
-                      label="Keep an idle agent running for"
-                      hint="How long an agent's process, with its MCP servers, stays open after its last message. Within this time the next message starts at once and keeps its prompt cache; after it the process closes, and dev servers and similar processes its agents left running stop with it, so the next message starts them again, cold. Longer keeps chats quick but holds their memory longer; shorter frees it sooner.">
-                      <Stepper
-                        value={keptSessionIdleMinutes}
-                        min={MIN_KEPT_SESSION_IDLE_MINUTES}
-                        max={MAX_KEPT_SESSION_IDLE_MINUTES}
-                        step={5}
-                        onChange={onKeptSessionIdleChange}
-                        aria-label="Minutes to keep an idle agent running"
-                      />
-                      <span className="text-sm text-muted-foreground">min</span>
-                    </SettingsPanelRow>
-                    {remote ? null : (
-                      <SettingsPanelRow
-                        label="Agents kept running at once"
-                        hint={
-                          <>
-                            Each chat, and each agent of a team, keeps its
-                            process open between messages so the next one starts
-                            at once. When a new one needs room past this number,
-                            an agent that was only called by another closes
-                            first, then the one idle the longest, and the next
-                            message there starts cold, about 10–15 s slower. A
-                            chat used recently, or an agent still working, is
-                            never closed for room: Geniro goes over the number
-                            instead. More keeps more chats quick and takes more
-                            memory.
-                            {keptSessionFigures === null
-                              ? null
-                              : ` "Recently" is the last ${keptSessionFigures.recentlyUsedMinutes} minutes. Automatic picks ${keptSessionFigures.automaticLimit} for this Mac, from an eighth of its memory.`}
-                          </>
+                    {newConfigFor !== null ? (
+                      <NewConfigProfileDialog
+                        agent={newConfigFor}
+                        open
+                        sources={newConfigSources}
+                        readSource={readNewConfigSource}
+                        onCreate={(request) =>
+                          createConfiguration(newConfigFor, request)
                         }
-                        description={
-                          keptSessionFigures === null ||
-                          shownKeptSessionLimit === null ? undefined : (
-                            <span
-                              className="font-medium text-foreground"
-                              data-testid="kept-session-memory-estimate">
-                              {`Up to ≈ ${formatBytes(shownKeptSessionLimit * keptSessionFigures.sessionMemoryBytes)} of this Mac's ${formatBytes(keptSessionFigures.totalMemoryBytes)}, at about ${formatBytes(keptSessionFigures.sessionMemoryBytes)} per agent.`}
-                            </span>
-                          )
-                        }>
-                        {shownKeptSessionLimit === null ? null : (
-                          <Stepper
-                            value={shownKeptSessionLimit}
-                            min={MIN_KEPT_SESSION_LIMIT}
-                            max={MAX_KEPT_SESSION_LIMIT}
-                            onChange={onKeptSessionLimitChange}
-                            aria-label="Agents to keep running at once"
+                        onClose={() => setNewConfigFor(null)}
+                      />
+                    ) : null}
+                  </SettingsGroup>
+                  <SettingsGroup title="Kept running">
+                    {/* Beside the cards rather than in one: the window is the same
+                    for every CLI, and for a card's run as for a chat. */}
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(AGENTS_SETTINGS.keepIdleAgent)}>
+                        <Stepper
+                          value={keptSessionIdleMinutes}
+                          min={MIN_KEPT_SESSION_IDLE_MINUTES}
+                          max={MAX_KEPT_SESSION_IDLE_MINUTES}
+                          step={5}
+                          onChange={onKeptSessionIdleChange}
+                          aria-label="Minutes to keep an idle agent running"
+                        />
+                        <span className="text-[12.5px] text-hint">min</span>
+                      </SettingsPanelRow>
+                      {remote ? null : (
+                        <SettingsPanelRow
+                          {...settingRow(AGENTS_SETTINGS.keptRunningAtOnce)}
+                          hint={
+                            <>
+                              {AGENTS_SETTINGS.keptRunningAtOnce.hint}
+                              {keptSessionFigures === null
+                                ? null
+                                : ` "Recently" is the last ${keptSessionFigures.recentlyUsedMinutes} minutes. Automatic picks ${keptSessionFigures.automaticLimit} for this Mac, from an eighth of its memory.`}
+                            </>
+                          }
+                          description={
+                            keptSessionFigures === null ||
+                            shownKeptSessionLimit === null ? undefined : (
+                              <span data-testid="kept-session-memory-estimate">
+                                {`Up to ≈ ${formatBytes(shownKeptSessionLimit * keptSessionFigures.sessionMemoryBytes)} of this Mac's ${formatBytes(keptSessionFigures.totalMemoryBytes)}, at about ${formatBytes(keptSessionFigures.sessionMemoryBytes)} per agent.`}
+                              </span>
+                            )
+                          }>
+                          {shownKeptSessionLimit === null ? null : (
+                            <Stepper
+                              value={shownKeptSessionLimit}
+                              min={MIN_KEPT_SESSION_LIMIT}
+                              max={MAX_KEPT_SESSION_LIMIT}
+                              onChange={onKeptSessionLimitChange}
+                              aria-label="Agents to keep running at once"
+                            />
+                          )}
+                          {keptSessionLimit === null ? (
+                            <Tag>Automatic</Tag>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              title="Let Geniro choose the number from this Mac's memory again, instead of the number you set."
+                              onClick={() => onKeptSessionLimitChange(null)}>
+                              Use automatic
+                            </Button>
+                          )}
+                        </SettingsPanelRow>
+                      )}
+                      <SettingsPanelRow
+                        {...settingRow(AGENTS_SETTINGS.preventSleep)}
+                        htmlFor="settings-prevent-sleep">
+                        <Switch
+                          id="settings-prevent-sleep"
+                          checked={preventSleepWhileWorking}
+                          onCheckedChange={onTogglePreventSleep}
+                        />
+                      </SettingsPanelRow>
+                    </SettingsPanel>
+                  </SettingsGroup>
+                  {onOpenOnboarding ? (
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        label="Getting started"
+                        description="Revisit agent setup, profiles, and your first team.">
+                        <Button
+                          variant="secondary"
+                          title="Open the guide that walks you through installing and signing in to agents, profiles and your first team. Nothing you already set is changed."
+                          onClick={onOpenOnboarding}>
+                          Open setup guide
+                        </Button>
+                      </SettingsPanelRow>
+                    </SettingsPanel>
+                  ) : null}
+                </SettingsGroups>
+              ) : section === 'instructions' ? (
+                <SettingsGroups>
+                  <SettingsGroup title="Custom instructions">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(INSTRUCTIONS_SETTINGS.replyLanguage)}
+                        htmlFor="settings-reply-language"
+                        description="Every agent answers you in this language, even when the task, files and tools around it are in English. Empty lets the agent choose.">
+                        {/* One column, so an error wraps under the field instead
+                        of widening the control and squeezing the label. */}
+                        <div className="flex w-[150px] flex-col gap-[4px]">
+                          <Input
+                            id="settings-reply-language"
+                            className="w-full"
+                            value={replyLanguage}
+                            maxLength={REPLY_LANGUAGE_MAX_LENGTH}
+                            onChange={(event) =>
+                              onReplyLanguageChange(event.target.value)
+                            }
+                            placeholder="e.g. Russian"
+                            aria-invalid={
+                              isReplyLanguage(replyLanguage) ? undefined : true
+                            }
                           />
+                          <div className="min-h-[17px]">
+                            {isReplyLanguage(replyLanguage) ? null : (
+                              <ErrorText className="text-[12px] leading-[17px]">
+                                Contains a line break or an invisible character
+                                — not saved. Type the language's name.
+                              </ErrorText>
+                            )}
+                          </div>
+                        </div>
+                      </SettingsPanelRow>
+                      <SettingsPanelRow
+                        layout="block"
+                        {...settingRow(
+                          INSTRUCTIONS_SETTINGS.customInstructions,
                         )}
-                        {keptSessionLimit === null ? (
-                          <span className="text-sm text-muted-foreground">
-                            Automatic
-                          </span>
-                        ) : (
+                        htmlFor="settings-custom-instructions">
+                        <ExpandableTextarea
+                          id="settings-custom-instructions"
+                          title="Custom instructions"
+                          value={customInstructions}
+                          onChange={onCustomInstructionsChange}
+                          rows={4}
+                          placeholder="e.g. Always answer in British English. Prefer small, reviewable diffs."
+                        />
+                        {hasControlChars ? (
+                          <ErrorText>
+                            Contains invisible control characters — not saved.
+                            Pasting from a word processor can add them; retype
+                            it or paste as plain text.
+                          </ErrorText>
+                        ) : null}
+                        <div className="flex items-start justify-between gap-[12px]">
+                          <p className="min-w-0 text-[12px] leading-[17px] text-hint">
+                            Handed to every agent at the start of each new chat
+                            or team run — one already running keeps what it
+                            started with.
+                          </p>
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
-                            title="Let Geniro choose the number from this Mac's memory again, instead of the number you set."
-                            onClick={() => onKeptSessionLimitChange(null)}>
-                            Use automatic
+                            className="shrink-0"
+                            disabled={forgetting || apis === null}
+                            title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
+                            onClick={() => void forgetExistingInstructions()}>
+                            {forgetting
+                              ? 'Removing…'
+                              : 'Remove from existing chats'}
                           </Button>
-                        )}
-                      </SettingsPanelRow>
-                    )}
-                    <SettingsPanelRow
-                      label="Keep the Mac awake while agents work"
-                      htmlFor="settings-prevent-sleep"
-                      hint="While an agent works the Mac does not go to idle sleep; while it only waits for you, it may. A command an agent left running counts as work for an hour after its last turn. The display still turns off, and closing the lid still sleeps the Mac. Off, the Mac sleeps on its usual schedule and a working agent stops until it wakes.">
-                      <Switch
-                        id="settings-prevent-sleep"
-                        checked={preventSleepWhileWorking}
-                        onCheckedChange={onTogglePreventSleep}
-                      />
-                    </SettingsPanelRow>
-                  </SettingsPanel>
-                </SettingsGroup>
-
-                <SettingsGroup
-                  title="Notifications"
-                  description="How Geniro tells you an agent needs you, even when the window is in the background."
-                  hint="Notifications are the macOS banners Geniro posts when an agent asks you something, finishes, or a chat starts using too much memory. They come through macOS, so Focus modes and System Settings can still hold them back — Send a test shows whether they get through.">
-                  <SettingsPanel>
-                    <SettingsPanelRow
-                      label="Show system notifications"
-                      htmlFor="settings-notifications"
-                      hint="On, macOS shows a banner when an agent asks you a question or finishes its turn; clicking the banner opens that chat. You get none for the chat you are looking at, or for a turn you stopped yourself. Off, Geniro posts nothing and you see news only when you look at the app."
-                      description="Banners when an agent asks something and when a turn ends; clicking one opens that chat. Never for the chat you are watching, or a turn you stopped.">
-                      <Switch
-                        id="settings-notifications"
-                        checked={notificationsEnabled}
-                        onCheckedChange={onToggleNotifications}
-                      />
-                    </SettingsPanelRow>
-                    {remote ? null : (
-                      <SettingsPanelRow
-                        label="Warn about memory and disk use"
-                        htmlFor="settings-resource-alerts"
-                        hint="Geniro watches how much memory each chat's processes (the agent, its tools, servers it started) take, how fast that grows, and how much memory and disk the Mac has left. Past a limit it shows a strip at the top of the window and posts a notification naming the chat, so you can stop it before the Mac slows down. Off, Geniro stops reading these figures at all."
-                        description="The strip at the top of the window and a notification when a chat's processes use too much memory or keep growing, or the Mac runs low on memory or disk. Off stops Geniro reading those figures at all.">
-                        <Switch
-                          id="settings-resource-alerts"
-                          checked={resourceAlerts.enabled}
-                          onCheckedChange={onToggleResourceAlerts}
-                        />
-                      </SettingsPanelRow>
-                    )}
-                    {/* The one control here that PROVES something rather than sets it.
-              macOS asks for permission the first time an app posts and consumes
-              that banner to do it, so without a deliberate test the first
-              notification anyone should have seen is always the one they never
-              get — and every later silence (permission refused, Do Not Disturb,
-              the app silenced in System Settings) is indistinguishable from a
-              bug in here.
-
-              It is its own ROW now rather than three controls crowded into one
-              cell beside the switch: it does not SET the setting above, it
-              checks whether the OS is honouring it, and the result line has
-              somewhere to land that is not under an unrelated description. */}
-                    <SettingsPanelRow
-                      label="Delivery"
-                      hint={
-                        <>
-                          <p>
-                            Send a test posts one banner right now, so you can
-                            see whether macOS lets Geniro show notifications.
-                            The first time, macOS may ask for permission instead
-                            of showing it.
+                        </div>
+                        {forgetResult ? (
+                          <p className="text-xs text-muted-foreground">
+                            {forgetResult}
                           </p>
-                          <p>
-                            If nothing appears, macOS settings opens the place
-                            where Geniro's notifications are allowed or
-                            silenced.
-                          </p>
-                        </>
-                      }
-                      description={
-                        notificationTestResult ? (
-                          <span
-                            data-slot="notification-test-result"
-                            className={
-                              notificationTest === 'shown'
-                                ? 'text-success'
-                                : undefined
-                            }>
-                            {notificationTestResult}
-                          </span>
-                        ) : undefined
-                      }>
-                      {/* Beside the test rather than behind its result, and always
-                present: the test says whether the OS is holding the app, and
-                this is the only place the user can do anything about it. It
-                used to be a SENTENCE naming that place — "System Settings ›
-                Notifications › Geniro" — which is the report ("we should have
-                some button that will automatically open settings for us"): a
-                destination the app knows how to reach, printed as directions
-                for the user to follow by hand. */}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
-                        onClick={() =>
-                          void window.geniro.openNotificationSettings()
-                        }>
-                        macOS settings
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={notificationTest === 'testing'}
-                        title="Post one notification now to check that macOS shows Geniro's banners."
-                        onClick={onTestNotification}>
-                        {notificationTest === 'testing'
-                          ? 'Sending…'
-                          : 'Send a test'}
-                      </Button>
-                    </SettingsPanelRow>
-                  </SettingsPanel>
-                </SettingsGroup>
-
-                <SettingsGroup
-                  title="Appearance"
-                  description="How the app looks."
-                  hint="The colour theme of the whole app. It changes only how Geniro looks, never what agents do.">
-                  <SettingsPanel>
-                    <SettingsPanelRow
-                      layout="block"
-                      label="Theme"
-                      hint="Pick a colour theme for the whole app. System follows the light or dark appearance of macOS and switches with it, for example at sunset."
-                      description="System follows your macOS appearance and changes with it.">
-                      <ThemePicker value={theme} onSelect={onThemeChange} />
-                    </SettingsPanelRow>
-                  </SettingsPanel>
-                </SettingsGroup>
-
-                <SettingsGroup
-                  title="Archive"
-                  description="What happens to chats you archived."
-                  hint="Archiving a chat moves it out of the list but keeps everything, so you can read or restore it later. This setting can also delete archived chats for good once they are old enough — off by default.">
-                  <SettingsPanel>
-                    {/* The description says the ONE thing a reader cannot guess
-                      from the row: that this is the permanent delete rather
-                      than a tidier archive. */}
-                    <SettingsPanelRow
-                      layout="block"
-                      label="Archived chats"
-                      htmlFor="settings-archive-retention"
-                      hint="Archived chats are kept until you delete them. Pick a period here and Geniro deletes each archived chat for good once it has been archived that long — its conversation, files and history. Keep for ever never deletes anything on its own. The clock starts when you archived the chat, not when you last used it."
-                      description="Deleting is permanent — the conversation, its files and its history go, exactly as Delete in the archive does. Counted from when you archived the chat, not from when you last used it.">
-                      <Select
-                        id="settings-archive-retention"
-                        className="w-56"
-                        groups={ARCHIVE_RETENTION_OPTIONS}
-                        value={
-                          archiveRetentionDays === null
-                            ? KEEP_ARCHIVE_FOR_EVER
-                            : String(archiveRetentionDays)
-                        }
-                        onValueChange={onArchiveRetentionChange}
-                        aria-label="How long to keep archived chats"
-                      />
-                    </SettingsPanelRow>
-                  </SettingsPanel>
-                </SettingsGroup>
-
-                <SettingsGroup
-                  title="Transcript"
-                  description="How a chat's conversation is shown."
-                  hint="The transcript is the conversation you see in a chat: your messages, the agent's replies and every step it took. These settings change only how it is displayed, never what the agent does.">
-                  <SettingsPanel>
-                    <SettingsPanelRow
-                      label="Keep intermediate steps collapsed"
-                      htmlFor="settings-collapse-tool-steps"
-                      hint="While an agent works it runs many small steps: reading files, running commands, editing code. On, those steps start folded so you see the agent's words first; one press opens any group. Off, every step is shown open. Nothing is hidden or lost either way."
-                      description="A turn's tool calls start folded, file edits included. Every row is still there — one press opens it, and the group header still counts them.">
-                      <Switch
-                        id="settings-collapse-tool-steps"
-                        checked={collapseToolSteps}
-                        onCheckedChange={onToggleCollapseToolSteps}
-                      />
-                    </SettingsPanelRow>
-                    <SettingsPanelRow
-                      label="Items loaded at a time"
-                      htmlFor="settings-history-page-size"
-                      hint="A long chat is not loaded all at once. This is how many items open with the chat, and how many more arrive each time you scroll to the top. Bigger shows more history right away but opens long chats more slowly. Counts and badges always cover the whole chat, whatever you pick."
-                      description="How much of a long chat opens at once, and how much more each scroll up brings; a paired phone takes at most 250. Badges, chips and the agents panel always count the whole conversation.">
-                      <Select
-                        id="settings-history-page-size"
-                        className="w-56"
-                        groups={HISTORY_PAGE_OPTIONS}
-                        value={String(historyPageSize)}
-                        onValueChange={onHistoryPageSizeChange}
-                        aria-label="Transcript items loaded at a time"
-                      />
-                    </SettingsPanelRow>
-                  </SettingsPanel>
-                </SettingsGroup>
-
-                <SettingsGroup
-                  title="Custom instructions"
-                  description="Words every agent reads before your first message."
-                  hint={
-                    <>
-                      <p>
-                        Text you write here is handed to every agent at the
-                        start of every new chat and team run, before your first
-                        message — a good place for how you like to work ("prefer
-                        small diffs", "answer briefly").
-                      </p>
-                      <p>
-                        A chat that is already running keeps what it started
-                        with. Remove from existing chats takes it out of those
-                        too.
-                      </p>
-                    </>
-                  }>
-                  <SettingsPanel>
-                    <SettingsPanelRow
-                      label="Reply language"
-                      htmlFor="settings-reply-language"
-                      hint="Agents usually answer in the language of your message. Write a language here, such as Russian, and every agent answers you in it even when the code, files and tools around it are in English. Leave it empty to let the agent choose."
-                      description="Every agent answers you in this language, even when the task, files and tools around it are in English. Empty lets the agent choose.">
-                      {/* One column, so an error wraps under the field instead
-                        of widening the control and squeezing the label. */}
-                      <div className="flex w-56 flex-col gap-1">
-                        <Input
-                          id="settings-reply-language"
-                          className="w-full"
-                          value={replyLanguage}
-                          maxLength={REPLY_LANGUAGE_MAX_LENGTH}
-                          onChange={(event) =>
-                            onReplyLanguageChange(event.target.value)
-                          }
-                          placeholder="e.g. Russian"
-                          aria-invalid={
-                            isReplyLanguage(replyLanguage) ? undefined : true
-                          }
-                        />
-                        {isReplyLanguage(replyLanguage) ? null : (
-                          <ErrorText>
-                            Contains a line break or an invisible character —
-                            not saved. Type the language's name.
-                          </ErrorText>
-                        )}
-                      </div>
-                    </SettingsPanelRow>
-                    <SettingsPanelRow layout="block">
-                      <ExpandableTextarea
-                        id="settings-custom-instructions"
-                        title="Custom instructions"
-                        value={customInstructions}
-                        onChange={onCustomInstructionsChange}
-                        rows={6}
-                        placeholder="e.g. Always answer in British English. Prefer small, reviewable diffs."
-                      />
-                      {hasControlChars ? (
-                        <ErrorText>
-                          Contains invisible control characters — not saved.
-                          Pasting from a word processor can add them; retype it
-                          or paste as plain text.
-                        </ErrorText>
+                        ) : null}
+                      </SettingsPanelRow>
+                      {hostPreamble ? (
+                        <details data-slot="host-preamble" className="group">
+                          <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-[16px] px-[14px] py-[10px] text-[13px] leading-[1.4] font-medium [&::-webkit-details-marker]:hidden">
+                            Geniro already tells every agent this first
+                            <ChevronRight
+                              aria-hidden="true"
+                              className="size-[14px] shrink-0 text-hint transition-transform duration-fast ease-standard group-open:rotate-90"
+                            />
+                          </summary>
+                          <div className="flex flex-col gap-[8px] px-[14px] pb-[10px]">
+                            <p className="text-xs text-muted-foreground">
+                              The CLIs are built for a terminal and say so in
+                              their own system prompt, so geniro corrects that
+                              before your instructions. You cannot edit it — it
+                              describes how this app actually renders a reply.
+                            </p>
+                            <InstructionPreview text={hostPreamble} />
+                            {backgroundWorkNotes.length > 0 ? (
+                              <p className="text-xs text-muted-foreground">
+                                Then each CLI is told what happens to work it
+                                leaves running when its turn ends:
+                              </p>
+                            ) : null}
+                            {backgroundWorkNotes.map((entry) => (
+                              <InstructionPreview
+                                key={entry.agent}
+                                caption={agentDisplayName(
+                                  capabilities?.agents ?? [],
+                                  entry.agent,
+                                )}
+                                text={entry.note}
+                              />
+                            ))}
+                          </div>
+                        </details>
                       ) : null}
-                    </SettingsPanelRow>
-                    {/* The note and the button share ONE row. They were two, with the
-              second row's only content pushed right by `ml-auto` — which read
-              as an orphan the moment the note above it shrank from two
-              paragraphs to one, since the button then had nothing to sit
-              beside. The error above stays with the field it is about, which
-              is also the only place it fits: "Contains invisible control
-              characters — not saved. Pasting from a word processor can add
-              them…" does not sit next to anything. */}
-                    <SettingsPanelRow layout="block">
-                      <div className="flex items-start justify-between gap-3">
-                        <p className="min-w-0 text-xs text-muted-foreground">
-                          Handed to every agent at the start of each new chat or
-                          team run — one already running keeps what it started
-                          with.
-                        </p>
+                    </SettingsPanel>
+                  </SettingsGroup>
+                  <SettingsGroup
+                    title="Command center"
+                    description="Standing instructions for the command center manager. They apply from its next turn.">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        layout="block"
+                        settingId={INSTRUCTIONS_SETTINGS.commandCenter.id}>
+                        <ExpandableTextarea
+                          id="settings-command-center-instructions"
+                          title="Command center instructions"
+                          ariaLabel="Command center instructions"
+                          value={commandCenterInstructions}
+                          onChange={onCommandCenterInstructionsChange}
+                          rows={3}
+                          placeholder="e.g. Lead with the threads that need you. Keep each summary to three lines."
+                        />
+                        {hasCommandCenterControlChars ? (
+                          <ErrorText>
+                            Contains invisible control characters — not saved.
+                            Pasting from a word processor can add them; retype
+                            it or paste as plain text.
+                          </ErrorText>
+                        ) : null}
+                      </SettingsPanelRow>
+                    </SettingsPanel>
+                  </SettingsGroup>
+                </SettingsGroups>
+              ) : section === 'general' ? (
+                <SettingsGroups>
+                  <SettingsGroup title="Appearance">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.theme)}
+                        layout="choice"
+                        description="System follows your macOS appearance and changes with it.">
+                        <SegmentedControl
+                          ariaLabel="Theme"
+                          options={THEME_OPTIONS}
+                          value={theme}
+                          onSelect={onThemeChange}
+                          size={narrowViewport ? 'touch' : 'default'}
+                          className={narrowViewport ? 'w-full' : undefined}
+                        />
+                      </SettingsPanelRow>
+                    </SettingsPanel>
+                  </SettingsGroup>
+                  <SettingsGroup title="Notifications">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.notifications)}
+                        htmlFor="settings-notifications"
+                        description="Banners when an agent asks something and when a turn ends; clicking one opens that chat.">
+                        <Switch
+                          id="settings-notifications"
+                          checked={notificationsEnabled}
+                          onCheckedChange={onToggleNotifications}
+                        />
+                      </SettingsPanelRow>
+                      {remote ? null : (
+                        <SettingsPanelRow
+                          {...settingRow(GENERAL_SETTINGS.resourceAlerts)}
+                          htmlFor="settings-resource-alerts"
+                          description="A strip at the top of the window and a notification when a chat’s processes use too much memory, or the Mac runs low.">
+                          <Switch
+                            id="settings-resource-alerts"
+                            checked={resourceAlerts.enabled}
+                            onCheckedChange={onToggleResourceAlerts}
+                          />
+                        </SettingsPanelRow>
+                      )}
+                      {/* It does not SET the setting above: it checks whether macOS
+                      honours it, so the test is its own row and its result line
+                      lands under this row's description, never under an unrelated one. */}
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.delivery)}
+                        description={
+                          notificationTestResult ? (
+                            <span
+                              data-slot="notification-test-result"
+                              className={
+                                notificationTest === 'shown'
+                                  ? 'text-success'
+                                  : undefined
+                              }>
+                              {notificationTestResult}
+                            </span>
+                          ) : undefined
+                        }>
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="shrink-0"
-                          disabled={forgetting || apis === null}
-                          title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
-                          onClick={() => void forgetExistingInstructions()}>
-                          {forgetting
-                            ? 'Removing…'
-                            : 'Remove from existing chats'}
+                          title="Open the macOS Notifications settings for Geniro, where its banners are allowed or silenced."
+                          onClick={() =>
+                            void window.geniro.openNotificationSettings()
+                          }>
+                          <ExternalLink aria-hidden="true" />
+                          macOS settings
                         </Button>
-                      </div>
-                      {forgetResult ? (
-                        <p className="text-xs text-muted-foreground">
-                          {forgetResult}
-                        </p>
-                      ) : null}
-                    </SettingsPanelRow>
-                    {hostPreamble ? (
-                      <SettingsPanelRow layout="block">
-                        <details data-slot="host-preamble">
-                          <summary className="cursor-pointer text-xs text-muted-foreground">
-                            Geniro already tells every agent this first
-                          </summary>
-                          <p className="mt-2 text-xs text-muted-foreground">
-                            The CLIs are built for a terminal and say so in
-                            their own system prompt, so geniro corrects that
-                            before your instructions. You cannot edit it — it
-                            describes how this app actually renders a reply.
-                          </p>
-                          <InstructionPreview text={hostPreamble} />
-                          {backgroundWorkNotes.length > 0 ? (
-                            <p className="mt-3 text-xs text-muted-foreground">
-                              Then each CLI is told what happens to work it
-                              leaves running when its turn ends:
-                            </p>
-                          ) : null}
-                          {backgroundWorkNotes.map((entry) => (
-                            <InstructionPreview
-                              key={entry.agent}
-                              caption={agentDisplayName(
-                                capabilities?.agents ?? [],
-                                entry.agent,
-                              )}
-                              text={entry.note}
-                            />
-                          ))}
-                        </details>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={notificationTest === 'testing'}
+                          title="Post one notification now to check that macOS shows Geniro's banners."
+                          onClick={onTestNotification}>
+                          {notificationTest === 'testing'
+                            ? 'Sending…'
+                            : 'Send a test'}
+                        </Button>
                       </SettingsPanelRow>
-                    ) : null}
-                  </SettingsPanel>
-                </SettingsGroup>
-
-                <SettingsGroup
-                  title="Command center"
-                  description="Standing instructions for the command center manager. They apply from its next turn."
-                  hint="Text you write here is added to the command center manager's brief. Empty adds nothing.">
-                  <SettingsPanel>
-                    <SettingsPanelRow layout="block">
-                      <ExpandableTextarea
-                        id="settings-command-center-instructions"
-                        title="Command center instructions"
-                        ariaLabel="Command center instructions"
-                        value={commandCenterInstructions}
-                        onChange={onCommandCenterInstructionsChange}
-                        rows={6}
-                        placeholder="e.g. Lead with the threads that need you. Keep each summary to three lines."
-                      />
-                      {hasCommandCenterControlChars ? (
-                        <ErrorText>
-                          Contains invisible control characters — not saved.
-                          Pasting from a word processor can add them; retype it
-                          or paste as plain text.
-                        </ErrorText>
-                      ) : null}
-                    </SettingsPanelRow>
-                  </SettingsPanel>
-                </SettingsGroup>
-
-                <SettingsGroup
-                  title="Updates"
-                  description="Keeping Geniro itself up to date."
-                  hint="Geniro checks for its own new versions. Nothing is downloaded or installed without your press, and the app restarts only when you press Restart now. Agent programs are updated from their own cards under Agents.">
-                  <SettingsPanel>
-                    <SettingsPanelRow
-                      label="Check for updates automatically"
-                      htmlFor="settings-check-updates"
-                      hint="On, Geniro asks its public release page whether a newer version exists when it starts and every few minutes after, and tells you when one does. It never installs or restarts by itself: you press Update now, then Restart now. Off, it checks only when you press Check now."
-                      description="Checks GitHub Releases on launch and every few minutes. Nothing is installed until you press Update now, and nothing restarts until you press Restart now.">
-                      <Switch
-                        id="settings-check-updates"
-                        checked={checkForUpdates}
-                        onCheckedChange={onToggleUpdates}
-                      />
-                    </SettingsPanelRow>
-                    {/* The status line is this row's DESCRIPTION rather than a paragraph
-              under the section: it is what the buttons beside it are about, and
-              as a loose line it read as a third note among the two above it. */}
-                    <SettingsPanelRow
-                      label="Status"
-                      hint="Where Geniro's own update stands: up to date, a new version available, downloading, or ready to restart. Check now asks right away; Update now downloads and installs the new version; Restart now closes Geniro, with every running agent, and opens the new version."
-                      description={
-                        update.state && updateLine ? (
-                          <span
-                            className={
-                              update.state.phase === 'error'
-                                ? 'text-destructive'
-                                : undefined
-                            }>
-                            {updateLine}
-                          </span>
-                        ) : undefined
-                      }>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={updateBusy}
-                        title="Ask right now whether a newer version of Geniro exists. Nothing is installed."
-                        onClick={() => void update.check()}>
-                        {update.state?.phase === 'checking'
-                          ? 'Checking…'
-                          : 'Check now'}
-                      </Button>
-                      <AppUpdateActions update={update} />
-                    </SettingsPanelRow>
-                    {/* Only while something is moving: a bar sitting at 0% next to an
-              offer would suggest a download nobody started. */}
-                    {updateWorking && update.state ? (
-                      <SettingsPanelRow layout="block">
-                        <ProgressBar
-                          fraction={
-                            update.state.phase === 'installing'
-                              ? null
-                              : update.state.progress
-                          }
-                          label={`Update ${update.state.version} progress`}
+                    </SettingsPanel>
+                  </SettingsGroup>
+                  <SettingsGroup title="Transcript">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.collapseToolSteps)}
+                        htmlFor="settings-collapse-tool-steps"
+                        description="A turn’s tool calls start folded, file edits included.">
+                        <Switch
+                          id="settings-collapse-tool-steps"
+                          checked={collapseToolSteps}
+                          onCheckedChange={onToggleCollapseToolSteps}
                         />
                       </SettingsPanelRow>
-                    ) : null}
-                  </SettingsPanel>
-                </SettingsGroup>
-
-                <SettingsGroup
-                  title="Diagnostics"
-                  description="Tools for finding out why something went wrong."
-                  hint="Developer tools for looking inside Geniro when something misbehaves. You do not need them for everyday use.">
-                  <SettingsPanel>
-                    <SettingsPanelRow
-                      label="Attach a debugger to the daemon"
-                      htmlFor="settings-daemon-inspect"
-                      hint="For developers. Geniro's background service — the part that runs agents and stores chats — is started so Chrome DevTools can attach to it and step through its code. Switching it restarts that service. While it is on, any program on this Mac could run code inside Geniro, so leave it off unless you are debugging Geniro itself."
-                      description={
-                        <>
-                          Runs the daemon with a Node inspector on{' '}
-                          <code className="rounded bg-muted px-1 py-0.5">
-                            127.0.0.1:{DAEMON_INSPECT_PORT}
-                          </code>
-                          , so Chrome DevTools can attach to it from{' '}
-                          <code className="rounded bg-muted px-1 py-0.5">
-                            chrome://inspect
-                          </code>{' '}
-                          — this window’s own DevTools (⌥⌘I) cannot. Restarts
-                          the daemon, and while the port is open any process on
-                          this machine can run code inside it.
-                        </>
-                      }>
-                      {storedInspect === null ? (
-                        // Named so the state is legible: the switch is showing a default
-                        // this build chose, not something the user set. Without it, a
-                        // developer who never opened Settings has no way to learn the
-                        // port is open.
-                        <Tag>
-                          default for {isPackaged ? 'the installed app' : 'dev'}
-                        </Tag>
-                      ) : null}
-                      <Switch
-                        id="settings-daemon-inspect"
-                        checked={inspectEnabled}
-                        onCheckedChange={onToggleInspect}
-                      />
-                    </SettingsPanelRow>
-                    {/* The debug drawer lost its title-bar button on request, so this is
-              the only place the chord is written down. A line rather than a
-              control: putting the drawer back on screen from here would be the
-              button again, one nav click further away. */}
-                    <SettingsPanelRow layout="block">
-                      <p className="text-xs text-muted-foreground">
-                        ⌥⌘L opens this app’s own debug log — the daemon, agent
-                        and UI lines you can copy into a bug report.
-                      </p>
-                    </SettingsPanelRow>
-                  </SettingsPanel>
-                </SettingsGroup>
-              </SettingsGroups>
-            </>
-          )}
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.historyPageSize)}
+                        htmlFor="settings-history-page-size"
+                        description="How much of a long chat opens at once; a paired phone takes at most 250.">
+                        <Select
+                          id="settings-history-page-size"
+                          className="w-auto"
+                          groups={HISTORY_PAGE_OPTIONS}
+                          value={String(historyPageSize)}
+                          onValueChange={onHistoryPageSizeChange}
+                          aria-label="Transcript items loaded at a time"
+                        />
+                      </SettingsPanelRow>
+                    </SettingsPanel>
+                  </SettingsGroup>
+                  <SettingsGroup title="Archive">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.archivedChats)}
+                        htmlFor="settings-archive-retention"
+                        description="Deleting is permanent. Counted from when you archived the chat.">
+                        <Select
+                          id="settings-archive-retention"
+                          className="w-auto"
+                          groups={ARCHIVE_RETENTION_OPTIONS}
+                          value={
+                            archiveRetentionDays === null
+                              ? KEEP_ARCHIVE_FOR_EVER
+                              : String(archiveRetentionDays)
+                          }
+                          onValueChange={onArchiveRetentionChange}
+                          aria-label="Archived chats"
+                        />
+                      </SettingsPanelRow>
+                    </SettingsPanel>
+                  </SettingsGroup>
+                  <SettingsGroup title="Updates">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.checkForUpdates)}
+                        htmlFor="settings-check-updates"
+                        description="Checks GitHub Releases on launch and every few minutes. Nothing is installed until you press Update now.">
+                        <Switch
+                          id="settings-check-updates"
+                          checked={checkForUpdates}
+                          onCheckedChange={onToggleUpdates}
+                        />
+                      </SettingsPanelRow>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.updateStatus)}
+                        description={
+                          update.state && updateLine ? (
+                            <span
+                              className={
+                                update.state.phase === 'error'
+                                  ? 'text-destructive'
+                                  : undefined
+                              }>
+                              {updateLine}
+                              {update.state.phase === 'downloading' ? (
+                                <ProgressBar
+                                  fraction={update.state.progress}
+                                  label={`Update ${update.state.version} progress`}
+                                  className="ml-[8px] inline-block w-[120px] align-middle"
+                                />
+                              ) : null}
+                            </span>
+                          ) : undefined
+                        }>
+                        {updatePhase === 'downloading' ||
+                        updatePhase === 'installing' ? (
+                          <Button
+                            type="button"
+                            variant="default"
+                            size="sm"
+                            disabled
+                            title="Geniro is downloading or installing the new version. It starts after a restart.">
+                            Update now
+                          </Button>
+                        ) : updatePhase === 'ready' ||
+                          (updatePhase === 'available' &&
+                            update.state?.canInstall) ? (
+                          <AppUpdateActions update={update} />
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={updatePhase === 'checking'}
+                            title="Ask right now whether a newer version of Geniro exists. Nothing is installed."
+                            onClick={() => void update.check()}>
+                            Check now
+                          </Button>
+                        )}
+                      </SettingsPanelRow>
+                    </SettingsPanel>
+                  </SettingsGroup>
+                  <SettingsGroup title="Diagnostics">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.daemonInspect)}
+                        htmlFor="settings-daemon-inspect"
+                        description={`Runs the daemon with a Node inspector on 127.0.0.1:${DAEMON_INSPECT_PORT}. Restarts the daemon.`}>
+                        {storedInspect === null ? (
+                          // Named so the state is legible: the switch is showing a default
+                          // this build chose, not something the user set. Without it, a
+                          // developer who never opened Settings has no way to learn the
+                          // port is open.
+                          <Tag>
+                            default for{' '}
+                            {isPackaged ? 'the installed app' : 'dev'}
+                          </Tag>
+                        ) : null}
+                        <Switch
+                          id="settings-daemon-inspect"
+                          checked={inspectEnabled}
+                          onCheckedChange={onToggleInspect}
+                        />
+                      </SettingsPanelRow>
+                      <SettingsPanelRow
+                        label="Debug log"
+                        description="The daemon, agent and UI lines you can copy into a bug report.">
+                        <Kbd>⌥⌘L</Kbd>
+                      </SettingsPanelRow>
+                    </SettingsPanel>
+                  </SettingsGroup>
+                </SettingsGroups>
+              ) : section === 'fast-actions' ? (
+                <FastActionsPane
+                  actions={fastActions}
+                  onSave={saveFastAction}
+                  onDelete={deleteFastAction}
+                />
+              ) : section === 'remote-access' ? (
+                <RemoteAccess />
+              ) : section === 'sharing' ? (
+                <Sharing api={apis?.shares ?? null} />
+              ) : section === 'storage' ? (
+                <Storage
+                  api={apis?.storage ?? null}
+                  search={apis?.embeddings ?? null}
+                />
+              ) : section === 'memory' ? (
+                <Memory
+                  tab={memoryTab}
+                  onTabChange={setMemoryTab}
+                  api={apis?.memories ?? null}
+                  client={client}
+                  teams={apis?.teams ?? null}
+                  projects={projects}
+                  focus={memoryFocus}
+                  onFocusDone={onMemoryFocusDone}
+                  openConflicts={memoryConflicts}
+                  onConflictsOpened={onMemoryConflictsOpened}
+                  agentsApi={apis?.agents ?? null}
+                  capabilities={capabilities}
+                  capabilitiesLoading={capabilitiesLoading}
+                  lessonsApi={apis?.lessons ?? null}
+                  knowledgeApi={apis?.knowledge ?? null}
+                  lessonsClient={client}
+                  cliDetections={clis}
+                />
+              ) : section === 'knowledge' ? (
+                <Knowledge
+                  apis={apis}
+                  client={client}
+                  onOpenKnowledge={onOpenKnowledge}
+                />
+              ) : section === 'plugins' ? (
+                <PluginsSettings api={apis?.plugins ?? null} client={client} />
+              ) : section === 'search' ? (
+                <SearchSettings
+                  api={apis?.embeddings ?? null}
+                  events={client}
+                />
+              ) : section === 'changelog' ? (
+                <ChangelogPage
+                  releases={CHANGELOG}
+                  current={appVersion}
+                  seenThrough={seenChangelog}
+                />
+              ) : (
+                <SystemAnalysisPage
+                  api={apis?.systemAnalyses ?? null}
+                  client={client}
+                  agentsApi={apis?.agents ?? null}
+                  cliDetections={clis}
+                  capabilities={capabilities}
+                  capabilitiesLoading={capabilitiesLoading}
+                  onOpenReport={openSystemReport}
+                />
+              )}
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+    </SettingsSaveContext.Provider>
   );
 }

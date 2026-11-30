@@ -7,7 +7,6 @@ import {
   type CliDetection,
   DEFAULT_SETTINGS,
   type LessonsSettings,
-  type MemoryAgentWrites,
   type MemoryTriageConfig,
   type Settings,
 } from '../../shared/contracts';
@@ -134,7 +133,6 @@ async function render(
     lessonsApi?: DaemonApis['lessons'] | null;
     client?: Pick<DaemonClient, 'onLessonsChanged'> | null;
     cliDetections?: readonly CliDetection[] | null;
-    agentWrites?: MemoryAgentWrites | null;
   } = {},
 ): Promise<void> {
   await act(async () => {
@@ -150,9 +148,6 @@ async function render(
         lessonsApi={options.lessonsApi ?? null}
         client={options.client ?? null}
         remote={options.remote ?? false}
-        agentWrites={
-          options.agentWrites === undefined ? 'active' : options.agentWrites
-        }
       />,
     );
   });
@@ -166,16 +161,21 @@ async function press(target: HTMLElement): Promise<void> {
   await settle();
 }
 
-function segment(group: string, label: string): HTMLButtonElement {
-  const button = [
-    ...container.querySelectorAll<HTMLButtonElement>(
-      `[role="group"][aria-label="${group}"] button`,
-    ),
-  ].find((node) => node.textContent?.trim() === label);
-  if (!button) {
-    throw new Error(`no "${label}" in ${group}`);
+async function choose(label: string, option: string): Promise<void> {
+  const trigger = container.querySelector<HTMLElement>(
+    `[data-menu-trigger][aria-label="${label}"]`,
+  );
+  if (!trigger) {
+    throw new Error(`no select ${label}`);
   }
-  return button;
+  await press(trigger);
+  const item = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((candidate) => candidate.textContent?.trim() === option);
+  if (!item) {
+    throw new Error(`no option ${option}`);
+  }
+  await press(item);
 }
 
 function picker(label: string): HTMLButtonElement | null {
@@ -210,8 +210,7 @@ describe('Lessons settings', () => {
     install(DEFAULT_SETTINGS.lessons);
     await render();
 
-    expect(segment('Reflections', 'Off').disabled).toBe(false);
-    await press(segment('Reflections', 'Off'));
+    await choose('Reflections', 'Off');
 
     expect(writes).toEqual([
       { lessons: { ...DEFAULT_SETTINGS.lessons, mode: 'off' } },
@@ -230,28 +229,21 @@ describe('Lessons settings', () => {
     expect(text()).not.toMatch(/its light model|haiku|gpt-6-luna/);
   });
 
-  it('says a memory lesson is saved at once while agent notes are saved at once', async () => {
+  it('describes what a reflection does, and says nothing about review', async () => {
     install(DEFAULT_SETTINGS.lessons);
-    await render({ agentWrites: 'active' });
+    await render();
 
     expect(text()).toContain(
-      'Lessons for memory are saved at once; the rest wait for your review.',
+      'When you archive a chat, a model reads it and notes up to three lessons from what went wrong.',
     );
-  });
-
-  it('says a memory lesson waits for review while agent notes wait for review', async () => {
-    install(DEFAULT_SETTINGS.lessons);
-    await render({ agentWrites: 'pending' });
-
-    expect(text()).toContain('Every lesson waits for your review.');
-    expect(text()).not.toContain('saved at once');
+    expect(text()).not.toContain('waits for your review');
   });
 
   it('choosing an agent starts from the first installed CLI, with the shared agent and model pickers', async () => {
     install(DEFAULT_SETTINGS.lessons);
     await render();
 
-    await press(segment('Memory model', 'Choose an agent'));
+    await choose('Memory model', 'Choose an agent');
 
     expect(writes).toEqual([
       {
@@ -276,7 +268,7 @@ describe('Lessons settings', () => {
     install({ ...DEFAULT_SETTINGS.lessons, reflector: REFLECTOR });
     await render();
 
-    await press(segment('Memory model', 'Same as the thread'));
+    await choose('Memory model', 'Same as the thread');
 
     expect(writes).toEqual([
       { lessons: { ...DEFAULT_SETTINGS.lessons, reflector: null } },
@@ -308,7 +300,7 @@ describe('Lessons settings', () => {
     ]);
   });
 
-  it('the check is off by default, and switching it on reveals its own agent and model pickers', async () => {
+  it('the check is off by default, and picking an agent for it reveals its model settings', async () => {
     install(DEFAULT_SETTINGS.lessons);
     await render();
 
@@ -316,13 +308,15 @@ describe('Lessons settings', () => {
       'A second model checks each lesson before it is saved.',
     );
     expect(text()).not.toContain('It costs a little more.');
-    expect(picker('Check agent')).toBeNull();
-    const toggle = container.querySelector<HTMLButtonElement>(
-      'button[role="switch"]',
-    )!;
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(container.querySelector('button[role="switch"]')).toBeNull();
+    expect(
+      container.querySelector(
+        '[data-menu-trigger][aria-label="Check found lessons with"]',
+      )?.textContent,
+    ).toContain('Off');
+    expect(picker('Model and its settings')).toBeNull();
 
-    await press(toggle);
+    await choose('Check found lessons with', 'claude · default model');
 
     expect(writes).toEqual([
       {
@@ -339,9 +333,6 @@ describe('Lessons settings', () => {
         },
       },
     ]);
-    expect(
-      container.querySelector('[aria-label="Check agent"]'),
-    ).not.toBeNull();
     expect(picker('Model and its settings')).not.toBeNull();
   });
 
@@ -443,32 +434,45 @@ describe('Lessons settings', () => {
     install(DEFAULT_SETTINGS.lessons);
     await render({ remote: true });
 
-    expect(segment('Reflections', 'Off').disabled).toBe(true);
-    expect(
-      container
-        .querySelector('[role="group"][aria-label="Memory model"]')
-        ?.closest('[inert]'),
-    ).not.toBeNull();
-    expect(
-      container.querySelector<HTMLButtonElement>('button[role="switch"]')
-        ?.disabled,
-    ).toBe(true);
-  });
-
-  it('explains the group and each row with a help hint', async () => {
-    await render();
-
-    for (const subject of [
-      'Lessons',
+    for (const label of [
       'Reflections',
       'Memory model',
       'Check found lessons with',
-      'Spend',
+    ]) {
+      expect(
+        container.querySelector<HTMLButtonElement>(
+          `[data-menu-trigger][aria-label="${label}"]`,
+        )?.disabled,
+        label,
+      ).toBe(true);
+    }
+    expect(
+      container
+        .querySelector('[data-menu-trigger][aria-label="Memory model"]')
+        ?.closest('[inert]'),
+    ).not.toBeNull();
+  });
+
+  it('explains the group and each row with a help hint, and the spend figures carry none', async () => {
+    await render();
+
+    expect(
+      [...container.querySelectorAll('h2')]
+        .find((h) => h.textContent === 'Lessons')
+        ?.getAttribute('title'),
+    ).toBeTruthy();
+    for (const subject of [
+      'Reflections',
+      'Memory model',
+      'Check found lessons with',
     ]) {
       expect(
         container.querySelector(`button[aria-label="About ${subject}"]`),
         subject,
       ).not.toBeNull();
     }
+    expect(
+      container.querySelector('button[aria-label="About Spend"]'),
+    ).toBeNull();
   });
 });

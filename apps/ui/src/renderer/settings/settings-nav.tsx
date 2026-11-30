@@ -35,7 +35,7 @@ export interface SettingsNavProps {
 
 export function settingPath(entry: CatalogEntry): string {
   const section = SECTION_LABEL[entry.section];
-  return entry.tab === undefined
+  return entry.tab === undefined || entry.label === MEMORY_TAB_LABEL[entry.tab]
     ? section
     : `${section} › ${MEMORY_TAB_LABEL[entry.tab]}`;
 }

@@ -121,15 +121,18 @@ const settingsPanelHeading = cva('flex min-w-0 flex-col gap-[2px]', {
   defaultVariants: { layout: 'inline' },
 });
 
-const settingsPanelControl = cva('flex min-w-0 items-center gap-[8px]', {
-  variants: {
-    layout: {
-      inline: '@[26rem]:shrink-0 @[26rem]:justify-end',
-      block: 'w-full flex-col items-stretch',
+const settingsPanelControl = cva(
+  'flex min-w-0 items-center gap-[8px] max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch',
+  {
+    variants: {
+      layout: {
+        inline: '@[26rem]:shrink-0 @[26rem]:justify-end',
+        block: 'w-full flex-col items-stretch',
+      },
     },
+    defaultVariants: { layout: 'inline' },
   },
-  defaultVariants: { layout: 'inline' },
-});
+);
 
 /**
  * One setting inside a {@link SettingsPanel}.

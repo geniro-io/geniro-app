@@ -254,6 +254,9 @@ const SETTINGS_COLUMN = 'w-full max-w-[728px] px-[24px] max-sm:px-[16px]';
 /** How long a row found by search stays tinted. */
 const FOUND_HIGHLIGHT_MS = 1600;
 
+/** How long a search jump waits for its row to be drawn (a section reads its data first). */
+const FOUND_WAIT_MS = 3000;
+
 /**
  * Post-onboarding configuration. Reuses the onboarding agent-config UI
  * (`AgentConfigList`) so binary paths are edited the same way everywhere, and
@@ -396,33 +399,40 @@ export function Settings({
     [onSectionChange, onSectionOpenChange],
   );
   useEffect(() => {
-    if (found === null || found.section !== section) {
+    const pane = scrollRef.current;
+    if (found === null || found.section !== section || pane === null) {
       return undefined;
     }
-    let tries = 0;
-    let row: HTMLElement | null = null;
-    const seek = setInterval(() => {
-      tries += 1;
-      row =
-        scrollRef.current?.querySelector<HTMLElement>(
-          `[data-setting-id="${found.id}"]`,
-        ) ?? null;
-      if (row === null && tries < 30) {
-        return;
-      }
-      clearInterval(seek);
+    const selector = `[data-setting-id="${found.id}"]`;
+    const show = (row: HTMLElement): void => {
       setFound(null);
-      if (row === null) {
-        return;
-      }
       row.scrollIntoView({ block: 'center' });
       row.dataset.highlight = 'true';
-      const shown = row;
       setTimeout(() => {
-        delete shown.dataset.highlight;
+        delete row.dataset.highlight;
       }, FOUND_HIGHLIGHT_MS);
-    }, 100);
-    return () => clearInterval(seek);
+    };
+    const ready = pane.querySelector<HTMLElement>(selector);
+    if (ready !== null) {
+      show(ready);
+      return undefined;
+    }
+    const watcher = new MutationObserver(() => {
+      const row = pane.querySelector<HTMLElement>(selector);
+      if (row !== null) {
+        watcher.disconnect();
+        show(row);
+      }
+    });
+    watcher.observe(pane, { childList: true, subtree: true });
+    const giveUp = setTimeout(() => {
+      watcher.disconnect();
+      setFound(null);
+    }, FOUND_WAIT_MS);
+    return () => {
+      watcher.disconnect();
+      clearTimeout(giveUp);
+    };
   }, [found, section]);
   /**
    * The fast actions, read from settings.json here rather than handed down from
@@ -1970,7 +1980,7 @@ export function Settings({
                               : String(archiveRetentionDays)
                           }
                           onValueChange={onArchiveRetentionChange}
-                          aria-label="How long to keep archived chats"
+                          aria-label="Archived chats"
                         />
                       </SettingsPanelRow>
                     </SettingsPanel>

@@ -59,7 +59,7 @@ export function TitleBar({
           onClick={onOpenSearch}
           aria-keyshortcuts="Meta+K"
           title={`Search chats (${CHAT_SEARCH_KEYS})`}
-          className="app-no-drag absolute left-1/2 flex h-[24px] w-[360px] max-w-[40%] -translate-x-1/2 items-center gap-[8px] rounded-md bg-accent pr-[6px] pl-[9px] text-[12px] text-hint transition-colors duration-fast ease-standard hover:text-muted-foreground focus-outline">
+          className="app-no-drag absolute left-1/2 flex h-[24px] w-[380px] max-w-[40%] -translate-x-1/2 items-center gap-[8px] rounded-md bg-accent pr-[6px] pl-[9px] text-[12px] text-hint transition-colors duration-fast ease-standard hover:text-muted-foreground focus-outline">
           <Search aria-hidden="true" className="size-[14px] shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">
             Search chats…

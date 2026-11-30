@@ -251,9 +251,7 @@ describe('ActionCard', () => {
     const before = render(entry(5, null, { kind: 'command', argv, cwd }), {
       actions: [live(5)],
     });
-    expect(block(before)).toBe(
-      `Runs:pnpm test --grep 'checkout flow'in ${cwd}`,
-    );
+    expect(block(before)).toBe(`pnpm test --grep 'checkout flow'in ${cwd}`);
     expect(before.querySelector('[data-slot="action-message"]')).toBeNull();
 
     const after = render(
@@ -272,7 +270,7 @@ describe('ActionCard', () => {
       ),
       {},
     );
-    expect(block(after)).toBe(`Runs:pnpm test --grep 'checkout flow'in ${cwd}`);
+    expect(block(after)).toBe(`pnpm test --grep 'checkout flow'in ${cwd}`);
     expect(status(after)).toBe('Pressed 00:00 · ran, exit 0');
   });
 

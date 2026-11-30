@@ -1,8 +1,14 @@
-import { ChevronRight, Maximize2 } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronRight, Ellipsis, Maximize2, PanelTop } from 'lucide-react';
+import { useRef, useState } from 'react';
 
 import { ErrorText } from '../components/error-text';
+import {
+  TranscriptCard,
+  TranscriptCardBody,
+  TranscriptCardHeader,
+} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { Menu } from '../components/ui/menu';
 import { cn } from '../components/ui/utils';
 import { useTouchDevice } from '../components/use-touch-device';
 import { ArtifactDialog } from './artifact-dialog';
@@ -14,7 +20,188 @@ import type { PublishedArtifact } from './published-artifact';
 import { useThreadOverride } from './thread-ui-memory';
 
 /**
- * One published page, as the transcript draws it.
+ * One published page, as the transcript draws it. A result card: its header
+ * names the page, Open shows it full-screen, and a thumbnail stands for the
+ * page itself, so a transcript holds no live frame unless a caller asks for one.
+ */
+export function ArtifactCard({
+  labelledFullScreen = false,
+  ...props
+}: {
+  artifact: PublishedArtifact;
+  latest?: boolean;
+  memoryKey?: string;
+  /**
+   * Frames the live page inline instead of drawing the thumbnail. A question
+   * card passes it, since the reader answers from the page itself.
+   */
+  labelledFullScreen?: boolean;
+}): React.JSX.Element {
+  return labelledFullScreen ? (
+    <FramedArtifactCard labelledFullScreen {...props} />
+  ) : (
+    <PreviewArtifactCard {...props} />
+  );
+}
+
+/**
+ * The preview's five lines, the mock's `.art-th i` bars: a page reads as a
+ * page from its shape alone, without a live frame in the transcript.
+ */
+const PREVIEW_LINES = ['w-[60%]', 'w-[90%]', 'w-[80%]', 'w-[40%]', 'w-[70%]'];
+
+/** Preview mode: a result card with a thumbnail, Open for the full-screen page. */
+function PreviewArtifactCard({
+  artifact,
+  latest = true,
+  memoryKey,
+}: {
+  artifact: PublishedArtifact;
+  /**
+   * Whether this is the newest card for this artifact. A superseded one starts
+   * with its preview folded; the reader's own press outranks it.
+   */
+  latest?: boolean;
+  /** Where the card's fold is remembered within its thread. */
+  memoryKey?: string;
+}): React.JSX.Element {
+  const [override, setOverride] = useThreadOverride(memoryKey);
+  const [full, setFull] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  // ONE saver for both controls — the footer's and the dialog's are the same
+  // act on the same document, so they share a busy flag and a failure line.
+  const saver = useArtifactSaver();
+  // The reader's own press outranks the derived default.
+  const open = override ?? latest;
+
+  return (
+    <TranscriptCard
+      data-slot="artifact-card"
+      data-open={open}
+      className="min-w-0">
+      <TranscriptCardHeader
+        icon={<PanelTop aria-hidden="true" />}
+        title={
+          <span className="truncate" title={artifact.title}>
+            {artifact.title}
+          </span>
+        }
+        meta={`page · v${artifact.version}`}
+        aside={
+          <>
+            {open ? null : (
+              <>
+                <ArtifactSaveButton artifact={artifact} saver={saver} />
+                <ArtifactShareButton artifact={artifact} />
+              </>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-label={`Open ${artifact.title} full screen`}
+              onClick={() => setFull(true)}>
+              Open
+            </Button>
+            <Button
+              ref={menuRef}
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`More for ${artifact.title}`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((current) => !current)}>
+              <Ellipsis aria-hidden="true" />
+            </Button>
+            <Menu
+              open={menuOpen}
+              align="end"
+              side="bottom"
+              anchor="viewport"
+              triggerRef={menuRef}
+              className="w-44 min-w-0"
+              groups={[
+                {
+                  items: [
+                    {
+                      value: 'open',
+                      label: 'Open full screen',
+                      icon: <Maximize2 aria-hidden="true" />,
+                      action: true,
+                    },
+                    {
+                      value: 'preview',
+                      label: open ? 'Hide preview' : 'Show preview',
+                      action: true,
+                    },
+                  ],
+                },
+              ]}
+              onSelect={(value) => {
+                setMenuOpen(false);
+                if (value === 'open') {
+                  setFull(true);
+                } else {
+                  setOverride(!open);
+                }
+              }}
+              onClose={() => setMenuOpen(false)}
+            />
+          </>
+        }
+      />
+      {open ? (
+        <TranscriptCardBody className="flex items-start gap-[12px]">
+          <div
+            aria-hidden="true"
+            data-slot="artifact-preview"
+            className="flex h-[72px] w-[112px] shrink-0 flex-col gap-[5px] rounded-[7px] bg-window px-[10px] py-[9px]">
+            {PREVIEW_LINES.map((width, index) => (
+              <span
+                key={index}
+                className={cn(
+                  'block h-[4px] rounded-[2px] bg-accent',
+                  width,
+                  index === 3 && 'mt-[6px]',
+                )}
+              />
+            ))}
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-[6px] text-[12.5px] text-muted-foreground">
+            {artifact.summary === null ? null : (
+              <p className="m-0 break-words">{artifact.summary}</p>
+            )}
+            {saver.error === null ? null : (
+              <ErrorText className="text-xs">{saver.error}</ErrorText>
+            )}
+            <ArtifactShareStrip artifact={artifact} />
+            <div className="mt-auto flex items-center gap-[4px]">
+              <ArtifactSaveButton artifact={artifact} saver={saver} />
+              <ArtifactShareButton artifact={artifact} />
+            </div>
+          </div>
+        </TranscriptCardBody>
+      ) : null}
+      <ArtifactDialog
+        artifact={artifact}
+        open={full}
+        onClose={() => setFull(false)}
+        action={
+          <>
+            <ArtifactSaveButton artifact={artifact} saver={saver} />
+            <ArtifactShareButton artifact={artifact} />
+          </>
+        }
+      />
+    </TranscriptCard>
+  );
+}
+
+/**
+ * One published page, framed inline — the mode a question card uses, where the
+ * page is what the reader answers from.
  *
  * It shows the artifact INLINE rather than behind a link, on the gallery card's
  * reasoning: the agent produced this to be looked at, and a card that only
@@ -26,7 +213,7 @@ import { useThreadOverride } from './thread-ui-memory';
  * screenful of the transcript and a reader scrolling back through a
  * conversation may want it out of the way.
  */
-export function ArtifactCard({
+function FramedArtifactCard({
   artifact,
   latest = true,
   memoryKey,

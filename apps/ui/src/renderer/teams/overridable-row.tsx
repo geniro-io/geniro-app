@@ -18,23 +18,21 @@ export interface RowScope {
   onReset: () => void;
 }
 
+type ScopeProps = Omit<RowScope, 'overridden'> & {
+  label: string;
+  overridden: boolean;
+};
+
 /**
- * The trailing mark every overridable setting shares: a quiet Team tag while it
- * shows the team's value; the project's dot and name and a reset once it is the
- * project's own. Fixed at the end, so a card's marks line up whatever width each
- * picker takes.
+ * A quiet Team tag while a value shows the team's; the project's dot and name
+ * once it is the project's own.
  */
-function ScopeMark({
+function ScopeTag({
   label,
   projectName,
   projectColor = null,
   overridden,
-  teamValue,
-  onReset,
-}: Omit<RowScope, 'overridden'> & {
-  label: string;
-  overridden: boolean;
-}): React.JSX.Element {
+}: ScopeProps): React.JSX.Element {
   if (!overridden) {
     return (
       <Tag
@@ -50,18 +48,45 @@ function ScopeMark({
     <span
       data-slot="scope-mark"
       data-scope="project"
-      className="flex shrink-0 items-center gap-[4px]">
+      className="flex shrink-0 items-center">
       <ProjectTag projectName={projectName} color={projectColor} />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="rounded-control text-muted-foreground hover:text-foreground max-sm:size-11"
-        aria-label={`Reset ${label} to the team’s for ${projectName}`}
-        title={`Back to the team’s: ${teamValue}`}
-        onClick={onReset}>
-        <RotateCcw className="size-[14px]" />
-      </Button>
+    </span>
+  );
+}
+
+/** Brings the team's value back; drawn only once the value is the project's own. */
+function ScopeReset({
+  label,
+  projectName,
+  teamValue,
+  onReset,
+}: Pick<
+  ScopeProps,
+  'label' | 'projectName' | 'teamValue' | 'onReset'
+>): React.JSX.Element {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="shrink-0 rounded-control text-muted-foreground hover:text-foreground max-sm:size-11"
+      aria-label={`Reset ${label} to the team’s for ${projectName}`}
+      title={`Back to the team’s: ${teamValue}`}
+      onClick={onReset}>
+      <RotateCcw className="size-[14px]" />
+    </Button>
+  );
+}
+
+/** The group heading's mark: the tag, and the reset beside it once overridden. */
+function ScopeMark(props: ScopeProps): React.JSX.Element {
+  if (!props.overridden) {
+    return <ScopeTag {...props} />;
+  }
+  return (
+    <span className="flex shrink-0 items-center gap-[4px]">
+      <ScopeTag {...props} />
+      <ScopeReset {...props} />
     </span>
   );
 }
@@ -69,7 +94,8 @@ function ScopeMark({
 /**
  * A member setting in a project's scope. The control is always live: changing
  * it makes the value this project's own, marked by the project's tag and a
- * reset that brings the team's value back.
+ * reset that brings the team's value back. The marks sit in the value column,
+ * because the label column is too narrow to carry a tag beside its name.
  */
 export function OverridableRow({
   label,
@@ -84,18 +110,15 @@ export function OverridableRow({
     <div
       data-slot="overridable-row"
       data-overridden={scope.overridden || undefined}>
-      <SettingRow
-        width="compact"
-        label={
-          <span className="flex min-w-0 items-center gap-[8px]">
-            {label}
-            <ScopeMark label={label} {...scope} />
-          </span>
-        }>
-        <div
-          className="w-full min-w-0"
-          aria-describedby={scope.overridden ? teamId : undefined}>
-          {children}
+      <SettingRow width="compact" label={label}>
+        <div className="flex min-w-0 items-center gap-[6px]">
+          <ScopeTag label={label} {...scope} />
+          <div
+            className="min-w-0 flex-1"
+            aria-describedby={scope.overridden ? teamId : undefined}>
+            {children}
+          </div>
+          {scope.overridden ? <ScopeReset label={label} {...scope} /> : null}
         </div>
         {scope.overridden ? (
           <span id={teamId} className="sr-only">

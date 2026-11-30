@@ -43,6 +43,8 @@ export interface MemberSheetProject {
   onExtraInstructions: (text: string) => void;
   /** Every overridden setting and the pool back to the team's; null while nothing is overridden. */
   onRestoreTeamSettings: (() => void) | null;
+  /** Opens the team's page, once this project's pending save is written. */
+  onManageTeam: () => void;
 }
 
 type MemberTab = 'role' | 'model' | 'tools' | 'results';
@@ -225,10 +227,10 @@ export function MemberSheet({
               : { subLabel: 'A team keeps at least one member.' }),
           },
         ]
-      : [];
+      : [{ value: 'manage', label: 'Manage team' }];
 
   const actions =
-    project === null ? (
+    menuItems.length === 0 ? undefined : (
       <>
         <Button
           ref={menuRef}
@@ -256,12 +258,14 @@ export function MemberSheet({
               setPickerOpen(true);
             } else if (value === 'remove') {
               setRemoveOpen(true);
+            } else if (value === 'manage') {
+              project?.onManageTeam();
             }
           }}
           onClose={() => setMenuOpen(false)}
         />
       </>
-    ) : undefined;
+    );
 
   const lead = (
     <span className="relative shrink-0">
@@ -389,7 +393,12 @@ export function MemberSheet({
             />
           )
         }
-        phoneBar={{ title: teamName ?? shownName }}
+        phoneBar={{
+          title:
+            project === null
+              ? (teamName ?? shownName)
+              : `${project.name} · Team`,
+        }}
         bodyClassName="gap-[18px]">
         {panel(
           'role',
@@ -476,7 +485,7 @@ export function MemberSheet({
                 />
                 <p className="m-0 text-[12px] text-hint">
                   Added after its own instructions in {project.name}’s runs
-                  only.
+                  only. The team’s text is edited on the team’s page.
                 </p>
               </FieldRow>
             </>

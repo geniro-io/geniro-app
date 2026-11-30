@@ -76,7 +76,9 @@ describe('InstructionBlockCard', () => {
     expect(row?.textContent).toContain('Build');
     expect(row?.textContent).toContain('Use pnpm only.');
     expect(row?.textContent).toContain('Everyone');
-    expect(row?.textContent).toContain('~10 tokens');
+    expect(row?.querySelector('[data-slot="block-tokens"]')?.textContent).toBe(
+      '~10',
+    );
     expect(container.querySelector('textarea')).toBeNull();
   });
 

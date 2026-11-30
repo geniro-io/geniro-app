@@ -97,7 +97,7 @@ export function InstructionBlockCard({
   const sizeText =
     size === undefined || size.chars === 0
       ? null
-      : `~${formatTokens(size.approxTokens)} tokens`;
+      : `~${formatTokens(size.approxTokens)}`;
 
   if (!isOpen) {
     const problem = issues[0]?.message ?? null;
@@ -153,7 +153,10 @@ export function InstructionBlockCard({
     );
   }
 
-  const footnote = [sizeText, carriedBy].filter(
+  const footnote = [
+    sizeText === null ? null : `${sizeText} tokens`,
+    carriedBy,
+  ].filter(
     (part): part is string | React.ReactElement =>
       part !== null && part !== undefined && part !== false,
   );
@@ -216,7 +219,7 @@ export function InstructionBlockCard({
         <span
           data-slot="block-footnote"
           title={sizeTitle}
-          className="min-w-0 truncate">
+          className="min-w-0 max-sm:whitespace-normal sm:truncate">
           {footnote.map((part, index) => (
             <span key={index}>
               {index > 0 ? ' · ' : null}

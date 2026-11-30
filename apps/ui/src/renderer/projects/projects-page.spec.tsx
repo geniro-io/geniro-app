@@ -727,7 +727,7 @@ describe('Projects page', () => {
     await openBlock('b1');
     expect(field('block-b1-text').value).toBe('Mine.');
     expect(el.textContent).toContain(
-      'Changed elsewhere — reload to see the latest',
+      'Changed elsewhere — your edits are not saved',
     );
     expect(saveStateOf(el)).toBe('changed-elsewhere');
 
@@ -1602,6 +1602,33 @@ describe('Projects page', () => {
       expect(teamsApi.saveTeam).not.toHaveBeenCalled();
     });
 
+    it('counts a member whose only project change is its extra instructions as changed', async () => {
+      teamsApi.getTeamOverlay.mockResolvedValue(
+        overlayWire(
+          { members: { lead: { extraInstructions: 'Use the staging DB.' } } },
+          'o-1',
+        ),
+      );
+      const el = await mountOpen();
+
+      expect(el.textContent).toContain('1 changed for One');
+    });
+
+    it('keeps the description on one line: Enter is not a line break', async () => {
+      await mountOpen();
+      const enter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        field('project-description').dispatchEvent(enter);
+      });
+
+      expect(enter.defaultPrevented).toBe(true);
+    });
+
     it('marks a Model row the project overrides with its name, and resets it to the team’s', async () => {
       teamsApi.getTeamOverlay.mockResolvedValue(
         overlayWire(
@@ -2044,7 +2071,7 @@ describe('Projects page', () => {
 
       expect(
         el.querySelector('[data-slot="project-team"]')?.textContent,
-      ).toContain('Changed elsewhere — reload.');
+      ).toContain('Changed elsewhere — your edits are not saved');
       expect(notes.value).toBe('Mine.');
     });
 

@@ -499,6 +499,9 @@ export function ProjectTeamOverrides({
               overlayState.edit((current) =>
                 withExtraInstructions(current, selected.id, text),
               ),
+            onManageTeam: () => {
+              void overlayState.flush().then(() => onOpenTeam(slug));
+            },
             onRestoreTeamSettings:
               memberOverlayBadges(overlay, selected.id).overrides === 0
                 ? null
@@ -522,7 +525,7 @@ export function ProjectTeamOverrides({
       {overlayState.stale ? (
         <NoteBox className="flex flex-wrap items-center gap-2 text-warning">
           <span className="flex-1">
-            Changed elsewhere — reload. Your edits here are kept until you do.
+            Changed elsewhere — your edits are not saved
           </span>
           <Button
             type="button"
@@ -591,6 +594,7 @@ export function ProjectTeamOverrides({
                 const name = effective.name.trim() || 'Unnamed member';
                 const setup = problemsOf(member.id);
                 const badges = memberOverlayBadges(overlay, member.id);
+                const changed = badges.overrides + (badges.notes ? 1 : 0);
                 return (
                   <MemberRow
                     key={member.id}
@@ -607,11 +611,11 @@ export function ProjectTeamOverrides({
                     name={name}
                     marks={
                       <>
-                        {badges.overrides === 0 ? null : (
+                        {changed === 0 ? null : (
                           <ProjectTag
                             projectName={projectName}
                             color={projectColor}>
-                            {`${badges.overrides} changed for ${projectName}`}
+                            {`${changed} changed for ${projectName}`}
                           </ProjectTag>
                         )}
                         {setup.length === 0 ? null : (

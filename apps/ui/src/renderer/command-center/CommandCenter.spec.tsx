@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonHandle } from '../../shared/contracts';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
+import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import type * as componentsUiSelectModule from '../components/ui/select';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -279,12 +280,15 @@ async function settle(): Promise<void> {
 async function renderPage(): Promise<void> {
   act(() => {
     root.render(
-      <CommandCenter
-        handle={{} as DaemonHandle}
-        client={{} as DaemonClient}
-        active
-        onOpenThread={onOpenThread}
-      />,
+      <NoticeHostProvider>
+        <NoticeHost />
+        <CommandCenter
+          handle={{} as DaemonHandle}
+          client={{} as DaemonClient}
+          active
+          onOpenThread={onOpenThread}
+        />
+      </NoticeHostProvider>,
     );
   });
   await settle();
@@ -1065,6 +1069,15 @@ describe('CommandCenter — archiving a finished thread', () => {
 
     expect(unarchiveChat).toHaveBeenCalledTimes(1);
     expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'run-d' });
+    expect(
+      container.querySelector('[data-slot="notice-host"] .animate-fade-out'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+    });
     expect(container.textContent).not.toContain('Archived Thread run-d');
   });
 

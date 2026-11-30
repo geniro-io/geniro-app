@@ -9,10 +9,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 
-import type { MikroORM } from '@mikro-orm/sqlite';
+import type { MikroORM, RequiredEntityData } from '@mikro-orm/sqlite';
 import { NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Item } from '../../runs/entity/item.entity';
 import { chatSearchDb } from '../__tests__/chat-search-db';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
@@ -22,6 +23,8 @@ import { RunNamedPathsService } from './run-named-paths.service';
 const REPO = '/repo';
 const OWN = '/repo/.claude/worktrees/cw-1256-padding';
 const SIBLING = '/repo/.claude/worktrees/cw-1257-copy';
+/** Milliseconds one read statement may hold the event loop. */
+const READ_HOLD_BUDGET_MS = 250;
 
 let db: Awaited<ReturnType<typeof chatSearchDb>>;
 let orm: MikroORM;
@@ -282,6 +285,108 @@ describe('RunNamedPathsService', () => {
     expect(
       reads.mock.calls.map(([, after, through]) => [after, through]),
     ).toEqual([[10, 11]]);
+  });
+
+  it('asks the database one substring per folder the candidates sit in, not one per candidate', async () => {
+    // Forty-eight folders under one parent: each is asked as an absolute and a
+    // relative form, but the query needs only the two folders' texts.
+    const itemDao = new ItemDao(orm.em.fork());
+    const reads = vi.spyOn(itemDao, 'toolCallsContainingAny');
+    const candidates = Array.from(
+      { length: 48 },
+      (_, n) => `/repo/.claude/worktrees/cw-${n + 1}-fresh`,
+    );
+    await ranCommand('run-a', `cd ${candidates[6]} && ls`);
+
+    expect(await service(itemDao).named('run-a', candidates)).toEqual({
+      named: [candidates[6]],
+    });
+    expect(reads.mock.calls.length).toBeGreaterThan(0);
+    for (const [, , , texts] of reads.mock.calls) {
+      expect(texts).toEqual(['/repo/.claude/worktrees/', '.claude/worktrees/']);
+    }
+  });
+
+  it('answers a folder first asked about after an earlier answer from the calls its parent already read', async () => {
+    // SIBLING is named at seq 5, inside the history the first ask read through
+    // seq 10. The later ask reads only what was written since, and still finds it.
+    const itemDao = new ItemDao(orm.em.fork());
+    const reads = vi.spyOn(itemDao, 'toolCallsContainingAny');
+    const named = service(itemDao);
+    await ranCommand('run-a', `cd ${SIBLING}`, 'tool_call', 5);
+    await ranCommand('run-a', 'ls', 'tool_call', 10);
+    expect(await named.named('run-a', [OWN])).toEqual({ named: [] });
+
+    await ranCommand('run-a', 'ls', 'tool_call', 11);
+    reads.mockClear();
+    expect(await named.named('run-a', [SIBLING])).toEqual({ named: [SIBLING] });
+    expect(
+      reads.mock.calls.map(([, after, through]) => [after, through]),
+    ).toEqual([[10, 11]]);
+  });
+
+  describe('a long thread', () => {
+    it('holds the event loop for less than the budget in any one read of its first ask', async () => {
+      const ROWS = 20_000;
+      const PAYLOAD_CHARS = 1_200;
+      const NAMED = 30;
+      const candidates = Array.from(
+        { length: 48 },
+        (_, n) => `/repo/.claude/worktrees/cw-${n + 1}-fresh`,
+      );
+      const filler = 'echo lorem ipsum dolor sit amet; '.repeat(
+        Math.ceil(PAYLOAD_CHARS / 32),
+      );
+      const createdAt = new Date('2026-01-01T00:00:00Z');
+      let payloadBytes = 0;
+      for (let from = 1; from <= ROWS; from += 200) {
+        const chunk: RequiredEntityData<Item>[] = [];
+        for (let seq = from; seq < from + 200 && seq <= ROWS; seq += 1) {
+          const command =
+            seq === ROWS - 1000
+              ? `cd ${candidates[NAMED]} && ls`
+              : filler.slice(0, PAYLOAD_CHARS);
+          const payload = JSON.stringify({
+            id: `toolu_${seq}`,
+            name: 'Bash',
+            input: { command },
+          });
+          payloadBytes += payload.length;
+          chunk.push({
+            id: `item-${seq}`,
+            runId: 'run-a',
+            seq,
+            kind: 'tool_call',
+            role: null,
+            payload,
+            createdAt,
+            updatedAt: createdAt,
+          });
+        }
+        await orm.em.fork().insertMany(Item, chunk);
+      }
+      expect(payloadBytes).toBeGreaterThanOrEqual(20_000_000);
+
+      const itemDao = new ItemDao(orm.em.fork());
+      const read = itemDao.toolCallsContainingAny.bind(itemDao);
+      const holds: number[] = [];
+      vi.spyOn(itemDao, 'toolCallsContainingAny').mockImplementation(
+        async (...args) => {
+          const started = performance.now();
+          try {
+            return await read(...args);
+          } finally {
+            holds.push(performance.now() - started);
+          }
+        },
+      );
+
+      expect(await service(itemDao).named('run-a', candidates)).toEqual({
+        named: [candidates[NAMED]],
+      });
+      const longest = Math.max(...holds);
+      expect(longest).toBeLessThan(READ_HOLD_BUDGET_MS);
+    }, 60_000);
   });
 
   it('refuses a run that does not exist', async () => {

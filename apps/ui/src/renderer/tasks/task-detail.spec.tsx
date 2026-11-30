@@ -41,7 +41,6 @@ function detail(
     onDelete?: () => void;
     onOpenThread?: (runId: string) => void;
     task?: TaskDto;
-    projectName?: string | null;
     projectTaskKey?: string | null;
   } = {},
 ): HTMLDivElement {
@@ -50,7 +49,6 @@ function detail(
     onDelete,
     onOpenThread,
     task: given,
-    projectName,
     projectTaskKey,
     ...fields
   } = over;
@@ -66,7 +64,6 @@ function detail(
         onRun={onRun}
         onDelete={onDelete}
         onOpenThread={onOpenThread}
-        projectName={projectName ?? null}
         projectTaskKey={projectTaskKey ?? null}
       />,
     );
@@ -1090,7 +1087,7 @@ describe('TaskDetail — where things live', () => {
     // `TASK_SOURCES` holds one member, so the word was a constant — and on a
     // board called Geniro it rendered as `geniro`, which reads as the project
     // name beside it. REPORTED as exactly that duplication.
-    const el = detail({ projectName: 'Geniro' });
+    const el = detail();
     const stamp = el.querySelector('time')?.parentElement;
 
     expect(stamp?.textContent).not.toContain('geniro');
@@ -1141,13 +1138,6 @@ describe('TaskDetail — the panel’s remaining corrections', () => {
     expect(
       detail({ number: null, projectTaskKey: 'GEN' }).textContent,
     ).not.toContain('GEN-');
-  });
-
-  it('does not draw the board as a property row', () => {
-    const el = detail({ projectName: 'Atlas Board' });
-
-    expect(slotOf(el, 'Project')).toBeFalsy();
-    expect(el.textContent).not.toContain('Atlas Board');
   });
 
   /**

@@ -175,8 +175,6 @@ export function TaskDetail({
   onDetachFile?: (attachmentId: string) => void;
   /** This card's run is being started right now. */
   starting?: boolean;
-  /** The board this card is on, by name — a readout row. */
-  projectName?: string | null;
   /** The board's prefix, for this card's identifier — `GEN` of `GEN-12`. */
   projectTaskKey?: string | null;
   /** The project's own folder — what this card's runs use while it names none. */

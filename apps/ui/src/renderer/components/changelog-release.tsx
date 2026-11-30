@@ -32,6 +32,7 @@ const markerVariants = cva('mt-2 size-1.5 shrink-0 rounded-full', {
       improved: 'bg-success',
       fixed: 'bg-violet',
       internal: 'bg-muted-foreground',
+      quiet: 'bg-hint',
     },
   },
 });
@@ -40,7 +41,7 @@ export const ENTRY_LIST_CLASS = 'm-0 flex list-none flex-col gap-1.5 p-0';
 
 const INLINE = /(\*\*[^*]+\*\*|`[^`]+`)/g;
 
-/** An entry's `**bold**` and `` `code` `` spans; everything else is plain text. */
+/** An entry's **bold** and code spans; everything else is plain text. */
 export function ChangelogEntryText({
   text,
 }: {
@@ -84,7 +85,7 @@ export function formatReleaseDate(date: string): string {
   });
 }
 
-/** A kind's heading over its entries: its icon and name in the kind's colour. */
+/** A kind's label over its entries: its icon in the kind's hue, the word in ink. */
 export function ChangelogKindHeading({
   kind,
 }: {
@@ -102,20 +103,34 @@ export function ChangelogKindHeading({
 
 /**
  * One entry of a kind's list: its line, an optional trailing note such as its
- * release, and its description under it when it has one.
+ * release, and its description under it when it has one. A quiet marker is a
+ * plain dot, for a page whose kinds are already named by their labels.
  */
 export function ChangelogEntryLine({
   kind,
   entry,
+  marker = 'kind',
+  className,
   children,
 }: {
   kind: ChangelogKind;
   entry: ChangelogEntry;
+  marker?: 'kind' | 'quiet';
+  className?: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <li className="flex gap-2.5 text-sm leading-relaxed text-foreground/90">
-      <span aria-hidden="true" className={markerVariants({ kind })} />
+    <li
+      className={cn(
+        'flex gap-2.5 text-sm leading-relaxed text-foreground/90',
+        className,
+      )}>
+      <span
+        aria-hidden="true"
+        className={markerVariants({
+          kind: marker === 'quiet' ? 'quiet' : kind,
+        })}
+      />
       <span className="min-w-0">
         <ChangelogEntryText text={entry.text} />
         {children}
@@ -131,23 +146,27 @@ export function ChangelogEntryLine({
   );
 }
 
-/** The DOM id a release's card carries, so a version can be jumped to. */
+/** The DOM id a release's section carries, so a version can be jumped to. */
 export function releaseAnchorId(version: string | null): string {
-  return `release-${version ?? 'unreleased'}`;
+  return 'release-' + (version ?? 'unreleased');
 }
 
 /**
- * One release of the changelog: its version and date, then each kind of
- * change with its entries. Used by the "What's new" dialog and Settings.
+ * One version of the changelog as a section of the page: its number and date,
+ * then each kind of change with its entries. The rule above it, when there is
+ * one, is drawn by the page that lists the versions.
  */
-export function ChangelogReleaseCard({
+export function ChangelogVersion({
   release,
   current = false,
+  ruled = false,
   className,
 }: {
   release: ChangelogRelease;
   /** The release this app is running, marked so the reader can find it. */
   current?: boolean;
+  /** Draws the hairline above the version. */
+  ruled?: boolean;
   className?: string;
 }): React.JSX.Element {
   return (
@@ -157,22 +176,24 @@ export function ChangelogReleaseCard({
       aria-label={
         release.version === null
           ? 'Not released yet'
-          : `Version ${release.version}`
+          : 'Version ' + release.version
       }
       className={cn(
-        'flex scroll-mt-4 flex-col gap-4 rounded-xl border border-border bg-card p-5',
-        current && 'border-primary/40',
+        'flex scroll-mt-4 flex-col gap-[4px] py-[14px] first:pt-0',
+        ruled && 'border-t border-border',
         className,
       )}>
-      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 className="text-lg font-semibold tabular-nums">
+      <header className="flex flex-wrap items-baseline gap-x-[10px] gap-y-[2px]">
+        <h3 className="text-[15px] leading-[1.4] font-semibold tabular-nums">
           {release.version ?? 'Not released yet'}
         </h3>
-        {current ? <Tag>Current version</Tag> : null}
+        {current ? (
+          <span className="text-[12px] text-hint">this app</span>
+        ) : null}
         {release.date === null ? null : (
           <time
             dateTime={release.date}
-            className="ml-auto text-xs text-muted-foreground">
+            className="ml-auto text-[12px] whitespace-nowrap text-hint">
             {formatReleaseDate(release.date)}
           </time>
         )}
@@ -181,14 +202,16 @@ export function ChangelogReleaseCard({
         <section
           key={section.kind}
           data-kind={section.kind}
-          className="flex flex-col gap-2">
+          className="flex flex-col gap-[4px] pt-[6px]">
           <ChangelogKindHeading kind={section.kind} />
-          <ul className={ENTRY_LIST_CLASS}>
+          <ul className={cn(ENTRY_LIST_CLASS, 'mt-[2px]')}>
             {section.entries.map((entry, index) => (
               <ChangelogEntryLine
                 key={index}
                 kind={section.kind}
                 entry={entry}
+                marker="quiet"
+                className="text-[13px] leading-[1.55]"
               />
             ))}
           </ul>

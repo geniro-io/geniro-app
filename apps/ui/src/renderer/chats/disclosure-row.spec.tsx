@@ -79,6 +79,28 @@ describe('DisclosureRow', () => {
       );
     });
 
+    it('draws the failure headline in the destructive colour, not ink', () => {
+      act(() =>
+        root.render(
+          <DisclosureRow
+            caption="error"
+            message="Run interrupted — the daemon stopped"
+            recovery={{
+              label: 'Retry',
+              icon: null,
+              title: 'Carry on',
+              onClick: () => undefined,
+            }}
+          />,
+        ),
+      );
+
+      const headline = [...container.querySelectorAll('span')].find(
+        (span) => span.textContent === 'Run interrupted — the daemon stopped',
+      );
+      expect(headline?.className).toContain('text-destructive');
+    });
+
     it('wears the failure tint for a failed turn', () => {
       act(() =>
         root.render(

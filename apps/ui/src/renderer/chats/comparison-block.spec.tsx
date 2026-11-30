@@ -151,6 +151,18 @@ describe('ComparisonCard', () => {
     ).toBeNull();
   });
 
+  it('fills the column, and its table wraps inside it instead of forcing a width', () => {
+    const el = render(<ComparisonCard comparison={SPEC} />);
+    expect(
+      el
+        .querySelector('[data-slot="comparison-card"]')
+        ?.classList.contains('w-full'),
+    ).toBe(true);
+    expect(el.querySelector('table')?.classList.contains('min-w-max')).toBe(
+      false,
+    );
+  });
+
   it('scrolls WIDE content inside its own container', () => {
     // The repo rule: a wide table must never make the page scroll sideways.
     const el = render(<ComparisonCard comparison={SPEC} />);

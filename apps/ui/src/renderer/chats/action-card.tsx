@@ -19,6 +19,7 @@ import type {
   StopTargetView,
 } from './action-payload';
 import { quotedArgv } from './command-confirm-dialog';
+import { shortenPath } from './directory-select';
 import { formatClockTime } from './relative-time';
 import { useThreadFlag } from './thread-ui-memory';
 import type { ActionEntry } from './transcript-groups';
@@ -371,7 +372,10 @@ function ActionCommand({
       </code>
       {cwd === null ? null : (
         <span className="text-[12px] break-all text-hint">
-          in <code className="font-mono">{cwd}</code>
+          in{' '}
+          <code className="font-mono" title={cwd}>
+            {shortenPath(cwd)}
+          </code>
         </span>
       )}
     </div>

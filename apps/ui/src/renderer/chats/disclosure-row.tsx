@@ -137,7 +137,11 @@ function FailureBlock({
             signIn ? 'text-attention' : 'text-destructive',
           )}
         />
-        <span className="min-w-0 break-words text-[13px] font-medium">
+        <span
+          className={cn(
+            'min-w-0 break-words text-[13px] font-medium',
+            !signIn && 'text-destructive',
+          )}>
           {headline}
         </span>
       </div>

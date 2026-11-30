@@ -71,7 +71,7 @@ export function MetricsCard({
 }): React.JSX.Element {
   const count = metrics.metrics.length;
   return (
-    <TranscriptCard data-slot="metrics-card" className="min-w-0">
+    <TranscriptCard data-slot="metrics-card" className="w-full min-w-0">
       <TranscriptCardHeader
         icon={<Gauge aria-hidden="true" />}
         title={metrics.title ?? 'Figures'}

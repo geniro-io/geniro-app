@@ -3,7 +3,15 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ActionNotice, DEFAULT_ACTION_NOTICE_MS } from './action-notice';
+import {
+  ActionNotice,
+  DEFAULT_ACTION_NOTICE_MS,
+  type NoticeApi,
+  NoticeHost,
+  NoticeHostProvider,
+  type NoticeInput,
+  useNotice,
+} from './action-notice';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -175,5 +183,196 @@ describe('ActionNotice', () => {
 
     expect(noticeOf().getAttribute('role')).toBe('status');
     expect(noticeOf().textContent).toContain('Learning from');
+  });
+});
+
+const LEFT_THE_PAGE_MS = 200;
+let notices: NoticeApi;
+
+function CaptureNotices(): null {
+  notices = useNotice();
+  return null;
+}
+
+function renderHosted(): void {
+  act(() => {
+    root.render(
+      <NoticeHostProvider>
+        <CaptureNotices />
+        <NoticeHost />
+      </NoticeHostProvider>,
+    );
+  });
+}
+
+function show(overrides: Partial<NoticeInput>): void {
+  act(() => {
+    notices.show({
+      icon: '💡',
+      title: 'Learning from “Refactor the parser”',
+      ...overrides,
+    });
+  });
+}
+
+function hostOf(): HTMLElement {
+  return container.querySelector<HTMLElement>('[data-slot="notice-host"]')!;
+}
+
+function noticeCount(): number {
+  return container.querySelectorAll('[data-slot="action-notice"]').length;
+}
+
+describe('NoticeHost', () => {
+  it('draws the current notice centred at the bottom of the page, out of the flow', () => {
+    renderHosted();
+    show({});
+
+    expect(hostOf().className).toContain('absolute');
+    expect(hostOf().className).toContain('bottom-4');
+    expect(hostOf().className).toContain('pointer-events-none');
+    expect(hostOf().contains(noticeOf())).toBe(true);
+    expect(noticeOf().closest('.pointer-events-auto')).not.toBeNull();
+  });
+
+  it('a new notice replaces the one on screen', () => {
+    renderHosted();
+    show({ title: 'First notice' });
+    show({ title: 'Second notice' });
+
+    expect(noticeCount()).toBe(1);
+    expect(container.textContent).toContain('Second notice');
+    expect(container.textContent).not.toContain('First notice');
+  });
+
+  it('a notice with the id of the one on screen replaces it in place', () => {
+    renderHosted();
+    show({ id: 'archived:run-1', title: 'Archived one' });
+    const before = noticeOf();
+    show({
+      id: 'archived:run-1',
+      title: 'Archived one',
+      detail: 'Undo failed: offline',
+    });
+
+    expect(noticeOf()).toBe(before);
+    expect(
+      noticeOf().querySelector('[data-slot="action-notice-detail"]')
+        ?.textContent,
+    ).toBe('Undo failed: offline');
+  });
+
+  it('withdraws after eight seconds, fading out, then calls onClose', () => {
+    const onClose = vi.fn();
+    renderHosted();
+    show({ onClose });
+
+    advance(DEFAULT_ACTION_NOTICE_MS - 1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    advance(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(hostOf().querySelector('.animate-fade-out')).not.toBeNull();
+
+    advance(LEFT_THE_PAGE_MS);
+    expect(noticeCount()).toBe(0);
+  });
+
+  it('a pointer over it holds the countdown, and leaving resumes it', () => {
+    const onClose = vi.fn();
+    renderHosted();
+    show({ onClose, durationMs: 10_000 });
+
+    advance(4_000);
+    hover(noticeOf(), true);
+    advance(60_000);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(noticeCount()).toBe(1);
+
+    hover(noticeOf(), false);
+    advance(5_999);
+    expect(onClose).not.toHaveBeenCalled();
+
+    advance(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('the close control withdraws it at once and calls onClose', () => {
+    const onClose = vi.fn();
+    renderHosted();
+    show({ onClose });
+
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!
+        .click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(hostOf().querySelector('.animate-fade-out')).not.toBeNull();
+
+    advance(LEFT_THE_PAGE_MS);
+    expect(noticeCount()).toBe(0);
+  });
+
+  it('its action runs its handler, then withdraws it and calls onClose', () => {
+    const onAction = vi.fn();
+    const onClose = vi.fn();
+    renderHosted();
+    show({ action: { label: 'Undo', onAction }, onClose });
+
+    act(() => {
+      [...container.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === 'Undo')!
+        .click();
+    });
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    advance(LEFT_THE_PAGE_MS);
+    expect(noticeCount()).toBe(0);
+  });
+
+  it('dismiss(id) withdraws that notice without calling onClose, and another id leaves it', () => {
+    const onClose = vi.fn();
+    renderHosted();
+    show({ id: 'a', onClose });
+
+    act(() => {
+      notices.dismiss('b');
+    });
+    expect(noticeCount()).toBe(1);
+
+    act(() => {
+      notices.dismiss('a');
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    advance(LEFT_THE_PAGE_MS);
+    expect(noticeCount()).toBe(0);
+  });
+
+  it("a notice that is replaced does not call the replaced one's onClose", () => {
+    const onClose = vi.fn();
+    renderHosted();
+    show({ title: 'First notice', onClose });
+    show({ title: 'Second notice' });
+
+    advance(DEFAULT_ACTION_NOTICE_MS);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('useNotice outside a provider is a no-op that draws nothing', () => {
+    act(() => {
+      root.render(
+        <>
+          <CaptureNotices />
+          <NoticeHost />
+        </>,
+      );
+    });
+
+    expect(() => show({})).not.toThrow();
+    expect(container.querySelector('[data-slot="notice-host"]')).toBeNull();
+    expect(container.querySelector('[data-slot="action-notice"]')).toBeNull();
   });
 });

@@ -1,8 +1,15 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { RotateCcw } from 'lucide-react';
+import { type JSX, useEffect } from 'react';
 
 import { ThemePair } from '../__stories__/sheet';
-import { ActionNotice } from './action-notice';
+import {
+  ActionNotice,
+  type ActionNoticeInput,
+  NoticeHost,
+  NoticeHostProvider,
+  useNotice,
+} from './action-notice';
 
 /** Long enough that the notice stays for the screenshot; setTimeout tops out near 24.8 days. */
 const STAYS_OPEN_MS = 2_000_000_000;
@@ -32,6 +39,40 @@ export const Sheet: Story = {
       <div className="flex justify-center">
         <ActionNotice {...args} />
       </div>
+    </ThemePair>
+  ),
+};
+
+const PAGE_NOTICE: ActionNoticeInput = {
+  icon: <RotateCcw />,
+  title: '6 entries forgotten',
+  detail: 'Memory · restorable under Forgotten',
+  action: { label: 'Undo', onAction: () => {} },
+  durationMs: STAYS_OPEN_MS,
+};
+
+function NoticeOverPage(): JSX.Element {
+  const notices = useNotice();
+  useEffect(() => {
+    notices.show(PAGE_NOTICE);
+  }, [notices]);
+  return (
+    <div className="relative h-[220px] w-[520px] bg-background p-4 text-foreground">
+      <p className="m-0 text-muted-foreground">
+        The page under the notice stays where it is.
+      </p>
+      <NoticeHost />
+    </div>
+  );
+}
+
+/** The notice the page hosts, bottom-centre over a page area, in both themes. */
+export const OverPage: Story = {
+  render: () => (
+    <ThemePair surface="page">
+      <NoticeHostProvider>
+        <NoticeOverPage />
+      </NoticeHostProvider>
     </ThemePair>
   ),
 };

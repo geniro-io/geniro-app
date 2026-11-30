@@ -7,9 +7,7 @@ const SOURCE = {
   id: 'source',
   title: 'Dev Team run',
   teamId: 'dev-team',
-  cwd: '/Users/me/projects/app',
-  workedMs: 3_600_000,
-  toolCalls: 412,
+  cwd: '~/code/atlas-web',
 } as RunDto;
 
 const meta = {
@@ -17,7 +15,7 @@ const meta = {
   component: AnalyzeThreadDialog,
   args: {
     subject: { kind: 'thread', run: SOURCE },
-    sourceLabel: 'Dev Team run',
+    sourceLabel: 'Checkout: retry failed payments',
     chatApi: {
       analyzeThread: () => Promise.resolve(SOURCE),
     } as unknown as ChatsApi,

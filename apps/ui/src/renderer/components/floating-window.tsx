@@ -1,5 +1,5 @@
 import { cva } from 'class-variance-authority';
-import { ChevronUp, Maximize2, Minimize2, Minus, X } from 'lucide-react';
+import { Maximize2, Minimize2, X } from 'lucide-react';
 import {
   type PointerEvent as ReactPointerEvent,
   useRef,
@@ -37,7 +37,7 @@ const EDGES: readonly WindowEdge[] = [
 
 export const WINDOW_MIN_SIZE = { width: 320, height: 240 } as const;
 
-/** The window's head, in pixels: what is left of it while it is minimised. */
+/** The window's head, in pixels. */
 export const WINDOW_HEAD_HEIGHT = 44;
 
 /** The gap a window keeps from its bounds when it first opens. */
@@ -178,7 +178,7 @@ function HeadButton({
       data-slot={slot}
       aria-label={label}
       title={title}
-      className="shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+      className="shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:size-[44px] [&_svg]:size-3.5"
       onPointerDown={(event) => event.stopPropagation()}
       onClick={onClick}>
       {children}
@@ -188,7 +188,7 @@ function HeadButton({
 
 /**
  * A window over a page: moved by its head, resized from any edge or corner,
- * minimised to its head, maximised to fill the page and restored, and closed.
+ * maximised to fill the page and restored, and closed from its head or Escape.
  * It stands inside the nearest positioned ancestor, which it never leaves,
  * and is drawn again inside it when that shrinks. Closed, it stays mounted and
  * hidden, so what it holds keeps its state. On a phone it covers the whole
@@ -212,7 +212,7 @@ export function FloatingWindow({
   phone?: boolean;
   /** Where the window first opens, given its bounds; its bottom-right corner when absent. */
   initialRect?: (bounds: WindowBounds) => WindowRect;
-  /** Controls drawn in the head before minimise, maximise and close. */
+  /** Controls drawn in the head before maximise and close. */
   actions?: React.ReactNode;
   onClose: () => void;
   /** A press landed anywhere in the window, so it is the one the user is working in. */
@@ -231,7 +231,6 @@ export function FloatingWindow({
   }
   const [placed, setPlaced] = useState<WindowRect | null>(null);
   const [draft, setDraft] = useState<WindowRect | null>(null);
-  const [minimised, setMinimised] = useState(false);
   const [maximised, setMaximised] = useState(false);
   const [moving, setMoving] = useState(false);
   const gesture = useRef<Gesture | null>(null);
@@ -250,15 +249,7 @@ export function FloatingWindow({
     ? null
     : maximised
       ? { x: 0, y: 0, width: bounds.width, height: bounds.height }
-      : rect === null
-        ? null
-        : minimised
-          ? {
-              ...rect,
-              y: rect.y + rect.height - WINDOW_HEAD_HEIGHT,
-              height: WINDOW_HEAD_HEIGHT,
-            }
-          : rect;
+      : rect;
 
   const begin = (
     event: ReactPointerEvent<HTMLElement>,
@@ -321,9 +312,18 @@ export function FloatingWindow({
         role="region"
         aria-label={label}
         data-slot={slot}
-        data-state={maximised ? 'maximised' : minimised ? 'minimised' : 'open'}
+        data-state={maximised ? 'maximised' : 'open'}
         data-phone={phone || undefined}
         onPointerDownCapture={onActivate}
+        onKeyDown={(event) => {
+          if (
+            event.key === 'Escape' &&
+            !event.defaultPrevented &&
+            event.currentTarget.contains(event.target as Node)
+          ) {
+            onClose();
+          }
+        }}
         className={cn(
           'pointer-events-auto flex flex-col overflow-hidden bg-card',
           phone
@@ -365,7 +365,6 @@ export function FloatingWindow({
           onDoubleClick={() => {
             if (!phone) {
               setMaximised((now) => !now);
-              setMinimised(false);
             }
           }}>
           <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
@@ -378,36 +377,17 @@ export function FloatingWindow({
             {actions}
           </div>
           {phone ? null : (
-            <>
-              <HeadButton
-                slot={`${slot}-minimise`}
-                label={minimised ? `Restore ${label}` : `Minimise ${label}`}
-                title={minimised ? 'Restore' : 'Minimise'}
-                onClick={() => {
-                  setMinimised((now) => !now);
-                  setMaximised(false);
-                }}>
-                {minimised ? (
-                  <ChevronUp aria-hidden="true" />
-                ) : (
-                  <Minus aria-hidden="true" />
-                )}
-              </HeadButton>
-              <HeadButton
-                slot={`${slot}-maximise`}
-                label={maximised ? `Restore ${label}` : `Maximise ${label}`}
-                title={maximised ? 'Restore' : 'Maximise'}
-                onClick={() => {
-                  setMaximised((now) => !now);
-                  setMinimised(false);
-                }}>
-                {maximised ? (
-                  <Minimize2 aria-hidden="true" />
-                ) : (
-                  <Maximize2 aria-hidden="true" />
-                )}
-              </HeadButton>
-            </>
+            <HeadButton
+              slot={`${slot}-maximise`}
+              label={maximised ? `Restore ${label}` : `Maximise ${label}`}
+              title={maximised ? 'Restore' : 'Maximise'}
+              onClick={() => setMaximised((now) => !now)}>
+              {maximised ? (
+                <Minimize2 aria-hidden="true" />
+              ) : (
+                <Maximize2 aria-hidden="true" />
+              )}
+            </HeadButton>
           )}
           <HeadButton
             slot={`${slot}-close`}
@@ -418,15 +398,11 @@ export function FloatingWindow({
           </HeadButton>
         </header>
         <div
-          hidden={minimised && !phone}
           data-slot={`${slot}-body`}
-          className={cn(
-            'relative min-h-0 flex-1 flex-col',
-            minimised && !phone ? 'hidden' : 'flex',
-          )}>
+          className="relative flex min-h-0 flex-1 flex-col">
           {children}
         </div>
-        {phone || maximised || minimised
+        {phone || maximised
           ? null
           : EDGES.map((edge) => (
               <div

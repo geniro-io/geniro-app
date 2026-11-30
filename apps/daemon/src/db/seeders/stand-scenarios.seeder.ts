@@ -4,6 +4,8 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import {
   HOST_QUESTION_TOOL,
   type HostQuestion,
+  type RunOutcomePayload,
+  SINGLE_AGENT_NODE,
 } from '../../v1/agents/chat.types';
 import { NodeStateDao } from '../../v1/agents/dao/node-state.dao';
 import { RunDao } from '../../v1/agents/dao/run.dao';
@@ -12,20 +14,28 @@ import {
   hostQuestionCardInput,
 } from '../../v1/agents/utils/host-question';
 import { serializePendingQuestion } from '../../v1/agents/utils/pending-question';
+import { pullRequestOutcomeKey } from '../../v1/agents/utils/pull-request-capture';
 import {
   carriesUsage,
   usageFiguresFrom,
 } from '../../v1/agents/utils/usage-figures';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { Project } from '../../v1/projects/entity/project.entity';
+import {
+  PROJECT_DEFAULT_MAX_CONCURRENT,
+  PROJECT_FAILURE_BREAKER_THRESHOLD,
+} from '../../v1/projects/projects.types';
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
-import type { ItemKind } from '../../v1/runs/runs.types';
+import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { TeamLedgerService } from '../../v1/stats/services/team-ledger.service';
+import { Task } from '../../v1/tasks/entity/task.entity';
+import type { TaskStatus } from '../../v1/tasks/tasks.types';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { TeamSchema } from '../../v1/teams/teams.types';
 import {
@@ -54,6 +64,7 @@ export const STAND_SCENARIO_NAMES = [
   'long-transcript',
   'waterfall-figures',
   'large-team-transcript',
+  'board-states',
 ] as const;
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
@@ -109,6 +120,8 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
   ): Promise<void> {
     await clearFixtureRuns(em, STAND_PREFIX);
     await em.nativeDelete(UsageEvent, { runId: { $like: `${STAND_PREFIX}%` } });
+    await em.nativeDelete(Task, { id: { $like: `${STAND_PREFIX}%` } });
+    await em.nativeDelete(Project, { id: { $like: `${STAND_PREFIX}%` } });
     const cwd = seedCwd();
     for (const name of context.scenarios) {
       SCENARIOS[name](em, cwd);
@@ -222,6 +235,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'long-transcript': writeLongTranscript,
   'waterfall-figures': writeWaterfallFigures,
   'large-team-transcript': writeLargeTeamTranscript,
+  'board-states': writeBoardStates,
 };
 
 const WAITING_QUESTIONS: HostQuestion[] = [
@@ -271,31 +285,8 @@ function writeWaitingQuestion(em: EntityManager, cwd: string): void {
     title: 'Fix the login redirect loop',
     minutesAgo: 6,
     cwd,
-    items: [
-      say(
-        'The sign-in page sends me back to itself after I log in. Please fix it.',
-      ),
-      reply(
-        'There are two ways to fix this. I need your choice before I change the code.',
-      ),
-      {
-        kind: 'approval_request',
-        payload: {
-          id: requestId,
-          toolName: HOST_QUESTION_TOOL,
-          input: hostQuestionCardInput(null, WAITING_QUESTIONS),
-          questions: hostCardQuestions(WAITING_QUESTIONS),
-        },
-      },
-    ],
-    extra: {
-      pendingQuestion: serializePendingQuestion({
-        kind: 'question',
-        requestId,
-        title: null,
-        questions: WAITING_QUESTIONS,
-      }),
-    },
+    items: waitingQuestionItems(requestId),
+    extra: waitingQuestionExtra(requestId),
   });
   const joinedAt = new Date();
   em.create(
@@ -324,6 +315,381 @@ function writeWaitingQuestion(em: EntityManager, cwd: string): void {
     ],
     extra: { commandCenter: true },
   });
+}
+
+/** The waiting-question scenario's thread: a request the user answers, held open on its question card. */
+function waitingQuestionItems(requestId: string): SeedItem[] {
+  return [
+    say(
+      'The sign-in page sends me back to itself after I log in. Please fix it.',
+    ),
+    reply(
+      'There are two ways to fix this. I need your choice before I change the code.',
+    ),
+    {
+      kind: 'approval_request',
+      payload: {
+        id: requestId,
+        toolName: HOST_QUESTION_TOOL,
+        input: hostQuestionCardInput(null, WAITING_QUESTIONS),
+        questions: hostCardQuestions(WAITING_QUESTIONS),
+      },
+    },
+  ];
+}
+
+/** The run's pointer to its open question card: a boot reads it back to make the card answerable. */
+function waitingQuestionExtra(requestId: string): { pendingQuestion: string } {
+  return {
+    pendingQuestion: serializePendingQuestion({
+      kind: 'question',
+      requestId,
+      title: null,
+      questions: WAITING_QUESTIONS,
+    }),
+  };
+}
+
+/** A real public pull request: the renderer resolves it through `gh`, so an invented one would draw the fallback. */
+const BOARD_PULL_REQUEST = {
+  owner: 'cli',
+  repo: 'cli',
+  number: 14294,
+  url: 'https://github.com/cli/cli/pull/14294',
+};
+
+/** How far ahead the waiting project's usage-limit hold runs. */
+const BOARD_LIMIT_HOLD_MS = 3 * 60 * 60_000;
+
+const BOARD_REVIEW_REPORT = [
+  '## Result',
+  '',
+  'The retry policy is written up on the webhook page.',
+  '',
+  '- Backoff: 1 s, 4 s, 16 s, then give up after five attempts.',
+  '- Each give-up is logged with its event id.',
+].join('\n');
+
+const BOARD_FAILED_REPORT = [
+  '## Stopped',
+  '',
+  'The v2 signature check fails on the test fixtures. The card stays failed until the fixtures are regenerated.',
+].join('\n');
+
+/** One card: its run is `stand-board-<key>` and the card itself `stand-board-card-<key>`. */
+interface BoardCard {
+  key: string;
+  number: number;
+  title: string;
+  status: TaskStatus;
+  report?: { markdown: string; reportedAt: Date };
+  runStatus?: 'failed';
+}
+
+interface BoardProject {
+  key: string;
+  name: string;
+  taskKey: string;
+  folder: string;
+  taskCounter: number;
+  autopilotEnabled: boolean;
+  autopilotFailureStreak?: number;
+  autopilotLimitUntil?: Date;
+}
+
+function writeBoardProject(
+  em: EntityManager,
+  spec: BoardProject,
+  at: Date,
+): Project {
+  return em.create(Project, {
+    id: fixtureId(`stand-board-project-${spec.key}`),
+    name: spec.name,
+    folder: spec.folder,
+    taskKey: spec.taskKey,
+    taskCounter: spec.taskCounter,
+    groupId: null,
+    description: null,
+    instructions: null,
+    instructionBlocks: null,
+    instructionsRevision: 0,
+    agentKind: AgentKind.Claude,
+    model: null,
+    effort: null,
+    contextWindow: null,
+    modelParameters: null,
+    approval: null,
+    configDir: null,
+    teamSlug: null,
+    autopilotEnabled: spec.autopilotEnabled,
+    autopilotIntakeStatus: 'todo',
+    autopilotMaxConcurrent: PROJECT_DEFAULT_MAX_CONCURRENT,
+    autopilotFailureStreak: spec.autopilotFailureStreak ?? 0,
+    autopilotLimitUntil: spec.autopilotLimitUntil ?? null,
+    provider: 'geniro',
+    lessons: null,
+    createdAt: at,
+    updatedAt: at,
+  });
+}
+
+/** Sets what a seeded run carries beyond what {@link writeChat} takes, on the row it just wrote. */
+function linkRun(
+  em: EntityManager,
+  key: string,
+  patch: Partial<
+    Pick<
+      Run,
+      | 'taskId'
+      | 'taskIdentifier'
+      | 'projectId'
+      | 'projectSource'
+      | 'status'
+      | 'runOutcomes'
+    >
+  >,
+): void {
+  const run = em.getUnitOfWork().getById(Run, fixtureId(`stand-board-${key}`));
+  if (run === undefined) {
+    throw new Error(
+      `the board run ${key} was not written before it was linked`,
+    );
+  }
+  Object.assign(run, patch);
+}
+
+/** Writes a card on its project and points its run at it, both ways. */
+function writeBoardCard(
+  em: EntityManager,
+  project: Project,
+  card: BoardCard,
+  at: Date,
+): void {
+  const task = em.create(Task, {
+    id: fixtureId(`stand-board-card-${card.key}`),
+    projectId: project.id,
+    title: card.title,
+    number: card.number,
+    description: null,
+    attachments: '[]',
+    status: card.status,
+    labels: '[]',
+    blockedBy: '[]',
+    source: 'geniro',
+    sourceRef: null,
+    folder: null,
+    agentKind: null,
+    model: null,
+    effort: null,
+    modelParameters: null,
+    approval: null,
+    configDir: null,
+    teamSlug: null,
+    branch: null,
+    worktreePath: null,
+    runId: fixtureId(`stand-board-${card.key}`),
+    report: card.report?.markdown ?? null,
+    reportedAt: card.report?.reportedAt ?? null,
+    stoppedAt: null,
+    interruptedBy: null,
+    prepareFailedAt: null,
+    prepareFailedReason: null,
+    lastDoneAt: null,
+    position: card.number,
+    priority: 'none',
+    dueDate: null,
+    startRequestedAt: null,
+    startRequestedByRunId: null,
+    startRequestNote: null,
+    startRequestWatch: false,
+    startApprovedAt: null,
+    startRequestKind: null,
+    createdAt: at,
+    updatedAt: at,
+  });
+  linkRun(em, card.key, {
+    taskId: task.id,
+    taskIdentifier: `${project.taskKey}-${card.number}`,
+    projectId: project.id,
+    projectSource: 'card',
+    ...(card.runStatus === undefined ? {} : { status: card.runStatus }),
+  });
+}
+
+/**
+ * The board's states, each reached through its run: a card in progress with a
+ * question held on its run, one in review with a report, one in review with an
+ * open pull request and its outcome, and one failed with a report. Two more
+ * projects are armed by the autopilot's own fields, so the board draws
+ * Stopped and Waits. No run is left running, which a boot would fail.
+ */
+function writeBoardStates(em: EntityManager, cwd: string): void {
+  const at = new Date();
+  const states = writeBoardProject(
+    em,
+    {
+      key: 'states',
+      name: 'Atlas (states)',
+      taskKey: 'ATS',
+      folder: `${cwd}/stand-folders/atlas-states`,
+      taskCounter: 4,
+      autopilotEnabled: false,
+    },
+    at,
+  );
+  writeBoardProject(
+    em,
+    {
+      key: 'stopped',
+      name: 'Atlas (stopped)',
+      taskKey: 'ATO',
+      folder: `${cwd}/stand-folders/atlas-stopped`,
+      taskCounter: 0,
+      autopilotEnabled: true,
+      autopilotFailureStreak: PROJECT_FAILURE_BREAKER_THRESHOLD,
+    },
+    at,
+  );
+  writeBoardProject(
+    em,
+    {
+      key: 'waits',
+      name: 'Atlas (waits)',
+      taskKey: 'ATW',
+      folder: `${cwd}/stand-folders/atlas-waits`,
+      taskCounter: 0,
+      autopilotEnabled: true,
+      autopilotLimitUntil: new Date(at.getTime() + BOARD_LIMIT_HOLD_MS),
+    },
+    at,
+  );
+
+  const questionId = fixtureId('stand-board-question-request');
+  writeChat(em, {
+    id: 'stand-board-question',
+    title: 'Choose the login redirect fix',
+    minutesAgo: 6,
+    cwd,
+    items: waitingQuestionItems(questionId),
+    extra: waitingQuestionExtra(questionId),
+  });
+  writeBoardCard(
+    em,
+    states,
+    {
+      key: 'question',
+      number: 1,
+      title: 'Choose the login redirect fix',
+      status: 'in_progress',
+    },
+    at,
+  );
+
+  writeChat(em, {
+    id: 'stand-board-review',
+    title: 'Document the webhook retry policy',
+    minutesAgo: 30,
+    cwd,
+    items: [
+      say('Document how the webhook retries back off.'),
+      reply('The retry policy is written on the card.'),
+      turnComplete(),
+    ],
+  });
+  writeBoardCard(
+    em,
+    states,
+    {
+      key: 'review',
+      number: 2,
+      title: 'Document the webhook retry policy',
+      status: 'in_review',
+      report: {
+        markdown: BOARD_REVIEW_REPORT,
+        reportedAt: new Date(at.getTime() - 30 * 60_000),
+      },
+    },
+    at,
+  );
+
+  const outcomePayload: RunOutcomePayload = {
+    prOwner: BOARD_PULL_REQUEST.owner,
+    prRepo: BOARD_PULL_REQUEST.repo,
+    prNumber: BOARD_PULL_REQUEST.number,
+    prUrl: BOARD_PULL_REQUEST.url,
+    draft: false,
+    reviewRounds: 1,
+    acceptance: 'not_yet',
+    questionsAsked: 0,
+    summary: 'Retry on 429 with backoff',
+    teamSlug: null,
+    nodeId: SINGLE_AGENT_NODE,
+    conversationId: null,
+  };
+  const outcome: SeedItem = { kind: 'run_outcome', payload: outcomePayload };
+  const prItems: SeedItem[] = [
+    say('Add the retry to the gateway client.'),
+    reply('The change is up for review.'),
+    outcome,
+    turnComplete(),
+  ];
+  writeChat(em, {
+    id: 'stand-board-pr',
+    title: 'Add the retry to the gateway client',
+    minutesAgo: 60,
+    cwd,
+    pullRequests: [BOARD_PULL_REQUEST],
+    items: prItems,
+  });
+  writeBoardCard(
+    em,
+    states,
+    {
+      key: 'pr',
+      number: 3,
+      title: 'Add the retry to the gateway client',
+      status: 'in_review',
+    },
+    at,
+  );
+  linkRun(em, 'pr', {
+    runOutcomes: JSON.stringify({
+      [pullRequestOutcomeKey(BOARD_PULL_REQUEST)]: {
+        seq: prItems.indexOf(outcome) + 1,
+        draft: false,
+        reviewRounds: 1,
+        acceptance: 'not_yet',
+        questionsAsked: 0,
+      },
+    }),
+  });
+
+  writeChat(em, {
+    id: 'stand-board-failed',
+    title: 'Migrate the billing webhook to v2',
+    minutesAgo: 120,
+    cwd,
+    items: [
+      say('Move the billing webhook to v2.'),
+      reply('The signature check fails on the v2 fixtures, so I stopped here.'),
+    ],
+  });
+  writeBoardCard(
+    em,
+    states,
+    {
+      key: 'failed',
+      number: 4,
+      title: 'Migrate the billing webhook to v2',
+      status: 'failed',
+      report: {
+        markdown: BOARD_FAILED_REPORT,
+        reportedAt: new Date(at.getTime() - 120 * 60_000),
+      },
+      runStatus: 'failed',
+    },
+    at,
+  );
 }
 
 const LONG_TRANSCRIPT_STEPS = 100;

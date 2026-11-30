@@ -26,11 +26,13 @@ import { HeldWorkService } from '../../v1/agents/services/held-work.service';
 import type { PolledSpendService } from '../../v1/agents/services/polled-spend.service';
 import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.cache';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
+import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
 import { CommandCenterDoneDismissal } from '../../v1/command-center/entity/command-center-done-dismissal.entity';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
 import { CommandCenterThreadStart } from '../../v1/command-center/entity/command-center-thread-start.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
+import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
 import { ProjectRootsService } from '../../v1/projects/services/project-roots.service';
 import { CallContext } from '../../v1/runs/entity/call-context.entity';
 import { Goal } from '../../v1/runs/entity/goal.entity';
@@ -156,6 +158,7 @@ describe('standScenariosFrom', () => {
       'long-transcript',
       'waterfall-figures',
       'large-team-transcript',
+      'board-states',
     ]);
   });
 
@@ -454,6 +457,130 @@ describe('StandScenariosSeeder', () => {
       expect(manager.commandCenter).toBe(true);
       const kinds = (await itemsOf(MANAGER)).map((item) => item.kind);
       expect(kinds).not.toContain('approval_request');
+    });
+  });
+
+  describe('board-states', () => {
+    const BOARD = `${PREFIX}board-`;
+
+    async function boardProjects(): Promise<Project[]> {
+      return db.em.fork().find(Project, { id: { $like: `${BOARD}%` } });
+    }
+
+    async function boardCards(): Promise<Task[]> {
+      return db.em
+        .fork()
+        .find(
+          Task,
+          { projectId: `${BOARD}project-states` },
+          { orderBy: { number: 'asc' } },
+        );
+    }
+
+    it('writes three projects: the cards one unarmed, the stopped one at the breaker trip value, the waiting one armed for 3 hours', async () => {
+      await seed(['board-states']);
+      const byName = new Map(
+        (await boardProjects()).map((project): [string, Project] => [
+          project.name,
+          project,
+        ]),
+      );
+      expect([...byName.keys()].sort()).toEqual([
+        'Atlas (states)',
+        'Atlas (stopped)',
+        'Atlas (waits)',
+      ]);
+      expect(byName.get('Atlas (states)')).toMatchObject({
+        taskKey: 'ATS',
+        autopilotEnabled: false,
+      });
+      expect(byName.get('Atlas (stopped)')).toMatchObject({
+        autopilotEnabled: true,
+        autopilotFailureStreak: PROJECT_FAILURE_BREAKER_THRESHOLD,
+      });
+      const untilMs =
+        byName.get('Atlas (waits)')?.autopilotLimitUntil?.getTime() ?? 0;
+      expect(untilMs - Date.now()).toBeGreaterThan(179 * 60_000);
+      expect(untilMs - Date.now()).toBeLessThanOrEqual(181 * 60_000);
+    });
+
+    it('puts one card in each state, each linked to its run both ways', async () => {
+      await seed(['board-states']);
+      const em = db.em.fork();
+      const cards = await boardCards();
+      expect(cards.map((card) => [card.number, card.status])).toEqual([
+        [1, 'in_progress'],
+        [2, 'in_review'],
+        [3, 'in_review'],
+        [4, 'failed'],
+      ]);
+      for (const card of cards) {
+        const run = await em.findOneOrFail(Run, card.runId ?? '');
+        expect(run.taskId).toBe(card.id);
+        expect(run.taskIdentifier).toBe(`ATS-${card.number}`);
+      }
+    });
+
+    it('holds the question card on its run, as the waiting-question scenario does', async () => {
+      await seed(['board-states']);
+      const run = await db.em.fork().findOneOrFail(Run, `${BOARD}question`);
+      expect(readPendingQuestion(run.pendingQuestion)?.requestId).toBe(
+        `${BOARD}question-request`,
+      );
+    });
+
+    it('the review card carries its markdown report and when it was written', async () => {
+      await seed(['board-states']);
+      const review = (await boardCards())[1];
+      expect(review?.report).toContain('## Result');
+      expect(review?.reportedAt).toBeInstanceOf(Date);
+    });
+
+    it('the pull-request card names its pull request, and its outcome reads back from the run', async () => {
+      await seed(['board-states']);
+      const em = db.em.fork();
+      const run = await em.findOneOrFail(Run, `${BOARD}pr`);
+      expect(JSON.parse(run.pullRequests ?? 'null')).toEqual([
+        expect.objectContaining({ owner: 'cli', repo: 'cli', number: 14294 }),
+      ]);
+      expect(
+        readRunOutcomes(run.runOutcomes).get('cli/cli#14294'),
+      ).toMatchObject({ acceptance: 'not_yet', draft: false, reviewRounds: 1 });
+      expect(await em.count(Item, { runId: run.id, kind: 'run_outcome' })).toBe(
+        1,
+      );
+    });
+
+    it('the failed card is failed with a report, on a run that is failed too', async () => {
+      await seed(['board-states']);
+      const failed = (await boardCards())[3];
+      expect(failed).toMatchObject({ status: 'failed' });
+      expect(failed?.report).toContain('## Stopped');
+      expect(
+        (await db.em.fork().findOneOrFail(Run, `${BOARD}failed`)).status,
+      ).toBe('failed');
+    });
+
+    it('replaces its projects and cards on a second seed rather than doubling them', async () => {
+      await seed(['board-states']);
+      const cardIds = (await boardCards()).map((card) => card.id);
+      const projectIds = (await boardProjects())
+        .map((project) => project.id)
+        .sort();
+
+      await seed(['board-states']);
+
+      expect((await boardCards()).map((card) => card.id)).toEqual(cardIds);
+      expect(
+        (await boardProjects()).map((project) => project.id).sort(),
+      ).toEqual(projectIds);
+    });
+
+    it('a seed that names no board scenario removes its projects and cards with the other stand rows', async () => {
+      await seed(['board-states']);
+      await seed(['waiting-question']);
+      expect(await boardProjects()).toEqual([]);
+      expect(await boardCards()).toEqual([]);
     });
   });
 

@@ -21,21 +21,28 @@ import { memo, useContext } from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { AttentionBar } from '../components/attention-bar';
+import { ClampedText } from '../components/clamped-text';
 import {
   bareThreadIdentity,
   ThreadActionButton,
   ThreadHead,
   type ThreadIdentity,
 } from '../components/thread-head';
+import { ThreadLabelsRow } from '../components/thread-labels';
 import {
   type ThreadLabelsView,
   ThreadStatusChip,
 } from '../components/thread-labels';
+import {
+  TranscriptCardHeader,
+  useCardLayout,
+} from '../components/transcript-card';
 import { AnsiText } from '../components/ui/ansi-text';
 import { OptionList } from '../components/ui/option-list';
 import { cn } from '../components/ui/utils';
 import { WarnPill } from '../components/warn-pill';
 import { formatDuration } from '../stats/stats-format';
+import { plainMarkdownText } from './brief-text';
 import { RevealCallContext } from './call-block';
 import { ClampedMarkdown } from './clamped-markdown';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
@@ -297,6 +304,7 @@ export function AgentEventCard({
   data,
 }: AgentEventCardProps): React.JSX.Element {
   const meta = KIND_META[kind];
+  const gallery = useCardLayout() === 'gallery';
   const top = line ?? (
     <EventLine
       icon={meta.icon}
@@ -319,7 +327,8 @@ export function AgentEventCard({
         line === undefined ? 'py-[10px]' : 'py-[6px]',
       )}>
       {waiting ? <AttentionBar inset="card" /> : null}
-      {actions === undefined || actions === null ? (
+      {gallery && line === undefined ? null : actions === undefined ||
+        actions === null ? (
         top
       ) : (
         <div
@@ -333,7 +342,15 @@ export function AgentEventCard({
           </div>
         </div>
       )}
-      {line === undefined && identity !== undefined ? (
+      {gallery && line === undefined && identity !== undefined ? (
+        <TranscriptCardHeader
+          icon={
+            <meta.icon aria-hidden="true" className={ICON_TONE[meta.tone]} />
+          }
+          title={identity.title}
+          chips={<ThreadLabelsRow view={identity} slot={slot} />}
+        />
+      ) : line === undefined && identity !== undefined ? (
         <ThreadHead
           identity={identity}
           slot={slot}
@@ -345,7 +362,14 @@ export function AgentEventCard({
         />
       ) : null}
       {lead}
-      {text === null || text === '' ? null : (
+      {text === null || text === '' ? null : gallery ? (
+        <ClampedText
+          text={plainMarkdownText(text)}
+          lines={10}
+          slot={`${slot}-text`}
+          className="text-[13px] leading-6 text-foreground"
+        />
+      ) : (
         <div className="border-l-2 border-border py-px pl-[10px]">
           <ClampedMarkdown
             text={text}

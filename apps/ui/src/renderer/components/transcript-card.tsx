@@ -44,12 +44,15 @@ export function TranscriptCard({
 export function TranscriptCardHeader({
   icon,
   title,
+  chips,
   meta,
   aside,
   className,
 }: {
   icon?: React.ReactNode;
   title: React.ReactNode;
+  /** Labels drawn after the title on the same line (a thread's pull request, board card and project). */
+  chips?: React.ReactNode;
   meta?: React.ReactNode;
   aside?: React.ReactNode;
   className?: string;
@@ -71,6 +74,11 @@ export function TranscriptCardHeader({
         </span>
       )}
       <RowText className="font-medium">{title}</RowText>
+      {chips === undefined || chips === null ? null : (
+        <span className="flex min-w-0 shrink items-center gap-1.5">
+          {chips}
+        </span>
+      )}
       {meta === undefined || meta === null ? null : (
         <span className="shrink-0 text-[12px] whitespace-nowrap text-hint">
           {meta}
@@ -101,41 +109,66 @@ export function TranscriptCardBody({
   );
 }
 
-export type CardFooterLayout = 'row' | 'centred';
+export type CardLayout = 'chat' | 'gallery';
 
-const CardFooterLayoutContext = createContext<CardFooterLayout>('row');
+const CardLayoutContext = createContext<CardLayout>('chat');
 
-/** The footer layout the cards below it take: the gallery centres its actions, the manager chat keeps the row. */
-export const CardFooterLayoutProvider = CardFooterLayoutContext.Provider;
+/** The layout the cards below it take: the Needs you gallery draws its own title row, centred actions and age; the manager chat keeps its look. */
+export const CardLayoutProvider = CardLayoutContext.Provider;
 
-export function useCardFooterLayout(): CardFooterLayout {
-  return useContext(CardFooterLayoutContext);
+export function useCardLayout(): CardLayout {
+  return useContext(CardLayoutContext);
 }
 
-const CENTRED_FOOTER_CLASS =
+const GALLERY_FOOTER_CLASS =
   'justify-center [&>div]:justify-center [&_.ml-auto]:ml-0 [&_[data-slot=button]]:h-field max-sm:[&_[data-slot=button]]:h-touch';
 
 /**
- * A card's action row: buttons 8px apart. In the row layout a refusal is pushed
- * to the right; in the centred layout every action, the refusal last, sits in
- * the middle at the same height.
+ * A card's action row: buttons 8px apart. In the chat a refusal is pushed to
+ * the right; in the gallery every action, the refusal last, sits centred at the
+ * same height.
  */
 export function TranscriptCardFooter({
   className,
   ...props
 }: React.ComponentProps<'div'>): React.JSX.Element {
-  const layout = useCardFooterLayout();
+  const layout = useCardLayout();
   return (
     <div
       data-slot="transcript-card-footer"
       data-layout={layout}
       className={cn(
         'flex flex-wrap items-center gap-[8px] px-[12px] pb-[12px]',
-        layout === 'centred' && CENTRED_FOOTER_CLASS,
+        layout === 'gallery' && GALLERY_FOOTER_CLASS,
         className,
       )}
       {...props}
     />
+  );
+}
+
+/** The age of a gallery card, drawn as a centred hint line above its actions; nothing in the chat. */
+export function CardAge({
+  children,
+}: {
+  children?: React.ReactNode;
+}): React.JSX.Element | null {
+  const layout = useCardLayout();
+  if (
+    layout !== 'gallery' ||
+    children === null ||
+    children === undefined ||
+    children === false ||
+    children === ''
+  ) {
+    return null;
+  }
+  return (
+    <span
+      data-slot="transcript-card-age"
+      className="w-full text-center text-[12px] whitespace-nowrap text-hint tabular-nums">
+      {children}
+    </span>
   );
 }
 

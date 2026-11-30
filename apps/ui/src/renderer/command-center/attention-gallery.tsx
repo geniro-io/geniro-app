@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ShortLinksContext } from '../chats/transcript-link';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
-import { CardFooterLayoutProvider } from '../components/transcript-card';
+import { CardLayoutProvider } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { cn } from '../components/ui/utils';
@@ -393,7 +393,7 @@ export function AttentionGallery({
           <div
             data-slot="attention-gallery-column"
             className="mx-auto flex min-h-0 w-full max-w-[640px] flex-1 flex-col gap-3 px-4">
-            <CardFooterLayoutProvider value="centred">
+            <CardLayoutProvider value="gallery">
               <ShortLinksContext value>
                 <div
                   ref={trackRef}
@@ -429,7 +429,7 @@ export function AttentionGallery({
                   ))}
                 </div>
               </ShortLinksContext>
-            </CardFooterLayoutProvider>
+            </CardLayoutProvider>
             <div
               data-slot="attention-gallery-pager"
               className="flex shrink-0 items-center justify-center gap-3">

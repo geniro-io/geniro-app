@@ -443,6 +443,6 @@ describe('AttentionGallery as one large card', () => {
       document.body
         .querySelector('[data-testid="request:q:q-1"]')
         ?.getAttribute('data-layout'),
-    ).toBe('centred');
+    ).toBe('gallery');
   });
 });

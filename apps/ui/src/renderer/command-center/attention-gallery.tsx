@@ -362,14 +362,6 @@ export function AttentionGallery({
           <span className="shrink-0 text-[14px] font-semibold whitespace-nowrap">
             Needs you
           </span>
-          {cards.length === 0 ? null : (
-            <span
-              data-slot="attention-gallery-counter"
-              aria-live="polite"
-              className="shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground tabular-nums before:mr-2 before:content-['·']">
-              {position}
-            </span>
-          )}
           {split === '' ? null : (
             <span
               data-slot="attention-gallery-split"

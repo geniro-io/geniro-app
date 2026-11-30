@@ -93,7 +93,7 @@ const current = (): string | null =>
     ?.getAttribute('data-card-key') ?? null;
 
 const counter = (): string =>
-  document.body.querySelector('[data-slot="attention-gallery-counter"]')
+  document.body.querySelector('[data-slot="attention-gallery-position"]')
     ?.textContent ?? '';
 
 const press = (slot: string): void =>

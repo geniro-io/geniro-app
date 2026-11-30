@@ -61,11 +61,21 @@ describe('SaveState', () => {
     const host = mount(<SaveState state="error" onRetry={onRetry} />);
     const active = activeCell(host);
     expect(active.textContent).toBe('Not savedRetry');
-    expect(active.className).toContain('text-destructive');
+    expect(active.querySelector('svg')).not.toBeNull();
+    expect(active.className).toContain('text-attention');
     act(() => {
       active.querySelector('button')!.click();
     });
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('names why the edit was not saved after a dash when given a reason', () => {
+    const host = mount(
+      <SaveState state="error" errorReason="the settings file is read-only" />,
+    );
+    expect(activeCell(host).textContent).toBe(
+      'Not saved — the settings file is read-onlyRetry',
+    );
   });
 
   it('shows Changed elsewhere with a Reload button that calls onReload', () => {

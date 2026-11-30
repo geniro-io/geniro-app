@@ -5,7 +5,8 @@ import { cn } from './utils';
 
 /**
  * The sheet's switch: a 28×16 track with a 12px knob, the phone's 40×24 with
- * a 20px knob. Off is the chips tone with a hint-coloured knob, on is the
+ * a 20px knob — `default` takes the phone size below `sm` by itself, `sm`
+ * stays small everywhere. Off is the chips tone with a hint-coloured knob, on is the
  * primary ink with its foreground knob, in the fast step.
  *
  * The SIZE is a variant rather than something a caller shrinks with utility
@@ -17,7 +18,7 @@ const switchVariants = cva(
   {
     variants: {
       size: {
-        default: 'h-[16px] w-[28px]',
+        default: 'h-[16px] w-[28px] max-sm:h-[24px] max-sm:w-[40px]',
         sm: 'h-[16px] w-[28px]',
         touch: 'h-[24px] w-[40px]',
       },
@@ -35,14 +36,23 @@ const switchThumbVariants = cva(
   'pointer-events-none block rounded-full transition-[transform,background-color] duration-fast ease-standard',
   {
     variants: {
-      size: { default: 'size-[12px]', sm: 'size-[12px]', touch: 'size-[20px]' },
+      size: {
+        default: 'size-[12px] max-sm:size-[20px]',
+        sm: 'size-[12px]',
+        touch: 'size-[20px]',
+      },
       checked: {
         true: 'bg-primary-foreground',
         false: 'translate-x-[2px] bg-hint',
       },
     },
     compoundVariants: [
-      { size: ['default', 'sm'], checked: true, class: 'translate-x-[14px]' },
+      {
+        size: 'default',
+        checked: true,
+        class: 'translate-x-[14px] max-sm:translate-x-[18px]',
+      },
+      { size: 'sm', checked: true, class: 'translate-x-[14px]' },
       { size: 'touch', checked: true, class: 'translate-x-[18px]' },
     ],
     defaultVariants: { size: 'default', checked: false },

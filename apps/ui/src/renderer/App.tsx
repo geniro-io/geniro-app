@@ -250,7 +250,7 @@ export function App(): React.JSX.Element {
    * worse, could not be set from outside at all.
    */
   const [settingsSection, setSettingsSection] =
-    useState<SettingsSection>('general');
+    useState<SettingsSection>('agents');
   if (view === 'teams' && !teamsMounted) {
     setTeamsMounted(true);
   }
@@ -1207,6 +1207,8 @@ export function App(): React.JSX.Element {
                             }
                             section={settingsSection}
                             onSectionChange={setSettingsSection}
+                            onLeave={() => setView('more')}
+                            onOpenKnowledge={() => openKnowledge({})}
                             sectionOpen={settingsSectionOpen}
                             onSectionOpenChange={(open) => {
                               if (open) {

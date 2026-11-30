@@ -1,4 +1,4 @@
-import { Folder, FolderOpen, MoreHorizontal, X } from 'lucide-react';
+import { Folder, FolderOpen, MoreHorizontal, Puzzle, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type {
@@ -9,7 +9,9 @@ import type {
 import { DirectorySelect, shortenPath } from '../chats/directory-select';
 import { formatRelativeTime } from '../chats/relative-time';
 import { useShowInFinder } from '../chats/use-show-in-finder';
+import { AttentionBar } from '../components/attention-bar';
 import { ConfirmDialog } from '../components/confirm-dialog';
+import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
@@ -17,10 +19,11 @@ import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Menu, type MenuItem } from '../components/ui/menu';
+import { Row, RowText } from '../components/ui/row';
 import { Switch } from '../components/ui/switch';
-import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { WarnPill } from '../components/warn-pill';
 import { describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
@@ -167,36 +170,38 @@ export function PluginsSettings({
 
       <SettingsGroup
         title="Plugins"
-        description="Blocks in a chat’s right panel. Ask an agent to make one."
+        count={plugins === null ? null : plugins.length}
         hint="An agent makes a plugin when you ask for one in a chat. Its command runs only once you approve it in that chat’s Plugins block, and only in the folders you pick.">
-        <SettingsPanel>
-          {plugins === null ? null : plugins.length === 0 ? (
-            <p className="px-2 py-3 text-sm text-muted-foreground">
-              No plugins yet. Ask an agent in a chat to make one — for example,
-              “make a plugin that shows the last prod deploys”.
-            </p>
-          ) : (
-            <SettingsList aria-label="Plugins">
-              {plugins.map((plugin) => (
-                <PluginRow
-                  key={plugin.slug}
-                  plugin={plugin}
-                  remote={remote}
-                  onToggle={(enabled) =>
-                    void apply(plugin, { enabled }).then(reportFailure)
-                  }
-                  onFolders={() => setEditing(plugin)}
-                  onRun={() => setRunning(plugin)}
-                  onFinder={() => finder.show(plugin.path)}
-                  onDelete={() => {
-                    setAskError(null);
-                    setAsking(plugin);
-                  }}
-                />
-              ))}
-            </SettingsList>
-          )}
-        </SettingsPanel>
+        {plugins === null ? null : plugins.length === 0 ? (
+          <SettingsPanel>
+            <EmptyState
+              icon={<Puzzle className="size-[18px]" />}
+              heading="No plugins yet">
+              Ask an agent in a chat to make one — for example, “make a plugin
+              that shows the last prod deploys”.
+            </EmptyState>
+          </SettingsPanel>
+        ) : (
+          <SettingsList aria-label="Plugins">
+            {plugins.map((plugin) => (
+              <PluginRow
+                key={plugin.slug}
+                plugin={plugin}
+                remote={remote}
+                onToggle={(enabled) =>
+                  void apply(plugin, { enabled }).then(reportFailure)
+                }
+                onFolders={() => setEditing(plugin)}
+                onRun={() => setRunning(plugin)}
+                onFinder={() => finder.show(plugin.path)}
+                onDelete={() => {
+                  setAskError(null);
+                  setAsking(plugin);
+                }}
+              />
+            ))}
+          </SettingsList>
+        )}
       </SettingsGroup>
 
       {editing === null ? null : (
@@ -269,6 +274,10 @@ function PluginRow({
     : plugin.state !== 'approved'
       ? 'Not approved'
       : undefined;
+  const invalid = plugin.state === 'invalid';
+  const changed = plugin.state === 'changed';
+  const unapproved = !invalid && plugin.state !== 'approved';
+  const waiting = changed || unapproved;
 
   const items: MenuItem[] = [
     ...(remote
@@ -303,83 +312,91 @@ function PluginRow({
     }
   };
 
+  const pill = invalid ? (
+    <WarnPill tone="destructive">Invalid file</WarnPill>
+  ) : changed ? (
+    <WarnPill>Changed since approved</WarnPill>
+  ) : unapproved ? (
+    <WarnPill>Not approved</WarnPill>
+  ) : null;
+
+  const approvalText = changed
+    ? 'approve the change in its chat’s Plugins block'
+    : 'approve it in its chat’s Plugins block';
+
   return (
     <li
       data-slot="plugin-row"
       data-plugin-slug={plugin.slug}
-      className="group/plugin-row flex min-w-0 items-start gap-3 px-2 py-2.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span
-            className={cn(
-              'min-w-0 break-words text-sm font-medium',
-              plugin.name === null && 'text-muted-foreground',
-            )}>
-            {name}
+      className="relative">
+      {waiting ? <AttentionBar /> : null}
+      <Row gap={3} className="min-h-row px-[14px] py-[10px]">
+        <Switch
+          aria-label={`Enable ${name}`}
+          checked={plugin.enabled}
+          disabled={invalid}
+          onCheckedChange={onToggle}
+        />
+        <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+          <span className="flex min-w-0 flex-wrap items-center gap-[8px]">
+            <span
+              className={cn(
+                'min-w-0 break-words text-[13px] font-medium',
+                plugin.name === null && 'text-muted-foreground',
+              )}>
+              {name}
+            </span>
+            {pill}
           </span>
-          {plugin.state === 'changed' ? (
-            <Tag>Changed since approved</Tag>
-          ) : null}
-          {plugin.state === 'invalid' ? (
-            <Tag variant="type" hue="crimson">
-              Invalid file
-            </Tag>
-          ) : null}
-        </div>
-        <span
-          className="text-xs text-muted-foreground"
-          title={plugin.folders.join('\n') || undefined}>
-          {foldersLabel(plugin.folders)}
-        </span>
-        <span
-          data-slot="plugin-last-run"
-          className={cn(
-            'text-xs break-words',
-            plugin.lastRunError === null
-              ? 'text-muted-foreground'
-              : 'text-destructive',
-          )}>
-          {lastRunLabel(plugin)}
-        </span>
-        {plugin.buttons.length === 0 ? null : (
-          <span
-            data-slot="plugin-buttons"
-            className="text-xs break-words text-muted-foreground">
-            {'Buttons: '}
-            {plugin.buttons.map((button, index) => (
-              <span key={button.id}>
-                {index === 0 ? null : ' · '}
-                {button.id}
-                {button.confirm ? ' (asks first)' : null}
+          {invalid ? (
+            <RowText className="text-[12.5px] text-muted-foreground">
+              {plugin.error ?? 'The file could not be read as a plugin.'}
+            </RowText>
+          ) : plugin.buttons.length === 0 ? null : (
+            <span
+              data-slot="plugin-buttons"
+              className="text-[12.5px] break-words text-muted-foreground">
+              {`Buttons: ${plugin.buttons
+                .map((button) =>
+                  button.confirm ? `${button.id} (asks first)` : button.id,
+                )
+                .join(', ')}`}
+            </span>
+          )}
+          <span className="text-[12px] break-words text-hint">
+            {invalid
+              ? shortenPath(plugin.path)
+              : waiting
+                ? `${foldersLabel(plugin.folders)} · ${approvalText}`
+                : `${foldersLabel(plugin.folders)} · `}
+            {invalid || waiting ? null : (
+              <span
+                data-slot="plugin-last-run"
+                className={cn(
+                  plugin.lastRunError !== null && 'text-destructive',
+                )}>
+                {lastRunLabel(plugin)}
               </span>
-            ))}
+            )}
           </span>
-        )}
-        {plugin.state === 'changed' ? (
-          <span className="text-xs text-muted-foreground">
-            Review it in a chat’s Plugins block.
-          </span>
-        ) : null}
-        {plugin.error === null ? null : <ErrorText>{plugin.error}</ErrorText>}
-      </div>
-      <Switch
-        aria-label={`Enable ${name}`}
-        checked={plugin.enabled}
-        onCheckedChange={onToggle}
-      />
-      <Button
-        ref={triggerRef}
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={`Actions for ${name}`}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        title="More actions for this plugin"
-        className="-my-1 shrink-0 rounded-control text-muted-foreground opacity-0 transition-opacity group-hover/plugin-row:opacity-100 group-focus-within/plugin-row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100 [&_svg]:size-4"
-        onClick={() => setMenuOpen((open) => !open)}>
-        <MoreHorizontal aria-hidden="true" />
-      </Button>
+        </span>
+        <Button
+          ref={triggerRef}
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`Actions for ${name}`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          title="More actions for this plugin"
+          className="shrink-0 text-muted-foreground [&_svg]:size-4"
+          onClick={() => setMenuOpen((open) => !open)}>
+          <MoreHorizontal aria-hidden="true" />
+        </Button>
+      </Row>
+      {plugin.error === null || invalid ? null : (
+        <ErrorText>{plugin.error}</ErrorText>
+      )}
       <Menu
         open={menuOpen}
         align="end"
@@ -446,12 +463,12 @@ function FoldersDialog({
             Every folder: the block shows in every chat.
           </p>
         ) : (
-          <ul className="flex flex-col gap-1">
+          <SettingsList>
             {folders.map((folder) => (
               <li
                 key={folder}
-                className="flex items-center justify-between gap-2 text-sm">
-                <span className="min-w-0 truncate" title={folder}>
+                className="flex min-h-row items-center justify-between gap-[8px] px-[14px] py-[6px]">
+                <span className="type-mono min-w-0 truncate" title={folder}>
                   {shortenPath(folder)}
                 </span>
                 <Button
@@ -467,7 +484,7 @@ function FoldersDialog({
                 </Button>
               </li>
             ))}
-          </ul>
+          </SettingsList>
         )}
         <DirectorySelect
           value={null}

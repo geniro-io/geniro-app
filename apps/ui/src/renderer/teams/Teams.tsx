@@ -190,7 +190,7 @@ export function Teams({
   openRequest?: string | null;
   onOpenRequestHandled?: () => void;
   /** Opens a Settings section, for a member warning whose fix lives there. */
-  onOpenSettings?: (section: 'general') => void;
+  onOpenSettings?: (section: 'agents') => void;
   /** Opens a project's page, where its overrides of this team are edited. */
   onOpenProject?: (projectId: string) => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */
@@ -1709,13 +1709,9 @@ export function Teams({
         <SettingsGroup
           title="Stages"
           hint={
-            <p
-              className="m-0"
-              data-slot={team.mode === 'relay' ? 'relay-note' : 'lead-note'}>
-              {team.mode === 'relay'
-                ? "Relay: each stage is led by its first responsible member, who can call the others for help. Finishing a stage hands the run to the next stage's lead, and your messages go to whoever leads now."
-                : 'One lead: the member that takes your first message runs the whole job and calls the others when it needs them. Stages are the steps every run walks.'}
-            </p>
+            team.mode === 'relay'
+              ? "Relay: each stage is led by its first responsible member, who can call the others for help. Finishing a stage hands the run to the next stage's lead, and your messages go to whoever leads now."
+              : 'One lead: the member that takes your first message runs the whole job and calls the others when it needs them. Stages are the steps every run walks.'
           }
           count={
             stages.length === 0 ? null : (

@@ -347,7 +347,7 @@ describe('SearchSettings', () => {
     expect(h.geniro.setSearchByMeaning).toHaveBeenCalledWith(true);
   });
 
-  it('shows a download as its megabytes and a bar, and Cancel stops it', async () => {
+  it('shows a download as its megabytes and a bar, and Stop stops it', async () => {
     const h = harness(
       state({ phase: 'downloading', receivedBytes: 138_000_000 }),
       null,
@@ -359,21 +359,21 @@ describe('SearchSettings', () => {
       progressOf('Downloading the search model')?.getAttribute('aria-valuenow'),
     ).toBe('40');
 
-    await press(buttonNamed('Cancel'));
+    await press(buttonNamed('Stop'));
 
     expect(h.geniro.cancelSearchModelDownload).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the checking step as an indeterminate bar', async () => {
+  it('shows the checking step as a row with what it does', async () => {
     const h = harness(state({ phase: 'checking', receivedBytes: TOTAL }), null);
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
-    const bar = progressOf('Checking the download');
-    expect(bar).not.toBeNull();
-    expect(bar?.hasAttribute('aria-valuenow')).toBe(false);
+    expect(rowNamed('Checking the download').textContent).toContain(
+      'checked against their checksums',
+    );
   });
 
-  it('a failed download says why in plain words, keeps the switch off, and Try again resumes it', async () => {
+  it('a failed download says why in plain words, keeps the switch off, and Resume resumes it', async () => {
     const h = harness(state({ phase: 'failed', reason: 'network' }), null);
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
@@ -382,7 +382,7 @@ describe('SearchSettings', () => {
     );
     expect(switchEl().getAttribute('aria-checked')).toBe('false');
 
-    await press(buttonNamed('Try again'));
+    await press(buttonNamed('Resume'));
 
     expect(h.geniro.retrySearchModelDownload).toHaveBeenCalledTimes(1);
   });
@@ -405,16 +405,18 @@ describe('SearchSettings', () => {
     expect(textOf()).toContain('Knowledge documents');
     expect(textOf()).toContain('3 of 4');
     expect(textOf()).toContain('400 of 900 · paused — on battery');
-    expect(textOf()).toContain('EmbeddingGemma 2 · model 346 MB · index 12 MB');
+    expect(textOf()).toContain(
+      'Ready · 346 MB model · 12 MB index · kept on this Mac',
+    );
   });
 
-  it('a newer model waits for Update model, which downloads it', async () => {
+  it('a newer model waits for Download, which downloads it', async () => {
     const h = harness(state({ phase: 'update-available', modelBytes: TOTAL }));
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
     expect(textOf()).toContain('A newer search model is available');
 
-    await press(buttonNamed('Update model'));
+    await press(buttonNamed('Download'));
 
     expect(h.geniro.updateSearchModel).toHaveBeenCalledTimes(1);
   });
@@ -458,7 +460,7 @@ describe('SearchSettings', () => {
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
     expect(textOf()).toContain('The download did not finish');
-    expect(textOf()).toContain('EmbeddingGemma 2 · index 1 MB');
+    expect(textOf()).toContain('1 MB index · kept on this Mac');
     expect(textOf()).not.toContain('model 0 MB');
   });
 
@@ -470,7 +472,7 @@ describe('SearchSettings', () => {
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
     expect(textOf()).toContain(
-      'EmbeddingGemma 2 · model 346 MB · index under 1 MB',
+      'Ready · 346 MB model · under 1 MB index · kept on this Mac',
     );
   });
 
@@ -483,11 +485,11 @@ describe('SearchSettings', () => {
     );
   });
 
-  it('Delete model and index asks first, then deletes the model and the index', async () => {
+  it('Delete… asks first, then deletes the model and the index', async () => {
     const h = harness(state({ phase: 'ready', modelBytes: TOTAL }));
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
-    await press(buttonNamed('Delete model and index…'));
+    await press(buttonNamed('Delete…'));
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(h.geniro.deleteSearchModel).not.toHaveBeenCalled();
 
@@ -563,7 +565,7 @@ describe('SearchSettings', () => {
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
     await press(windowTrigger());
-    await press(optionNamed('Custom…'));
+    await press(optionNamed('Custom'));
     await typeDays('0');
     await pressEnter(daysInput());
     await typeDays('4000');
@@ -610,7 +612,7 @@ describe('SearchSettings', () => {
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
     await press(windowTrigger());
-    await press(optionNamed('Custom…'));
+    await press(optionNamed('Custom'));
     await pressEnter(daysInput());
 
     expect(h.geniro.updateSettings).not.toHaveBeenCalled();
@@ -661,6 +663,17 @@ describe('SearchSettings', () => {
     expect(windowTrigger().disabled).toBe(true);
   });
 
+  it('marks a download that did not finish with the caramel bar at its edge', async () => {
+    const h = harness(state({ phase: 'failed', reason: 'network' }), null);
+    await mount(<SearchSettings api={h.api} events={h.events} />);
+
+    expect(
+      rowNamed('The download did not finish').parentElement?.querySelector(
+        '[data-slot="attention-bar"]',
+      ),
+    ).not.toBeNull();
+  });
+
   it('a source switched off reads Off in its status row instead of a count', async () => {
     const h = harness(state({ phase: 'ready', modelBytes: TOTAL }), status(), {
       ...ON,
@@ -668,9 +681,9 @@ describe('SearchSettings', () => {
     });
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
-    expect(rowNamed('Knowledge documents').textContent).toContain('Off');
-    expect(rowNamed('Knowledge documents').textContent).not.toContain('3 of 4');
-    expect(rowNamed('Memory notes').textContent).toContain('12 of 12');
+    expect(rowNamed('Knowledge index').textContent).toContain('Off');
+    expect(rowNamed('Knowledge index').textContent).not.toContain('3 of 4');
+    expect(rowNamed('Memory index').textContent).toContain('12 of 12');
   });
 
   it('the chats row says the window when one is set', async () => {
@@ -680,7 +693,7 @@ describe('SearchSettings', () => {
     });
     await mount(<SearchSettings api={h.api} events={h.events} />);
 
-    expect(rowNamed('Chat messages').textContent).toContain(
+    expect(rowNamed('Chat index').textContent).toContain(
       '400 of 900 · in the background · last 30 days',
     );
   });

@@ -218,4 +218,30 @@ describe('SideSheet', () => {
     });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('names a sheet whose title is a node by its label', () => {
+    const el = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title={<span>Planner</span>}
+        label="Task: Planner">
+        <p>body</p>
+      </SideSheet>,
+    );
+    expect(
+      el.querySelector('[data-slot="side-sheet"]')?.getAttribute('aria-label'),
+    ).toBe('Task: Planner');
+  });
+
+  it('names a sheet whose title is text by that text, whatever the label says', () => {
+    const el = render(
+      <SideSheet open onClose={() => {}} title="Planner" label="Task: Other">
+        <p>body</p>
+      </SideSheet>,
+    );
+    expect(
+      el.querySelector('[data-slot="side-sheet"]')?.getAttribute('aria-label'),
+    ).toBe('Planner');
+  });
 });

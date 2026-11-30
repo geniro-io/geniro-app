@@ -30,6 +30,7 @@ export function SideSheet({
   open,
   onClose,
   title,
+  label,
   lead,
   sub,
   actions,
@@ -49,6 +50,8 @@ export function SideSheet({
   open: boolean;
   onClose: () => void;
   title: React.ReactNode;
+  /** The accessible name when the title is a node rather than text. */
+  label?: string;
   /** A member's avatar or a task's mark before the title. */
   lead?: React.ReactNode;
   /** One line under the title (`cursor · gpt-5 · QA`). */
@@ -110,7 +113,7 @@ export function SideSheet({
         />
       ) : null}
       <aside
-        aria-label={typeof title === 'string' ? title : undefined}
+        aria-label={typeof title === 'string' ? title : label}
         data-slot="side-sheet"
         data-placement={placement}
         data-state={leaving ? 'closed' : 'open'}

@@ -318,7 +318,7 @@ function DueDateField({
         aria-label="Due"
         type="date"
         className={cn(
-          'peer w-auto min-w-32 border-transparent bg-transparent px-2 text-xs hover:bg-accent focus-visible:border-ring',
+          'peer w-auto min-w-32 border-transparent bg-transparent px-2 text-xs is-hover:bg-accent',
           shown === '' && 'text-transparent focus:text-foreground',
         )}
         value={shown}
@@ -822,7 +822,7 @@ export function TaskRunConfigRows({
             // for task card". The text truncates in a span of its own because
             // `text-overflow` does not apply to text directly inside a flex box.
             className="min-w-0 shrink"
-            triggerClassName="h-8 min-w-0 shrink justify-start rounded-md px-2 font-mono text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            triggerClassName="h-8 min-w-0 shrink justify-start rounded-md px-2 font-mono text-xs text-muted-foreground transition-colors is-hover:bg-accent is-hover:text-accent-foreground"
             panelClassName="w-max max-w-[28rem]"
             trigger={<span className="truncate">{shortenPath(folder)}</span>}
             onPress={() => {

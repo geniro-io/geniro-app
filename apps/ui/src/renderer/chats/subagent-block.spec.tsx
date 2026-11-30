@@ -220,6 +220,10 @@ describe('SubagentBlock', () => {
       container.querySelector('[data-slot="subagent-untracked-summary"]')
         ?.textContent,
     ).toBe('May still be running');
+    expect(
+      container.querySelector('[data-slot="subagent-untracked-summary"]')
+        ?.className,
+    ).toContain('text-warning');
     act(() => disclosure()?.click());
     expect(
       container.querySelector('[data-role="subagent-untracked"]')?.textContent,

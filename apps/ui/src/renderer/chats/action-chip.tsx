@@ -17,6 +17,7 @@ import { Menu } from '../components/ui/menu';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { quotedArgv } from './command-confirm-dialog';
+import { shortenPath } from './directory-select';
 import {
   SHELF_CHIP_CLASS,
   SHELF_CHIP_TRIGGER_CLASS,
@@ -73,7 +74,7 @@ function tooltipOf(
       ? `Runs: ${quotedArgv(action.spec.argv).join(' ')}`
       : null,
     action.spec.kind === 'command' && action.spec.cwd
-      ? `in ${action.spec.cwd}`
+      ? `in ${shortenPath(action.spec.cwd)}`
       : null,
     phase?.kind === 'waiting'
       ? 'Waits for the agent to finish its turn, then sends.'

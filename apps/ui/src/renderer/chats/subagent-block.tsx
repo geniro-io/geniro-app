@@ -681,7 +681,9 @@ export const SubagentBlock = memo(function SubagentBlock({
           cardSummary !== null ? (
             <span data-slot="subagent-card-summary">{cardSummary}</span>
           ) : untracked ? (
-            <span data-slot="subagent-untracked-summary">
+            <span
+              data-slot="subagent-untracked-summary"
+              className="text-warning">
               {untrackedSummary(block.processEnded)}
             </span>
           ) : undefined

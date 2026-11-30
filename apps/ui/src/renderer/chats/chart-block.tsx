@@ -172,7 +172,7 @@ export function ChartCard({
       data-slot="chart-card"
       data-open={open}
       data-kind={chart.kind}
-      className="min-w-0">
+      className="w-full min-w-0">
       <TranscriptCardHeader
         icon={<BarChart3 aria-hidden="true" />}
         title={heading}

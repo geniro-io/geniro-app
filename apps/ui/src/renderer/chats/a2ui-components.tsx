@@ -1015,7 +1015,11 @@ function ButtonView({
     event === null ||
     (checks.length > 0 && render.touched.size > 0);
   return (
-    <div className="flex flex-col gap-1">
+    <div
+      className={cn(
+        'flex flex-col gap-1',
+        variant === 'default' && 'order-first',
+      )}>
       <Button
         data-slot="a2ui-button"
         variant={variant}

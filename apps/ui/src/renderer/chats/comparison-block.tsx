@@ -28,7 +28,7 @@ export function ComparisonCard({
 }): React.JSX.Element {
   const { options, criteria, recommendation, recommendedIndex } = comparison;
   return (
-    <TranscriptCard data-slot="comparison-card" className="min-w-0">
+    <TranscriptCard data-slot="comparison-card" className="w-full min-w-0">
       <TranscriptCardHeader
         icon={<Scale aria-hidden="true" />}
         title={comparison.title}
@@ -37,7 +37,7 @@ export function ComparisonCard({
         }
       />
       <div className="overflow-x-auto border-t border-border text-[12.5px]">
-        <table className="w-full min-w-max border-collapse">
+        <table className="w-full border-collapse">
           <thead>
             <tr className="border-b border-border">
               <th className="w-[27%] px-[12px] py-[7px]" />

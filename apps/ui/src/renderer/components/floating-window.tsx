@@ -1,15 +1,12 @@
 import { cva } from 'class-variance-authority';
 import { Maximize2, Minimize2, X } from 'lucide-react';
-import {
-  type PointerEvent as ReactPointerEvent,
-  useRef,
-  useState,
-} from 'react';
+import { useRef, useState } from 'react';
 
 import { Button } from './ui/button';
 import { hasEscapeLayer } from './ui/escape-layers';
 import { cn } from './ui/utils';
 import { useElementSize } from './use-element-size';
+import { type GesturePress, usePointerGesture } from './use-pointer-gesture';
 
 export interface WindowRect {
   x: number;
@@ -141,20 +138,14 @@ const edgeVariants = cva('absolute z-10 touch-none select-none', {
   },
 });
 
-type Gesture =
+type WindowGesture =
   | {
       kind: 'move';
-      pointerId: number;
-      startX: number;
-      startY: number;
       origin: WindowRect;
     }
   | {
       kind: 'resize';
       edge: WindowEdge;
-      pointerId: number;
-      startX: number;
-      startY: number;
       origin: WindowRect;
     };
 
@@ -203,7 +194,6 @@ export function FloatingWindow({
   initialRect,
   actions,
   onClose,
-  onActivate,
   children,
   slot = 'floating-window',
 }: {
@@ -216,8 +206,6 @@ export function FloatingWindow({
   /** Controls drawn in the head before maximise and close. */
   actions?: React.ReactNode;
   onClose: () => void;
-  /** A press landed anywhere in the window, so it is the one the user is working in. */
-  onActivate?: () => void;
   children: React.ReactNode;
   slot?: string;
 }): React.JSX.Element {
@@ -234,7 +222,6 @@ export function FloatingWindow({
   const [draft, setDraft] = useState<WindowRect | null>(null);
   const [maximised, setMaximised] = useState(false);
   const [moving, setMoving] = useState(false);
-  const gesture = useRef<Gesture | null>(null);
   const measured = bounds.width > 0 && bounds.height > 0;
   const start =
     placed ??
@@ -252,51 +239,41 @@ export function FloatingWindow({
       ? { x: 0, y: 0, width: bounds.width, height: bounds.height }
       : rect;
 
-  const begin = (
-    event: ReactPointerEvent<HTMLElement>,
-    make: (origin: WindowRect) => Gesture,
-  ): void => {
-    if (
-      phone ||
-      maximised ||
-      rect === null ||
-      event.button !== 0 ||
-      gesture.current !== null
-    ) {
-      return;
-    }
-    event.currentTarget.setPointerCapture(event.pointerId);
-    gesture.current = make(rect);
-    setMoving(gesture.current.kind === 'move');
-  };
-  const follow = (event: ReactPointerEvent<HTMLElement>): void => {
-    const active = gesture.current;
-    if (active === null || active.pointerId !== event.pointerId) {
-      return;
-    }
-    const delta = {
-      dx: event.clientX - active.startX,
-      dy: event.clientY - active.startY,
-    };
-    setDraft(
-      active.kind === 'move'
-        ? {
-            ...active.origin,
-            x: active.origin.x + delta.dx,
-            y: active.origin.y + delta.dy,
-          }
-        : resizeWindow(active.origin, active.edge, delta, bounds),
-    );
-  };
-  const release = (event: ReactPointerEvent<HTMLElement>): void => {
-    if (gesture.current?.pointerId !== event.pointerId) {
-      return;
-    }
-    gesture.current = null;
-    setMoving(false);
-    if (draft !== null) {
-      setPlaced(clampWindow(draft, bounds));
+  const followed = useRef<WindowRect | null>(null);
+  const pointer = usePointerGesture<WindowGesture>({
+    onFollow: ({ data, start }, at) => {
+      const delta = { dx: at.x - start.x, dy: at.y - start.y };
+      const next =
+        data.kind === 'move'
+          ? {
+              ...data.origin,
+              x: data.origin.x + delta.dx,
+              y: data.origin.y + delta.dy,
+            }
+          : resizeWindow(data.origin, data.edge, delta, bounds);
+      followed.current = next;
+      setDraft(next);
+    },
+    onEnd: () => {
+      const next = followed.current;
+      followed.current = null;
+      setMoving(false);
       setDraft(null);
+      if (next !== null) {
+        setPlaced(clampWindow(next, bounds));
+      }
+    },
+  });
+  const begin = (
+    press: GesturePress,
+    make: (origin: WindowRect) => WindowGesture,
+  ): void => {
+    if (phone || maximised || rect === null) {
+      return;
+    }
+    const data = make(rect);
+    if (pointer(press, data)) {
+      setMoving(data.kind === 'move');
     }
   };
 
@@ -315,7 +292,6 @@ export function FloatingWindow({
         data-slot={slot}
         data-state={maximised ? 'maximised' : 'open'}
         data-phone={phone || undefined}
-        onPointerDownCapture={onActivate}
         onKeyDown={(event) => {
           if (
             event.key === 'Escape' &&
@@ -353,17 +329,8 @@ export function FloatingWindow({
           )}
           style={{ height: WINDOW_HEAD_HEIGHT }}
           onPointerDown={(event) =>
-            begin(event, (origin) => ({
-              kind: 'move',
-              pointerId: event.pointerId,
-              startX: event.clientX,
-              startY: event.clientY,
-              origin,
-            }))
+            begin(event, (origin) => ({ kind: 'move', origin }))
           }
-          onPointerMove={follow}
-          onPointerUp={release}
-          onPointerCancel={release}
           onDoubleClick={() => {
             if (!phone) {
               setMaximised((now) => !now);
@@ -414,18 +381,8 @@ export function FloatingWindow({
                 data-edge={edge}
                 className={edgeVariants({ edge })}
                 onPointerDown={(event) =>
-                  begin(event, (origin) => ({
-                    kind: 'resize',
-                    edge,
-                    pointerId: event.pointerId,
-                    startX: event.clientX,
-                    startY: event.clientY,
-                    origin,
-                  }))
+                  begin(event, (origin) => ({ kind: 'resize', edge, origin }))
                 }
-                onPointerMove={follow}
-                onPointerUp={release}
-                onPointerCancel={release}
               />
             ))}
       </section>

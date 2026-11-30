@@ -486,6 +486,14 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
   const aboveWindowOf = (runId: string): boolean | undefined =>
     probes.graph!.openCards.find((card) => card.runId === runId)?.aboveWindow;
 
+  it('draws a card opened on the graph under the manager’s window, not over it', async () => {
+    await openManager();
+    act(() => {
+      probes.graph!.onToggleCard('run-b');
+    });
+    expect(aboveWindowOf('run-b')).toBe(false);
+  });
+
   it('keeps the opened card over the manager’s window while the user presses, maximises and reopens the window', async () => {
     await openManager();
 
@@ -500,7 +508,6 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
         .querySelector('[data-slot="stub-manager-dock"]')!
         .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     });
-    expect(probes.graph!.cardsInFront).toBe(false);
     expect(aboveWindowOf('run-b')).toBe(true);
 
     for (const control of [
@@ -519,33 +526,30 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     expect(aboveWindowOf('run-b')).toBe(true);
   });
 
-  it('leaves a card opened on the graph under the window once the window is pressed, until the window opens it', async () => {
+  it('leaves a card opened on the graph under the window, and the window opens it over', async () => {
     await openManager();
     act(() => {
       probes.graph!.onToggleCard('run-b');
     });
     expect(aboveWindowOf('run-b')).toBe(false);
-    expect(probes.graph!.cardsInFront).toBe(true);
 
     act(() => {
       container
         .querySelector('[data-slot="stub-manager-dock"]')!
         .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     });
-    expect(probes.graph!.cardsInFront).toBe(false);
+    expect(aboveWindowOf('run-b')).toBe(false);
 
     clickOn(container.querySelector('[data-slot="stub-open-chat"]'));
     expect(aboveWindowOf('run-b')).toBe(true);
   });
-
-  it('puts a card shown from a link in another card in front without keeping it over the window', async () => {
+  it('shows a card from a link in another card under the window, without keeping it over', async () => {
     await openManager();
     act(() => {
       container
         .querySelector('[data-slot="stub-manager-dock"]')!
         .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     });
-    expect(probes.graph!.cardsInFront).toBe(false);
 
     act(() => {
       (
@@ -556,9 +560,7 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     });
 
     expect(aboveWindowOf('run-b')).toBe(false);
-    expect(probes.graph!.cardsInFront).toBe(true);
   });
-
   it('keeps a maximised manager’s window maximised while the opened card stands over it', async () => {
     await openManager();
     clickOn(
@@ -623,7 +625,6 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
       'run-a',
     ]);
     expect(aboveWindowOf('run-a')).toBe(false);
-    expect(probes.graph!.cardsInFront).toBe(true);
   });
 
   function outsideButton(): HTMLButtonElement {
@@ -679,25 +680,22 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     expect(document.activeElement).toBe(elsewhere);
   });
 
-  it('puts the manager’s window on top when it is opened, or its own thread is shown, while cards are in front', async () => {
+  it('keeps a card opened on the graph under the manager’s window when the window opens, or its own thread is shown', async () => {
     await renderPage();
     act(() => {
       probes.graph!.onToggleCard('run-a');
     });
-    expect(probes.graph!.cardsInFront).toBe(true);
+    expect(aboveWindowOf('run-a')).toBe(false);
 
     clickOn(
       container.querySelector('[data-slot="command-center-chat-toggle"]'),
     );
-    expect(probes.graph!.cardsInFront).toBe(false);
+    expect(aboveWindowOf('run-a')).toBe(false);
 
-    act(() => {
-      probes.graph!.onActivateCards!();
-    });
     act(() => {
       probes.dock!.onOpenThread('manager-run');
     });
-    expect(probes.graph!.cardsInFront).toBe(false);
+    expect(aboveWindowOf('run-a')).toBe(false);
   });
 });
 
@@ -1677,7 +1675,6 @@ describe('CommandCenter — the working threads in the manager chat’s corner',
         .querySelector('[data-slot="stub-manager-dock"]')!
         .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     });
-    expect(probes.graph!.cardsInFront).toBe(false);
     expect(probes.graph!.openCards[0]!.aboveWindow).toBe(true);
   });
 

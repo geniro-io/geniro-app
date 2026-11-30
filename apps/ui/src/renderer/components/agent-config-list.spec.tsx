@@ -8,7 +8,7 @@ import type {
   CliKind,
   CliUpdateState,
 } from '../../shared/contracts';
-import { PUBLISHED_IDENTITIES } from '../__tests__/agent-identities';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { AgentIdentityContext } from '../agent-identity';
 import {

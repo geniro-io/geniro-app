@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 
 import type {
+  PullRequestChecks,
   PullRequestInfo,
   PullRequestRef,
   PullRequestRefResult,
@@ -19,14 +20,14 @@ const GH_TIMEOUT_MS = 15_000;
 /**
  * The GraphQL selection {@link readPullRequestRow} reads. A row missing any of
  * the REQUIRED fields is dropped; the three diff figures, `mergedAt`,
- * `baseRefName` and `headRefOid` are optional and their absence costs those
- * fields alone.
+ * `baseRefName`, `headRefOid` and the head commit's checks are optional and
+ * their absence costs those fields alone.
  *
  * The names are gh's own `--json` names, which are GitHub's GraphQL field
  * names, so the row reader is the same for both.
  */
 const PULL_REQUEST_SELECTION =
-  'number title state isDraft headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner { login } author { login } url updatedAt mergedAt additions deletions changedFiles';
+  'number title state isDraft headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner { login } author { login } url updatedAt mergedAt additions deletions changedFiles commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }';
 
 /**
  * How many pull requests one GraphQL query asks about, by alias. GitHub counts
@@ -62,6 +63,18 @@ async function gh(
   }
 }
 
+/**
+ * GitHub's `StatusState` for a head commit's checks, folded to the three states a
+ * row draws. Anything outside it is no reading at all.
+ */
+const CHECK_STATES: Record<string, PullRequestChecks> = {
+  SUCCESS: 'passing',
+  FAILURE: 'failing',
+  ERROR: 'failing',
+  PENDING: 'running',
+  EXPECTED: 'running',
+};
+
 /** gh's own `PullRequestState` enum, which has exactly these three members. */
 const PULL_REQUEST_STATES: Record<string, PullRequestState> = {
   OPEN: 'open',
@@ -73,6 +86,20 @@ function loginOf(value: unknown): unknown {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>).login
     : undefined;
+}
+
+/** The checks state of the commit a pull request's last commit names, or null. */
+function checksOf(commits: unknown): PullRequestChecks | null {
+  const nodes = (commits as { nodes?: unknown } | null | undefined)?.nodes;
+  const head: unknown = Array.isArray(nodes) ? nodes[0] : undefined;
+  const commit = (head as { commit?: unknown } | null | undefined)?.commit;
+  const rollup = (commit as { statusCheckRollup?: unknown } | null | undefined)
+    ?.statusCheckRollup;
+  const state = (rollup as { state?: unknown } | null | undefined)?.state;
+  if (typeof state !== 'string' || !Object.hasOwn(CHECK_STATES, state)) {
+    return null;
+  }
+  return CHECK_STATES[state] ?? null;
 }
 
 function readPullRequestRow(entry: unknown): PullRequestInfo | null {
@@ -140,6 +167,7 @@ function readPullRequestRow(entry: unknown): PullRequestInfo | null {
     added: numberOrNull(row.additions),
     removed: numberOrNull(row.deletions),
     changedFiles: numberOrNull(row.changedFiles),
+    checks: checksOf(row.commits),
     ...(typeof row.baseRefName === 'string'
       ? { baseRefName: row.baseRefName }
       : {}),

@@ -363,13 +363,10 @@ export function ThreadPullRequestChips({
             aria-hidden="true"
             className={cn(
               'size-3.5 shrink-0',
-              open.length > 0 ? 'text-warning' : 'text-muted-foreground',
+              open.length > 0 ? 'text-info' : 'text-muted-foreground',
             )}
           />
-          <span className="font-medium">PR</span>
-          <span className="text-muted-foreground tabular-nums">
-            {results.length}
-          </span>
+          <span className="tabular-nums">{results.length} pull requests</span>
         </>
       }>
       {(close) => (

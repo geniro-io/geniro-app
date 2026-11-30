@@ -176,6 +176,54 @@ describe('parsePullRequests', () => {
     });
   });
 
+  it('reads the checks of the head commit as passing, running or failing', () => {
+    const checksRow = (number: number, state: string) => ({
+      ...row(number, 'OPEN'),
+      commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] },
+    });
+
+    const parsed = parsePullRequests(
+      answer([
+        checksRow(1, 'SUCCESS'),
+        checksRow(2, 'PENDING'),
+        checksRow(3, 'EXPECTED'),
+        checksRow(4, 'FAILURE'),
+        checksRow(5, 'ERROR'),
+      ]),
+    );
+
+    expect(parsed?.map((entry) => entry.checks)).toEqual([
+      'passing',
+      'running',
+      'running',
+      'failing',
+      'failing',
+    ]);
+  });
+
+  it('leaves checks null when gh reports no rollup or a state it does not know, and keeps the row', () => {
+    const parsed = parsePullRequests(
+      answer([
+        {
+          ...row(1, 'OPEN'),
+          commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+        },
+        {
+          ...row(2, 'OPEN'),
+          commits: {
+            nodes: [
+              { commit: { statusCheckRollup: { state: 'SOMETHING_NEW' } } },
+            ],
+          },
+        },
+        row(3, 'OPEN'),
+      ]),
+    );
+
+    expect(parsed).toHaveLength(3);
+    expect(parsed?.map((entry) => entry.checks)).toEqual([null, null, null]);
+  });
+
   it('keeps a row with no base or head commit, leaving both keys out', () => {
     const parsed = parsePullRequests(
       answer([{ ...row(1, 'OPEN'), baseRefName: 7, headRefOid: null }]),
@@ -413,6 +461,26 @@ describe('readPullRequestsByRef', () => {
 
     expect(ghCalls()[0]).toContain(' mergedAt ');
     expect(results[0]?.pullRequest?.mergedAt).toBe('2026-01-01T00:00:00Z');
+  });
+
+  it('asks gh for the head commit’s checks and hands them on', async () => {
+    writeFileSync(
+      headJson,
+      answer([
+        {
+          ...ghRow(1, 'OPEN', '2026-01-01T00:00:00Z'),
+          commits: {
+            nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }],
+          },
+        },
+      ]),
+    );
+    installGhShim(recordingShim());
+
+    const results = await readPullRequestsByRef([ref('acme', 'platform', 1)]);
+
+    expect(ghCalls()[0]).toContain(' statusCheckRollup ');
+    expect(results[0]?.pullRequest?.checks).toBe('failing');
   });
 
   it('still returns the ref when gh cannot answer at all', async () => {

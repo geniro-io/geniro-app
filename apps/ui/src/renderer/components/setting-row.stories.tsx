@@ -54,7 +54,7 @@ const meta = {
   render: (args) => (
     <div className="w-96 rounded-lg border border-border bg-card">
       <SettingRow {...args}>
-        <ModelPicker label={args.label} />
+        <ModelPicker label={String(args.label)} />
       </SettingRow>
     </div>
   ),
@@ -99,7 +99,7 @@ export const Compact: Story = {
   render: (args) => (
     <div className="@container w-80 rounded-lg border border-border bg-card">
       <SettingRow {...args}>
-        <ModelPicker label={args.label} />
+        <ModelPicker label={String(args.label)} />
       </SettingRow>
     </div>
   ),
@@ -116,7 +116,7 @@ export const CompactStacked: Story = {
   render: (args) => (
     <div className="@container w-56 rounded-lg border border-border bg-card">
       <SettingRow {...args}>
-        <ModelPicker label={args.label} />
+        <ModelPicker label={String(args.label)} />
       </SettingRow>
     </div>
   ),

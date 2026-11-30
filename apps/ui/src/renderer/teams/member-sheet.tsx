@@ -479,7 +479,6 @@ export function MemberSheet({
                   only.
                 </p>
               </FieldRow>
-              {sizeLine}
             </>
           ),
         )}

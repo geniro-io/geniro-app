@@ -39,7 +39,6 @@ function ScopeMark({
     return (
       <Tag
         variant="neutral"
-        className="ml-auto"
         data-slot="scope-mark"
         data-scope="team"
         title={`The team’s value; change it to set ${label} for ${projectName} only`}>
@@ -51,7 +50,7 @@ function ScopeMark({
     <span
       data-slot="scope-mark"
       data-scope="project"
-      className="ml-auto flex shrink-0 items-center gap-[4px]">
+      className="flex shrink-0 items-center gap-[4px]">
       <ProjectTag projectName={projectName} color={projectColor} />
       <Button
         type="button"
@@ -85,14 +84,18 @@ export function OverridableRow({
     <div
       data-slot="overridable-row"
       data-overridden={scope.overridden || undefined}>
-      <SettingRow width="compact" label={label}>
-        <div className="flex w-full min-w-0 items-center gap-2 self-stretch">
-          <div
-            className="min-w-0 flex-1"
-            aria-describedby={scope.overridden ? teamId : undefined}>
-            {children}
-          </div>
-          <ScopeMark label={label} {...scope} />
+      <SettingRow
+        width="compact"
+        label={
+          <span className="flex min-w-0 items-center gap-[8px]">
+            {label}
+            <ScopeMark label={label} {...scope} />
+          </span>
+        }>
+        <div
+          className="w-full min-w-0"
+          aria-describedby={scope.overridden ? teamId : undefined}>
+          {children}
         </div>
         {scope.overridden ? (
           <span id={teamId} className="sr-only">

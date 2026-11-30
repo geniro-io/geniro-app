@@ -29,7 +29,7 @@ export function ProjectSummary({
   return (
     <div
       data-slot="project-summary"
-      className="flex min-w-0 items-center gap-x-[14px] whitespace-nowrap text-[12.5px] text-muted-foreground">
+      className="flex min-w-0 items-center gap-x-[14px] whitespace-nowrap text-[12.5px] text-muted-foreground max-sm:flex-wrap max-sm:gap-y-[2px] max-sm:whitespace-normal">
       {project.taskKey === null ? null : (
         <span className="type-mono text-foreground">{project.taskKey}</span>
       )}

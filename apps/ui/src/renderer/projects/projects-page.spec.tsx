@@ -483,6 +483,53 @@ describe('Projects page', () => {
     expect(shown).toHaveBeenLastCalledWith(null);
   });
 
+  it('offers the page’s ⋯ on a gallery card: Rename opens the page on its name field', async () => {
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'One' }),
+    ]);
+    const el = await mount();
+
+    await act(async () => {
+      buttonNamed('Actions for One').click();
+    });
+    await act(async () => {
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[role="option"], [role="menuitem"]',
+        ),
+      ]
+        .find((node) => node.textContent?.trim() === 'Rename')!
+        .click();
+    });
+
+    expect(pageTitle(el)).toBe('One');
+    expect(el.querySelector('input[aria-label="Project name"]')).not.toBeNull();
+  });
+
+  it('asks before a delete started from a gallery card, and keeps the gallery on show', async () => {
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'One' }),
+    ]);
+    const el = await mount();
+
+    await act(async () => {
+      buttonNamed('Actions for One').click();
+    });
+    await act(async () => {
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[role="option"], [role="menuitem"]',
+        ),
+      ]
+        .find((node) => node.textContent?.trim() === 'Delete project')!
+        .click();
+    });
+
+    expect(document.body.textContent).toContain('Delete One?');
+    expect(pageTitle(el)).toBe('Projects');
+    expect(projectsApi.deleteProject).not.toHaveBeenCalled();
+  });
+
   it('says a requested project that is not listed no longer exists', async () => {
     const handled = vi.fn();
     const shown = vi.fn();

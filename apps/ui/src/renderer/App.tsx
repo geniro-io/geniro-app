@@ -1113,6 +1113,7 @@ export function App(): React.JSX.Element {
                             request={projectRequest}
                             onRequestHandled={() => setProjectRequest(null)}
                             onProjectShown={setShownProjectId}
+                            onBackToMore={() => setView('more')}
                             onOpenBoard={(projectId) => {
                               setBoardProjectRequest(projectId);
                               setView('tasks');

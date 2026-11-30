@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { ProfileColor } from '../../shared/contracts';
+import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
 import type {
   InstructionBlock,
   ProjectTeamOverlay,
@@ -196,9 +197,7 @@ export function ProjectTeamOverrides({
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const members = team?.members ?? NO_MEMBERS;
-  const agentLabelOf = (agent: string): string =>
-    capabilities?.agents.find((entry) => entry.agent === agent)?.displayName ??
-    agent;
+  const identities = useContext(AgentIdentityContext);
   const selected =
     selectedId === null
       ? null
@@ -332,7 +331,7 @@ export function ProjectTeamOverrides({
         <MemberSheet
           key={selected.id}
           member={selected}
-          subtitle={`in ${projectName} · ${agentLabelOf(shown.agent)} · ${shown.model ?? 'default model'}`}
+          subtitle={`in ${projectName} · ${agentDisplayName(identities, shown.agent)} · ${shown.model ?? 'default model'}`}
           issuesFor={NO_ISSUES}
           problems={problemsOf(selected.id)}
           fullScreen={narrow}

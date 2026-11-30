@@ -130,6 +130,7 @@ export const ProjectCard = memo(function ProjectCard({
   teams,
   color,
   queue,
+  menu,
   onOpen,
 }: {
   project: ProjectDto;
@@ -138,6 +139,8 @@ export const ProjectCard = memo(function ProjectCard({
   color: ProfileColor | null;
   /** The daemon's count of the board's live and waiting tasks; null until read. */
   queue: ProjectQueueReading | null;
+  /** The card's ⋯, shown on hover. */
+  menu?: React.ReactNode;
   onOpen: (projectId: string) => void;
 }): React.JSX.Element {
   const open = useLatestCallback(() => onOpen(project.id), []);
@@ -147,6 +150,8 @@ export const ProjectCard = memo(function ProjectCard({
       onOpen={open}
       top={<ProjectName project={project} color={color} />}
       aside={<AutopilotPill project={project} />}
+      menu={menu}
+      omitEmptyDescriptionBelowSm
       sub={<FolderPath folder={project.folder} />}
       description={project.description}
       footer={<WhoRuns project={project} teams={teams} />}

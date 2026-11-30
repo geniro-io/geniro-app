@@ -1,7 +1,6 @@
 import {
   ArrowUpRight,
   BookOpen,
-  Ellipsis,
   KanbanSquare,
   MessagesSquare,
 } from 'lucide-react';
@@ -12,18 +11,14 @@ import { useBeforeSendGuard } from '../chats/before-send-guards';
 import { openChangeChat } from '../chats/improvement-chat-setup';
 import { openSystemChat, projectChatSubject } from '../chats/system-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
-import { writeClipboard } from '../clipboard';
 import { projectColorsOf } from '../command-center/project-colors';
-import { ConfirmDialog } from '../components/confirm-dialog';
 import { InlineRenameInput } from '../components/inline-rename-input';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SaveState, type SaveStateKind } from '../components/save-state';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
-import { StatusDot } from '../components/status-dot';
 import { tabId, tabPanelId, TabStrip } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
-import { Menu, type MenuGroup } from '../components/ui/menu';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
@@ -31,12 +26,7 @@ import { useAppLessonsMode } from '../components/use-app-lessons-mode';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import {
-  type KnowledgeFate,
-  KnowledgeFatePick,
-  useKnowledgeHeld,
-} from '../knowledge/knowledge-fate';
-import { projectPlace, renamedNotice } from '../knowledge/knowledge-text';
+import { projectPlace } from '../knowledge/knowledge-text';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
 import { ProjectRunConfig } from '../tasks/project-run-config';
 import { PropertyGroup, PropertyRow } from '../tasks/task-fields';
@@ -49,6 +39,7 @@ import {
   ProjectInstructionsForm,
 } from './project-instructions-form';
 import { ProjectLessonsCard } from './project-lessons-card';
+import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectRunConfigs } from './project-run-configs';
 import { ProjectSummary } from './project-summary';
 import {
@@ -74,39 +65,20 @@ const TABS = [
   { id: 'team', label: 'Team' },
 ] as const satisfies readonly { id: ProjectTab; label: string }[];
 
-const MORE_GROUPS: MenuGroup[] = [
-  {
-    items: [
-      { value: 'rename', label: 'Rename' },
-      { value: 'copy-path', label: 'Copy folder path' },
-      { value: 'delete', label: 'Delete project', tone: 'destructive' },
-    ],
-  },
-];
-
 /** One figure of the board's queue, as the daemon counted it. */
 function QueueFigure({
   label,
   value,
-  live = false,
 }: {
   label: string;
   value: number | null;
-  live?: boolean;
 }): React.JSX.Element {
-  const active = live && value !== null && value > 0;
   return (
     <div
       data-slot="project-queue-figure"
       className="flex min-w-0 flex-col gap-[4px] px-[14px] py-[10px]">
-      <span className="flex min-w-0 items-center gap-[6px] text-[12.5px] text-muted-foreground">
-        {live ? (
-          <StatusDot
-            tone={active ? 'ok' : 'unknown'}
-            className={cn('shrink-0', active && 'animate-pulse')}
-          />
-        ) : null}
-        <span className="truncate">{label}</span>
+      <span className="truncate text-[12.5px] text-muted-foreground">
+        {label}
       </span>
       <span
         className={cn(
@@ -138,7 +110,8 @@ export function ProjectDetail({
   onOpenKnowledge,
   onOpenThread,
   onBack,
-  onDeleted,
+  startRenaming = false,
+  onRequestDelete,
 }: {
   project: ProjectDto;
   projects: readonly ProjectDto[];
@@ -163,7 +136,10 @@ export function ProjectDetail({
   onOpenThread?: (runId: string) => void;
   /** Back to the gallery. */
   onBack: () => void;
-  onDeleted: (projectId: string) => void;
+  /** Ask for the delete: the screen's own confirm dialog asks. */
+  onRequestDelete: (project: ProjectDto) => void;
+  /** Open with the name field already in place, from a gallery card's Rename. */
+  startRenaming?: boolean;
 }): React.JSX.Element {
   const appLessonsMode = useAppLessonsMode();
   const [tab, setTab] = useState<ProjectTab>('instructions');
@@ -232,7 +208,7 @@ export function ProjectDetail({
     }
   }, [apis, project.id, onChanged, onError]);
 
-  const [renaming, setRenaming] = useState(false);
+  const [renaming, setRenaming] = useState(startRenaming);
   const commitName = (draft: string): void => {
     setRenaming(false);
     const name = draft.trim();
@@ -308,76 +284,10 @@ export function ProjectDetail({
       ? 'changed-elsewhere'
       : saveStatus;
 
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuTrigger = useRef<HTMLButtonElement | null>(null);
-
-  const [confirming, setConfirming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [knowledgeFate, setKnowledgeFate] = useState<KnowledgeFate>('global');
   const knowledgeCounts = useKnowledgeCounts(apis, client);
   const placed = knowledgeCounts?.places.find(
     (row) => row.place === projectPlace(project.id),
   );
-  const knowledgeHeld = useKnowledgeHeld(
-    apis,
-    confirming ? projectPlace(project.id) : null,
-  );
-  const linkedCount = sources.runConfigs.filter(
-    (config) => config.projectId === project.id,
-  ).length;
-
-  const confirmDelete = useLatestCallback(async (): Promise<void> => {
-    if (apis === null) {
-      return;
-    }
-    const projectId = project.id;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      const { knowledgeRenamed } = await apis.projects.deleteProject({
-        projectId,
-        knowledge: knowledgeFate,
-      });
-      const renamed = renamedNotice(knowledgeRenamed);
-      if (renamed !== null) {
-        onError(renamed);
-      }
-    } catch (err: unknown) {
-      setDeleteError(describeDaemonError(err));
-      setDeleting(false);
-      return;
-    }
-    try {
-      await sources.writeRunConfigs((current) =>
-        current.map((config) =>
-          config.projectId === projectId
-            ? { ...config, projectId: null }
-            : config,
-        ),
-      );
-    } catch (err: unknown) {
-      onError(String(err));
-    }
-    setDeleting(false);
-    setConfirming(false);
-    onDeleted(projectId);
-  }, [apis, project.id, sources, onError, onDeleted, knowledgeFate]);
-
-  const onMenuSelect = (value: string): void => {
-    setMenuOpen(false);
-    if (value === 'rename') {
-      setRenaming(true);
-    } else if (value === 'copy-path') {
-      void writeClipboard(project.folder).catch(() =>
-        onError('Could not copy the folder path'),
-      );
-    } else if (value === 'delete') {
-      setDeleteError(null);
-      setKnowledgeFate('global');
-      setConfirming(true);
-    }
-  };
 
   const placedActive = knowledgeCounts === null ? null : (placed?.active ?? 0);
   const placedWaiting = placed?.waiting ?? 0;
@@ -451,29 +361,14 @@ export function ProjectDetail({
               className="max-sm:hidden"
               onClick={() => onOpenBoard(project.id)}>
               <KanbanSquare className="size-[14px]" aria-hidden />
-              <span className="max-lg:sr-only">Open board</span>
+              <span className="max-md:sr-only">Open board</span>
             </Button>
-            <Button
-              ref={menuTrigger}
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="More project actions"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              data-menu-trigger
-              title="More"
-              onClick={() => setMenuOpen((open) => !open)}>
-              <Ellipsis className="size-[16px]" aria-hidden />
-            </Button>
-            <Menu
-              open={menuOpen}
-              groups={MORE_GROUPS}
-              triggerRef={menuTrigger}
-              align="end"
-              side="bottom"
-              onSelect={onMenuSelect}
-              onClose={() => setMenuOpen(false)}
+            <ProjectMoreMenu
+              project={project}
+              label="More project actions"
+              onRename={() => setRenaming(true)}
+              onDelete={() => onRequestDelete(project)}
+              onError={onError}
             />
           </>
         }
@@ -544,7 +439,7 @@ export function ProjectDetail({
             className="flex flex-col gap-[24px]">
             <SettingsGroup
               title="Runs as"
-              description="Who a new chat, a card and the autopilot start with.">
+              note="Who a new chat, a card and the autopilot start with.">
               <PropertyGroup>
                 <PropertyRow name="Agent or team">
                   <ProjectRunConfig
@@ -577,11 +472,7 @@ export function ProjectDetail({
                 </Button>
               }>
               <div className="grid grid-cols-2 divide-x divide-border rounded-card bg-card">
-                <QueueFigure
-                  label="Running"
-                  value={queue?.running ?? null}
-                  live
-                />
+                <QueueFigure label="Running" value={queue?.running ?? null} />
                 <QueueFigure
                   label={
                     queue === null
@@ -687,29 +578,6 @@ export function ProjectDetail({
           </div>
         </div>
       </div>
-
-      <ConfirmDialog
-        open={confirming}
-        busy={deleting}
-        error={deleteError}
-        confirmDisabled={!knowledgeHeld.settled}
-        title={`Delete ${project.name}?`}
-        confirmLabel="Delete project"
-        busyLabel="Deleting…"
-        onCancel={() => setConfirming(false)}
-        onConfirm={() => void confirmDelete()}>
-        Its board and its tasks, its instructions and its team overrides are
-        deleted. This cannot be undone — there is no trash, and nothing in the
-        app can bring them back. The folder and its chats stay.
-        {linkedCount > 0
-          ? ` Its ${linkedCount} run ${linkedCount === 1 ? 'configuration stays' : 'configurations stay'} on the Projects page, waiting for another project.`
-          : null}
-        <KnowledgeFatePick
-          held={knowledgeHeld}
-          value={knowledgeFate}
-          onChange={setKnowledgeFate}
-        />
-      </ConfirmDialog>
     </div>
   );
 }

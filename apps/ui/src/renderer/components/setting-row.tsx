@@ -90,7 +90,7 @@ export function SettingRow({
   width,
   children,
 }: {
-  label: string;
+  label: React.ReactNode;
   /** One line under the control — what flipping this does, never what it is. */
   hint?: string;
   children: React.ReactNode;

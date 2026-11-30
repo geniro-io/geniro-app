@@ -178,7 +178,7 @@ const meta = {
     onOpenTeam: () => {},
     onOpenKnowledge: () => {},
     onBack: () => {},
-    onDeleted: () => {},
+    onRequestDelete: () => {},
   },
   decorators: [
     (story) => (

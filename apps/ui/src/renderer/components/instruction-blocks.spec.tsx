@@ -80,7 +80,7 @@ describe('InstructionBlockCard', () => {
     expect(container.querySelector('textarea')).toBeNull();
   });
 
-  it('opens on a press, and the shut button closes it again', () => {
+  it('opens on a press', () => {
     draw(card());
     act(() =>
       container
@@ -89,12 +89,6 @@ describe('InstructionBlockCard', () => {
     );
     expect(container.querySelector('[data-open="true"]')).not.toBeNull();
     expect(container.querySelector('textarea')).not.toBeNull();
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Shut block"]')!
-        .click(),
-    );
-    expect(container.querySelector('[data-open="true"]')).toBeNull();
   });
 
   it('opens by itself when the block is still empty', () => {

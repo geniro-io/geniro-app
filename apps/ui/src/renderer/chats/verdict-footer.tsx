@@ -1,8 +1,11 @@
 import {
+  GALLERY_ACTION_CLASS,
   ReceiptRow,
   TranscriptCardFooter,
+  useCardLayout,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { cn } from '../components/ui/utils';
 import { formatClockTime } from './relative-time';
 import { HazardAck, type useHazardGate } from './text-hazard-gate';
 import { useThreadOverride } from './thread-ui-memory';
@@ -48,6 +51,7 @@ export function VerdictFooter({
   /** The verdict line, drawn once the call is answered. */
   verdictLine: React.ReactNode;
 }): React.JSX.Element {
+  const gallery = useCardLayout() === 'gallery';
   if (expired && verdict === null) {
     return (
       <TranscriptCardFooter>
@@ -73,16 +77,22 @@ export function VerdictFooter({
           one click, on the same rule the question card's arity warning
           follows: only the button that COMMITS needs a second thought. */}
       {gate.hazards.gates ? (
-        <HazardAck
-          id={gate.ackId}
-          checked={gate.acknowledged}
-          onCheckedChange={gate.setAcknowledged}
-        />
+        <div className={cn('flex', gallery && 'justify-center')}>
+          <HazardAck
+            id={gate.ackId}
+            checked={gate.acknowledged}
+            onCheckedChange={gate.setAcknowledged}
+          />
+        </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-[8px]">
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-[8px]',
+          gallery && 'justify-center',
+        )}>
         <Button
           type="button"
-          className={PHONE_BUTTON_CLASS}
+          className={cn(PHONE_BUTTON_CLASS, gallery && GALLERY_ACTION_CLASS)}
           disabled={gate.blocksApprove}
           onClick={() => respond(true)}>
           Approve
@@ -96,7 +106,11 @@ export function VerdictFooter({
         <Button
           type="button"
           variant="destructive"
-          className={`${PHONE_BUTTON_CLASS} ml-auto max-sm:order-1 max-sm:bg-accent max-sm:text-foreground`}
+          className={cn(
+            PHONE_BUTTON_CLASS,
+            gallery ? GALLERY_ACTION_CLASS : 'ml-auto',
+            'max-sm:order-1 max-sm:bg-accent max-sm:text-foreground',
+          )}
           onClick={() => respond(false)}>
           Deny
         </Button>

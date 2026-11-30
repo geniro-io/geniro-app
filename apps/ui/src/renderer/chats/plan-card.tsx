@@ -1,10 +1,12 @@
 import { ListChecks } from 'lucide-react';
 
 import {
+  GALLERY_ACTION_CLASS,
   TranscriptCard,
   TranscriptCardBody,
   TranscriptCardFooter,
   TranscriptCardHeader,
+  useCardLayout,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
@@ -120,6 +122,7 @@ export function PlanCard({
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const { draft, setDraft, tooLong, send } = useVerdictNote(respond);
+  const gallery = useCardLayout() === 'gallery';
   const card = (
     <TranscriptCard needsYou={verdict === null && !expired}>
       <TranscriptCardHeader
@@ -171,10 +174,17 @@ export function PlanCard({
             tooLong={tooLong}
             placeholder="Optional — anything to change, or to keep in mind"
           />
-          <div className="flex flex-wrap items-center gap-[8px]">
+          <div
+            className={cn(
+              'flex flex-wrap items-center gap-[8px]',
+              gallery && 'justify-center',
+            )}>
             <Button
               type="button"
-              className={PHONE_BUTTON_CLASS}
+              className={cn(
+                PHONE_BUTTON_CLASS,
+                gallery && GALLERY_ACTION_CLASS,
+              )}
               onClick={() => send(true)}
               disabled={tooLong}>
               Approve plan
@@ -182,7 +192,7 @@ export function PlanCard({
             <Button
               type="button"
               variant="destructive"
-              className="ml-auto"
+              className={gallery ? GALLERY_ACTION_CLASS : 'ml-auto'}
               onClick={() => send(false)}
               disabled={tooLong}>
               Decline

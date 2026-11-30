@@ -1,7 +1,6 @@
 import { ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { ShortLinksContext } from '../chats/transcript-link';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { CardLayoutProvider } from '../components/transcript-card';
@@ -397,41 +396,39 @@ export function AttentionGallery({
             data-slot="attention-gallery-column"
             className="mx-auto flex min-h-0 w-full max-w-[640px] flex-1 flex-col gap-3 px-4">
             <CardLayoutProvider value="gallery">
-              <ShortLinksContext value>
-                <div
-                  ref={trackRef}
-                  data-slot="attention-gallery-track"
-                  onScroll={onScroll}
-                  onPointerDown={onPointerDown}
-                  onPointerMove={onPointerMove}
-                  onPointerUp={endDrag}
-                  onPointerCancel={endDrag}
-                  onClickCapture={onClickCapture}
-                  onDragStart={onDragStart}
-                  className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
-                  {cards.map((card, at) => (
+              <div
+                ref={trackRef}
+                data-slot="attention-gallery-track"
+                onScroll={onScroll}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                onClickCapture={onClickCapture}
+                onDragStart={onDragStart}
+                className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
+                {cards.map((card, at) => (
+                  <div
+                    key={card.key}
+                    data-slot="attention-card"
+                    data-kind={card.kind}
+                    data-card-key={card.key}
+                    aria-roledescription="slide"
+                    aria-label={`${at + 1} of ${cards.length}`}
+                    aria-current={at === index ? 'true' : undefined}
+                    inert={at !== index}
+                    className={cn(
+                      'flex w-full min-w-0 shrink-0 snap-center snap-always flex-col pt-2 pb-1 transition-opacity motion-reduce:transition-none',
+                      at === index ? 'opacity-100' : 'opacity-50',
+                    )}>
                     <div
-                      key={card.key}
-                      data-slot="attention-card"
-                      data-kind={card.kind}
-                      data-card-key={card.key}
-                      aria-roledescription="slide"
-                      aria-label={`${at + 1} of ${cards.length}`}
-                      aria-current={at === index ? 'true' : undefined}
-                      inert={at !== index}
-                      className={cn(
-                        'flex w-full min-w-0 shrink-0 snap-center snap-always flex-col pt-2 pb-1 transition-opacity motion-reduce:transition-none',
-                        at === index ? 'opacity-100' : 'opacity-50',
-                      )}>
-                      <div
-                        data-slot="attention-card-body"
-                        className="flex min-h-0 flex-1 flex-col overflow-y-auto [&_[data-slot=transcript-card-footer]]:mt-auto [&>*]:flex [&>*]:min-h-full [&>*]:flex-col [&>*>:has([data-slot=transcript-card-footer])]:flex [&>*>:has([data-slot=transcript-card-footer])]:flex-1 [&>*>:has([data-slot=transcript-card-footer])]:flex-col">
-                        {renderCard(card)}
-                      </div>
+                      data-slot="attention-card-body"
+                      className="flex min-h-0 flex-1 flex-col overflow-y-auto [&_[data-slot=transcript-card-footer]]:mt-auto [&>*]:flex [&>*]:min-h-full [&>*]:flex-col [&>*>:has([data-slot=transcript-card-footer])]:flex [&>*>:has([data-slot=transcript-card-footer])]:flex-1 [&>*>:has([data-slot=transcript-card-footer])]:flex-col">
+                      {renderCard(card)}
                     </div>
-                  ))}
-                </div>
-              </ShortLinksContext>
+                  </div>
+                ))}
+              </div>
             </CardLayoutProvider>
             <div
               data-slot="attention-gallery-pager"

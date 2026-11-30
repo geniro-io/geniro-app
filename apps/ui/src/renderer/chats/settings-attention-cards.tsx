@@ -16,7 +16,10 @@ import { AppUpdateActions } from '../components/app-update-actions';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorText } from '../components/error-text';
 import { SignInAction } from '../components/sign-in-action';
-import { useCardLayout } from '../components/transcript-card';
+import {
+  GALLERY_ACTION_CLASS,
+  useCardLayout,
+} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import type { DaemonApis } from '../daemon-api';
 import type { CliUpdatesController } from '../settings/use-cli-updates';
@@ -188,6 +191,7 @@ export function AgentSignInCard({
                   key={`${row.kind}:${row.configDir ?? ''}`}
                   type="button"
                   disabled={busy}
+                  className={GALLERY_ACTION_CLASS}
                   title={`Sign ${accountName(row.kind, row.configDir)} in again, here, as Settings does`}
                   onClick={() => void login.start(row.kind, row.configDir)}>
                   {starting

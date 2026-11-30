@@ -40,7 +40,7 @@ describe('TranscriptCardFooter', () => {
     expect(footer.className).not.toContain('justify-center');
   });
 
-  it('centres its actions, at the field height, in the gallery layout', () => {
+  it('centres its actions in the gallery layout, reaching into none of them', () => {
     const footer = footerOf(
       <CardLayoutProvider value="gallery">
         <TranscriptCardFooter>
@@ -50,7 +50,7 @@ describe('TranscriptCardFooter', () => {
     );
     expect(footer.getAttribute('data-layout')).toBe('gallery');
     expect(footer.className).toContain('justify-center');
-    expect(footer.className).toContain('[&_[data-slot=button]]:h-field');
+    expect(footer.className).not.toContain('[&');
   });
 
   it('draws the age as a centred line only in the gallery', () => {

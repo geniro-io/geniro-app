@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openReceipt } from '../__tests__/receipt';
+import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import {
   BrowserHostCard,
@@ -43,6 +44,49 @@ const button = (label: string): HTMLButtonElement | undefined =>
 function press(label: string): void {
   act(() => button(label)!.click());
 }
+
+describe('the new-host card in the gallery layout', () => {
+  it('centres Approve, Allow for this session and Deny in the footer, the refusal last and not pushed right', () => {
+    act(() =>
+      root.render(
+        <CardLayoutProvider value="gallery">
+          <BrowserHostCard
+            request={REQUEST}
+            verdict={null}
+            onRespond={vi.fn()}
+          />
+        </CardLayoutProvider>,
+      ),
+    );
+    const footer = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(footer.dataset.layout).toBe('gallery');
+    const buttons = [...footer.querySelectorAll('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'Approve',
+      'Allow for this session',
+      'Deny',
+    ]);
+    expect(buttons[2]!.className).not.toContain('ml-auto');
+    expect(buttons[2]!.parentElement!.className).toContain('justify-center');
+  });
+});
+
+describe('the new-host card in the manager chat', () => {
+  it('keeps Deny pushed to the far end of its row', () => {
+    act(() =>
+      root.render(
+        <BrowserHostCard
+          request={REQUEST}
+          verdict={null}
+          onRespond={vi.fn()}
+        />,
+      ),
+    );
+    expect(button('Deny')!.className).toContain('ml-auto');
+  });
+});
 
 describe('the new-host card', () => {
   it('names the agent and the host, with the whole address beneath', () => {

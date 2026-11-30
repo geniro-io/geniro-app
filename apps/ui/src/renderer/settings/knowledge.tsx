@@ -50,7 +50,10 @@ export function Knowledge({
     setKnowledge(next);
     setError(null);
     save
-      .track(() => window.geniro.updateSettings({ knowledge: next }))
+      .track(
+        () => window.geniro.updateSettings({ knowledge: next }),
+        () => saveSettings(next),
+      )
       .catch((err: unknown) => {
         setKnowledge(before);
         setError(String(err));

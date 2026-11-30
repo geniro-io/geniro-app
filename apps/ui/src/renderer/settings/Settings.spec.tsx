@@ -10,6 +10,7 @@ import type {
   UpdateState,
 } from '../../shared/contracts';
 import { DAEMON_INSPECT_PORT, DEFAULT_SETTINGS } from '../../shared/contracts';
+import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { THEMES } from '../../shared/themes';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import type {
@@ -20,7 +21,10 @@ import type {
 import type * as daemonApiModule from '../daemon-api';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CapabilitiesContext } from '../use-capabilities';
+import { SETTINGS_CATALOG } from './catalog/every-setting';
+import { blankTriageChoice } from './memory-triage-settings';
 import { Settings, type SettingsSection } from './Settings';
+import { MEMORY_TAB_LABEL, type MemoryTab } from './settings-sections';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -37,6 +41,7 @@ const settings: SettingsShape = {
 
 const geniro = {
   getStatus: vi.fn(),
+  getRemoteAccess: vi.fn(),
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
   detectClis: vi.fn(),
@@ -2006,6 +2011,56 @@ describe('Settings — fast actions', () => {
     // The delete was refused, so the action must still be listed.
     expect(container.textContent).toContain('Geniro app');
   });
+
+  it('shows Not saved for a refused delete, and Retry re-applies the delete and writes it again', async () => {
+    geniro.getSettings.mockResolvedValue({
+      ...settings,
+      fastActions: [action],
+    });
+    await mount('fast-actions');
+    geniro.updateSettings.mockRejectedValueOnce(
+      new Error('fastActions: too_big'),
+    );
+    const press = (label: string): void => {
+      const button = [
+        ...container.querySelectorAll<HTMLButtonElement>('button'),
+      ].find((b) => b.getAttribute('aria-label') === label);
+      if (!button) {
+        throw new Error(`no button "${label}"`);
+      }
+      act(() => button.click());
+    };
+    const flush = async (): Promise<void> => {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    };
+    const saveState = (): Element | null =>
+      container.querySelector('[data-slot="save-state"]');
+
+    press('Delete Geniro app');
+    press('Confirm delete Geniro app');
+    await flush();
+
+    expect(saveState()?.getAttribute('data-state')).toBe('error');
+    expect(container.textContent).toContain('Not saved');
+    expect(container.textContent).toContain('Geniro app');
+
+    const writesBefore = geniro.updateSettings.mock.calls.length;
+    await act(async () => {
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Retry')!
+        .click();
+    });
+    await flush();
+
+    expect(geniro.updateSettings.mock.calls.length).toBe(writesBefore + 1);
+    expect(geniro.updateSettings).toHaveBeenLastCalledWith({ fastActions: [] });
+    expect(saveState()?.getAttribute('data-state')).toBe('saved');
+    expect(container.textContent).not.toContain('Geniro app');
+  });
 });
 
 describe('Settings appearance section', () => {
@@ -2653,6 +2708,33 @@ describe('Settings — search across settings', () => {
         ?.dataset.highlight,
     ).toBe('true');
   });
+
+  it('opens Memory on its Settings tab when the picked result lives there', async () => {
+    await mountControlled();
+    await typeQuery('Agent notes');
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-setting-result="memory.agentNotes"]',
+        )!
+        .click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 250);
+      });
+    });
+
+    expect(
+      container
+        .querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent?.trim(),
+    ).toBe(MEMORY_TAB_LABEL.settings);
+    expect(
+      container.querySelector('[data-setting-id="memory.agentNotes"]'),
+    ).not.toBeNull();
+  });
 });
 
 describe('Settings — save state', () => {
@@ -2680,5 +2762,96 @@ describe('Settings — save state', () => {
 
     expect(geniro.updateSettings.mock.calls.length).toBe(writesBefore + 1);
     expect(saveState()?.getAttribute('data-state')).toBe('saved');
+  });
+});
+
+describe('Settings — every catalog row is drawn on its screen', () => {
+  /**
+   * Rows this spec's minimal state cannot draw, each with the reason. A skip
+   * is named here, never left out silently.
+   */
+  const SKIPPED: Readonly<Record<string, string>> = {
+    'storage.archivedChats':
+      "drawn only once the daemon's storage listing counts archived chats; storage.spec.tsx draws it from that listing",
+  };
+
+  /** The Settings values a row is drawn from only once they hold a value. */
+  const NEEDS_VALUE: Readonly<Record<string, Partial<SettingsShape>>> = {
+    'memory.checkedWith': {
+      lessons: {
+        ...DEFAULT_SETTINGS.lessons,
+        checker: blankTriageChoice('claude'),
+      },
+    },
+  };
+
+  const LISTENING_REMOTE: RemoteAccessState = {
+    enabled: true,
+    listening: true,
+    port: 47616,
+    hostUrl: 'http://geniro-mac.local:47616',
+    addressUrl: 'http://192.168.1.42:47616',
+    pairingCode: '482917',
+    pairingCodeExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    devices: [],
+    unavailableReason: null,
+    tunnel: TUNNEL_OFF,
+  };
+
+  beforeEach(() => {
+    geniro.getRemoteAccess.mockReset().mockResolvedValue(LISTENING_REMOTE);
+  });
+
+  const WAITING_TAB = 'memory.waitingForReview';
+
+  async function openScreen(
+    section: SettingsSection,
+    tab?: MemoryTab,
+  ): Promise<void> {
+    await mount(section);
+    if (tab === undefined) {
+      return;
+    }
+    const label = MEMORY_TAB_LABEL[tab];
+    const button = [
+      ...container.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    ].find((candidate) => candidate.textContent?.trim().startsWith(label));
+    if (button === undefined) {
+      throw new Error(`no tab "${label}" on ${section}`);
+    }
+    await act(async () => {
+      button.click();
+    });
+  }
+
+  const rows = SETTINGS_CATALOG.filter(
+    (entry) => entry.id !== WAITING_TAB && !(entry.id in SKIPPED),
+  );
+
+  it.each(rows.map((entry) => [entry.id, entry] as const))(
+    'draws %s on its screen',
+    async (_id, entry) => {
+      geniro.getSettings.mockResolvedValue({
+        ...settings,
+        ...NEEDS_VALUE[entry.id],
+      });
+      await openScreen(entry.section, entry.tab);
+
+      expect(
+        container.querySelector(`[data-setting-id="${entry.id}"]`),
+      ).not.toBeNull();
+    },
+  );
+
+  it.skip.each(Object.entries(SKIPPED))('skips %s: %s', () => undefined);
+
+  it('opens the Waiting for review tab for memory.waitingForReview, which is a tab, not a row', async () => {
+    await openScreen('memory', 'waiting');
+
+    expect(
+      container
+        .querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent?.trim(),
+    ).toBe(MEMORY_TAB_LABEL.waiting);
   });
 });

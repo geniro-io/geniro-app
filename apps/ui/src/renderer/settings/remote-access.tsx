@@ -482,8 +482,9 @@ export function RemoteAccess({
       // a refusal is a genuine surprise rather than the common case.
       setState((prev) => (prev ? { ...prev, enabled: next } : prev));
       void save
-        .track(() =>
-          window.geniro.updateSettings({ remoteAccessEnabled: next }),
+        .track(
+          () => window.geniro.updateSettings({ remoteAccessEnabled: next }),
+          () => onToggle(next),
         )
         .then(() => {
           // The GATEWAY takes a moment to bind or tear down its listener, so

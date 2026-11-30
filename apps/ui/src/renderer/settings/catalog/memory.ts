@@ -29,16 +29,19 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
   removeNotUseful: {
     label: 'Remove entries agents mark as not useful',
     tab: 'settings',
+    desktopOnly: true,
     hint: 'After a chat, agents say whether each entry they read helped. When an entry has three more not-useful marks than helpful ones, Geniro forgets it by itself, even one you chose to keep. You can restore it from Forgotten for 30 days; after that it is deleted for good.',
   },
   import: {
     label: 'Import',
     tab: 'settings',
+    desktopOnly: true,
     hint: "Claude and other CLIs keep their own notes in files on this Mac. Import shows you those notes and lets you pick which ones to copy into this memory. The originals are only read, never changed. A successful import also turns on Each CLI's own memory off.",
   },
   export: {
     label: 'Export',
     tab: 'settings',
+    desktopOnly: true,
     hint: 'Saves your entries as one Markdown text file wherever you choose, to keep a copy or move them elsewhere. Entries you forgot are not in it.',
   },
   forgetAll: {
@@ -69,6 +72,7 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
   forgetColdEntries: {
     label: 'Forget cold entries automatically',
     tab: 'settings',
+    desktopOnly: true,
     hint: 'Entries nobody has read, edited or restored for the chosen number of days are moved to Forgotten once a day, so the memory does not fill up with stale notes. Nothing is deleted, entries you marked Keep are left alone, and every run can be undone from Clean up. Off does nothing on its own.',
   },
 });

@@ -12,9 +12,11 @@ export const SYSTEM_ANALYSIS_SETTINGS = defineSettings('system-analysis', {
   agent: {
     label: 'Agent',
     hint: 'The CLI that reads the threads and writes the report, with the model and its settings picked beside it.',
+    desktopOnly: true,
   },
   listPrice: {
     label: 'List price',
     hint: 'What the picked model costs per million tokens, from the published price list.',
+    desktopOnly: true,
   },
 });

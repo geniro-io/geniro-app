@@ -266,6 +266,16 @@ describe('AlertStrip', () => {
     expect(row().textContent).not.toContain('Landing polish');
     expect(button('2 more alerts')).toBeDefined();
     expect(button('Retry')).toBeDefined();
+
+    act(() => chip().click());
+    expect(
+      [...document.querySelectorAll('[data-slot="alert-strip-item"]')].map(
+        (item) => item.querySelector('p')?.textContent,
+      ),
+    ).toEqual([
+      '“CI-1033” is using 9.0 GB.',
+      '“Landing polish” is using 9.0 GB.',
+    ]);
   });
 
   it('folds the alerts behind the first one, which stays on the line', () => {
@@ -281,7 +291,7 @@ describe('AlertStrip', () => {
     expect(button('1 more alert')).toBeDefined();
   });
 
-  it('lists each folded alert with its headline, its culprit on its own line, its actions and its dismiss', () => {
+  it('lists every alert, the one on the line included, each with its headline, its culprit on its own line, its actions and its dismiss', () => {
     render({
       alerts: [
         alert('a1'),
@@ -293,8 +303,12 @@ describe('AlertStrip', () => {
     const items = [
       ...document.querySelectorAll('[data-slot="alert-strip-item"]'),
     ];
-    expect(items).toHaveLength(1);
-    const item = items[0]!;
+    expect(items).toHaveLength(2);
+    expect(items[0]?.textContent).toContain('“CI-1033” is using 9.0 GB.');
+    expect(
+      items[0]?.querySelector('button[aria-label="Dismiss alert"]'),
+    ).not.toBeNull();
+    const item = items[1]!;
     const lines = [...item.querySelectorAll('p')].map((p) => p.textContent);
     expect(lines[0]).toContain('“Landing polish” is using 9.0 GB.');
     expect(lines[1]).toContain('claude runs node (1.0 GB)');
@@ -347,7 +361,9 @@ describe('AlertStrip', () => {
     });
     act(() => chip().click());
 
-    const item = document.querySelector('[data-slot="alert-strip-item"]')!;
+    const item = [
+      ...document.querySelectorAll('[data-slot="alert-strip-item"]'),
+    ].find((li) => li.textContent?.includes('Landing polish'))!;
     const stop = [...item.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Stopping…'),
     );

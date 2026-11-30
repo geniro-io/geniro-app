@@ -101,7 +101,7 @@ export function AlertStrip({
     onDismiss,
     onOpenStorage,
   };
-  const behind = connection === null ? lines.slice(1) : lines;
+  const hidden = connection === null ? lines.length - 1 : lines.length;
   return (
     <StripEntrance>
       <div
@@ -111,11 +111,17 @@ export function AlertStrip({
         {connection !== null ? (
           <ConnectionRow
             connection={connection}
-            behind={behind}
+            lines={lines}
+            hidden={hidden}
             actions={actions}
           />
         ) : lead === undefined ? null : (
-          <AlertRow line={lead} behind={behind} actions={actions} />
+          <AlertRow
+            line={lead}
+            lines={lines}
+            hidden={hidden}
+            actions={actions}
+          />
         )}
         {error === null ? null : (
           <ErrorText className="px-[14px] py-[4px] text-[12px]">
@@ -146,11 +152,13 @@ function StripEntrance({
 
 function ConnectionRow({
   connection,
-  behind,
+  lines,
+  hidden,
   actions,
 }: {
   connection: AlertStripConnection;
-  behind: readonly AlertLine[];
+  lines: readonly AlertLine[];
+  hidden: number;
   actions: StripActions;
 }): React.JSX.Element {
   return (
@@ -176,8 +184,8 @@ function ConnectionRow({
         </Button>
       }
       trailing={
-        behind.length === 0 ? null : (
-          <MoreAlerts items={behind} actions={actions} />
+        hidden === 0 ? null : (
+          <MoreAlerts items={lines} hidden={hidden} actions={actions} />
         )
       }
     />
@@ -186,11 +194,13 @@ function ConnectionRow({
 
 function AlertRow({
   line,
-  behind,
+  lines,
+  hidden,
   actions,
 }: {
   line: AlertLine;
-  behind: readonly AlertLine[];
+  lines: readonly AlertLine[];
+  hidden: number;
   actions: StripActions;
 }): React.JSX.Element {
   const { alert } = line;
@@ -205,8 +215,8 @@ function AlertRow({
       actions={<AlertActions alert={alert} actions={actions} onTint />}
       trailing={
         <>
-          {behind.length === 0 ? null : (
-            <MoreAlerts items={behind} actions={actions} />
+          {hidden === 0 ? null : (
+            <MoreAlerts items={lines} hidden={hidden} actions={actions} />
           )}
           <DismissButton alertId={alert.id} onDismiss={actions.onDismiss} />
         </>
@@ -355,16 +365,22 @@ function DismissButton({
   );
 }
 
+/**
+ * The "N more" chip counts the alerts the line does not show; its list holds
+ * every alert, the one on the line included, each with its own actions.
+ */
 function MoreAlerts({
   items,
+  hidden,
   actions,
 }: {
   items: readonly AlertLine[];
+  hidden: number;
   actions: StripActions;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const count = items.length;
+  const count = hidden;
   return (
     <>
       <Button
@@ -387,7 +403,7 @@ function MoreAlerts({
         side="bottom"
         align="end"
         label="Alerts"
-        className="w-[360px] p-0">
+        className="w-[460px] max-w-[calc(100vw-16px)] p-[4px]">
         <ul className="max-h-[min(480px,72vh)] overflow-y-auto">
           {items.map((line) => {
             const Icon = iconOf(line.alert.kind);
@@ -395,21 +411,21 @@ function MoreAlerts({
               <li
                 key={line.alert.id}
                 data-slot="alert-strip-item"
-                className="flex items-start gap-[10px] border-b border-border px-[12px] py-[10px] last:border-b-0">
+                className="flex items-start gap-[10px] px-[10px] py-[9px] [&+&]:shadow-[inset_0_1px_0_var(--border)]">
                 <Icon
                   aria-hidden="true"
                   className="mt-[2px] size-[15px] shrink-0 text-attention"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[12.5px] font-medium text-foreground">
+                  <p className="text-[12.5px]/[1.4] font-medium text-foreground">
                     {line.headline}
                   </p>
                   {line.culprit === null ? null : (
-                    <p className="mt-[2px] text-[12px] text-muted-foreground">
+                    <p className="mt-[1px] text-[12px]/[1.4] text-muted-foreground">
                       {line.culprit}
                     </p>
                   )}
-                  <div className="mt-[8px] flex flex-wrap items-center gap-[6px]">
+                  <div className="mt-[6px] flex flex-wrap items-center gap-[4px]">
                     <AlertActions
                       alert={line.alert}
                       actions={actions}

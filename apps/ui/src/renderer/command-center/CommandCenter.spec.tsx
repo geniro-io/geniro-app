@@ -270,6 +270,10 @@ afterEach(() => {
 async function settle(): Promise<void> {
   for (let round = 0; round < 10; round += 1) {
     await act(async () => {
+      if (vi.isFakeTimers()) {
+        await vi.advanceTimersByTimeAsync(0);
+        return;
+      }
       await new Promise((resolve) => {
         setTimeout(resolve, 0);
       });
@@ -277,9 +281,9 @@ async function settle(): Promise<void> {
   }
 }
 
-async function renderPage(
+function drawPage(
   options: { active?: boolean; phoneHomeSignal?: number } = {},
-): Promise<void> {
+): void {
   act(() => {
     root.render(
       <NoticeHostProvider>
@@ -294,6 +298,12 @@ async function renderPage(
       </NoticeHostProvider>,
     );
   });
+}
+
+async function renderPage(
+  options: { active?: boolean; phoneHomeSignal?: number } = {},
+): Promise<void> {
+  drawPage(options);
   await settle();
 }
 
@@ -1082,6 +1092,64 @@ describe('CommandCenter — archiving a finished thread', () => {
       });
     });
     expect(container.textContent).not.toContain('Archived Thread run-d');
+  });
+
+  it('withdraws the Undo notice eight seconds after the archive, however often the board updates meanwhile', async () => {
+    vi.useFakeTimers();
+    fakes.board = boardOf([
+      cardOf('run-a', 'p1'),
+      cardOf('run-d', 'p2', 'done'),
+    ]);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        archiveChat: vi.fn(() => Promise.resolve()),
+        unarchiveChat: vi.fn(() => Promise.resolve()),
+      },
+      lessons: { estimateLessons: vi.fn(() => Promise.resolve(NO_LESSONS)) },
+    };
+    try {
+      await renderPage();
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="thread-card-archive"]',
+          )!
+          .click();
+      });
+      await settle();
+      await act(async () => {
+        dialogButton('Archive').click();
+      });
+      await settle();
+      expect(container.textContent).toContain('Archived Thread run-d');
+
+      for (let second = 1; second <= 7; second += 1) {
+        fakes.board = boardOf([cardOf('run-a', 'p1')]);
+        drawPage();
+        act(() => {
+          vi.advanceTimersByTime(1_000);
+        });
+      }
+      act(() => {
+        vi.advanceTimersByTime(900);
+      });
+      expect(container.textContent).toContain('Archived Thread run-d');
+
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(
+        container.querySelector('[data-slot="notice-host"] .animate-fade-out'),
+      ).not.toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(container.textContent).not.toContain('Archived Thread run-d');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the toast up with the error when Undo fails, and re-reads nothing', async () => {

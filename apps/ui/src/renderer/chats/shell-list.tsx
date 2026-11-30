@@ -1,9 +1,11 @@
-import { CircleStop, SquareTerminal } from 'lucide-react';
+import { SquareTerminal } from 'lucide-react';
 
 import { ConfirmActionButton } from '../components/confirm-action-button';
+import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { BlockStateMark, type BlockStatus, WorkRow } from './block-shell';
 import { formatElapsed, useSecondsTick } from './live-row';
-import type { ShellRun } from './shell-activity';
+import type { ShellRun, ShellStatus } from './shell-activity';
 
 /**
  * The shells an agent has running, rendered — the panel's answer to "what is
@@ -56,6 +58,14 @@ export function ShellIcon({
  * from above, every tick would re-render the whole panel, and the panel holds
  * every agent of the run.
  */
+/** A command's state as the work block draws every state: a shell's words. */
+const BLOCK_STATUS_OF_SHELL: Record<ShellStatus, BlockStatus> = {
+  running: 'running',
+  completed: 'done',
+  failed: 'error',
+  killed: 'stopped',
+};
+
 function ShellRow({
   shell,
   agentName = null,
@@ -66,19 +76,15 @@ function ShellRow({
   shell: ShellRun;
   /**
    * The sentence saying this detached command outlived the call that started
-   * it, or null while that call is still going (or there is none). It swaps
-   * the `background` tag for `left running`: under a call that answered long
-   * ago, "background" reads as that call's live work.
+   * it, or null while that call is still going (or there is none). It is the
+   * row's detail word, `left running`, and its tooltip.
    */
   leftRunning?: string | null;
   /**
    * WHOSE command this is, when the list mixes several agents' — a team's.
    *
    * Null everywhere the answer is already known: the agents panel draws this
-   * band inside one agent's card, and a 1:1 chat has one agent, so naming it on
-   * every row would be a column repeating the same word. Only the composer
-   * shelf, which flattens every agent's shells into one popover, has a list
-   * where the question can be asked at all.
+   * band inside one agent's card, and a 1:1 chat has one agent.
    */
   agentName?: string | null;
   onOpen?: (shell: ShellRun) => void;
@@ -86,173 +92,105 @@ function ShellRow({
 }): React.JSX.Element {
   useSecondsTick();
   const started = Date.parse(shell.startedAt);
-  // A timestamp that will not parse is not a duration of zero, which is what
-  // `NaN` renders as once it reaches `formatElapsed`'s `Math.max(0, …)`: the
-  // clock is simply withheld, and the row still says what is running.
+  // A timestamp that will not parse is not a duration of zero: the clock is
+  // withheld, and the row still says what is running.
   const elapsed = Number.isNaN(started)
     ? null
     : formatElapsed(Date.now() - started);
+  const time = [
+    shell.status === 'failed' && shell.exitCode !== null
+      ? `exit ${shell.exitCode}`
+      : null,
+    elapsed,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
+  const note = [leftRunning, shell.description]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
   return (
-    <li
-      // Stated on the element because neither is derivable from the outside: a
-      // test (and anyone with the inspector open) can otherwise only see the
-      // command text, which is the one part that says nothing about the shell's
-      // KIND.
+    <WorkRow
       data-slot="shell-row"
       data-shell-background={shell.background}
       data-shell-left-running={leftRunning !== null}
-      className="flex flex-col gap-0.5 text-xs">
-      {/* Line 1 is the COMMAND, with its clock and its stop control — the
-          command is the row's subject and gets every pixel the two leave.
-          The tag and the agent's own note about the command sit on a second
-          line, drawn only when there is one: on one line the `background` tag
-          took the width a 280px panel had for the command, which it cut to
-          `pnpm d…`. */}
-      <div className="flex items-center gap-1.5">
-        {/* Nudged UP by a pixel, and this is an optical correction rather than a
-          fudge — REPORTED as "it should be on the same line, now icon a bit
-          more down". `items-center` centres BOXES, and a line box is not
-          symmetric about its ink: it reserves descender space below the
-          baseline that a command like `sleep 400` mostly does not use, so the
-          text's visible band sits ABOVE the box centre while a square glyph
-          lands exactly on it. Measured off the rendered pixels: the glyph's ink
-          centred 3.5 device px below the digits'.
-
-          A pixel rather than the full 3.5, because the two ends of the string
-          disagree — `sleep` HAS a descender, so the whole command's ink centres
-          only 1 device px above the glyph. Closing the gap to the cap band
-          alone would leave the glyph visibly high against the letters. Between
-          the two is where it reads as one line.
-
-          Not a line-height change, which was the first thing tried and cannot
-          work: shrinking a centred line box moves its top down by exactly half
-          of what it takes off the leading, so the ink does not move at all.
-          Verified twice, here and on the shelf chip. */}
-        <ShellIcon className="-translate-y-px text-muted-foreground" />
-        {onOpen === undefined ? (
-          <span
-            className="min-w-0 flex-1 truncate font-mono text-[11px]"
-            // The whole command, and the note the agent wrote about it. The
-            // column is 280px and these are routinely a pipeline; truncation is
-            // what keeps the row one line, and this is what makes the rest
-            // reachable.
-            title={
-              shell.description === null
-                ? shell.command
-                : `${shell.command}\n\n${shell.description}`
-            }>
-            {shell.command}
-          </span>
-        ) : (
-          <button
-            type="button"
-            // `font-normal text-[11px]` is an OVERRIDE, not decoration:
-            // `styles/global.css` gives every bare `button` the base 15px at
-            // medium weight, so without it this row would render half again the
-            // size of the `bg` and clock beside it — the same correction the
-            // panel's sub-agent rows carry.
-            className="min-w-0 flex-1 truncate rounded text-left font-mono text-[11px] font-normal transition-colors hover:text-foreground hover:underline"
-            title={`Show what this command has printed — ${shell.command}`}
-            onClick={() => onOpen(shell)}>
-            {shell.command}
-          </button>
-        )}
-        {/* A COLUMN, not a trailing word: the clock is the last thing on the row
-          and its width swings with the duration (`7s` against `2m 29s`), so
-          left to size itself it pushes everything before it sideways — two
-          rows of one list then carry their `background` tags at two different
-          x positions, which reads as a broken layout rather than as two
-          durations. `min-w` and not a fixed width, since nothing here bounds
-          how long a detached command runs. */}
-        {elapsed === null ? null : (
-          <span className="min-w-[3.25rem] shrink-0 text-right tabular-nums text-muted-foreground">
-            {elapsed}
-          </span>
-        )}
-        {/* LAST on the row, past the clock, and that placement is the point: it
-          is the only thing here that CHANGES the machine, so it sits outside
-          the three readings rather than among them.
-
-          It asks first, in the app's one confirm dialog — killing a `pnpm
-          dev` is destructive and there is no undo, and these rows are
-          hover-height in a popover, which is exactly where a stray click
-          lands.
-
-          `size-5` OVERRIDES the `icon` size's `size-9` through `cn`'s merge —
-          36px beside an 11px monospace row would be the tallest thing in the
-          list, and the row's own height is what keeps a dozen commands
-          readable at a glance. */}
-        {onKill === undefined ? null : (
-          <ConfirmActionButton
-            data-slot="shell-kill"
-            size="icon"
-            variant="ghost"
-            className="shrink-0 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-            title={`Stop this command (${shell.command})`}
-            aria-label={`Stop ${shell.command}`}
-            question="Stop this command?"
-            description={
-              <span className="flex flex-col gap-2">
-                <code className="font-mono text-xs break-all text-foreground">
-                  {shell.command}
-                </code>
-                It is killed with everything it started. This cannot be undone.
+      leading={<ShellIcon className="-translate-y-px text-muted-foreground" />}
+      title={
+        <span
+          className="font-mono text-[12px]"
+          title={
+            shell.description === null
+              ? shell.command
+              : `${shell.command}\n\n${shell.description}`
+          }>
+          {shell.command}
+        </span>
+      }
+      detail={
+        agentName === null && note === '' ? undefined : (
+          <span className="flex min-w-0 items-center gap-[6px]">
+            {agentName === null ? null : (
+              <span
+                data-slot="shell-agent"
+                className="shrink-0 font-medium text-foreground/80"
+                title={`Started by ${agentName}`}>
+                {agentName}
               </span>
-            }
-            confirmLabel="Stop"
-            busyLabel="Stopping…"
-            onConfirm={() => onKill(shell)}>
-            <CircleStop className="size-3.5" />
-          </ConfirmActionButton>
-        )}
-      </div>
-      {agentName !== null || shell.background || shell.description !== null ? (
-        <div
-          data-slot="shell-detail"
-          // Indented to the command, past the 12px glyph and the row's gap.
-          className="flex min-w-0 items-center gap-1.5 pl-[18px] text-[11px] text-muted-foreground">
-          {/* `shrink-0`: an agent called `Engineer` clipped to `Eng…` answers
-              "whose is this" worse than not asking it. */}
-          {agentName === null ? null : (
-            <span
-              data-slot="shell-agent"
-              className="shrink-0 font-medium text-foreground/80"
-              title={`Started by ${agentName}`}>
-              {agentName}
-            </span>
+            )}
+            {note === '' ? null : (
+              <span className="min-w-0 truncate" title={note}>
+                {note}
+              </span>
+            )}
+          </span>
+        )
+      }
+      state={
+        <BlockStateMark
+          status={BLOCK_STATUS_OF_SHELL[shell.status]}
+          time={time === '' ? null : <span>{time}</span>}
+        />
+      }
+      actions={
+        <>
+          {onOpen === undefined ? null : (
+            <Button
+              type="button"
+              data-slot="shell-output"
+              variant="ghost"
+              size="sm"
+              className="shrink-0 text-muted-foreground"
+              title={`Show what this command has printed — ${shell.command}`}
+              onClick={() => onOpen(shell)}>
+              Output
+            </Button>
           )}
-          {agentName !== null && shell.description !== null ? (
-            <span aria-hidden="true">·</span>
-          ) : null}
-          {shell.description === null ? null : (
-            <span className="min-w-0 flex-1 truncate" title={shell.description}>
-              {shell.description}
-            </span>
+          {onKill === undefined || shell.status !== 'running' ? null : (
+            <ConfirmActionButton
+              data-slot="shell-kill"
+              variant="ghost"
+              size="sm"
+              className="shrink-0 text-destructive hover:bg-destructive-soft hover:text-destructive"
+              title={`Stop this command (${shell.command})`}
+              aria-label={`Stop ${shell.command}`}
+              question="Stop this command?"
+              description={
+                <span className="flex flex-col gap-2">
+                  <code className="font-mono text-xs break-all text-foreground">
+                    {shell.command}
+                  </code>
+                  It is killed with everything it started. This cannot be
+                  undone.
+                </span>
+              }
+              confirmLabel="Stop"
+              busyLabel="Stopping…"
+              onConfirm={() => onKill(shell)}>
+              Stop
+            </ConfirmActionButton>
           )}
-          {/* Said in a WORD, not an abbreviation and not a second glyph: a detached
-              command is the one row that will still be running after the agent has
-              answered, and "why is this one still here" needs an answer on the row
-              itself. It read `BG` until it was REPORTED as unreadable ("not
-              understandable what is BG") — two letters of shell jargon, set in the
-              same muted grey as the clock beside them, so the one row carrying an
-              explanation was the one nobody could decode. It is drawn as a TAG
-              rather than as more muted text for the same reason: a bare word
-              between a command and a duration reads as part of one of them. The
-              sentence a tag has no room for lives on `title`. */}
-          {shell.background ? (
-            <span
-              data-slot="shell-kind"
-              className="shrink-0 rounded border border-border px-1 py-px text-[10px] text-muted-foreground"
-              title={
-                leftRunning ??
-                "Detached — this command keeps running after the agent's turn ends"
-              }>
-              {leftRunning === null ? 'background' : 'left running'}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-    </li>
+        </>
+      }
+    />
   );
 }
 

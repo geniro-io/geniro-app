@@ -864,6 +864,11 @@ const CallRow = memo(function CallRow({
     defaultOpen: false,
   });
   const identityText = caller ? `${caller} → ${callee}` : callee;
+  const roleOf =
+    block.calleeMemberId === null
+      ? null
+      : (nodes?.get(block.calleeMemberId)?.role ?? null);
+  const memberLine = roleOf === null ? callee : `${callee} · ${roleOf}`;
   const baseToggleLabel = caller ? `${identityText} call` : `Call to ${callee}`;
   const toggleLabel = block.title
     ? `${block.title} — ${baseToggleLabel}`
@@ -981,11 +986,9 @@ const CallRow = memo(function CallRow({
       </span>
     );
   const detailParts: React.ReactNode[] = [
-    block.title ? (
-      <span key="identity" data-slot="call-identity">
-        {identityText}
-      </span>
-    ) : null,
+    <span key="identity" data-slot="call-identity">
+      {memberLine}
+    </span>,
     hasWords ? words : null,
     block.poolHandOff !== undefined &&
     !folded.open &&
@@ -1005,7 +1008,7 @@ const CallRow = memo(function CallRow({
     .filter((part) => part !== null)
     .map((part, index) => (
       <Fragment key={index}>
-        {index === 0 ? null : ' · '}
+        {index === 0 ? null : index === 1 && hasWords ? ' — ' : ' · '}
         {part}
       </Fragment>
     ));

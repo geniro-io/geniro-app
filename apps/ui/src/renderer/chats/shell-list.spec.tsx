@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 describe('ShellRows', () => {
-  it('gives the command its own line, with the tag and the note under it', () => {
+  it("shows the command with its clock, and the agent's note under it", () => {
     const el = render([
       shell({
         background: true,
@@ -64,20 +64,17 @@ describe('ShellRows', () => {
       }),
     ]);
     const row = el.querySelector('[data-slot="shell-row"]')!;
-    const [commandLine, detailLine] = [...row.children];
 
     // There is deliberately no caption over the rows — the band used to carry
     // `1 shell running`, which on the commonest case was a whole line counting
     // the single line beneath it.
-    expect(commandLine?.querySelector('svg')).not.toBeNull();
-    expect(commandLine?.textContent).toContain('pnpm dev');
-    expect(commandLine?.textContent).toMatch(/\d+s/);
-    // The tag and the agent's own note sit UNDER the command: beside it the tag
-    // took the width a 280px panel had for the command (`pnpm d…`).
-    expect(commandLine?.textContent).not.toContain('background');
-    expect(detailLine?.getAttribute('data-slot')).toBe('shell-detail');
-    expect(detailLine?.textContent).toContain('Dev server');
-    expect(detailLine?.textContent).toContain('background');
+    expect(row.querySelector('svg')).not.toBeNull();
+    expect(row.textContent).toContain('pnpm dev');
+    expect(row.textContent).toMatch(/\d+s/);
+    expect(row.textContent).toContain('Dev server');
+    // A detached command carries no tag in its words: the kind rides on the row
+    // (`data-shell-background`), so the detail line says only what is useful.
+    expect(row.textContent).not.toContain('background');
   });
 
   it('keeps a foreground command with no note to ONE line', () => {
@@ -113,13 +110,11 @@ describe('ShellRows', () => {
     expect(el.querySelector('[data-slot="shell-agent"]')).toBeNull();
   });
 
-  it('says `background` in a WORD, never the `BG` it read as', () => {
-    // Two letters of shell jargon, set in the same muted grey as the clock,
-    // made the one row carrying an explanation the one nobody could decode.
+  it('marks a DETACHED command on the row, not in its words', () => {
     const detached = render([shell({ background: true })]).querySelector(
       '[data-shell-background="true"]',
     )!;
-    expect(detached.textContent).toContain('background');
+    expect(detached.textContent).not.toContain('background');
     expect(detached.textContent).not.toContain('BG');
   });
 
@@ -191,11 +186,11 @@ describe('ShellRows', () => {
     );
   });
 
-  it('keeps the stop glyph round and tinted destructive on hover', () => {
+  it('keeps Stop a text button, tinted destructive on hover', () => {
     const el = render([shell({})], undefined, () => undefined);
     const button = killButton(el)!;
-    expect(button.className).toContain('rounded-full');
-    expect(button.className).toContain('hover:bg-destructive/10');
-    expect(button.className).not.toContain('hover:bg-accent');
+    expect(button.textContent).toBe('Stop');
+    expect(button.className).toContain('text-destructive');
+    expect(button.className).toContain('hover:bg-destructive-soft');
   });
 });

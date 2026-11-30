@@ -2835,14 +2835,12 @@ describe('running shells', () => {
     )!;
     expect(section).not.toBeNull();
     expect(section.textContent).toContain('pnpm build');
-    // A detached command is the one row that can outlive the agent's answer, so
-    // it says which it is — in a WORD. `BG` was reported as undecodable, and
-    // the abbreviation is what this pins: `background` CONTAINS neither `bg`
-    // as a standalone token nor the old uppercase form, so re-shortening it
-    // fails here.
+    // A detached command is marked on its row (`data-shell-background`), and
+    // its words carry no tag: the reference's row reads command, clock, Output
+    // and Stop.
     const detached = section.querySelector('[data-shell-background="true"]')!;
     expect(detached.textContent).toContain('pnpm dev');
-    expect(detached.textContent).toContain('background');
+    expect(detached.textContent).not.toContain('background');
     expect(detached.textContent).not.toContain('BG');
     expect(section.textContent).toContain('12s');
 

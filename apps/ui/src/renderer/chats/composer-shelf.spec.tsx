@@ -131,7 +131,7 @@ describe('RunningShellChips', () => {
     expect(panel!.style.top).toBe('');
   });
 
-  it('hands the whole command back when a row is opened', async () => {
+  it('hands the whole command back when its Output is opened', async () => {
     const { el, opened } = render([shell({ id: 'c9' })]);
     await act(async () => {
       el.querySelector('[data-slot="running-shells"] button')!.dispatchEvent(
@@ -139,8 +139,8 @@ describe('RunningShellChips', () => {
       );
     });
 
-    const row = [...document.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('pnpm build'),
+    const row = document.querySelector<HTMLButtonElement>(
+      '[data-slot="shell-output"]',
     )!;
     await act(async () => {
       row.dispatchEvent(new MouseEvent('click', { bubbles: true }));

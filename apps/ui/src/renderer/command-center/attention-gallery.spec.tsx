@@ -8,6 +8,7 @@ import {
   approvalRequest,
   questionRequest,
 } from '../__fixtures__/open-requests';
+import { TranscriptCardFooter } from '../components/transcript-card';
 import { ZoomableImage } from '../components/ui/image-viewer';
 import { AttentionGallery } from './attention-gallery';
 import { type AttentionCard, attentionCountsOf } from './use-attention-cards';
@@ -56,6 +57,13 @@ function paint(
   onClose = vi.fn(),
   phone = false,
   open = true,
+  render: (card: AttentionCard) => React.ReactNode = (card) => (
+    <div data-testid={card.key}>
+      <span>{card.kind}</span>
+      <button type="button">open {card.key}</button>
+      <textarea aria-label={`answer ${card.key}`} />
+    </div>
+  ),
 ): HTMLElement {
   container ??= document.createElement('div');
   if (!container.isConnected) {
@@ -70,13 +78,7 @@ function paint(
         cards={cards}
         counts={attentionCountsOf(cards)}
         phone={phone}
-        renderCard={(card) => (
-          <div data-testid={card.key}>
-            <span>{card.kind}</span>
-            <button type="button">open {card.key}</button>
-            <textarea aria-label={`answer ${card.key}`} />
-          </div>
-        )}
+        renderCard={render}
       />,
     ),
   );
@@ -393,5 +395,54 @@ describe('AttentionGallery', () => {
       document.body.querySelector('[data-slot="attention-gallery-split"]')
         ?.textContent,
     ).toBe('1 question · 1 finished · 1 approval');
+  });
+});
+
+describe('AttentionGallery as one large card', () => {
+  it('gives every slide the full track width, so only one card shows', () => {
+    paint([QUESTION, APPROVAL, FINISHED]);
+    const slides = [
+      ...document.body.querySelectorAll<HTMLElement>(
+        '[data-slot="attention-card"]',
+      ),
+    ];
+    expect(slides).toHaveLength(3);
+    for (const slide of slides) {
+      expect(slide.className).toContain('w-full');
+      expect(slide.className).not.toContain('36rem');
+    }
+  });
+
+  it('draws the pager under the track, inside the card column, with the position', () => {
+    paint([QUESTION, APPROVAL]);
+    const column = document.body.querySelector<HTMLElement>(
+      '[data-slot="attention-gallery-column"]',
+    );
+    const track = column?.querySelector(
+      '[data-slot="attention-gallery-track"]',
+    );
+    const pager = column?.querySelector<HTMLElement>(
+      '[data-slot="attention-gallery-pager"]',
+    );
+    expect(track).not.toBeNull();
+    expect(pager).not.toBeNull();
+    expect(
+      track!.compareDocumentPosition(pager!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      pager!.querySelector('[data-slot="attention-gallery-position"]')
+        ?.textContent,
+    ).toBe('1 of 2');
+  });
+
+  it('hands every card the centred footer layout', () => {
+    paint([QUESTION, APPROVAL], vi.fn(), false, true, (card) => (
+      <TranscriptCardFooter data-testid={card.key} />
+    ));
+    expect(
+      document.body
+        .querySelector('[data-testid="request:q:q-1"]')
+        ?.getAttribute('data-layout'),
+    ).toBe('centred');
   });
 });

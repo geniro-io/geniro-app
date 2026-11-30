@@ -1,5 +1,6 @@
 import { Check, ChevronDown, X } from 'lucide-react';
 import type * as React from 'react';
+import { createContext, useContext } from 'react';
 
 import { AttentionBar } from './attention-bar';
 import { Row, RowText } from './ui/row';
@@ -100,16 +101,37 @@ export function TranscriptCardBody({
   );
 }
 
-/** A card's action row: buttons 8px apart, a refusal pushed to the right. */
+export type CardFooterLayout = 'row' | 'centred';
+
+const CardFooterLayoutContext = createContext<CardFooterLayout>('row');
+
+/** The footer layout the cards below it take: the gallery centres its actions, the manager chat keeps the row. */
+export const CardFooterLayoutProvider = CardFooterLayoutContext.Provider;
+
+export function useCardFooterLayout(): CardFooterLayout {
+  return useContext(CardFooterLayoutContext);
+}
+
+const CENTRED_FOOTER_CLASS =
+  'justify-center [&>div]:justify-center [&_.ml-auto]:ml-0 [&_[data-slot=button]]:h-field max-sm:[&_[data-slot=button]]:h-touch';
+
+/**
+ * A card's action row: buttons 8px apart. In the row layout a refusal is pushed
+ * to the right; in the centred layout every action, the refusal last, sits in
+ * the middle at the same height.
+ */
 export function TranscriptCardFooter({
   className,
   ...props
 }: React.ComponentProps<'div'>): React.JSX.Element {
+  const layout = useCardFooterLayout();
   return (
     <div
       data-slot="transcript-card-footer"
+      data-layout={layout}
       className={cn(
         'flex flex-wrap items-center gap-[8px] px-[12px] pb-[12px]',
+        layout === 'centred' && CENTRED_FOOTER_CLASS,
         className,
       )}
       {...props}

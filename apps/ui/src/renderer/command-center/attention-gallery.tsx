@@ -1,8 +1,10 @@
 import { ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { ShortLinksContext } from '../chats/transcript-link';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
+import { CardFooterLayoutProvider } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { cn } from '../components/ui/utils';
@@ -346,13 +348,22 @@ export function AttentionGallery({
         <span
           data-slot="attention-gallery-title"
           className="flex min-w-0 items-baseline gap-2">
-          <span>Needs you</span>
+          <span className="shrink-0 text-[14px] font-semibold whitespace-nowrap">
+            Needs you
+          </span>
           {cards.length === 0 ? null : (
             <span
               data-slot="attention-gallery-counter"
               aria-live="polite"
-              className="text-sm font-normal text-muted-foreground tabular-nums">
+              className="shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground tabular-nums before:mr-2 before:content-['·']">
               {position}
+            </span>
+          )}
+          {split === '' ? null : (
+            <span
+              data-slot="attention-gallery-split"
+              className="min-w-0 truncate text-[13px] font-normal text-muted-foreground before:mr-2 before:content-['·']">
+              {split}
             </span>
           )}
         </span>
@@ -366,13 +377,6 @@ export function AttentionGallery({
         aria-label="Cards waiting on you"
         onKeyDown={onKeyDown}
         className="flex min-h-0 flex-1 flex-col gap-3 pb-4 outline-none">
-        {split === '' ? null : (
-          <p
-            data-slot="attention-gallery-split"
-            className="m-0 px-5 text-xs text-muted-foreground">
-            {split}
-          </p>
-        )}
         {error === null ? null : (
           <ErrorText className="mx-5 rounded-md bg-destructive/10 px-3 py-2 text-sm">
             {error}
@@ -386,37 +390,49 @@ export function AttentionGallery({
             All caught up
           </EmptyState>
         ) : (
-          <>
-            <div
-              ref={trackRef}
-              data-slot="attention-gallery-track"
-              onScroll={onScroll}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onClickCapture={onClickCapture}
-              onDragStart={onDragStart}
-              className="flex min-h-0 flex-1 snap-x snap-mandatory gap-4 overflow-x-auto overflow-y-hidden px-[max(1rem,calc((100%-36rem)/2))] [scrollbar-width:none]">
-              {cards.map((card, at) => (
+          <div
+            data-slot="attention-gallery-column"
+            className="mx-auto flex min-h-0 w-full max-w-[640px] flex-1 flex-col gap-3 px-4">
+            <CardFooterLayoutProvider value="centred">
+              <ShortLinksContext value>
                 <div
-                  key={card.key}
-                  data-slot="attention-card"
-                  data-kind={card.kind}
-                  data-card-key={card.key}
-                  aria-roledescription="slide"
-                  aria-label={`${at + 1} of ${cards.length}`}
-                  aria-current={at === index ? 'true' : undefined}
-                  inert={at !== index}
-                  className={cn(
-                    'flex w-[min(36rem,calc(100%-2rem))] shrink-0 snap-center snap-always flex-col overflow-y-auto rounded-xl py-1 transition-opacity motion-reduce:transition-none',
-                    at === index ? 'opacity-100' : 'opacity-50',
-                  )}>
-                  {renderCard(card)}
+                  ref={trackRef}
+                  data-slot="attention-gallery-track"
+                  onScroll={onScroll}
+                  onPointerDown={onPointerDown}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  onClickCapture={onClickCapture}
+                  onDragStart={onDragStart}
+                  className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
+                  {cards.map((card, at) => (
+                    <div
+                      key={card.key}
+                      data-slot="attention-card"
+                      data-kind={card.kind}
+                      data-card-key={card.key}
+                      aria-roledescription="slide"
+                      aria-label={`${at + 1} of ${cards.length}`}
+                      aria-current={at === index ? 'true' : undefined}
+                      inert={at !== index}
+                      className={cn(
+                        'flex w-full min-w-0 shrink-0 snap-center snap-always flex-col pt-2 pb-1 transition-opacity motion-reduce:transition-none',
+                        at === index ? 'opacity-100' : 'opacity-50',
+                      )}>
+                      <div
+                        data-slot="attention-card-body"
+                        className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                        {renderCard(card)}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-            <div className="flex shrink-0 items-center justify-center gap-3">
+              </ShortLinksContext>
+            </CardFooterLayoutProvider>
+            <div
+              data-slot="attention-gallery-pager"
+              className="flex shrink-0 items-center justify-center gap-3">
               <Button
                 type="button"
                 variant="outline"
@@ -428,6 +444,11 @@ export function AttentionGallery({
                 onClick={() => go(-1)}>
                 <ChevronLeft aria-hidden="true" className="size-4" />
               </Button>
+              <span
+                data-slot="attention-gallery-position"
+                className="min-w-[4.5rem] text-center text-[13px] text-muted-foreground tabular-nums">
+                {position}
+              </span>
               <Button
                 type="button"
                 variant="outline"
@@ -440,7 +461,7 @@ export function AttentionGallery({
                 <ChevronRight aria-hidden="true" className="size-4" />
               </Button>
             </div>
-          </>
+          </div>
         )}
       </div>
     </Dialog>

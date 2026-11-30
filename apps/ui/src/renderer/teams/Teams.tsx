@@ -175,6 +175,7 @@ export function Teams({
   onOpenSettings,
   onOpenProject,
   onOpenThread,
+  phoneHomeSignal = 0,
 }: {
   handle: DaemonHandle | null;
   /** The live daemon socket, for following the team's builder chat and analysis. */
@@ -196,6 +197,8 @@ export function Teams({
   onOpenProject?: (projectId: string) => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */
   onOpenThread?: (runId: string, draft?: string) => void;
+  /** Bumped by the shell when the Teams tab is pressed while it is on show. */
+  phoneHomeSignal?: number;
 }): React.JSX.Element {
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
@@ -1269,6 +1272,16 @@ export function Teams({
     narrow && active && selected !== null,
     () => setSelection(null),
   );
+  const homeSignalSeen = useRef(phoneHomeSignal);
+  useEffect(() => {
+    if (phoneHomeSignal === homeSignalSeen.current) {
+      return;
+    }
+    homeSignalSeen.current = phoneHomeSignal;
+    if (narrow && team !== null) {
+      leaveForPhone();
+    }
+  }, [phoneHomeSignal, narrow, team, leaveForPhone]);
 
   const uploadAvatar = useLatestCallback(
     async (data: string): Promise<string> => {

@@ -147,6 +147,8 @@ interface ShownNotice {
   id: string | undefined;
   notice: ActionNoticeInput;
   closing: boolean;
+  /** Bumped when the same id is shown again, so its countdown starts over. */
+  version: number;
 }
 
 const NoticeControlsContext = createContext<NoticeControls | null>(null);
@@ -166,18 +168,29 @@ export function NoticeHostProvider({
   children: React.ReactNode;
 }): React.JSX.Element {
   const [shown, setShown] = useState<ShownNotice | null>(null);
+  const shownRef = useRef<ShownNotice | null>(null);
+  shownRef.current = shown;
   const lastSeq = useRef(0);
   const [controls] = useState<NoticeControls>(() => ({
     show: (notice) => {
       lastSeq.current += 1;
       const seq = lastSeq.current;
+      const current = shownRef.current;
+      const sameNotice =
+        current !== null &&
+        notice.id !== undefined &&
+        current.id === notice.id &&
+        !current.closing;
+      if (current !== null && !current.closing && !sameNotice) {
+        current.notice.onClose?.();
+      }
       setShown((prev) =>
         prev !== null &&
         notice.id !== undefined &&
         prev.id === notice.id &&
         !prev.closing
-          ? { ...prev, notice }
-          : { seq, id: notice.id, notice, closing: false },
+          ? { ...prev, notice, version: prev.version + 1 }
+          : { seq, id: notice.id, notice, closing: false, version: 0 },
       );
     },
     dismiss: (id) => {
@@ -237,7 +250,7 @@ export function NoticeHost(): React.JSX.Element | null {
   if (shown === null || controls === null) {
     return null;
   }
-  const { seq, notice, closing } = shown;
+  const { seq, notice, closing, version } = shown;
   const close = (): void => {
     if (closing) {
       return;
@@ -268,6 +281,7 @@ export function NoticeHost(): React.JSX.Element | null {
           closing && 'pointer-events-none animate-fade-out',
         )}>
         <ActionNotice
+          key={version}
           icon={notice.icon}
           title={notice.title}
           detail={notice.detail}

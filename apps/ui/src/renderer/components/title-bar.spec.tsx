@@ -338,7 +338,7 @@ describe('TitleBar', () => {
   it('carries neither a version nor a daemon-status readout', () => {
     // Both were reported out of the band, in that order — the version to the
     // app menu (`main/app-menu.ts`), the status to nowhere, because a daemon
-    // that is not answering already raises `ConnectionBanner` across every
+    // that is not answering already raises the alert line (`AlertStrip`) across every
     // view. Pinned three ways, since each half could come back on its own: the
     // slot the readout rendered into, the STATUS DOT it was built from (a
     // version-less readout would still draw one), and any digit at all in the

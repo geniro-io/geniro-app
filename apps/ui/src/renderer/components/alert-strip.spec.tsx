@@ -142,7 +142,7 @@ describe('AlertStrip', () => {
     expect(button('Dismiss alert')).toBeUndefined();
   });
 
-  it('draws one 32px line: the message, then the actions, then the dismiss', () => {
+  it('draws one alert-strip-height line: the message, then the actions, then the dismiss', () => {
     render({ alerts: [alert('a1')] });
 
     expect(row().className).toContain('h-alert-strip');
@@ -374,7 +374,7 @@ describe('AlertStrip', () => {
     expect(reason?.className).toContain('block');
   });
 
-  it('keeps the desktop connection line at 32px with a 24px Retry', () => {
+  it('keeps the desktop connection line at the alert-strip height with a 24px Retry', () => {
     render({ connection: connection({ reason: 'websocket error' }) });
 
     expect(row().className).toContain('h-alert-strip');
@@ -382,10 +382,7 @@ describe('AlertStrip', () => {
   });
 
   it('shows the command line in the app, after who runs it', () => {
-    render({
-      alerts: [alert('a1')],
-      error: 'Could not stop the command: gone',
-    });
+    render({ alerts: [alert('a1')] });
 
     expect(row().textContent).toBe(
       '“CI-1033” is using 9.0 GB. claude runs node (1.0 GB): node -e grow()Open processes',

@@ -169,6 +169,7 @@ export function CommandCenter({
   onOpenMemoryConflicts,
   onOpenMemory,
   onOpenKnowledge,
+  phoneHomeSignal = 0,
 }: {
   handle: DaemonHandle;
   client: DaemonClient | null;
@@ -184,6 +185,8 @@ export function CommandCenter({
   onOpenMemory?: (handle: string) => void;
   /** Open a knowledge document or revision. */
   onOpenKnowledge?: (target: KnowledgeOpenTarget) => void;
+  /** Bumped by the shell when the Command tab is pressed while it is on show. */
+  phoneHomeSignal?: number;
 }): React.JSX.Element {
   const apis = useMemo(() => createDaemonApis(handle), [handle]);
   const contextReader = useMemo(
@@ -650,7 +653,7 @@ export function CommandCenter({
     onOpenThread(runId);
   }, []);
   useEffect(() => {
-    if (offBoard === null) {
+    if (offBoard === null || !active) {
       return;
     }
     const id = `off-board:${offBoard}`;
@@ -666,18 +669,18 @@ export function CommandCenter({
       onClose: () => setOffBoard(null),
     });
     return () => inAppNotice.dismiss(id);
-  }, [inAppNotice, offBoard, openOffBoardThread]);
+  }, [inAppNotice, offBoard, openOffBoardThread, active]);
 
   const archivedRunId = archived?.runId ?? null;
   useEffect(() => {
-    if (archivedRunId === null) {
+    if (archivedRunId === null || !active) {
       return;
     }
     const id = `archived:${archivedRunId}`;
     return () => inAppNotice.dismiss(id);
-  }, [inAppNotice, archivedRunId]);
+  }, [inAppNotice, archivedRunId, active]);
   useEffect(() => {
-    if (archived === null) {
+    if (archived === null || !active) {
       return;
     }
     inAppNotice.show({
@@ -694,7 +697,21 @@ export function CommandCenter({
         setUndoError(null);
       },
     });
-  }, [inAppNotice, archived, undoError, undoArchive]);
+  }, [inAppNotice, archived, undoError, undoArchive, active]);
+
+  const homeSignalSeen = useRef(phoneHomeSignal);
+  useEffect(() => {
+    if (phoneHomeSignal === homeSignalSeen.current) {
+      return;
+    }
+    homeSignalSeen.current = phoneHomeSignal;
+    if (narrow) {
+      for (const card of cards.cards) {
+        cards.close(card.runId);
+      }
+      setChatOpen(false);
+    }
+  }, [phoneHomeSignal, narrow, cards]);
 
   const unarchiveOf = useLatestCallback<ThreadUnarchiveOf>(
     (runId) => () => undoArchive(runId),

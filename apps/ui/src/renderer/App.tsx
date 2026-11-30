@@ -312,7 +312,9 @@ export function App(): React.JSX.Element {
    * Bumped when the Chats tab is pressed while Chats is on show: the phone's
    * way back to the chat list, since the tab bar is its only navigation.
    */
-  const [chatsHomeSignal, setChatsHomeSignal] = useState(0);
+  const [homeSignals, setHomeSignals] = useState<
+    Partial<Record<AppView, number>>
+  >({});
   /**
    * Whether Settings shows a SECTION rather than its list of sections, on a
    * phone. Here rather than inside Settings for `settingsSection`'s reason:
@@ -646,6 +648,9 @@ export function App(): React.JSX.Element {
     setView('chats');
   }, []);
   const openChatSearch = useLatestCallback((): void => {
+    if (handle === null) {
+      return;
+    }
     setChatSearchSignal((value) => value + 1);
     setView('chats');
   }, []);
@@ -1019,7 +1024,7 @@ export function App(): React.JSX.Element {
                           }}
                           onPhoneDetailChange={setChatsPhoneDetail}
                           onWaitingChange={setWaiting}
-                          phoneHomeSignal={chatsHomeSignal}
+                          phoneHomeSignal={homeSignals.chats ?? 0}
                           chatSearchSignal={chatSearchSignal}
                           openRunId={threadRequest}
                           openRunDraft={threadDraft}
@@ -1046,6 +1051,7 @@ export function App(): React.JSX.Element {
                         )}>
                         {teamsMounted ? (
                           <Teams
+                            phoneHomeSignal={homeSignals.teams ?? 0}
                             handle={handle}
                             client={clientRef.current}
                             active={view === 'teams'}
@@ -1129,6 +1135,7 @@ export function App(): React.JSX.Element {
                               'hidden',
                           )}>
                           <CommandCenter
+                            phoneHomeSignal={homeSignals['command-center'] ?? 0}
                             handle={handle}
                             client={clientRef.current}
                             active={view === 'command-center' && !showStartup}
@@ -1255,8 +1262,11 @@ export function App(): React.JSX.Element {
                       if (next === 'more' && view === 'settings') {
                         setSettingsSectionOpen(false);
                       }
-                      if (next === view && next === 'chats') {
-                        setChatsHomeSignal((value) => value + 1);
+                      if (next === view) {
+                        setHomeSignals((signals) => ({
+                          ...signals,
+                          [next]: (signals[next] ?? 0) + 1,
+                        }));
                       }
                       setView(next);
                     }}

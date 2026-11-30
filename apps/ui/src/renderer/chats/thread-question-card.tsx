@@ -14,6 +14,7 @@ import {
   ThreadActionButton,
   ThreadHead,
 } from '../components/thread-head';
+import { TranscriptCard } from '../components/transcript-card';
 import { type DaemonApis, isRunBusyError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { EventLine, type EventTone } from './agent-event-card';
@@ -246,11 +247,12 @@ export function ThreadQuestionCard({
     );
   }
   return (
-    <article
+    <TranscriptCard
       data-slot="thread-question-card"
       data-state={state}
       data-run={relay.threadRunId}
-      className="flex w-full min-w-0 flex-col gap-2.5 rounded-lg border border-border/70 bg-card px-3 py-2.5 text-sm">
+      needsYou={state === 'waiting'}
+      className="flex w-full min-w-0 flex-col gap-[10px] px-[12px] pt-[10px] pb-[12px]">
       <EventLine
         icon={meta.icon}
         tone={meta.tone}
@@ -292,6 +294,6 @@ export function ThreadQuestionCard({
         children
       )}
       {noteLine}
-    </article>
+    </TranscriptCard>
   );
 }

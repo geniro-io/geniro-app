@@ -171,7 +171,7 @@ describe('an approval row for browser_host', () => {
     expect(container.querySelector('[data-slot="browser-host-card"]')).toBe(
       null,
     );
-    expect(container.textContent).toContain('Agent asks to run a tool');
+    expect(container.textContent).toContain('Agent wants to run a tool');
     expect(button('Approve')).toBeDefined();
     expect(button('Deny')).toBeDefined();
   });

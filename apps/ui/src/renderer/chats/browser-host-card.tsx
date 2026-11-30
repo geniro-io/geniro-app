@@ -12,7 +12,7 @@ import { cn } from '../components/ui/utils';
 import { HazardAck, HazardWarning, useHazardGate } from './text-hazard-gate';
 import { recordOf } from './tool-result-text';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import { AnsweredReceipt } from './verdict-footer';
+import { AnsweredReceipt, PHONE_BUTTON_CLASS } from './verdict-footer';
 
 /** The `optionId` the middle button sends: every host for this chat until Geniro quits. */
 const SESSION_OPTION_ID = 'session';
@@ -59,10 +59,13 @@ export function BrowserHostCard({
   request,
   verdict,
   verdictOption = null,
+  verdictTime = null,
   expired = false,
   onRespond,
 }: {
   request: BrowserHostRequest;
+  /** The verdict row's time, drawn on the receipt. */
+  verdictTime?: string | null;
   /** null while pending; the user's answer once the verdict item arrived. */
   verdict: boolean | null;
   /** The label of the option the settled verdict picked, or null. */
@@ -116,6 +119,7 @@ export function BrowserHostCard({
           <div className="flex flex-wrap items-center gap-[8px]">
             <Button
               type="button"
+              className={PHONE_BUTTON_CLASS}
               disabled={gate.blocksApprove}
               onClick={() => respond(true)}>
               Approve
@@ -123,6 +127,7 @@ export function BrowserHostCard({
             <Button
               type="button"
               variant="secondary"
+              className={PHONE_BUTTON_CLASS}
               title="Lets this agent open any address in this chat until Geniro quits"
               disabled={gate.blocksApprove}
               onClick={() =>
@@ -160,6 +165,7 @@ export function BrowserHostCard({
     <AnsweredReceipt
       outcome={verdict}
       verb={verdict ? 'You approved' : 'You denied'}
+      time={verdictTime}
       detail={request.host}>
       {card}
     </AnsweredReceipt>

@@ -115,10 +115,10 @@ export function AppUsageButton({
         onClick={() => onOpenChange(!open)}
         className={cn(
           TITLE_BAR_CONTROL,
-          'flex size-6 items-center justify-center',
-          open && 'bg-sidebar-accent text-foreground',
+          'flex size-[24px] items-center justify-center',
+          open && 'bg-accent text-foreground',
         )}>
-        <Activity aria-hidden="true" className="size-3.5" />
+        <Activity aria-hidden="true" className="size-[16px]" />
       </button>
       <Popover
         open={open}

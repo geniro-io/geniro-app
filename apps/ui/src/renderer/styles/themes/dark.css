@@ -13,7 +13,6 @@
   --font-family-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas,
     monospace;
 
-  /* TWIN: `windowBackground` in `shared/themes.ts` is this same value. */
   --background: #181818;
   --foreground: #ededed;
   --card: #212121;
@@ -130,13 +129,17 @@
   --destructive-soft: color-mix(in srgb, var(--destructive) 15%, transparent);
   /* Hints and meta: a count, a chevron, a key, a placeholder. */
   --hint: #707070;
-  /* The window behind the side columns and the title bar. */
+  /* The window behind the side columns and the title bar.
+     TWIN: `windowBackground` in `shared/themes.ts` is this same value. */
   --window: #0d0d0d;
   --sheet-radius: 16px;
   --menu-item-height: 30px;
   --row-min-height: 44px;
   --page-header-height: 46px;
   --touch-height: 40px;
+  --titlebar-height: 38px;
+  --alert-strip-height: 32px;
+  --tab-bar-height: 48px;
   --surface-raised: #2a2a2a;
   --field-border: #484848;
   --title-size: 24px;

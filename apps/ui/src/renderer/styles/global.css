@@ -115,6 +115,9 @@
   --spacing-row: var(--row-min-height);
   --spacing-page-header: var(--page-header-height);
   --spacing-touch: var(--touch-height);
+  --spacing-titlebar: var(--titlebar-height);
+  --spacing-alert-strip: var(--alert-strip-height);
+  --spacing-tab-bar: var(--tab-bar-height);
   --transition-duration-fast: var(--motion-fast);
   --transition-duration-base: var(--motion-base);
   --transition-duration-panel: var(--motion-panel);

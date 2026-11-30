@@ -1147,12 +1147,11 @@ export const UPDATE_COMMAND = 'brew upgrade --cask geniro';
 /**
  * Where macOS puts the window buttons — `trafficLightPosition`.
  *
- * `y` is not a free choice: the buttons are 13.5px tall and every top row in
- * the shell is `h-11`, so (44 - 13.5) / 2 ≈ 15 is what centres them on that
- * row. Moving one without the other puts the system's buttons off the baseline
- * the whole strip is aligned to.
+ * `y` is not a free choice: it centres the 13.5px buttons on the 38px title
+ * bar (`h-titlebar`). Moving one without the other puts the system's buttons
+ * off the line the whole bar is aligned to.
  */
-export const TRAFFIC_LIGHT_INSET = { x: 10, y: 16 } as const;
+export const TRAFFIC_LIGHT_INSET = { x: 10, y: 13 } as const;
 
 /**
  * How wide the three-button group actually is.
@@ -1192,18 +1191,7 @@ export const TRAFFIC_LIGHT_GAP = 12;
 export const TITLEBAR_CONTENT_INSET =
   TRAFFIC_LIGHT_INSET.x + TRAFFIC_LIGHT_WIDTH + TRAFFIC_LIGHT_GAP;
 
-/**
- * The shell's column widths.
- *
- * Shared rather than spelled as Tailwind classes because the title bar has to
- * AGREE with them: it spans the window above the columns and carries a divider
- * on the boundary between the leading columns and the content pane, with the
- * title centred over what is to the right of it. A divider that does not land
- * exactly on the border below it is the thing that was reported — the band has
- * to read as one piece with the layout under it, not merely near it.
- */
-export const RAIL_COLLAPSED_WIDTH = 64;
-export const RAIL_EXPANDED_WIDTH = 220;
+export const RAIL_WIDTH = 64;
 /**
  * The chat list's DEFAULT width — what it opens at before anyone drags it.
  *

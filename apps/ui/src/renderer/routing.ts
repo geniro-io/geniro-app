@@ -16,7 +16,8 @@ export type Route =
   | { view: 'knowledge'; documentId: string | null }
   | { view: 'command-center' }
   | { view: 'settings' }
-  | { view: 'stats' };
+  | { view: 'stats' }
+  | { view: 'more' };
 
 // Explicitly `AppView`-typed (rather than `Route['view']`) so a typo here
 // that names something outside `nav-rail.tsx`'s own union is a type error.
@@ -97,6 +98,8 @@ export function parseRoute(hash: string): Route | null {
       return { view: 'settings' };
     case 'stats':
       return { view: 'stats' };
+    case 'more':
+      return { view: 'more' };
     default:
       return null;
   }

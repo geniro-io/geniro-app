@@ -53,14 +53,14 @@ export function BackgroundJobsButton({
         onClick={() => onOpenChange(!open)}
         className={cn(
           TITLE_BAR_CONTROL,
-          'flex h-6 min-w-6 items-center justify-center gap-1 px-1',
-          open && 'bg-sidebar-accent text-foreground',
+          'flex h-[24px] min-w-[24px] items-center justify-center gap-[4px] px-[4px]',
+          open && 'bg-accent text-foreground',
         )}>
         {running === 0 ? (
-          <Layers aria-hidden="true" className="size-3.5" />
+          <Layers aria-hidden="true" className="size-[16px]" />
         ) : (
           <>
-            <Spinner className="size-3.5" />
+            <Spinner className="size-[16px]" />
             <span
               data-slot="background-jobs-count"
               className="text-xs font-medium tabular-nums text-foreground">

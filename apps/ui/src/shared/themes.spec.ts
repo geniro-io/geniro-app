@@ -17,12 +17,12 @@ import {
 
 const THEMES_DIR = join(__dirname, '../renderer/styles/themes');
 
-function backgroundToken(id: string): string | undefined {
+function windowToken(id: string): string | undefined {
   const css = readFileSync(join(THEMES_DIR, `${id}.css`), 'utf8').replace(
     /\/\*[\s\S]*?\*\//g,
     '',
   );
-  return /--background:\s*([^;]+);/.exec(css)?.[1]?.trim();
+  return /--window:\s*([^;]+);/.exec(css)?.[1]?.trim();
 }
 
 describe('theme manifest', () => {
@@ -39,13 +39,13 @@ describe('theme manifest', () => {
   });
 
   it.each(THEMES)(
-    'carries $id’s own --background as its window background',
+    'carries $id’s own --window as its window background',
     (theme) => {
       // The TWIN the descriptor documents: main paints the window with this
       // value before any stylesheet exists, so a drift shows as a flash of the
       // wrong theme during a resize and nothing else — invisible to every
       // other check in the project.
-      expect(theme.windowBackground).toBe(backgroundToken(theme.id));
+      expect(theme.windowBackground).toBe(windowToken(theme.id));
     },
   );
 

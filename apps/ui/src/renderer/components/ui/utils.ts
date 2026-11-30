@@ -12,7 +12,17 @@ const twMerge = extendTailwindMerge({
   extend: {
     theme: {
       radius: ['control', 'card', 'dialog', 'pill', 'sheet'],
-      spacing: ['control', 'field', 'menu-item', 'row', 'page-header', 'touch'],
+      spacing: [
+        'control',
+        'field',
+        'menu-item',
+        'row',
+        'page-header',
+        'touch',
+        'titlebar',
+        'alert-strip',
+        'tab-bar',
+      ],
       text: ['title', 'kpi'],
       shadow: ['panel-sm', 'panel-md', 'panel-lg'],
     },

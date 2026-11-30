@@ -28,14 +28,15 @@ import { BackgroundJobsHistoryDialog } from './components/background-jobs-histor
 import { BottomTabBar } from './components/bottom-tab-bar';
 import { ConnectionBanner } from './components/connection-banner';
 import { EmptyState } from './components/empty-state';
+import { MorePage } from './components/more-page';
 import { type AppView, NavRail } from './components/nav-rail';
 import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
+import { useGlobalChord } from './components/use-global-chord';
 import { cn } from './components/ui/utils';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import { usePhoneBackEntry } from './components/use-phone-back-entry';
-import { useSidebarCollapsed } from './components/use-sidebar-collapsed';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
 import { DaemonClient } from './daemon-client';
@@ -110,23 +111,12 @@ const CommandCenter = lazy(() =>
 
 type Phase = 'loading' | 'onboarding' | 'ready';
 
-/**
- * What the title bar says for a view that is not a document.
- *
- * Only Chats has a name of its own to show (the open thread); the other three
- * are places rather than things, so the bar states where you are — which is
- * what the OS strip used to do with the app's name and nothing else.
- */
-const VIEW_TITLE: Record<AppView, string> = {
-  chats: 'Chats',
-  'command-center': 'Command center',
-  teams: 'Teams',
-  tasks: 'Tasks',
-  projects: 'Projects',
-  knowledge: 'Knowledge',
-  stats: 'Stats',
-  settings: 'Settings',
-};
+const isChatSearchChord = (event: KeyboardEvent): boolean =>
+  event.metaKey &&
+  !event.ctrlKey &&
+  !event.altKey &&
+  !event.shiftKey &&
+  event.code === 'KeyK';
 
 /**
  * The address for this shell's current state — the write half of the hash
@@ -166,6 +156,8 @@ function currentRoute(
       return { view: 'settings' };
     case 'stats':
       return { view: 'stats' };
+    case 'more':
+      return { view: 'more' };
   }
 }
 
@@ -303,8 +295,9 @@ export function App(): React.JSX.Element {
    * nothing to wave away and nothing interrupting a view to be waved away from.
    */
   const [updateEngaged, setUpdateEngaged] = useState(false);
-  const sidebar = useSidebarCollapsed();
   const narrowViewport = useNarrowViewport();
+  /** Bumped to open the chat search: the title bar's field and ⌘K. */
+  const [chatSearchSignal, setChatSearchSignal] = useState(0);
   /**
    * Whether the Chats screen is showing a DETAIL page on a phone — an open
    * thread or the new-chat composer, reported up by `Chats` — which decides
@@ -648,6 +641,11 @@ export function App(): React.JSX.Element {
     setThreadRequest(runId);
     setView('chats');
   }, []);
+  const openChatSearch = useLatestCallback((): void => {
+    setChatSearchSignal((value) => value + 1);
+    setView('chats');
+  }, []);
+  useGlobalChord(isChatSearchChord, openChatSearch);
   /** Open a chat on the Chats screen from another page, with `draft` in its composer when it has none. */
   const openThreadFromPage = useLatestCallback(
     (runId: string, draft?: string): void => {
@@ -785,6 +783,9 @@ export function App(): React.JSX.Element {
   // of them is daemon calls. Settings is the exception, because a start that
   // failed may be fixed there (an agent's binary path, the inspector switch).
   const showStartup = handle === null && view !== 'settings';
+  const remote = isRemoteRuntime();
+  const phoneThread =
+    narrowViewport && view === 'chats' && chatsPhoneDetail && !showStartup;
 
   if (phase === 'onboarding') {
     return (
@@ -805,20 +806,10 @@ export function App(): React.JSX.Element {
       <AgentIdentityContext.Provider value={agentIdentities}>
         <AvatarImageLoaderContext.Provider value={loadAvatarImage}>
           <BeforeSendGuardsContext.Provider value={beforeSendGuards}>
-            <div className="flex h-full flex-col">
-              {/* ONE band across the window, above the columns — see `title-bar.tsx`
-          for why it is not three rows in three columns any more. */}
+            <div className="flex h-full flex-col bg-window">
+              {remote ? null : (
               <TitleBar
-                title={
-                  // No chat exists to name until the daemon answers.
-                  view !== 'chats' || showStartup
-                    ? VIEW_TITLE[view]
-                    : narrowViewport && !chatsPhoneDetail
-                      ? // The phone's chat LIST page names the place, like
-                        // every other tab, rather than a chat nobody opened.
-                        VIEW_TITLE.chats
-                      : (chatTitle ?? 'New chat')
-                }
+                onOpenSearch={showStartup ? undefined : openChatSearch}
                 // The offer, resolved HERE from main's one state so the bar renders it
                 // rather than deciding it — including `canInstall`, main's own answer
                 // about this install (read-only volume, another account, a translocated
@@ -878,6 +869,18 @@ export function App(): React.JSX.Element {
                   ) : null
                 }
               />
+              )}
+              {phoneThread ? (
+                // A phone chat page's own band: the thread's title between its
+                // back button and its run-details opener (`MobileBarButton`).
+                <div
+                  data-slot="phone-thread-bar"
+                  className="flex h-11 shrink-0 items-center justify-center border-b border-border bg-sidebar px-[52px]">
+                  <span className="truncate text-[15px] font-semibold text-foreground">
+                    {chatTitle ?? 'New chat'}
+                  </span>
+                </div>
+              ) : null}
               <div className="flex min-h-0 flex-1">
                 {/* The rail is the navigation at `sm` and wider; below it the
             bottom tab bar is. `flex` because NavRail carries no `h-full` of
@@ -886,9 +889,6 @@ export function App(): React.JSX.Element {
                   <NavRail
                     view={view}
                     onNavigate={setView}
-                    collapsed={sidebar.collapsed}
-                    hydrated={sidebar.hydrated}
-                    onToggleCollapsed={sidebar.toggle}
                     counts={navCounts}
                     warnings={navWarnings}
                   />
@@ -897,7 +897,7 @@ export function App(): React.JSX.Element {
           content, so one long unbreakable string (a cwd path) would otherwise
           push the whole layout wider than the window and the transcript
           auto-scroll would then drag the document sideways, clipping the rail. */}
-                <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background sm:rounded-tl-card">
                   {/* Above every view, because every view is made of daemon calls: a
             failure here explains an empty chat list, a Send that does nothing
             and a builder that cannot save, all at once. Outside the per-view
@@ -1005,6 +1005,7 @@ export function App(): React.JSX.Element {
                         onPhoneDetailChange={setChatsPhoneDetail}
                         onWaitingChange={setWaiting}
                         phoneHomeSignal={chatsHomeSignal}
+                        chatSearchSignal={chatSearchSignal}
                         openRunId={threadRequest}
                         openRunDraft={threadDraft}
                         onRunOpened={() => {
@@ -1213,23 +1214,26 @@ export function App(): React.JSX.Element {
                   ) : null}
                 </main>
               </div>
-              {/* On every phone page: it is the phone's only navigation. */}
-              <BottomTabBar
-                view={view}
-                counts={navCounts}
-                warnings={navWarnings}
-                onNavigate={(next) => {
-                  // Pressing the tab already on show goes back to its first
-                  // page, the way a phone's tab bar does.
-                  if (next === view && next === 'settings') {
-                    settingsBack();
-                  }
-                  if (next === view && next === 'chats') {
-                    setChatsHomeSignal((value) => value + 1);
-                  }
-                  setView(next);
-                }}
-              />
+              {/* The phone's navigation on every page but an open thread,
+              where the composer takes the bottom edge. */}
+              {phoneThread ? null : (
+                <BottomTabBar
+                  view={view}
+                  counts={navCounts}
+                  warnings={navWarnings}
+                  onNavigate={(next) => {
+                    // Pressing the tab already on show goes back to its first
+                    // page, the way a phone's tab bar does.
+                    if (next === 'more' && view === 'settings') {
+                      settingsBack();
+                    }
+                    if (next === view && next === 'chats') {
+                      setChatsHomeSignal((value) => value + 1);
+                    }
+                    setView(next);
+                  }}
+                />
+              )}
             </div>
             <WhatsNewDialog
               open={whatsNew.releases.length > 0}

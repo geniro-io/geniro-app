@@ -4,6 +4,9 @@ import type React from 'react';
 import { cn } from '../components/ui/utils';
 import { useThreadFlag } from './thread-ui-memory';
 
+/** The dock's gutter: the chat column is 720px and centred, and the dock lines up with the composer under it. */
+export const DOCK_COLUMN_GUTTER = 'px-[max(12px,calc((100%_-_720px)/2))]';
+
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
 
@@ -11,6 +14,29 @@ export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
 export function isQuestionRequest(item: { payload?: unknown }): boolean {
   const questions = (item.payload as { questions?: unknown } | null)?.questions;
   return Array.isArray(questions) && questions.length > 0;
+}
+
+/** What a pinned request waits on: a question, an approval, or nothing when none is pinned. */
+export function awaitingKindOf(
+  request: { payload?: unknown } | null,
+): 'question' | 'approval' | null {
+  if (request === null) {
+    return null;
+  }
+  return isQuestionRequest(request) ? 'question' : 'approval';
+}
+
+/** The transcript's note for a request still open: which kind it waits on, and whether its card is pinned. */
+export function waitingNoteOf(
+  request: { payload?: unknown },
+  pinned: boolean,
+): string {
+  const question = isQuestionRequest(request);
+  const glyph = question ? '❓' : '🛡';
+  const asks = question ? 'your answer' : 'your approval';
+  return pinned
+    ? `${glyph} waiting on ${asks} — the card is pinned below`
+    : `${glyph} waiting on ${asks} — its card opens below once the pinned one is answered`;
 }
 
 export function waitingOnYouLabel(
@@ -70,7 +96,7 @@ export function PinnedRequests<T extends { id: string }>({
       }
       // Half of the chat column at most, so the conversation always keeps the
       // other half however short the column is.
-      className="flex max-h-[50%] min-h-0 shrink flex-col">
+      className={`flex max-h-[50%] min-h-0 shrink flex-col ${DOCK_COLUMN_GUTTER}`}>
       <button
         type="button"
         data-slot="pinned-request-toggle"
@@ -100,7 +126,7 @@ export function PinnedRequests<T extends { id: string }>({
       <div
         data-slot="pinned-request-cards"
         hidden={folded}
-        className="min-h-0 overflow-y-auto px-[10px] pb-[10px]">
+        className="min-h-0 overflow-y-auto pb-[10px]">
         {requests.map((request) => (
           <div
             key={request.id}

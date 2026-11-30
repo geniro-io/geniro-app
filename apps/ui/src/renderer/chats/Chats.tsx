@@ -284,7 +284,13 @@ import {
   revealInspectorTab,
   setInspectorOpen,
 } from './panel-flags';
-import { isQuestionRequest, PinnedRequests } from './pinned-requests';
+import {
+  awaitingKindOf,
+  DOCK_COLUMN_GUTTER,
+  isQuestionRequest,
+  PinnedRequests,
+  waitingNoteOf,
+} from './pinned-requests';
 import { PluginBlocks } from './plugin-blocks';
 import { ProgressChip } from './progress-dialog';
 import { PromptCacheNotice } from './prompt-cache-notice';
@@ -5677,6 +5683,11 @@ export function Chats({
           outcome={settled?.outcome ?? null}
           attached={questionAttachmentSetOf(item.payload) ?? undefined}
           runId={item.runId}
+          folder={
+            activeRun !== null && activeRun.id === item.runId
+              ? (activeRun.cwd ?? null)
+              : null
+          }
           onOpenTeam={onOpenTeam}
           onOpenProject={onOpenProject}
           expired={
@@ -11495,7 +11506,8 @@ export function Chats({
                             awaiting={
                               heldRunIds.has(activeRun.id)
                                 ? 'continue'
-                                : (activeRun.awaiting ?? null)
+                                : (activeRun.awaiting ??
+                                  awaitingKindOf(pinnedRequest))
                             }
                             lastActivityAt={lastActivityOf(activeRun)}
                             workedMs={threadTotalsShown.ms}
@@ -11926,9 +11938,10 @@ export function Chats({
                                   ) {
                                     return wrap(
                                       <MessageBubble variant="note">
-                                        {pinnedRequest?.id === item.id
-                                          ? '❓ waiting on your answer — the card is pinned below'
-                                          : '❓ waiting on your answer — its card opens below once the pinned one is answered'}
+                                        {waitingNoteOf(
+                                          item,
+                                          pinnedRequest?.id === item.id,
+                                        )}
                                       </MessageBubble>,
                                     );
                                   }
@@ -12077,7 +12090,8 @@ export function Chats({
                         a stray line across the pane rather than as the
                         boundary of anything. The transcript's own scroll and
                         the card's elevation are what separate the two. */}
-                        <div className="flex flex-col gap-2 px-[max(12px,calc((100%_-_720px)/2))] py-3">
+                        <div
+                          className={`flex flex-col gap-2 py-3 ${DOCK_COLUMN_GUTTER}`}>
                           <WaitingMessagesStrip
                             messages={waitingMessages.messages}
                             onDeliver={waitingMessages.deliver}

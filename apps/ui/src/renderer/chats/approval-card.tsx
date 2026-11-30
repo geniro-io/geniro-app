@@ -58,11 +58,7 @@ import { disclosesInput } from './tool-render';
 import { recordOf } from './tool-result-text';
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import {
-  AnsweredReceipt,
-  PHONE_BUTTON_CLASS,
-  VerdictFooter,
-} from './verdict-footer';
+import { AnsweredReceipt, VerdictFooter } from './verdict-footer';
 import { MAX_ANSWER_LENGTH } from './verdict-note';
 
 /** One question of the card (defensive — bad shapes are dropped). */
@@ -747,6 +743,19 @@ function QuestionCard({
     return null;
   };
   const nextTab = nextUnansweredFrom(activeIndex);
+  const answeredCurrent = answerAt(activeIndex).length > 0;
+  const answeredCount = questions.length - unanswered.length;
+  const PICK_HINT = 'Pick an option or type an answer';
+  const footerNote =
+    showTabs && nextTab !== null
+      ? answeredCurrent
+        ? `${answeredCount} of ${questions.length} answered`
+        : PICK_HINT
+      : showTabs
+        ? `${answeredCount} of ${questions.length} answered`
+        : canSubmit || nextTab !== null
+          ? null
+          : PICK_HINT;
   const pickOption = (index: number, label: string): void => {
     if (!staged) {
       // The click IS the whole answer here — but it is not the whole answer
@@ -1169,7 +1178,7 @@ function QuestionCard({
                   {showTabs && nextTab !== null ? (
                     <Button
                       type="button"
-                      disabled={responded}
+                      disabled={responded || !answeredCurrent}
                       onClick={() => focusTab(nextTab)}>
                       Next question
                     </Button>
@@ -1183,16 +1192,8 @@ function QuestionCard({
                       {staged ? 'Submit answers' : 'Send answer'}
                     </Button>
                   )}
-                  {showTabs ? (
-                    <span className="text-[12px] text-hint">
-                      {questions.length - unanswered.length} of{' '}
-                      {questions.length} answered
-                    </span>
-                  ) : null}
-                  {canSubmit || nextTab !== null ? null : (
-                    <span className="text-[12px] text-hint">
-                      Pick an option or type an answer
-                    </span>
+                  {footerNote === null ? null : (
+                    <span className="text-[12px] text-hint">{footerNote}</span>
                   )}
                   <Button
                     type="button"
@@ -1332,25 +1333,28 @@ function inputFieldsOf(
  * A call's input as the card draws it: its command in a code block, its other
  * arguments as label and value rows, and the JSON one press away.
  */
+function visibleFieldsOf(input: unknown) {
+  const command = commandOf(input);
+  const allFields = inputFieldsOf(input);
+  return allFields === null
+    ? null
+    : allFields.filter(({ label }) => command === null || label !== 'command');
+}
+
 function ToolInput({
   input,
   raw,
   folder,
+  showRaw,
 }: {
   input: unknown;
   raw: string;
   /** The folder the command runs in, drawn under its code block. */
   folder: string | null;
+  showRaw: boolean;
 }): React.JSX.Element {
-  const [showRaw, setShowRaw] = useState(false);
   const command = commandOf(input);
-  const allFields = inputFieldsOf(input);
-  const fields =
-    allFields === null
-      ? null
-      : allFields.filter(
-          ({ label }) => command === null || label !== 'command',
-        );
+  const fields = visibleFieldsOf(input);
   if (command === null && fields === null) {
     return (
       <pre className="m-0 max-h-48 overflow-auto rounded-lg bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap">
@@ -1385,17 +1389,6 @@ function ToolInput({
             </Fragment>
           ))}
         </dl>
-      )}
-      {fields === null || fields.length === 0 ? null : (
-        <div>
-          <Button
-            type="button"
-            variant="ghost"
-            aria-expanded={showRaw}
-            onClick={() => setShowRaw(!showRaw)}>
-            Show raw
-          </Button>
-        </div>
       )}
       {showRaw ? (
         <pre className="m-0 max-h-48 overflow-auto rounded-lg bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap">
@@ -1473,6 +1466,10 @@ function PermissionCard({
       ? (input as { summary: string }).summary
       : null;
   const showsInput = disclosesInput(input);
+  const [showRaw, setShowRaw] = useState(false);
+  const rawFields = visibleFieldsOf(input);
+  const showsRawToggle =
+    showsInput && rawFields !== null && rawFields.length > 0;
   let inputPreview: string;
   try {
     inputPreview = JSON.stringify(input, null, 2);
@@ -1546,7 +1543,10 @@ function PermissionCard({
     proposal ??
     (command !== null && folderName !== null
       ? `${command} — in ${folderName}`
-      : (command ?? filePath ?? toolName));
+      : (command ??
+        (filePath === null
+          ? toolName
+          : `${toolName.toLowerCase()} ${filePath}`)));
   const notSaved =
     verdict === true && outcome === 'not-saved' && isProposedChange(toolName);
   const headerTitle = permissionTitleOf(
@@ -1607,7 +1607,12 @@ function PermissionCard({
             </div>
           </div>
         ) : showsInput ? (
-          <ToolInput input={input} raw={inputPreview} folder={folder} />
+          <ToolInput
+            input={input}
+            raw={inputPreview}
+            folder={folder}
+            showRaw={showRaw}
+          />
         ) : null}
       </TranscriptCardBody>
       <VerdictFooter
@@ -1623,8 +1628,7 @@ function PermissionCard({
                 <Button
                   key={option.id}
                   type="button"
-                  variant="secondary"
-                  className={PHONE_BUTTON_CLASS}
+                  variant="ghost"
                   title={optionScopeHint(option)}
                   disabled={option.allow && gate.blocksApprove}
                   onClick={() =>
@@ -1633,6 +1637,17 @@ function PermissionCard({
                   {option.label}
                 </Button>
               ))
+        }
+        detailsButton={
+          showsRawToggle ? (
+            <Button
+              type="button"
+              variant="ghost"
+              aria-expanded={showRaw}
+              onClick={() => setShowRaw(!showRaw)}>
+              Show raw
+            </Button>
+          ) : undefined
         }
         notes={
           <>

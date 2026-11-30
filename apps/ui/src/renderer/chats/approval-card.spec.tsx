@@ -1505,7 +1505,7 @@ describe('ApprovalCard', () => {
     click(buttonNamed(el, 'Blue'));
 
     expect(el.textContent).toContain('Which color should the header be?');
-    expect(el.textContent).toContain('0 of 2 answered');
+    expect(el.textContent).toContain('Pick an option or type an answer');
   });
 
   it('does not advance a multi-select — one click is not the whole answer', () => {
@@ -1593,7 +1593,7 @@ describe('ApprovalCard', () => {
       />,
     );
     // Unfinished: the blocked tabs are named, not left to be guessed.
-    expect(el.textContent).toContain('0 of 2 answered');
+    expect(el.textContent).toContain('Pick an option or type an answer');
     click(buttonNamed(el, 'Blue'));
     expect(el.textContent).toContain('1 of 2 answered');
     expect(el.textContent).not.toContain('still empty: Color');
@@ -3354,5 +3354,85 @@ describe("a question the thread asked, on the thread's own card", () => {
     expect(
       el.querySelectorAll('[data-slot="question-attachment-chip"]'),
     ).toHaveLength(0);
+  });
+});
+
+describe('ApprovalCard answer row and receipt', () => {
+  const TWO_QUESTIONS = {
+    questions: [
+      {
+        question: 'Which color should the header be?',
+        header: 'Color',
+        options: [{ label: 'Red' }, { label: 'Blue' }],
+        multiSelect: false,
+      },
+      {
+        question: 'Which font size?',
+        header: 'Size',
+        options: [{ label: 'Small' }, { label: 'Large' }],
+        multiSelect: false,
+      },
+    ],
+  };
+
+  it('keeps Next question disabled until the tab on screen has an answer', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(TWO_QUESTIONS)}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(buttonNamed(el, 'Next question').disabled).toBe(true);
+    expect(el.textContent).toContain('Pick an option or type an answer');
+
+    typeInto(el.querySelector('input')!, 'something teal');
+
+    expect(buttonNamed(el, 'Next question').disabled).toBe(false);
+    expect(el.textContent).toContain('1 of 2 answered');
+  });
+
+  it('draws Show raw in the answer row beside Deny, not on a line of its own', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="mcp__linear__create_issue"
+        input={{ team: 'Atlas', title: 'Retry worker mints a new key' }}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(buttonNamed(el, 'Show raw').parentElement).toBe(
+      buttonNamed(el, 'Deny').parentElement,
+    );
+  });
+
+  it('draws Deny as a secondary button, never the destructive one', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="Bash"
+        input={{ command: 'pnpm db:migrate --env staging' }}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(buttonNamed(el, 'Deny').className).not.toContain('destructive');
+  });
+
+  it('names the verb and the file in the receipt of a denied edit', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="Edit"
+        input={{
+          file_path: 'src/auth/redirect.ts',
+          old_string: 'return redirect(req.url);',
+          new_string: 'return redirect(target);',
+        }}
+        verdict={false}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.textContent).toContain('You denied');
+    expect(el.textContent).toContain('edit src/auth/redirect.ts');
   });
 });

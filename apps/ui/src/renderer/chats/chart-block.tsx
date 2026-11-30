@@ -222,92 +222,94 @@ export function ChartCard({
           <div
             ref={plotRef}
             style={{ height: PLOT_HEIGHT }}
-            className="w-full min-w-0 overflow-hidden">
-            {chart.kind === 'bar' ? (
-              <BarChart
-                width={plot.width}
-                height={PLOT_HEIGHT}
-                data={rows}
-                margin={CHART_MARGIN}>
-                {axes}
-                {chart.series.map((series, index) => (
-                  <Bar
-                    key={seriesKey(index)}
-                    dataKey={seriesKey(index)}
-                    name={series.name}
-                    fill={categoryToken(index)}
-                    radius={4}>
-                    {chart.series.length === 1 && rows.length > 1
-                      ? rows.map((row, position) => (
-                          <Cell
-                            key={position}
-                            fill={
-                              position === rows.length - 1
-                                ? SINGLE_SERIES.hovered
-                                : categoryToken(index)
-                            }
-                          />
-                        ))
-                      : null}
-                  </Bar>
-                ))}
-              </BarChart>
-            ) : chart.kind === 'area' ? (
-              <AreaChart
-                width={plot.width}
-                height={PLOT_HEIGHT}
-                data={rows}
-                margin={CHART_MARGIN}>
-                {axes}
-                {chart.series.map((series, index) => (
-                  <Area
-                    key={seriesKey(index)}
-                    dataKey={seriesKey(index)}
-                    name={series.name}
-                    // Stacked, because that is what the tool's own
-                    // description promises an area chart means: parts of one
-                    // total. Overlaid areas would hide the smaller series
-                    // behind the larger and say nothing the lines do not.
-                    stackId="total"
-                    stroke={categoryToken(index)}
-                    fill={categoryToken(index)}
-                    fillOpacity={0.25}
-                    dot={
-                      lonely
-                        ? { r: 3, strokeWidth: 0, fill: categoryToken(index) }
-                        : false
-                    }
-                  />
-                ))}
-              </AreaChart>
-            ) : (
-              <LineChart
-                width={plot.width}
-                height={PLOT_HEIGHT}
-                data={rows}
-                margin={CHART_MARGIN}>
-                {axes}
-                {chart.series.map((series, index) => (
-                  <Line
-                    key={seriesKey(index)}
-                    dataKey={seriesKey(index)}
-                    name={series.name}
-                    stroke={categoryToken(index)}
-                    strokeWidth={2}
-                    strokeDasharray={dashOf(index)}
-                    // Left false so a gap READS as a gap. Joining across it
-                    // would draw a straight segment through points nobody
-                    // measured, which is a claim the agent never made.
-                    connectNulls={false}
-                    dot={
-                      lonely
-                        ? { r: 3, strokeWidth: 0, fill: categoryToken(index) }
-                        : false
-                    }
-                  />
-                ))}
-              </LineChart>
-            )}
+            className="relative w-full min-w-0 overflow-hidden">
+            <div className="absolute inset-0">
+              {chart.kind === 'bar' ? (
+                <BarChart
+                  width={plot.width}
+                  height={PLOT_HEIGHT}
+                  data={rows}
+                  margin={CHART_MARGIN}>
+                  {axes}
+                  {chart.series.map((series, index) => (
+                    <Bar
+                      key={seriesKey(index)}
+                      dataKey={seriesKey(index)}
+                      name={series.name}
+                      fill={categoryToken(index)}
+                      radius={4}>
+                      {chart.series.length === 1 && rows.length > 1
+                        ? rows.map((row, position) => (
+                            <Cell
+                              key={position}
+                              fill={
+                                position === rows.length - 1
+                                  ? SINGLE_SERIES.hovered
+                                  : categoryToken(index)
+                              }
+                            />
+                          ))
+                        : null}
+                    </Bar>
+                  ))}
+                </BarChart>
+              ) : chart.kind === 'area' ? (
+                <AreaChart
+                  width={plot.width}
+                  height={PLOT_HEIGHT}
+                  data={rows}
+                  margin={CHART_MARGIN}>
+                  {axes}
+                  {chart.series.map((series, index) => (
+                    <Area
+                      key={seriesKey(index)}
+                      dataKey={seriesKey(index)}
+                      name={series.name}
+                      // Stacked, because that is what the tool's own
+                      // description promises an area chart means: parts of one
+                      // total. Overlaid areas would hide the smaller series
+                      // behind the larger and say nothing the lines do not.
+                      stackId="total"
+                      stroke={categoryToken(index)}
+                      fill={categoryToken(index)}
+                      fillOpacity={0.25}
+                      dot={
+                        lonely
+                          ? { r: 3, strokeWidth: 0, fill: categoryToken(index) }
+                          : false
+                      }
+                    />
+                  ))}
+                </AreaChart>
+              ) : (
+                <LineChart
+                  width={plot.width}
+                  height={PLOT_HEIGHT}
+                  data={rows}
+                  margin={CHART_MARGIN}>
+                  {axes}
+                  {chart.series.map((series, index) => (
+                    <Line
+                      key={seriesKey(index)}
+                      dataKey={seriesKey(index)}
+                      name={series.name}
+                      stroke={categoryToken(index)}
+                      strokeWidth={2}
+                      strokeDasharray={dashOf(index)}
+                      // Left false so a gap READS as a gap. Joining across it
+                      // would draw a straight segment through points nobody
+                      // measured, which is a claim the agent never made.
+                      connectNulls={false}
+                      dot={
+                        lonely
+                          ? { r: 3, strokeWidth: 0, fill: categoryToken(index) }
+                          : false
+                      }
+                    />
+                  ))}
+                </LineChart>
+              )}
+            </div>
           </div>
           {chart.xLabel === null ? null : (
             <p className="m-0 text-center text-[11px] text-muted-foreground">

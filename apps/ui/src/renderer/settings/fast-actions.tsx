@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2, Zap } from 'lucide-react';
 import * as React from 'react';
 
 import type { FastAction } from '../../shared/contracts';
@@ -15,6 +15,7 @@ import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { Row, RowText } from '../components/ui/row';
 import { useLatestCallback } from '../components/use-latest-callback';
 
 /** Everything about an action except its identity. */
@@ -23,6 +24,8 @@ export type FastActionDraft = Omit<FastAction, 'id'>;
 const EMPTY_DRAFT: FastActionDraft = { name: '', description: '' };
 
 const SHOWN_LIMIT = 8;
+
+const NAME_REQUIRED = 'Give the action a name.';
 
 /**
  * Fast actions — the user's own buttons for writing a message.
@@ -62,7 +65,14 @@ export function FastActionsPane({
     null,
   );
   const [error, setError] = React.useState<string | null>(null);
+  const [nameError, setNameError] = React.useState<string | null>(null);
   const { shown, expanded, setExpanded } = useShowAll(actions, SHOWN_LIMIT);
+
+  const openNew = (): void => {
+    setError(null);
+    setNameError(null);
+    setEditing({ id: null, draft: EMPTY_DRAFT });
+  };
 
   const commit = useLatestCallback((): void => {
     if (!editing) {
@@ -71,7 +81,7 @@ export function FastActionsPane({
     const name = editing.draft.name.trim();
     const description = editing.draft.description.trim();
     if (name === '') {
-      setError('Give the action a name.');
+      setNameError(NAME_REQUIRED);
       return;
     }
     if (description === '') {
@@ -105,6 +115,7 @@ export function FastActionsPane({
     // it wrong — the user is told to name an action that is on screen carrying
     // its name.
     setError(null);
+    setNameError(null);
     onSave({ name, description }, editing.id);
     if (editing.id === null) {
       setExpanded(true);
@@ -112,67 +123,47 @@ export function FastActionsPane({
     setEditing(null);
   }, [editing, actions.length, onSave, setExpanded]);
 
+  const listed = actions.length > 0;
+
   return (
     <SettingsGroups>
       <SettingsGroup
         title="Your actions"
-        description="Ready-made messages you can drop into a chat with one press."
+        count={
+          editing || !listed ? null : `${actions.length} of ${MAX_FAST_ACTIONS}`
+        }
         hint="A fast action is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."
         actions={
-          editing ? undefined : (
+          editing || !listed ? undefined : (
             <Button
               type="button"
               variant="outline"
               size="sm"
               title="Write a new fast action: a name for its button and the text it puts in the message box."
-              onClick={() => {
-                setError(null);
-                setEditing({ id: null, draft: EMPTY_DRAFT });
-              }}>
+              onClick={openNew}>
               <Plus className="size-4" />
               New action
             </Button>
           )
         }>
-        {editing || actions.length === 0 ? null : (
-          // The list has a ceiling the editor refuses a save against
-          // (`MAX_FAST_ACTIONS`), so somebody filling it up learns that here
-          // rather than from a refusal after writing an action. Silent on an
-          // empty list, where the empty state says it better.
-          <span className="text-xs text-muted-foreground">
-            {`${actions.length} of ${MAX_FAST_ACTIONS}`}
-          </span>
-        )}
         {error ? <ErrorText>{error}</ErrorText> : null}
         {editing ? (
           <FastActionEditor
             draft={editing.draft}
             isNew={editing.id === null}
+            nameError={nameError}
             onChange={(draft) => setEditing({ id: editing.id, draft })}
             onCancel={() => {
               setError(null);
+              setNameError(null);
               setEditing(null);
             }}
             onCommit={commit}
           />
-        ) : actions.length === 0 ? (
-          // Inside the SAME enclosure the list gets — see the twin note in
-          // `chats/run-config-picker.tsx`.
-          <SettingsPanel>
-            <EmptyState className="flex-col gap-1 py-10">
-              <span className="text-foreground">No fast actions yet</span>
-              {/* `text-xs` — see the twin note in `chats/run-config-picker.tsx`. */}
-              <span className="max-w-sm text-xs">
-                Name one and write what it should say — its button appears under
-                the composer, and a press drops that text into the message box.
-              </span>
-            </EmptyState>
-          </SettingsPanel>
-        ) : (
-          // `overflow-hidden` so a row's hover fill clips to the card's radius —
-          // the corner rows would otherwise paint square over a rounded edge. Safe
-          // here and NOT on `SettingsPanel`, whose rows can hold a `Select` whose
-          // panel would then be cut off.
+        ) : listed ? (
+          // `overflow-hidden` so a row's hover fill clips to the card's radius.
+          // Safe here and NOT on `SettingsPanel`, whose rows can hold a `Select`
+          // whose panel would then be cut off.
           <SettingsList className="overflow-hidden">
             {shown.map((action) => (
               <FastActionRow
@@ -194,6 +185,26 @@ export function FastActionsPane({
               />
             ))}
           </SettingsList>
+        ) : (
+          <SettingsPanel>
+            <EmptyState
+              icon={<Zap className="size-[18px]" />}
+              heading="No fast actions yet"
+              actions={
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  title="Write a new fast action: a name for its button and the text it puts in the message box."
+                  onClick={openNew}>
+                  <Plus className="size-4" />
+                  New action
+                </Button>
+              }>
+              Name one and write what it should say — its button appears under
+              the composer, and a press drops that text into the message box.
+            </EmptyState>
+          </SettingsPanel>
         )}
         {editing ? null : (
           <ShowAllButton
@@ -226,74 +237,71 @@ function FastActionRow({
   onDeleteConfirm: () => void;
 }): React.JSX.Element {
   return (
-    <li className="flex items-center gap-1 pr-2 hover:bg-sidebar-accent">
-      <button
-        type="button"
-        onClick={onEdit}
-        aria-label={`Edit the fast action “${action.name}”`}
-        title={action.description}
-        className="flex min-w-0 flex-1 flex-col items-start gap-0.5 px-4 py-3 text-left outline-none focus-visible:bg-sidebar-accent">
-        <span className="w-full truncate text-sm text-foreground">
-          {action.name}
-        </span>
-        {/* The first line of what it writes. Truncated at the END, unlike the
-            paths this row used to carry: a sentence is identified by its
-            opening, so the tail is the half to lose. */}
-        <span className="w-full truncate text-xs text-muted-foreground">
-          {action.description}
-        </span>
-      </button>
-      {confirmingDelete ? (
-        // Two presses rather than a nested dialog, which would fight this one
-        // for the focus trap. Cancel is not decoration: the confirm button
-        // replaces the delete button under the pointer, so a double-click would
-        // otherwise land straight on it.
-        <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="shrink-0 text-muted-foreground"
-            aria-label={`Keep ${action.name}`}
-            title="Keep this action and do not delete it."
-            onClick={onDeleteCancel}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            className="shrink-0"
-            aria-label={`Confirm delete ${action.name}`}
-            title="Delete this action for good."
-            onClick={onDeleteConfirm}>
-            Delete?
-          </Button>
-        </>
-      ) : (
-        <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="shrink-0 text-muted-foreground"
-            aria-label={`Edit ${action.name}`}
-            title="Change this action’s name or text."
-            onClick={onEdit}>
-            <Pencil className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="shrink-0 text-muted-foreground"
-            aria-label={`Delete ${action.name}`}
-            title="Delete this action. You are asked once more first."
-            onClick={onDeletePress}>
-            <Trash2 className="size-4" />
-          </Button>
-        </>
-      )}
+    <li className="min-h-row px-[14px] py-[10px] transition-colors duration-fast is-hover:bg-accent">
+      <Row>
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={`Edit the fast action “${action.name}”`}
+          title={action.description}
+          className="flex min-w-0 flex-1 flex-col items-start gap-[2px] text-left focus-outline">
+          <RowText className="w-full text-[13px] font-medium text-foreground">
+            {action.name}
+          </RowText>
+          {/* The first line of what it writes. Truncated at the END: a sentence
+              is identified by its opening, so the tail is the half to lose. */}
+          <RowText className="w-full text-[12.5px] text-muted-foreground">
+            {action.description}
+          </RowText>
+        </button>
+        {confirmingDelete ? (
+          // Two presses rather than a nested dialog, which would fight this one
+          // for the focus trap. Keep is not decoration: the confirm button
+          // takes the icons' place under the pointer, so a double-click would
+          // otherwise land straight on it.
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={`Keep ${action.name}`}
+              title="Keep this action and do not delete it."
+              onClick={onDeleteCancel}>
+              Keep
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              aria-label={`Confirm delete ${action.name}`}
+              title="Delete this action for good."
+              onClick={onDeleteConfirm}>
+              Delete
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Edit ${action.name}`}
+              title="Change this action’s name or text."
+              onClick={onEdit}>
+              <Pencil className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Delete ${action.name}`}
+              title="Delete this action. You are asked once more first."
+              onClick={onDeletePress}>
+              <Trash2 className="size-4" />
+            </Button>
+          </>
+        )}
+      </Row>
     </li>
   );
 }
@@ -302,80 +310,94 @@ function FastActionRow({
 function FastActionEditor({
   draft,
   isNew,
+  nameError,
   onChange,
   onCancel,
   onCommit,
 }: {
   draft: FastActionDraft;
   isNew: boolean;
+  nameError: string | null;
   onChange: (next: FastActionDraft) => void;
   onCancel: () => void;
   onCommit: () => void;
 }): React.JSX.Element {
   return (
-    <div className="flex min-h-0 flex-col gap-4">
-      <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium">Name</span>
-        <Input
-          value={draft.name}
-          placeholder="Review the branch"
-          aria-label="Fast action name"
-          maxLength={MAX_FAST_ACTION_NAME}
-          onChange={(event) => onChange({ ...draft, name: event.target.value })}
-        />
-        <span className="text-xs text-muted-foreground">
-          What the button says. Keep it short — it sits in a row of them.
-        </span>
-      </label>
+    <SettingsPanel>
+      <div className="flex min-w-0 flex-col gap-[10px] px-[14px] py-[14px]">
+        <label className="flex flex-col gap-[6px]">
+          <span className="flex items-baseline justify-between gap-[8px] text-[12.5px] font-medium">
+            Name
+            <span className="text-[12px] font-normal text-hint tabular-nums">
+              {`${draft.name.length} / ${MAX_FAST_ACTION_NAME}`}
+            </span>
+          </span>
+          <Input
+            value={draft.name}
+            placeholder="Name"
+            aria-label="Fast action name"
+            aria-invalid={nameError !== null}
+            maxLength={MAX_FAST_ACTION_NAME}
+            onChange={(event) =>
+              onChange({ ...draft, name: event.target.value })
+            }
+          />
+          <span
+            data-slot="fast-action-name-error"
+            aria-live="polite"
+            className="min-h-[17px] text-[12px] leading-[17px] text-destructive">
+            {nameError}
+          </span>
+        </label>
 
-      {/* `ExpandableTextarea` rather than a bare one: this is a whole brief, and
-          the corner ⤢ opens it in the markdown editor. Safe here in a way the
-          queued strip is not — nothing can send this row out from under the
-          editor, so the component's own modal owns its lifetime. */}
-      <label className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium">Description</span>
-        <ExpandableTextarea
-          value={draft.description}
-          rows={4}
-          title="Description"
-          placeholder="Review what changed on this branch and report findings."
-          onChange={(value) =>
-            onChange({
-              ...draft,
-              // Capped where it is TYPED as well as where it is saved: the
-              // editor refuses the save, so someone who has pasted 6000
-              // characters would otherwise learn that only on Save.
-              description: value.slice(0, MAX_FAST_ACTION_TEXT),
-            })
-          }
-        />
-        <span className="text-xs text-muted-foreground">
-          Pressing the button writes this into the message box. Nothing is sent
-          — you can edit it, add to it, or change the agent first.
-        </span>
-      </label>
+        {/* `ExpandableTextarea` rather than a bare one: this is a whole brief, and
+            the corner ⤢ opens it in the markdown editor. */}
+        <label className="flex flex-col gap-[6px]">
+          <span className="flex items-baseline justify-between gap-[8px] text-[12.5px] font-medium">
+            What it says
+            <span className="text-[12px] font-normal text-hint tabular-nums">
+              {`${draft.description.length.toLocaleString('en-US')} / ${MAX_FAST_ACTION_TEXT.toLocaleString('en-US')}`}
+            </span>
+          </span>
+          <ExpandableTextarea
+            value={draft.description}
+            rows={4}
+            title="What it says"
+            placeholder="Review what changed on this branch and report findings."
+            onChange={(value) =>
+              onChange({
+                ...draft,
+                // Capped where it is TYPED as well as where it is saved: the
+                // editor refuses the save, so someone who has pasted 6000
+                // characters would otherwise learn that only on Save.
+                description: value.slice(0, MAX_FAST_ACTION_TEXT),
+              })
+            }
+          />
+        </label>
 
-      <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          title="Close the editor without saving."
-          onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          title={
-            isNew
-              ? 'Add this action to your list.'
-              : 'Save your changes to this action.'
-          }
-          onClick={onCommit}>
-          {isNew ? 'Create' : 'Save'}
-        </Button>
+        <div className="flex items-center justify-end gap-[8px] pt-[2px]">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            title="Close the editor without saving."
+            onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            title={
+              isNew
+                ? 'Add this action to your list.'
+                : 'Save your changes to this action.'
+            }
+            onClick={onCommit}>
+            {isNew ? 'Add action' : 'Save'}
+          </Button>
+        </div>
       </div>
-    </div>
+    </SettingsPanel>
   );
 }

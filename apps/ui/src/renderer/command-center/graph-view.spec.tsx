@@ -379,20 +379,13 @@ describe('GraphView', () => {
     expect(Math.min(...below)).toBeGreaterThanOrEqual(top + 400);
   });
 
-  it('keys the threads by attention in a legend, with how many stand in each', async () => {
+  it('draws no legend on the canvas: the page header carries it', async () => {
     await draw({ threads: graphThreadsOf(10) });
 
-    const items = all('graph-legend-item').map((item) => item.textContent);
-    expect(items).toEqual([
-      'Blocked2',
-      'Question2',
-      'Working2',
-      'Quiet2',
-      'Inactive a day+2',
-    ]);
+    expect(all('graph-legend')).toEqual([]);
   });
 
-  it('shows on the manager what it runs: its agent, threads, working, awaiting replies and starts waiting', async () => {
+  it('shows on the manager one line of what it runs: its agent, what it does, its threads and the starts waiting', async () => {
     const contacts: Record<string, ContactState> = {
       'thread-2': {
         lastAt: new Date(FIXTURE_NOW - 40 * MINUTE).toISOString(),
@@ -418,13 +411,20 @@ describe('GraphView', () => {
     expect(manager.className).not.toContain('cc-breathe');
     expect(
       manager.querySelector('[data-slot="graph-manager-line"]')!.textContent,
-    ).toBe('Claude · opus · active 3m ago');
-    expect(all('graph-manager-threads')[0]!.textContent).toBe('5threads');
-    expect(all('graph-manager-working')[0]!.textContent).toBe('2working');
-    expect(all('graph-manager-awaiting')[0]!.textContent).toBe(
-      '1awaiting reply',
+    ).toBe('Claude · working · 5 threads · 2 starts waiting');
+    expect(manager.getAttribute('aria-label')).toBe(
+      'Manager, Working: 5 threads, 2 working, 1 awaiting a reply, 2 waiting to start',
     );
-    expect(all('graph-manager-starts')[0]!.textContent).toBe('2Starts waiting');
+  });
+
+  it('says when an idle manager was last active on its one line', async () => {
+    await draw({ threads: graphThreadsOf(1) });
+
+    expect(
+      all('graph-manager')[0]!.querySelector(
+        '[data-slot="graph-manager-line"]',
+      )!.textContent,
+    ).toBe('Claude · active 3m ago · 1 thread');
   });
 
   it('shows no loader on an idle manager', async () => {
@@ -1720,7 +1720,7 @@ describe('GraphView', () => {
     );
     await settle();
     expect(resetZoom()).not.toBeNull();
-    expect(resetZoom()!.textContent).toContain('Reset zoom');
+    expect(resetZoom()!.getAttribute('aria-label')).toBe('Reset zoom');
 
     seams.setViewport.splice(0);
     act(() => resetZoom()!.click());

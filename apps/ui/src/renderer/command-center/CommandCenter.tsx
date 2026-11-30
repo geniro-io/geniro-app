@@ -1,6 +1,7 @@
 import {
   Archive,
   History,
+  Info,
   MessageCircleQuestion,
   MessageSquare,
   X,
@@ -56,6 +57,7 @@ import {
   archiveWorkOf,
   useArchiveThread,
 } from '../components/archive-thread-dialog';
+import { CountBadge } from '../components/count-badge';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import {
@@ -73,7 +75,6 @@ import {
 import { bareThreadIdentity } from '../components/thread-head';
 import { Button } from '../components/ui/button';
 import { Select } from '../components/ui/select';
-import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -105,6 +106,7 @@ import { ManagerStart } from './manager-start';
 import { useNodePositions } from './node-positions';
 import { type CardBand, useOpenCards } from './open-cards';
 import { projectColorsOf } from './project-colors';
+import { StateLegend } from './state-legend';
 import { ThreadCardChat } from './thread-card-chat';
 import { TimelinePanel } from './timeline-panel';
 import { attentionSplitText, useAttentionCards } from './use-attention-cards';
@@ -651,11 +653,16 @@ export function CommandCenter({
       return;
     }
     const id = `off-board:${offBoard}`;
+    const title = timeline.events.find(
+      (event) => event.threadRunId === offBoard && event.threadTitle !== null,
+    )?.threadTitle;
     inAppNotice.show({
       id,
-      icon: <Archive className="size-4" />,
-      title: 'This thread is no longer on the board',
-      detail: 'It was archived or removed; Chats still has it.',
+      icon: <Info className="size-[14px]" />,
+      title:
+        title === undefined || title === null
+          ? 'This thread is no longer on the board.'
+          : `“${title}” is no longer on the board.`,
       action: {
         label: 'Open in Chats',
         onAction: () => openOffBoardThread(offBoard),
@@ -663,7 +670,7 @@ export function CommandCenter({
       onClose: () => setOffBoard(null),
     });
     return () => inAppNotice.dismiss(id);
-  }, [inAppNotice, offBoard, openOffBoardThread, active]);
+  }, [inAppNotice, offBoard, openOffBoardThread, active, timeline.events]);
 
   const archivedRunId = archived?.runId ?? null;
   useEffect(() => {
@@ -823,7 +830,7 @@ export function CommandCenter({
   const graph = (
     <main
       data-slot="command-center-graph-pane"
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar/40">
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {board.cards === null ? (
         <p className="p-6 text-sm text-muted-foreground">Loading threads…</p>
       ) : shown.length === 0 ? (
@@ -878,6 +885,75 @@ export function CommandCenter({
 
   const chatToggleHidden = narrow && (chatOpen || cards.cards.length > 0);
 
+  const projectSelect = (
+    <Select
+      aria-label="Project"
+      variant="ghost"
+      side="bottom"
+      groups={projectGroups}
+      value={projectFilter}
+      onValueChange={setProjectFilter}
+    />
+  );
+  const legendAttentions = graphThreads.map((thread) => thread.view.attention);
+  const needsToggle = (
+    <button
+      type="button"
+      data-slot="command-center-needs-toggle"
+      data-waiting={needsCount > 0 ? '' : undefined}
+      aria-haspopup="dialog"
+      aria-expanded={galleryOpen}
+      aria-label={
+        narrow
+          ? `Needs you${needsCount === 0 ? '' : `, ${needsCount}`}`
+          : undefined
+      }
+      title={
+        needsSplit === ''
+          ? 'Nothing waits on you'
+          : `Waiting on you: ${needsSplit}`
+      }
+      onClick={() => setGalleryOpen(true)}
+      className={cn(
+        'inline-flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-lg px-[10px] text-[12.5px] font-medium whitespace-nowrap transition-colors duration-fast ease-standard focus-outline is-active:opacity-72',
+        needsCount > 0
+          ? 'bg-attention-soft text-foreground is-hover:bg-[color-mix(in_srgb,var(--attention-soft),var(--foreground)_6%)]'
+          : 'text-muted-foreground is-hover:bg-card is-hover:text-foreground',
+        narrow && 'h-[34px] px-[9px]',
+      )}>
+      <MessageCircleQuestion
+        aria-hidden="true"
+        className={cn('size-[14px]', needsCount > 0 && 'text-attention')}
+      />
+      {narrow ? null : <span>Needs you</span>}
+      {needsCount === 0 ? null : (
+        <span data-slot="command-center-needs-count" className="flex">
+          <CountBadge count={needsCount} />
+        </span>
+      )}
+    </button>
+  );
+  const timelineToggle = (
+    <Button
+      type="button"
+      variant="ghost"
+      size={narrow ? 'icon' : 'sm'}
+      className={cn(
+        sidebar === 'timeline' && 'bg-accent text-foreground',
+        narrow && 'size-[34px]',
+      )}
+      data-slot="command-center-timeline-toggle"
+      aria-pressed={sidebar === 'timeline'}
+      aria-label="Timeline"
+      title="Everything the manager and its threads did, newest first"
+      onClick={() => toggleSidebar('timeline')}>
+      <History aria-hidden="true" className="size-[14px]" />
+      <span className="max-lg:hidden" aria-hidden="true">
+        {narrow ? null : 'Timeline'}
+      </span>
+    </Button>
+  );
+
   return (
     <ThreadContextReaderContext.Provider value={contextReader}>
       <ThreadArchiveContext.Provider value={archiveOf}>
@@ -885,65 +961,47 @@ export function CommandCenter({
           <ThreadDoneDismissalsContext.Provider value={doneDismissals}>
             <ThreadFinishKeysContext.Provider value={finishKeys}>
               <div className="relative flex h-full min-h-0 flex-col">
-                <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <h1 className="truncate text-sm font-semibold max-sm:hidden">
+                {narrow ? (
+                  <>
+                    <header className="flex h-[52px] shrink-0 items-center gap-[10px] px-[16px]">
+                      <h1 className="min-w-0 flex-1 truncate type-phone-title">
+                        Command center
+                      </h1>
+                      {needsToggle}
+                      {timelineToggle}
+                    </header>
+                    <div
+                      data-slot="command-center-filter-row"
+                      className="flex h-[40px] shrink-0 items-center gap-[12px] px-[16px]">
+                      {projectSelect}
+                      <StateLegend
+                        attentions={legendAttentions}
+                        words="hidden"
+                        className="ml-auto"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <header className="flex h-page-header shrink-0 items-center gap-[10px] border-b border-border bg-background pr-[12px] pl-[20px]">
+                    <h1 className="shrink-0 type-page-header text-foreground">
                       Command center
                     </h1>
-                    <Select
-                      aria-label="Project"
-                      variant="ghost"
-                      side="bottom"
-                      groups={projectGroups}
-                      value={projectFilter}
-                      onValueChange={setProjectFilter}
+                    {projectSelect}
+                    <span
+                      aria-hidden="true"
+                      className="h-[16px] w-px shrink-0 bg-border"
                     />
-                  </div>
-                  <div className="flex min-w-0 items-center justify-end gap-1">
-                    <Button
-                      type="button"
-                      variant={galleryOpen ? 'secondary' : 'ghost'}
-                      size="sm"
-                      className="gap-1.5 px-2 text-xs"
-                      data-slot="command-center-needs-toggle"
-                      aria-haspopup="dialog"
-                      aria-expanded={galleryOpen}
-                      title={
-                        needsSplit === ''
-                          ? 'Nothing waits on you'
-                          : `Waiting on you: ${needsSplit}`
-                      }
-                      onClick={() => setGalleryOpen(true)}>
-                      <MessageCircleQuestion
-                        aria-hidden="true"
-                        className="size-3.5"
-                      />
-                      <span className="max-sm:sr-only">Needs you</span>
-                      {needsCount === 0 ? null : (
-                        <Tag
-                          variant="type"
-                          hue="caramel"
-
-                          data-slot="command-center-needs-count"
-                          className="px-1.5 py-0 tabular-nums">
-                          {needsCount}
-                        </Tag>
-                      )}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={sidebar === 'timeline' ? 'secondary' : 'ghost'}
-                      size="sm"
-                      className="gap-1.5 px-2 text-xs"
-                      data-slot="command-center-timeline-toggle"
-                      aria-pressed={sidebar === 'timeline'}
-                      title="Everything the manager and its threads did, newest first"
-                      onClick={() => toggleSidebar('timeline')}>
-                      <History aria-hidden="true" className="size-3.5" />
-                      <span className="max-sm:sr-only">Timeline</span>
-                    </Button>
-                  </div>
-                </header>
+                    <StateLegend
+                      attentions={legendAttentions}
+                      words="wide"
+                      className="min-w-0 overflow-hidden"
+                    />
+                    <div className="ml-auto flex shrink-0 items-center gap-[8px]">
+                      {needsToggle}
+                      {timelineToggle}
+                    </div>
+                  </header>
+                )}
                 {board.error === null ? null : (
                   <ErrorBanner
                     message={board.error}
@@ -965,42 +1023,47 @@ export function CommandCenter({
                     className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                     {graph}
                     {chatToggleHidden ? null : (
-                      <Button
-                        type="button"
-                        size="icon"
-                        data-slot="command-center-chat-toggle"
-                        aria-label={`${chatOpen ? 'Close the manager’s chat' : 'Open the manager’s chat'}${noticesSuffix}`}
-                        aria-pressed={chatOpen}
-                        title={`${chatOpen ? 'Close the chat' : 'Chat with the manager'}${noticesSuffix}`}
-                        className="absolute right-4 bottom-4 z-20 rounded-full shadow-panel-md"
-                        onClick={() => {
-                          setChatOpen((open) => !open);
-                        }}>
-                        <MessageSquare aria-hidden="true" className="size-5" />
-                        {unresolvedNotices > 0 ? (
-                          <span
-                            aria-hidden="true"
-                            data-slot="command-center-chat-notices"
-                            className="absolute -top-1 -left-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-foreground px-1 text-[10px] leading-none font-semibold text-background tabular-nums ring-2 ring-background">
-                            {unresolvedNotices > 99 ? '99+' : unresolvedNotices}
-                          </span>
-                        ) : null}
-                        {manager?.working === true ? (
-                          <span
-                            aria-hidden="true"
-                            data-slot="command-center-chat-working"
-                            className="absolute -top-0.5 -right-0.5 size-3 animate-pulse rounded-full bg-success ring-2 ring-background motion-reduce:animate-none"
+                      <div className="pointer-events-none absolute right-[16px] bottom-[16px] z-20 flex items-center gap-[8px]">
+                        {workingThreads.length === 0 ? null : (
+                          <WorkingThreadsCard
+                            threads={workingThreads}
+                            onOpenThread={showThread}
+                            onOpenHere={showThread}
                           />
-                        ) : null}
-                      </Button>
-                    )}
-                    {chatToggleHidden || workingThreads.length === 0 ? null : (
-                      <div className="pointer-events-none absolute right-17 bottom-4 z-20 flex h-11 items-center">
-                        <WorkingThreadsCard
-                          threads={workingThreads}
-                          onOpenThread={showThread}
-                          onOpenHere={showThread}
-                        />
+                        )}
+                        <button
+                          type="button"
+                          data-slot="command-center-chat-toggle"
+                          aria-label={`${chatOpen ? 'Close the manager’s chat' : 'Open the manager’s chat'}${noticesSuffix}`}
+                          aria-pressed={chatOpen}
+                          title={`${chatOpen ? 'Close the chat' : 'Chat with the manager'}${noticesSuffix}`}
+                          className="pointer-events-auto relative flex size-[44px] shrink-0 cursor-pointer items-center justify-center rounded-[14px] bg-primary text-primary-foreground shadow-panel-md transition-opacity duration-fast ease-standard focus-outline is-hover:opacity-88 is-active:opacity-72"
+                          onClick={() => {
+                            setChatOpen((open) => !open);
+                          }}>
+                          <MessageSquare
+                            aria-hidden="true"
+                            className="size-[18px]"
+                          />
+                          {unresolvedNotices > 0 ? (
+                            <span
+                              aria-hidden="true"
+                              data-slot="command-center-chat-notices"
+                              className="absolute -top-[5px] -right-[5px] flex">
+                              <CountBadge
+                                count={unresolvedNotices}
+                                className="ring-2 ring-background"
+                              />
+                            </span>
+                          ) : null}
+                          {manager?.working === true ? (
+                            <span
+                              aria-hidden="true"
+                              data-slot="command-center-chat-working"
+                              className="absolute -top-[3px] -left-[3px] size-[10px] rounded-full bg-info ring-2 ring-background"
+                            />
+                          ) : null}
+                        </button>
                       </div>
                     )}
                     <FloatingWindow
@@ -1079,8 +1142,8 @@ export function CommandCenter({
                         'flex min-h-0 flex-col border-l border-border bg-card',
                         narrow ? 'absolute inset-0 z-30' : 'w-[400px] shrink-0',
                       )}>
-                      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4">
-                        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
+                      <div className="flex h-[46px] shrink-0 items-center gap-[8px] border-b border-border pr-[10px] pl-[16px]">
+                        <h2 className="min-w-0 flex-1 truncate type-page-header text-foreground">
                           Timeline
                         </h2>
                         <Button
@@ -1090,7 +1153,7 @@ export function CommandCenter({
                           aria-label="Close the sidebar"
                           title="Close"
                           onClick={() => setSidebar(null)}>
-                          <X aria-hidden="true" className="size-4" />
+                          <X aria-hidden="true" className="size-[14px]" />
                         </Button>
                       </div>
                       <TimelinePanel

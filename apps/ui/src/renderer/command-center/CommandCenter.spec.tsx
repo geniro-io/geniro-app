@@ -1482,6 +1482,23 @@ describe('CommandCenter — the working tile on the canvas', () => {
     ]);
   }
 
+  it('keeps the state legend in the one header row, beside the Needs you and Timeline toggles', async () => {
+    workingBoard();
+    await renderPage();
+
+    const header = container.querySelector('header')!;
+    expect(header.querySelector('[data-slot="graph-legend"]')).not.toBeNull();
+    expect(
+      header.querySelector('[data-slot="command-center-needs-toggle"]'),
+    ).not.toBeNull();
+    expect(
+      header.querySelector('[data-slot="command-center-timeline-toggle"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelectorAll('[data-slot="graph-legend"]'),
+    ).toHaveLength(1);
+  });
+
   it('draws the working tile on the canvas in the box of the chat button, left of it', async () => {
     workingBoard();
     await renderPage();
@@ -1493,9 +1510,12 @@ describe('CommandCenter — the working tile on the canvas', () => {
       '[data-slot="command-center-chat-toggle"]',
     )!;
     const box = tile.parentElement!;
-    expect(box.parentElement).toBe(toggle.parentElement);
-    expect(box.className).toContain('bottom-4');
-    expect(box.className).toContain('right-17');
+    expect(box).toBe(toggle.parentElement);
+    expect([...box.children].indexOf(tile)).toBeLessThan(
+      [...box.children].indexOf(toggle),
+    );
+    expect(box.className).toContain('bottom-[16px]');
+    expect(box.className).toContain('right-[16px]');
   });
 
   it('draws no working tile when no thread is working', async () => {

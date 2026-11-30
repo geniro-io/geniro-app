@@ -1,3 +1,16 @@
 import { defineSettings } from '../settings-catalog';
 
-export const REMOTE_ACCESS_SETTINGS = defineSettings('remote-access', {});
+export const REMOTE_ACCESS_SETTINGS = defineSettings('remote-access', {
+  remoteAccess: {
+    label: 'Remote access',
+    hint: 'Turn this on to use Geniro from your phone while this Mac is running. The Mac serves the app to devices on the same Wi-Fi, and a device has to pair first with a code shown here. Nothing goes through a Geniro server.\n\nOn: this Mac listens for devices on your network and shows a link, a QR code and a pairing code below. Off: nothing is listening, and every paired device stops working until you turn it back on. Turning it off also closes a public address.',
+  },
+  pairingCode: {
+    label: 'Pairing code',
+    hint: 'Type this 6-digit code on the new device when it asks. The code changes by itself every few minutes and after each device pairs, so an old code cannot be reused. New code gives you a fresh one at once, for example if you showed the code to someone by mistake.',
+  },
+  internetAddress: {
+    label: 'Internet address',
+    hint: 'Runs a tunnel client on this Mac (cloudflared, else ngrok) and forwards a public address to it. Anyone with the link reaches the pairing screen, so the 6-digit code becomes the only thing in front of your agents.\n\nPressing Get an address starts the tunnel program (cloudflared, else ngrok) and shows a public link once it connects. Anyone who gets that link sees the pairing screen, so keep the pairing code private. The link may change each time it opens (cloudflared always gives a new one), and Close address shuts it down; Cancel stops a connection that is still starting.',
+  },
+});

@@ -34,7 +34,7 @@ export const OnRowAndCard: Story = {
           </span>
         </div>
         <div className="relative rounded-card bg-card p-4">
-          <AttentionBar />
+          <AttentionBar inset="card" />
           <p className="text-sm text-foreground">Checkout totals are rounded</p>
           <p className="text-xs text-muted-foreground">waiting for review</p>
         </div>

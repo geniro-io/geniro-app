@@ -213,14 +213,18 @@ function metaNodes(
   return (
     <>
       {project === null ? null : (
-        <span data-slot="timeline-project" className="min-w-0 truncate">
+        <span
+          data-slot="timeline-project"
+          title={project}
+          className="max-w-[40%] shrink-0 truncate">
           {project}
         </span>
       )}
       {project === null ? null : ' · '}
       <span
         data-slot="timeline-event-label"
-        className="shrink-0 whitespace-nowrap">
+        title={sentence.label}
+        className="min-w-0 truncate">
         {sentence.label}
       </span>
       {badge}

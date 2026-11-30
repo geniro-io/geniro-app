@@ -12208,7 +12208,8 @@ export function Chats({
                                           narrowViewport,
                                           !isQuestionRequest(pinnedRequest),
                                         )
-                                      : hosted !== null && !streaming
+                                      : hosted !== null &&
+                                          (!streaming || compactComposer)
                                         ? hosted.composerPlaceholder
                                         : followUpPlaceholder({
                                             archived: false,

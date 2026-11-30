@@ -439,6 +439,32 @@ describe('TimelinePanel — board card and project', () => {
     expect(row.querySelector('p')!.textContent).not.toContain('started');
   });
 
+  it('keeps the project name from being squeezed away: it holds its width up to a cap and the event words give way first', () => {
+    const el = render({
+      events: [
+        eventOf('thread_started', 'run-x', {
+          threadRunId: 'run-x',
+          threadTitle: 'Build the export',
+          task: CARD,
+          project: { id: 'p1', name: 'Geniro app' },
+        }),
+      ],
+    });
+    const row = rowOf(el, 'thread_started');
+
+    const project = row.querySelector<HTMLElement>(
+      '[data-slot="timeline-project"]',
+    )!;
+    const label = row.querySelector<HTMLElement>(
+      '[data-slot="timeline-event-label"]',
+    )!;
+    expect(project.className).toContain('shrink-0');
+    expect(project.className).toContain('max-w-[40%]');
+    expect(project.getAttribute('title')).toBe('Geniro app');
+    expect(label.className).toContain('min-w-0');
+    expect(label.className).toContain('truncate');
+  });
+
   it('shows neither key nor project for a thread with no card and no project, and no stray separator', () => {
     const el = render({
       events: [

@@ -75,18 +75,6 @@ const edgeVariants = cva(
   },
 );
 
-const flowVariants = cva(
-  'fill-none transition-[d] duration-300 ease-out motion-reduce:transition-none',
-  {
-    variants: {
-      state: {
-        lit: 'stroke-foreground/80',
-        awaiting: 'stroke-warning',
-      },
-    },
-  },
-);
-
 /** The path as a CSS value too, so a wire moved by a new layout glides with its boxes. */
 export function pathStyle(path: string): React.CSSProperties {
   return { d: `path('${path}')` };
@@ -157,21 +145,9 @@ export function ContactEdgeLine({
         d={path}
         style={pathStyle(path)}
         className={cn(edgeVariants({ state }), moving && 'transition-none')}
-        strokeWidth={state === 'idle' ? 1 : 2}
-        strokeLinecap="round"
+        strokeWidth={1}
+        strokeLinecap="square"
       />
-      {state === 'idle' ? null : (
-        <path
-          aria-hidden="true"
-          data-slot="contact-flow"
-          d={path}
-          style={pathStyle(path)}
-          className={cn(flowVariants({ state }), moving && 'transition-none')}
-          strokeWidth={2.5}
-          strokeDasharray="2 10"
-          strokeLinecap="round"
-        />
-      )}
       {travelling.map((pulse) => (
         <TravelDot
           key={pulse.id}

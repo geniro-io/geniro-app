@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type SettingsSaveState, useSettingsSaveState } from './settings-save';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+function Harness({
+  onRender,
+}: {
+  onRender: (state: SettingsSaveState) => void;
+}): null {
+  onRender(useSettingsSaveState());
+  return null;
+}
+
+function deferred(): {
+  promise: Promise<unknown>;
+  resolve: () => void;
+  reject: (err: Error) => void;
+} {
+  let resolve: () => void = () => undefined;
+  let reject: (err: Error) => void = () => undefined;
+  const promise = new Promise<unknown>((res, rej) => {
+    resolve = () => res(undefined);
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+let container: HTMLDivElement;
+let root: Root;
+let latest: SettingsSaveState | null = null;
+
+function state(): SettingsSaveState {
+  if (latest === null) {
+    throw new Error('the harness has not rendered');
+  }
+  return latest;
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  });
+}
+
+async function track(
+  write: () => Promise<unknown>,
+  again?: () => void,
+): Promise<void> {
+  await act(async () => {
+    await state()
+      .save.track(write, again)
+      .catch(() => undefined);
+  });
+}
+
+beforeEach(async () => {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  latest = null;
+  await act(async () => {
+    root.render(
+      <Harness
+        onRender={(next) => {
+          latest = next;
+        }}
+      />,
+    );
+  });
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+describe('useSettingsSaveState — Retry', () => {
+  it("shows the error, and Retry runs the caller's own action when one is given", async () => {
+    const write = vi
+      .fn<() => Promise<unknown>>()
+      .mockRejectedValueOnce(new Error('disk full'));
+    const again = vi.fn();
+
+    await track(write, again);
+    expect(state().kind).toBe('error');
+    expect(state().message).toBe('disk full');
+
+    await act(async () => {
+      state().retry?.();
+    });
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the write itself on Retry when no action is given, and says saved once it lands', async () => {
+    const write = vi
+      .fn<() => Promise<unknown>>()
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockResolvedValue(undefined);
+
+    await track(write);
+    expect(state().kind).toBe('error');
+
+    await act(async () => {
+      state().retry?.();
+    });
+    await settle();
+
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(state().kind).toBe('saved');
+    expect(state().retry).toBeNull();
+  });
+});
+
+describe('useSettingsSaveState — the latest write decides', () => {
+  it('leaves Saved and no Retry when an older write fails after a newer one succeeded', async () => {
+    const older = deferred();
+    const newer = deferred();
+
+    let olderDone: Promise<void> = Promise.resolve();
+    await act(async () => {
+      olderDone = state()
+        .save.track(() => older.promise)
+        .catch(() => undefined);
+      const newerDone = state()
+        .save.track(() => newer.promise)
+        .catch(() => undefined);
+      newer.resolve();
+      await newerDone;
+    });
+    expect(state().kind).toBe('saved');
+
+    await act(async () => {
+      older.reject(new Error('late refusal'));
+      await olderDone;
+    });
+
+    expect(state().kind).toBe('saved');
+    expect(state().retry).toBeNull();
+  });
+
+  it('shows Not saved when a newer write fails after an older one succeeded', async () => {
+    await track(() => Promise.resolve(undefined));
+    expect(state().kind).toBe('saved');
+
+    await track(() => Promise.reject(new Error('disk full')));
+
+    expect(state().kind).toBe('error');
+    expect(state().retry).not.toBeNull();
+  });
+});

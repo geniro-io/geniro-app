@@ -726,7 +726,10 @@ export function Settings({
       // action settings.json does not have, and every later save would fail on
       // the same entry since the full array is re-sent.
       void saveState.save
-        .track(() => window.geniro.updateSettings({ fastActions: next }))
+        .track(
+          () => window.geniro.updateSettings({ fastActions: next }),
+          () => persistFastActions(next, previous),
+        )
         .catch((err: unknown) => {
           setFastActions(previous);
           setError(String(err));
@@ -751,7 +754,10 @@ export function Settings({
       setConfigProfiles(next);
       setError(null);
       void saveState.save
-        .track(() => window.geniro.updateSettings({ configProfiles: next }))
+        .track(
+          () => window.geniro.updateSettings({ configProfiles: next }),
+          () => persistConfigProfiles(next, previous),
+        )
         .catch((err: unknown) => {
           setConfigProfiles(previous);
           setError(String(err));
@@ -1269,7 +1275,10 @@ export function Settings({
       // lights — which is the split main-side application exists to prevent.
       setError(null);
       void saveState.save
-        .track(() => window.geniro.updateSettings({ theme: next }))
+        .track(
+          () => window.geniro.updateSettings({ theme: next }),
+          () => onThemeChange(next),
+        )
         .catch((err: unknown) => {
           setTheme(previous);
           setThemePreference(previous);

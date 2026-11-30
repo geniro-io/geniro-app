@@ -1151,48 +1151,52 @@ function ArchivedChatsRow({
   const text = archivedConfirmOf(period);
   const archived = STORAGE_SETTINGS.archivedChats;
   return (
-    <StorageRow
-      name={archived.label}
-      description={firstSentence(archived.hint)}
-      hint={archived.hint}
-      size={chatCount(total)}
-      share={null}
-      action={
-        <>
-          <ConfirmActionButton
-            variant="ghost"
-            className={ACTION_CLASS}
-            disabled={disabled}
-            question={text.question}
-            description={
-              <>
-                <SegmentedControl
-                  ariaLabel="Which archived chats to delete"
-                  options={periods.map((candidate) => ({
-                    id: periodKey(candidate),
-                    label: periodLabel(candidate),
-                  }))}
-                  value={periodKey(period)}
-                  onSelect={setChosen}
-                  disabled={disabled}
-                />
-                <p className="mt-[10px]">{text.description}</p>
-              </>
-            }
-            confirmLabel={
-              period.count === 0 ? 'Close' : 'Delete ' + chatCount(period.count)
-            }
-            confirmVariant={period.count === 0 ? 'default' : 'destructive'}
-            busyLabel="Deleting…"
-            onConfirm={() =>
-              period.count === 0 ? undefined : onDelete(period.archivedBefore)
-            }>
-            Delete…
-          </ConfirmActionButton>
-          <StorageActionHelp help={ARCHIVED_CHATS_HELP} />
-        </>
-      }
-    />
+    <div data-setting-id={archived.id}>
+      <StorageRow
+        name={archived.label}
+        description={firstSentence(archived.hint)}
+        hint={archived.hint}
+        size={chatCount(total)}
+        share={null}
+        action={
+          <>
+            <ConfirmActionButton
+              variant="ghost"
+              className={ACTION_CLASS}
+              disabled={disabled}
+              question={text.question}
+              description={
+                <>
+                  <SegmentedControl
+                    ariaLabel="Which archived chats to delete"
+                    options={periods.map((candidate) => ({
+                      id: periodKey(candidate),
+                      label: periodLabel(candidate),
+                    }))}
+                    value={periodKey(period)}
+                    onSelect={setChosen}
+                    disabled={disabled}
+                  />
+                  <p className="mt-[10px]">{text.description}</p>
+                </>
+              }
+              confirmLabel={
+                period.count === 0
+                  ? 'Close'
+                  : 'Delete ' + chatCount(period.count)
+              }
+              confirmVariant={period.count === 0 ? 'default' : 'destructive'}
+              busyLabel="Deleting…"
+              onConfirm={() =>
+                period.count === 0 ? undefined : onDelete(period.archivedBefore)
+              }>
+              Delete…
+            </ConfirmActionButton>
+            <StorageActionHelp help={ARCHIVED_CHATS_HELP} />
+          </>
+        }
+      />
+    </div>
   );
 }
 

@@ -512,6 +512,22 @@ describe('Storage', () => {
     expect(figureOf('Archived chats')).toBe('778 chats');
   });
 
+  it('draws the Archived chats row under its search id, so search can jump to it', async () => {
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    expect(
+      document.querySelector(
+        '[data-setting-id="storage.archivedChats"] [data-slot="storage-name"]',
+      )?.textContent,
+    ).toBe('Archived chats');
+  });
+
   it('counts the chosen period before any press, defaulting to older than 30 days', async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),

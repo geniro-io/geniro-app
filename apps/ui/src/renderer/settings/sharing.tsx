@@ -478,7 +478,12 @@ export function Sharing({
     const before = sharing;
     setSharing(next);
     return settingsSave
-      .track(() => window.geniro.updateSettings({ sharing: next }))
+      .track(
+        () => window.geniro.updateSettings({ sharing: next }),
+        () => {
+          void save(next);
+        },
+      )
       .then(() => {
         if (reread.current !== null) {
           clearTimeout(reread.current);

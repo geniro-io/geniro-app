@@ -351,17 +351,21 @@ export function SearchSettings({
     setScopeError(null);
     const written: { semantic?: SemanticSearchSettings } = {};
     return save
-      .track(() =>
-        window.geniro
-          .getSettings()
-          .then((settings) =>
-            window.geniro.updateSettings({
-              semanticSearch: { ...settings.semanticSearch, ...change },
+      .track(
+        () =>
+          window.geniro
+            .getSettings()
+            .then((settings) =>
+              window.geniro.updateSettings({
+                semanticSearch: { ...settings.semanticSearch, ...change },
+              }),
+            )
+            .then((next) => {
+              written.semantic = next.semanticSearch;
             }),
-          )
-          .then((next) => {
-            written.semantic = next.semanticSearch;
-          }),
+        () => {
+          void saveScope(change);
+        },
       )
       .then(() => {
         if (mine === scopeSaves.current && written.semantic !== undefined) {

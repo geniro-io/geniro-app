@@ -325,6 +325,42 @@ describe('AgentsTab', () => {
     ).toBeNull();
   });
 
+  it('names the model on a card the way the model menu does, not by its id', async () => {
+    const listAgentVocabulary = vi.fn(async () => ({
+      models: [{ id: 'claude-haiku-5-5', label: 'Haiku 5.5', source: 'cli' }],
+      efforts: null,
+      contextWindows: null,
+      modelParameters: null,
+    }));
+    const getModelPrice = vi.fn(async () => ({ pricedAs: 'x', price: null }));
+    const el = render(
+      <AgentsApiContext.Provider
+        value={
+          {
+            listAgentVocabulary,
+            getModelPrice,
+          } as unknown as DaemonApis['agents']
+        }>
+        <AgentsTab
+          terminalReasons={TERMINALS}
+          agents={[{ ...agents[0]!, model: 'claude-haiku-5-5' }]}
+          onOpenThread={vi.fn()}
+        />
+      </AgentsApiContext.Provider>,
+    );
+
+    await vi.waitFor(() => {
+      expect(
+        cardFor(el, agents[0]!.name).querySelector('[data-slot="agent-model"]')
+          ?.textContent,
+      ).toContain('Haiku 5.5');
+    });
+    expect(
+      cardFor(el, agents[0]!.name).querySelector('[data-slot="agent-model"]')
+        ?.textContent,
+    ).not.toContain('claude-haiku-5-5');
+  });
+
   it('draws each member’s avatar beside its name from the node meta', () => {
     const el = render(
       <AgentsTab

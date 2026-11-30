@@ -753,6 +753,7 @@ function DeskInspector({
         tab={tab}
         onTabChange={() => {}}
         placement="column"
+        title="Checkout: retry failed payments"
         onClose={() => {}}
         agents={{
           agents: TEAM,

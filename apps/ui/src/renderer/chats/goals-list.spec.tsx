@@ -94,6 +94,21 @@ describe('GoalsList', () => {
     expect(container.querySelector('input[aria-label="New goal"]')).toBeNull();
   });
 
+  it('draws an evidence line as plain muted text, with no box around it', () => {
+    act(() =>
+      root.render(
+        <GoalsList
+          goals={[goal({ status: 'achieved', evidence: 'saved report.csv' })]}
+        />,
+      ),
+    );
+    const evidence = container.querySelector('[data-slot="goal-evidence"]')!;
+
+    expect(evidence.textContent).toBe('saved report.csv');
+    expect(evidence.className).toContain('text-muted-foreground');
+    expect(evidence.className).not.toMatch(/\bbg-|\bborder/);
+  });
+
   it('adds a goal through the daemon and clears the field once it answered', async () => {
     const hand = actions();
     act(() => root.render(<GoalsList goals={[]} actions={hand} />));

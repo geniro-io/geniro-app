@@ -43,7 +43,6 @@ export function LabelInstructionsDialog({
   api,
   projects,
   selectedProjectId,
-  knownLabels,
   onChanged,
 }: {
   open: boolean;
@@ -52,7 +51,6 @@ export function LabelInstructionsDialog({
   projects: readonly ProjectDto[];
   /** The board's open project: the list is narrowed to it, and new rows default to it. */
   selectedProjectId: string | null;
-  knownLabels: readonly string[];
   /** Called after every successful write, so label suggestions can refresh. */
   onChanged?: () => void;
 }): React.JSX.Element {
@@ -178,9 +176,6 @@ export function LabelInstructionsDialog({
     }
   };
 
-  const suggestions = [
-    ...new Set([...knownLabels, ...rows.map((row) => row.label)]),
-  ].sort((a, b) => a.localeCompare(b));
   return (
     <Dialog
       open={open}
@@ -255,17 +250,11 @@ export function LabelInstructionsDialog({
                 <Label htmlFor="label-instructions-label">Label</Label>
                 <Input
                   id="label-instructions-label"
-                  list="label-instructions-suggestions"
                   value={draft.label}
                   onChange={(event) => {
                     setDraft({ ...draft, label: event.target.value });
                   }}
                 />
-                <datalist id="label-instructions-suggestions">
-                  {suggestions.map((label) => (
-                    <option key={label} value={label} />
-                  ))}
-                </datalist>
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
                 <Label>Applies to</Label>

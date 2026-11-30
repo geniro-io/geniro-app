@@ -944,7 +944,6 @@ export function Tasks({
         api={apis?.labelInstructions ?? null}
         projects={board.projects}
         selectedProjectId={projectId}
-        knownLabels={knownLabels}
         onChanged={() => {
           setLabelsNonce((n) => n + 1);
         }}

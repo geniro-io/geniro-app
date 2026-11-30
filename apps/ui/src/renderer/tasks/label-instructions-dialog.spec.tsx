@@ -73,7 +73,6 @@ async function render(
         api={api}
         projects={[aProject({ id: 'p1', name: 'Geniro' })]}
         selectedProjectId={selectedProjectId}
-        knownLabels={['frontend']}
         onChanged={onChanged}
       />,
     );

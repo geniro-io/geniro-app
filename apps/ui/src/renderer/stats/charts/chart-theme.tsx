@@ -25,12 +25,14 @@ export const SERIES = {
 /**
  * The Stats page's neutral ink, in text tones: a day's bar and a share bar in
  * the secondary tone (the hovered bar in the primary), a bar below the zero
- * line in the hint tone, and a running total's line in the primary.
+ * line in the hint tone, and a running total's line in the primary. They name
+ * the theme tokens themselves, not their `--color-*` aliases, so a nested
+ * theme (the catalog's side-by-side pair) resolves them in its own scope.
  */
 export const STATS_INK = {
-  bar: 'var(--color-muted-foreground)',
-  below: 'var(--color-hint)',
-  line: 'var(--color-foreground)',
+  bar: 'var(--muted-foreground)',
+  below: 'var(--hint)',
+  line: 'var(--foreground)',
 } as const;
 
 /**

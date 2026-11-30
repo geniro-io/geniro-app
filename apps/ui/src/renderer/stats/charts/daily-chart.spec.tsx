@@ -161,9 +161,7 @@ describe('DailyChartCard', () => {
 
     const bar = el.querySelector<HTMLElement>('[data-slot="daily-bar"]')!;
     expect(bar.className).toContain('group-hover/col:bg-foreground');
-    expect(bar.style.getPropertyValue('--bar')).toBe(
-      'var(--color-muted-foreground)',
-    );
+    expect(bar.style.getPropertyValue('--bar')).toBe('var(--muted-foreground)');
   });
 
   it('leaves a day nobody measured without a column bar, not a zero one', () => {
@@ -221,9 +219,9 @@ describe('DailyChartCard', () => {
     expect(added!.className).toContain('rounded-t-[4px]');
     expect(removed!.className).toContain('rounded-b-[4px]');
     expect(added!.style.getPropertyValue('--bar')).toBe(
-      'var(--color-muted-foreground)',
+      'var(--muted-foreground)',
     );
-    expect(removed!.style.getPropertyValue('--bar')).toBe('var(--color-hint)');
+    expect(removed!.style.getPropertyValue('--bar')).toBe('var(--hint)');
     expect(el.textContent).toContain('+400');
     expect(el.textContent).toContain('−400');
   });

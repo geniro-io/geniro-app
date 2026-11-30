@@ -132,9 +132,9 @@ describe('SERIES', () => {
 
   it('draws the Stats page in text tones: bars secondary, below the line hint, a total primary', () => {
     expect(STATS_INK).toEqual({
-      bar: 'var(--color-muted-foreground)',
-      below: 'var(--color-hint)',
-      line: 'var(--color-foreground)',
+      bar: 'var(--muted-foreground)',
+      below: 'var(--hint)',
+      line: 'var(--foreground)',
     });
   });
 

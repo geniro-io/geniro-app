@@ -13,6 +13,7 @@ import {
   type TabStripTab,
 } from '../components/tab-strip';
 import { Row } from '../components/ui/row';
+import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { formatBytes } from '../format-bytes';
 import { KnowledgeDiff } from './knowledge-diff';
@@ -32,6 +33,21 @@ import {
 export type DocumentTab = 'document' | 'history' | 'change' | 'current';
 
 const TAB_PREFIX = 'knowledge';
+
+/**
+ * A document's rendered text, sized as the design draws it: the first heading
+ * level larger, every heading semibold, the rest of the levels at the text's
+ * size with room above, and the list spacing of a reading page.
+ */
+const DOCUMENT_TEXT = cn(
+  'text-[13.5px] leading-[1.6] max-sm:text-[15px]',
+  '[&_[data-md-heading]]:font-semibold',
+  "[&_[data-md-heading='1']]:text-[16px] max-sm:[&_[data-md-heading='1']]:text-[18px]",
+  "[&_[data-md-heading]:not([data-md-heading='1']):not(:first-child)]:mt-[14px]",
+  '[&_[data-md-heading]+*:not(:first-child)]:mt-[4px]',
+  "[&_[data-md-heading='1'][data-md-heading]+*:not(:first-child)]:mt-[8px]",
+  '[&_li]:my-[3px] [&_ol]:pl-[20px] [&_ul]:pl-[20px]',
+);
 
 /** The one meta line on top: handle, index state, revision and size, who changed it, last read. */
 export function KnowledgeMeta({
@@ -224,7 +240,7 @@ export function KnowledgeDocumentView({
           ) : (
             <MarkdownContent
               content={document.body}
-              className="text-[13.5px] leading-[1.6]"
+              className={DOCUMENT_TEXT}
             />
           )}
         </div>

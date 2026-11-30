@@ -40,9 +40,15 @@ export function followUpPlaceholder({
   return 'Message the agent…';
 }
 
-/** The hint while a question card waits above the composer: the answer goes there, or the message moves on. */
-export function questionWaitingPlaceholder(narrow: boolean): string {
-  return narrow
-    ? 'Or write to move on…'
+/** The hint while a card waits above the composer: the answer goes there, or the message moves on. */
+export function questionWaitingPlaceholder(
+  narrow: boolean,
+  approval = false,
+): string {
+  if (narrow) {
+    return 'Or write to move on…';
+  }
+  return approval
+    ? 'Approve or deny above — or write to move on…'
     : 'Answer the question above — or write to move on…';
 }

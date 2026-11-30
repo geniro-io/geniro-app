@@ -1261,7 +1261,7 @@ export function ChatHeader({
               onClick={onOpenChanges}
               className="h-[28px] w-auto gap-[5px] rounded-md px-[7px] text-[12px] tabular-nums">
               <FileDiff aria-hidden="true" className="size-[16px]" />
-              {changesCount}
+              Changes {changesCount}
             </Button>
           ) : null}
           {panelShown && onToggleBrowser !== undefined ? (

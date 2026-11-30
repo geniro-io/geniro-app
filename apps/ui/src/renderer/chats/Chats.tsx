@@ -284,7 +284,7 @@ import {
   revealInspectorTab,
   setInspectorOpen,
 } from './panel-flags';
-import { PinnedRequests } from './pinned-requests';
+import { isQuestionRequest, PinnedRequests } from './pinned-requests';
 import { PluginBlocks } from './plugin-blocks';
 import { ProgressChip } from './progress-dialog';
 import { PromptCacheNotice } from './prompt-cache-notice';
@@ -5668,7 +5668,7 @@ export function Chats({
           threadText={payloadString(item.payload, 'threadText')}
           verdict={settled?.allow ?? null}
           verdictOption={settled?.optionLabel ?? null}
-          verdictTime={settled === null ? null : formatClockTime(settled.at)}
+          verdictTime={settled?.at ?? null}
           requester={requesterOf(item)}
           // The user's own words, read back from the SAME item that settled the
           // card — so a card can never show an answer the transcript does not
@@ -11223,7 +11223,7 @@ export function Chats({
                                       type="button"
                                       size="icon"
                                       className={cn(
-                                        'size-[30px] shrink-0 rounded-[9px] p-0 disabled:bg-accent disabled:text-hint disabled:opacity-100',
+                                        'size-[30px] shrink-0 rounded-[9px] p-0 text-primary-foreground disabled:bg-accent disabled:text-hint disabled:opacity-100',
                                         narrowViewport &&
                                           'size-[34px] rounded-[17px]',
                                       )}
@@ -11493,7 +11493,9 @@ export function Chats({
                             configDirPin={activeRun.configDirPin}
                             status={activeRunStatus}
                             awaiting={
-                              heldRunIds.has(activeRun.id) ? 'continue' : null
+                              heldRunIds.has(activeRun.id)
+                                ? 'continue'
+                                : (activeRun.awaiting ?? null)
                             }
                             lastActivityAt={lastActivityOf(activeRun)}
                             workedMs={threadTotalsShown.ms}
@@ -12004,6 +12006,7 @@ export function Chats({
                                 requests={pinnedRequests}
                                 pinnedId={pinnedRequest.id}
                                 renderCard={approvalCardFor}
+                                isQuestion={isQuestionRequest}
                               />
                             ) : null}
                           </SettingsNoticesScope>
@@ -12178,6 +12181,7 @@ export function Chats({
                                     pinnedRequest !== null
                                       ? questionWaitingPlaceholder(
                                           narrowViewport,
+                                          !isQuestionRequest(pinnedRequest),
                                         )
                                       : hosted !== null && !streaming
                                         ? hosted.composerPlaceholder

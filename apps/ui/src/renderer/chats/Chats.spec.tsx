@@ -17854,7 +17854,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       await clickRun(container, 'My chat');
 
       expect(pinnedToggle(container).textContent).toBe(
-        'Waiting on you · 1 question',
+        'Waiting on you · 1 approval',
       );
       expect(pinnedToggle(container).getAttribute('aria-expanded')).toBe(
         'true',
@@ -17866,7 +17866,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       });
 
       expect(pinnedToggle(container).textContent).toBe(
-        'Waiting on you · 2 questions',
+        'Waiting on you · 2 approvals',
       );
       expect(pinnedToggle(container).title).toContain(
         'Answering this one opens the next.',
@@ -17946,7 +17946,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
         'true',
       );
       expect(pinnedToggle(container).textContent).toBe(
-        'Waiting on you · 2 questions',
+        'Waiting on you · 2 requests',
       );
       const cards = pinnedCards(container);
       expect(cards).toHaveLength(2);

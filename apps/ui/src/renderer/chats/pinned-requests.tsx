@@ -7,8 +7,20 @@ import { useThreadFlag } from './thread-ui-memory';
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
 
-export function waitingOnYouLabel(count: number): string {
-  return `Waiting on you · ${count} ${count === 1 ? 'question' : 'questions'}`;
+/** Whether a pinned request asks the user a question, rather than for an approval. */
+export function isQuestionRequest(item: { payload?: unknown }): boolean {
+  const questions = (item.payload as { questions?: unknown } | null)?.questions;
+  return Array.isArray(questions) && questions.length > 0;
+}
+
+export function waitingOnYouLabel(
+  questions: number,
+  approvals: number,
+): string {
+  const count = questions + approvals;
+  const noun =
+    approvals === 0 ? 'question' : questions === 0 ? 'approval' : 'request';
+  return `Waiting on you · ${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 /**
@@ -25,16 +37,25 @@ export function PinnedRequests<T extends { id: string }>({
   requests,
   pinnedId,
   renderCard,
+  isQuestion,
 }: {
   requests: readonly T[];
   pinnedId: string;
   renderCard: (request: T) => React.JSX.Element;
+  /** Whether a request asks a question rather than for an approval. */
+  isQuestion: (request: T) => boolean;
 }): React.JSX.Element {
+  const questions = requests.filter(isQuestion).length;
+  const approvals = requests.length - questions;
   const [folded, setFolded] = useThreadFlag(
     pinnedRequestsFoldedKey(pinnedId),
     false,
   );
-  const action = folded ? 'Show the question' : 'Fold to one line';
+  const action = folded
+    ? approvals === 0
+      ? 'Show the question'
+      : 'Show the request'
+    : 'Fold to one line';
   return (
     <div
       data-slot="pinned-request"
@@ -42,7 +63,11 @@ export function PinnedRequests<T extends { id: string }>({
       // composer learns the turn has stopped on them. Not `aria-live`: the card
       // is full of controls, and announcing it on every keystroke is worse.
       role="region"
-      aria-label="Question waiting on your answer"
+      aria-label={
+        approvals === 0
+          ? 'Question waiting on your answer'
+          : 'Request waiting on your answer'
+      }
       // Half of the chat column at most, so the conversation always keeps the
       // other half however short the column is.
       className="flex max-h-[50%] min-h-0 shrink flex-col">
@@ -62,7 +87,7 @@ export function PinnedRequests<T extends { id: string }>({
           className="size-[14px] shrink-0"
         />
         <span className="min-w-0 flex-1 truncate">
-          {waitingOnYouLabel(requests.length)}
+          {waitingOnYouLabel(questions, approvals)}
         </span>
         <ChevronDown
           aria-hidden="true"

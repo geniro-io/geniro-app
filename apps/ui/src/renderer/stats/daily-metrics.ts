@@ -1,154 +1,213 @@
-import { formatTokens } from '../chats/agent-activity';
+import { formatTokens, formatUsd, markEstimate } from '../chats/agent-activity';
 import type { DayPoint } from './chart-data';
-import { SERIES } from './charts/chart-theme';
-import { formatCountAxis, formatDuration, formatUsdAxis } from './stats-format';
+import {
+  durationAxisTicks,
+  formatCount,
+  formatCountAxis,
+  formatDuration,
+  formatLineCount,
+  formatUsdAxis,
+  NOT_MEASURED,
+} from './stats-format';
 
-/**
- * How the value axis places its ticks. `whole` for counts, which have no fractional values to
- * label; `duration` for times, ticked on whole seconds, minutes or hours; `auto` lets the
- * chart choose, for money and tokens, whose formatters label fractions honestly.
- */
-export type DailyAxisTicks = 'auto' | 'whole' | 'duration';
-
-/** The switch's choices, in the order it shows them. */
+/** What the chart draws; the first four are the hero tiles, in their order. */
 export const DAILY_METRIC_IDS = [
   'cost',
-  'tokens',
+  'time',
   'threads',
   'pullRequests',
   'lines',
-  'avgTime',
 ] as const;
 
 export type DailyMetricId = (typeof DAILY_METRIC_IDS)[number];
 
-/**
- * A DayPoint field a daily metric plots. `Extract` rather than a bare union, so a
- * key that stopped existing on DayPoint is a compile error at the table below
- * rather than a series that silently draws nothing.
- */
-export type DailySeriesKey = Extract<
-  keyof DayPoint,
-  | 'costUsd'
-  | 'totalTokens'
-  | 'threadsCreated'
-  | 'pullRequests'
-  | 'linesAdded'
-  | 'linesRemoved'
-  | 'avgWorkedMs'
->;
+/** The hero tiles, which pick the chart. Lines is picked from the line of the rest. */
+export const HERO_METRIC_IDS = [
+  'cost',
+  'time',
+  'threads',
+  'pullRequests',
+] as const satisfies readonly DailyMetricId[];
 
-export interface DailySeries {
-  key: DailySeriesKey;
-  /** The name in the legend, and in the chart's own hover row. */
-  label: string;
-  color: string;
-  /** Opacity of the fill, for a series that should read quieter than its neighbours. */
-  fillOpacity?: number;
+export interface TableColumn {
+  header: string;
+  cell: (day: DayPoint) => string;
 }
 
 export interface DailyMetric {
   id: DailyMetricId;
-  /** The switch's label. */
-  label: string;
-  /**
-   * How the series is drawn.
-   *
-   * An area for the dense, ordered money and token series, where the shape of the
-   * curve is what is read. Bars for counts and per-day averages: each day is a
-   * figure of its own, and a curve through them would read as a trend nothing
-   * measured.
-   */
-  shape: 'area' | 'bars';
-  series: readonly DailySeries[];
+  /** The chart block's title. */
+  title: string;
+  /** What each column is, beside the title. */
+  hint: string;
   /** The axis tick format, in this metric's own unit. */
   axis: (value: number) => string;
-  ticks: DailyAxisTicks;
+  /** `whole` ticks only on whole numbers, `duration` on whole minutes or hours. */
+  ticks: 'auto' | 'whole' | 'duration';
+  /** A column's height, null for a day nobody measured. */
+  valueOf: (day: DayPoint) => number | null;
+  /** Whether Running total is offered. */
+  running: boolean;
+  /** The tooltip's figures line. */
+  tip: (day: DayPoint) => string;
+  /** The same data as a table: the columns after the Day. */
+  table: readonly TableColumn[];
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${formatCount(count)} ${count === 1 ? one : many}`;
+}
+
+const threadsOf = (day: DayPoint): string =>
+  plural(day.threadsCreated, 'thread', 'threads');
+
+const orDash = (value: number | null, format: (value: number) => string) =>
+  value === null ? NOT_MEASURED : format(value);
+
+function spent(day: DayPoint): string {
+  return day.costUsd === null
+    ? NOT_MEASURED
+    : markEstimate(formatUsd(day.costUsd), day.estimatedCostUsd);
+}
+
+function lineFigure(
+  day: DayPoint,
+  value: number | null,
+  direction: 'added' | 'removed',
+): string {
+  return value === null
+    ? NOT_MEASURED
+    : `${day.linesPartial ? 'at least ' : ''}${formatLineCount(value, direction)}`;
 }
 
 const METRICS: Record<DailyMetricId, DailyMetric> = {
   cost: {
     id: 'cost',
-    label: 'Spend',
-    shape: 'area',
-    series: [{ key: 'costUsd', label: 'Spend', color: SERIES.spend }],
+    title: 'Spend',
+    hint: 'per day',
     axis: formatUsdAxis,
     ticks: 'auto',
+    valueOf: (day) => day.costUsd,
+    running: true,
+    tip: (day) => `${spent(day)} · ${threadsOf(day)}`,
+    table: [
+      { header: 'Spent', cell: spent },
+      { header: 'Threads', cell: (day) => formatCount(day.threadsCreated) },
+      {
+        header: 'Tokens',
+        cell: (day) => orDash(day.totalTokens, formatTokens),
+      },
+    ],
   },
-  tokens: {
-    id: 'tokens',
-    label: 'Tokens',
-    shape: 'area',
-    series: [{ key: 'totalTokens', label: 'Tokens', color: SERIES.tokens }],
-    axis: formatTokens,
-    ticks: 'auto',
+  time: {
+    id: 'time',
+    title: 'Agent time',
+    hint: 'per day',
+    axis: formatDuration,
+    ticks: 'duration',
+    valueOf: (day) => day.workedMs,
+    running: false,
+    tip: (day) => `${orDash(day.workedMs, formatDuration)} · ${threadsOf(day)}`,
+    table: [
+      {
+        header: 'Agent time',
+        cell: (day) => orDash(day.workedMs, formatDuration),
+      },
+      { header: 'Threads', cell: (day) => formatCount(day.threadsCreated) },
+    ],
   },
   threads: {
     id: 'threads',
-    label: 'Threads',
-    shape: 'bars',
-    series: [
-      { key: 'threadsCreated', label: 'Threads', color: SERIES.threads },
-    ],
+    title: 'Threads',
+    hint: 'started per day',
     axis: formatCountAxis,
     ticks: 'whole',
+    valueOf: (day) => day.threadsCreated,
+    running: false,
+    tip: threadsOf,
+    table: [
+      { header: 'Threads', cell: (day) => formatCount(day.threadsCreated) },
+    ],
   },
   pullRequests: {
     id: 'pullRequests',
-    label: 'Pull requests',
-    shape: 'bars',
-    series: [
-      {
-        key: 'pullRequests',
-        label: 'Pull requests',
-        color: SERIES.pullRequests,
-      },
-    ],
+    title: 'Pull requests',
+    hint: 'per day',
     axis: formatCountAxis,
     ticks: 'whole',
+    valueOf: (day) => day.pullRequests,
+    running: false,
+    tip: (day) => plural(day.pullRequests, 'pull request', 'pull requests'),
+    table: [
+      {
+        header: 'Pull requests',
+        cell: (day) => formatCount(day.pullRequests),
+      },
+    ],
   },
   lines: {
     id: 'lines',
-    label: 'Lines',
-    shape: 'bars',
-    series: [
-      { key: 'linesAdded', label: 'Added', color: SERIES.linesAdded },
-      // Lighter as well as another hue: the two hues are of near-equal lightness, so to
-      // a red-green colour-blind reader they are one colour without it.
-      {
-        key: 'linesRemoved',
-        label: 'Removed',
-        color: SERIES.linesRemoved,
-        fillOpacity: 0.5,
-      },
-    ],
+    title: 'Lines',
+    hint: 'added above the line, removed below it',
     axis: formatCountAxis,
     ticks: 'whole',
-  },
-  avgTime: {
-    id: 'avgTime',
-    label: 'Avg time',
-    shape: 'bars',
-    series: [
+    valueOf: (day) => day.linesAdded,
+    running: false,
+    tip: (day) =>
+      `${lineFigure(day, day.linesAdded, 'added')} ${lineFigure(day, day.linesRemoved, 'removed')}`,
+    table: [
       {
-        key: 'avgWorkedMs',
-        label: 'Avg time per thread',
-        color: SERIES.avgTime,
-        fillOpacity: 0.6,
+        header: 'Added',
+        cell: (day) => lineFigure(day, day.linesAdded, 'added'),
+      },
+      {
+        header: 'Removed',
+        cell: (day) => lineFigure(day, day.linesRemoved, 'removed'),
       },
     ],
-    axis: formatDuration,
-    ticks: 'duration',
   },
 };
 
-/** The switch's options, in its order. */
-export const DAILY_METRIC_OPTIONS = DAILY_METRIC_IDS.map((id) => ({
-  id,
-  label: METRICS[id].label,
-}));
-
-/** The metric a switch choice names. */
+/** The metric a tile or the Lines figure names. */
 export function dailyMetricOf(id: DailyMetricId): DailyMetric {
   return METRICS[id];
+}
+
+/** The tokens chart's own figures: input under output, per day. */
+export const TOKENS_TABLE: readonly TableColumn[] = [
+  { header: 'In', cell: (day) => orDash(day.inputTokens, formatTokens) },
+  { header: 'Out', cell: (day) => orDash(day.outputTokens, formatTokens) },
+];
+
+export function tokensTip(day: DayPoint): string {
+  return `In ${orDash(day.inputTokens, formatTokens)} · Out ${orDash(day.outputTokens, formatTokens)}`;
+}
+
+/**
+ * The ticks of a value axis, from zero to a rounded top, and the largest value
+ * any day reached. `intervals` is how many gridlines' worth the axis spans.
+ */
+export function valueTicks(
+  max: number,
+  kind: DailyMetric['ticks'],
+  intervals = 3,
+): number[] {
+  if (!(max > 0)) {
+    return [0, 1];
+  }
+  if (kind === 'duration') {
+    return durationAxisTicks(max) ?? [0, max];
+  }
+  const exponent = Math.floor(Math.log10(max / intervals));
+  const base = 10 ** exponent;
+  const step =
+    [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+      .map((factor) => factor * base)
+      .find(
+        (candidate) =>
+          candidate * intervals >= max &&
+          (kind !== 'whole' || Number.isInteger(candidate)),
+      ) ?? Math.ceil(max / intervals);
+  const count = Math.max(1, Math.ceil(max / step));
+  return Array.from({ length: count + 1 }, (_, index) => index * step);
 }

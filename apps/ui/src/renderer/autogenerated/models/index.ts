@@ -9916,6 +9916,12 @@ export interface McpServerUse {
      * @memberof McpServerUse
      */
     tools: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof McpServerUse
+     */
+    totalMs: number | null;
 }
 /**
  * 
@@ -22534,6 +22540,12 @@ export interface ToolUse {
      * @memberof ToolUse
      */
     avgMs: number | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ToolUse
+     */
+    totalMs: number | null;
 }
 /**
  * 

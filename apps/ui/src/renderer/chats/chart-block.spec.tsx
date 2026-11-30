@@ -18,8 +18,7 @@ import type { ChartSpec } from './chart-payload';
  * cover is the chrome around the plot — the heading, the captions, the legend,
  * the disclosure — every part of the card that carries words.
  *
- * The plot itself is deliberately not asserted, for the reason
- * `stats/charts/time-charts.spec.ts` already records: `ResponsiveContainer`
+ * The plot itself is deliberately not asserted: `ResponsiveContainer`
  * measures 0×0 in jsdom, so the SVG is empty whatever the data says, and a test
  * over it would pin the measurement rather than the chart.
  */

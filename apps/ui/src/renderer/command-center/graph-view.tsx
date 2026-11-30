@@ -164,10 +164,6 @@ export interface GraphViewProps {
   onResetLayout: () => void;
   /** The chat a card holds under its head. */
   renderCardChat: (threadId: string) => React.ReactNode;
-  /** Draw the open cards not opened from the manager's window over it rather than under it. */
-  cardsInFront?: boolean;
-  /** A press landed in an open card not opened from the manager's window. */
-  onActivateCards?: () => void;
   /** The thread to pan to and flash; null for none. */
   focus: GraphFocus | null;
   /** The focus of this `seq` was handled, so it is never replayed on a later mount. */
@@ -909,8 +905,6 @@ function GraphCanvas({
   onOrderBlock,
   onResetLayout,
   renderCardChat,
-  cardsInFront,
-  onActivateCards,
   focus,
   onFocused,
   projects,
@@ -1610,8 +1604,6 @@ function GraphCanvas({
                   onMove={cardMoved}
                   onOpenInChats={openInChats}
                   renderChat={renderCardChat}
-                  inFront={cardsInFront}
-                  onActivate={onActivateCards}
                 />
               </>
             )}

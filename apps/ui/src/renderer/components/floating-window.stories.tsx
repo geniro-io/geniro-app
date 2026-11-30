@@ -11,7 +11,7 @@ function Page({ phone = false }: { phone?: boolean }): React.JSX.Element {
     <div className="relative h-[560px] w-full overflow-hidden rounded-lg border border-dashed border-border bg-sidebar/40">
       <p className="p-4 text-sm text-muted-foreground">
         The page under the window. Drag the window by its head, resize it from
-        any edge or corner, minimise, maximise or close it.
+        any edge or corner, maximise or close it.
       </p>
       <Button
         type="button"

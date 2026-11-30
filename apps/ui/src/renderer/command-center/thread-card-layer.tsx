@@ -1,13 +1,7 @@
 import { useStoreApi } from '@xyflow/react';
 import { cva } from 'class-variance-authority';
 import { ArrowLeft } from 'lucide-react';
-import {
-  type PointerEvent as ReactPointerEvent,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   ArchiveThreadIcon,
@@ -21,6 +15,10 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
+import {
+  type GesturePoint,
+  usePointerGesture,
+} from '../components/use-pointer-gesture';
 import type { PlacedBox } from './graph-layout';
 import { type CardSize, MIN_CARD_SIZE } from './open-cards';
 import { OpenInChatsIcon, ShowChatIcon } from './thread-card';
@@ -55,26 +53,19 @@ type ResizeEdge = 's' | 'e' | 'se';
 
 const RESIZE_EDGES: readonly ResizeEdge[] = ['s', 'e', 'se'];
 
-interface Gesture {
-  pointerId: number;
+interface ResizeGesture {
   edge: ResizeEdge;
-  startX: number;
-  startY: number;
   origin: CardSize;
-}
-
-interface HeadPress {
-  pointerId: number;
-  startX: number;
-  startY: number;
-  moving: boolean;
-  last: CardMove;
 }
 
 /** A move of the card by its head, in screen pixels from where the press began. */
 export interface CardMove {
   dx: number;
   dy: number;
+}
+
+function moveFrom(start: GesturePoint, pointer: GesturePoint): CardMove {
+  return { dx: pointer.x - start.x, dy: pointer.y - start.y };
 }
 
 /** The most a card's chat may take: never wider or taller than the pane it stands in. */
@@ -174,57 +165,16 @@ function CardHead({
   leading?: React.ReactNode;
 }): React.JSX.Element {
   const title = card.identity.title;
-  const press = useRef<HeadPress | null>(null);
-  const moveOf = (event: ReactPointerEvent<HTMLElement>, from: HeadPress) => ({
-    dx: event.clientX - from.startX,
-    dy: event.clientY - from.startY,
-  });
-  const begin = (event: ReactPointerEvent<HTMLElement>): void => {
-    if (onMove === undefined || event.button !== 0 || press.current?.moving) {
-      return;
-    }
-    press.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      moving: false,
-      last: { dx: 0, dy: 0 },
-    };
-  };
-  const follow = (event: ReactPointerEvent<HTMLElement>): void => {
-    const active = press.current;
-    if (active === null || active.pointerId !== event.pointerId) {
-      return;
-    }
-    const move = moveOf(event, active);
-    if (!active.moving) {
-      if (Math.hypot(move.dx, move.dy) < DRAG_THRESHOLD) {
-        return;
+  const drag = usePointerGesture<null>({
+    onFollow: ({ start }, pointer) => {
+      onMove?.(moveFrom(start, pointer), false);
+    },
+    onEnd: ({ start }, last) => {
+      if (last !== null) {
+        onMove?.(moveFrom(start, last), true);
       }
-      active.moving = true;
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }
-    active.last = move;
-    onMove?.(move, false);
-  };
-  const finish = (
-    event: ReactPointerEvent<HTMLElement>,
-    at: (active: HeadPress) => CardMove,
-  ): void => {
-    const active = press.current;
-    if (active === null || active.pointerId !== event.pointerId) {
-      return;
-    }
-    press.current = null;
-    if (active.moving) {
-      onMove?.(at(active), true);
-    }
-  };
-  const forget = (): void => {
-    if (press.current?.moving === false) {
-      press.current = null;
-    }
-  };
+    },
+  });
   const archive = useThreadArchive(card.runId);
   return (
     <div
@@ -234,11 +184,11 @@ function CardHead({
         onMove !== undefined && 'cursor-grab touch-none select-none',
       )}
       style={{ height: CARD_HEAD_HEIGHT }}
-      onPointerDown={begin}
-      onPointerMove={follow}
-      onPointerUp={(event) => finish(event, (active) => moveOf(event, active))}
-      onPointerCancel={(event) => finish(event, (active) => active.last)}
-      onPointerLeave={forget}>
+      onPointerDown={(event) => {
+        if (onMove !== undefined) {
+          drag(event, null, DRAG_THRESHOLD);
+        }
+      }}>
       {leading}
       <div className="min-w-0 flex-1">
         <ThreadHead
@@ -285,57 +235,36 @@ function CanvasThreadCard({
   chat: React.ReactNode;
 }): React.JSX.Element {
   const [draft, setDraft] = useState<CardSize | null>(null);
-  const gesture = useRef<Gesture | null>(null);
+  const followed = useRef<CardSize | null>(null);
   const size = clampCard(draft ?? card.size, largest);
-
-  const begin = (
-    event: ReactPointerEvent<HTMLElement>,
-    edge: ResizeEdge,
-  ): void => {
-    if (event.button !== 0 || gesture.current !== null) {
-      return;
-    }
-    event.currentTarget.setPointerCapture(event.pointerId);
-    gesture.current = {
-      pointerId: event.pointerId,
-      edge,
-      startX: event.clientX,
-      startY: event.clientY,
-      origin: size,
-    };
-  };
-  const follow = (event: ReactPointerEvent<HTMLElement>): void => {
-    const active = gesture.current;
-    if (active === null || active.pointerId !== event.pointerId) {
-      return;
-    }
-    const zoom = zoomOf();
-    const onScreen = Math.min(1, 1 / zoom);
-    setDraft(
-      resizeCard(
-        active.origin,
-        active.edge,
+  const resize = usePointerGesture<ResizeGesture>({
+    onFollow: ({ data, start }, pointer) => {
+      const zoom = zoomOf();
+      const onScreen = Math.min(1, 1 / zoom);
+      const next = resizeCard(
+        data.origin,
+        data.edge,
         {
-          dx: (event.clientX - active.startX) / zoom,
-          dy: (event.clientY - active.startY) / zoom,
+          dx: (pointer.x - start.x) / zoom,
+          dy: (pointer.y - start.y) / zoom,
         },
         {
           width: largest.width * onScreen,
           height: largest.height * onScreen,
         },
-      ),
-    );
-  };
-  const release = (event: ReactPointerEvent<HTMLElement>): void => {
-    if (gesture.current?.pointerId !== event.pointerId) {
-      return;
-    }
-    gesture.current = null;
-    if (draft !== null) {
-      onResize(draft);
+      );
+      followed.current = next;
+      setDraft(next);
+    },
+    onEnd: () => {
+      const next = followed.current;
+      followed.current = null;
       setDraft(null);
-    }
-  };
+      if (next !== null) {
+        onResize(next);
+      }
+    },
+  });
 
   return (
     <section
@@ -382,10 +311,9 @@ function CanvasThreadCard({
           data-edge={edge}
           title={edge === 'se' ? 'Drag to resize' : undefined}
           className={resizeVariants({ edge })}
-          onPointerDown={(event) => begin(event, edge)}
-          onPointerMove={follow}
-          onPointerUp={release}
-          onPointerCancel={release}>
+          onPointerDown={(event) => {
+            resize(event, { edge, origin: size });
+          }}>
           {edge === 'se' ? <ResizeGrip /> : null}
         </div>
       ))}
@@ -407,10 +335,6 @@ export interface ThreadCardLayerProps {
   onMove: (runId: string, to: { x: number; y: number }, done: boolean) => void;
   onOpenInChats: (runId: string) => void;
   renderChat: (runId: string) => React.ReactNode;
-  /** Draw the cards not opened from the manager's window over it rather than under it. */
-  inFront?: boolean;
-  /** A press landed in a card not opened from the manager's window. */
-  onActivate?: () => void;
 }
 
 /**
@@ -432,8 +356,6 @@ export function ThreadCardLayer({
   onMove,
   onOpenInChats,
   renderChat,
-  inFront = false,
-  onActivate,
 }: ThreadCardLayerProps): React.JSX.Element | null {
   const store = useStoreApi();
   const moving = useRef(new Map<string, { x: number; y: number }>());
@@ -555,19 +477,15 @@ export function ThreadCardLayer({
             }
           }}
           data-slot="thread-canvas-card-place"
-          data-over-window={card.aboveWindow || inFront || undefined}
+          data-over-window={card.aboveWindow || undefined}
           className="absolute"
           style={{
             zIndex:
-              (card.aboveWindow || inFront
-                ? CARD_OVER_WINDOW_Z
-                : CARD_UNDER_WINDOW_Z) + (front === card.runId ? 1 : 0),
+              (card.aboveWindow ? CARD_OVER_WINDOW_Z : CARD_UNDER_WINDOW_Z) +
+              (front === card.runId ? 1 : 0),
           }}
           onPointerDownCapture={() => {
             setFront(card.runId);
-            if (!card.aboveWindow) {
-              onActivate?.();
-            }
           }}>
           <div
             data-slot="thread-canvas-card-zoom"

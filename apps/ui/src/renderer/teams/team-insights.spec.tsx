@@ -220,16 +220,26 @@ describe('TeamStatsTab', () => {
         },
         handOffs: 4,
         tools: [
-          { tool: 'Bash', mcpServer: null, calls: 9, errors: 1, avgMs: 1_000 },
+          {
+            tool: 'Bash',
+            mcpServer: null,
+            calls: 9,
+            errors: 1,
+            avgMs: 1_000,
+            totalMs: 9_000,
+          },
           {
             tool: 'codegraph_explore',
             mcpServer: 'codegraph',
             calls: 2,
             errors: 0,
             avgMs: null,
+            totalMs: null,
           },
         ],
-        mcpServers: [{ server: 'codegraph', calls: 2, errors: 0, tools: 1 }],
+        mcpServers: [
+          { server: 'codegraph', calls: 2, errors: 0, tools: 1, totalMs: null },
+        ],
         stages: [
           {
             stageId: 'build',

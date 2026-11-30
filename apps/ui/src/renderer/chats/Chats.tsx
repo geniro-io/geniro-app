@@ -7739,6 +7739,7 @@ export function Chats({
       : readThreadFlag(activeRunId, AGENTS_PANEL_COLLAPSED_FLAG);
   const inspectorOpen =
     activeRunId !== null &&
+    hosted?.compact !== true &&
     (inspectorShut === false ||
       (inspectorShut === null && inspectorPlacement === 'column'));
   const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
@@ -12125,11 +12126,14 @@ export function Chats({
                             onReorder={messageQueue.reorder}
                             onSteer={(id) => void messageQueue.steer(id)}
                             onTogglePause={messageQueue.togglePause}
-                            leading={(control) =>
-                              renderComposerShelf(true, control)
+                            leading={
+                              hosted?.compact === true
+                                ? undefined
+                                : (control) =>
+                                    renderComposerShelf(true, control)
                             }
                           />
-                          {queued.length === 0
+                          {queued.length === 0 && hosted?.compact !== true
                             ? renderComposerShelf(false)
                             : null}
 

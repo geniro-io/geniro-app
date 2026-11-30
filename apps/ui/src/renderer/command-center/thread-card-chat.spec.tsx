@@ -69,6 +69,7 @@ describe('ThreadCardChat', () => {
 
     const hosted = hostedSeen.at(-1)!;
     expect(hosted.hideHeader).toBe(true);
+    expect(hosted.compact).toBe(true);
     expect(hosted.queueScope).toBe('command-center-thread:run-a');
     hosted.onOpenThread?.('run-b');
     expect(onOpenThread).toHaveBeenCalledWith('run-b');

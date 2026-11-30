@@ -1,4 +1,9 @@
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  MessageSquare,
+  RefreshCw,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
@@ -277,18 +282,32 @@ export function ChangesReviewDialog({
   };
 
   const needle = filter.trim().toLowerCase();
+  const measured = files.every(
+    (file) => file.change.added !== null && file.change.removed !== null,
+  );
+  const added = files.reduce((sum, file) => sum + (file.change.added ?? 0), 0);
+  const removed = files.reduce(
+    (sum, file) => sum + (file.change.removed ?? 0),
+    0,
+  );
+  const sendLabel = `Send review · ${drafts.length} ${drafts.length === 1 ? 'comment' : 'comments'}`;
   const title = (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span>Review changes</span>
-      <span className="text-xs font-normal text-muted-foreground tabular-nums">
-        {viewedCount} of {files.length} viewed
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <span className="shrink-0 text-[14px] font-semibold">Review changes</span>
+      <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground">
+        {files.length === 1 ? '1 file' : `${files.length} files`}
+        {measured ? (
+          <>
+            {' · '}
+            <span className="text-success">{`+${added}`}</span>{' '}
+            <span className="text-destructive">{`−${removed}`}</span>
+          </>
+        ) : null}
       </span>
-      {openComments + resolved > 0 ? (
-        <span className="text-xs font-normal text-muted-foreground tabular-nums">
-          {openComments} open · {resolved} resolved
-        </span>
-      ) : null}
-      <span className="ml-auto flex items-center gap-2">
+      <span className="shrink-0 text-[12.5px] text-muted-foreground">
+        since the thread started
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-2">
         <Button
           type="button"
           variant="ghost"
@@ -320,7 +339,7 @@ export function ChangesReviewDialog({
             aria-controls="finish-review"
             disabled={drafts.length === 0 || review.sending === 'sending'}
             onClick={() => setFinishing((was) => !was)}>
-            {`Send review · ${drafts.length}`}
+            {sendLabel}
           </Button>
         )}
       </span>
@@ -330,7 +349,7 @@ export function ChangesReviewDialog({
   return (
     <Dialog open={open} onClose={onClose} fullScreen title={title}>
       <div className="flex h-full min-h-0 flex-col">
-        <p className="shrink-0 border-b border-border px-5 py-2 text-xs text-muted-foreground">
+        <p className="shrink-0 border-b border-border px-5 py-2 text-[12px] text-muted-foreground">
           {baseLine({ startSha, movedOffStart, upstreamBase })}
         </p>
         {error ? (
@@ -363,13 +382,19 @@ export function ChangesReviewDialog({
           {narrow ? null : (
             <nav
               aria-label="Changed files"
-              className="flex w-72 shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-3">
+              className="flex w-[248px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-3">
               <Input
                 value={filter}
                 onChange={(event) => setFilter(event.target.value)}
                 placeholder="Filter files"
                 aria-label="Filter files"
               />
+              <p className="px-1 text-[12px] tabular-nums text-muted-foreground">
+                {`${viewedCount} of ${files.length} viewed`}
+                {openComments + resolved > 0
+                  ? ` · ${openComments} open · ${resolved} resolved`
+                  : ''}
+              </p>
               {sections.map((section) => (
                 <div key={section.folder} className="flex flex-col">
                   {section.primary ? null : (
@@ -566,7 +591,7 @@ function FileTree({
               title={file.change.path}
               style={{ paddingLeft: `${0.375 + depth * 0.75}rem` }}
               className={cn(
-                'flex w-full cursor-pointer items-baseline gap-2 rounded py-1 pr-1.5 text-left hover:bg-sidebar-accent',
+                'flex min-h-[28px] w-full cursor-pointer items-center gap-2 rounded py-1 pr-1.5 text-left hover:bg-sidebar-accent',
                 viewed(file) && 'opacity-60',
               )}
               onClick={() => onPick(file)}>
@@ -578,11 +603,12 @@ function FileTree({
                 )}>
                 ●
               </span>
-              <span className="min-w-0 flex-1 font-mono text-xs break-all">
+              <span className="min-w-0 flex-1 truncate font-mono text-xs">
                 {node.name}
               </span>
               {count > 0 ? (
-                <span className="text-xs text-primary tabular-nums">
+                <span className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-muted-foreground">
+                  <MessageSquare className="size-3" aria-hidden />
                   {count}
                 </span>
               ) : null}

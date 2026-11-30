@@ -1,7 +1,14 @@
+import { PanelTop } from 'lucide-react';
+import { useContext, useEffect, useMemo, useState } from 'react';
+
 import { Dialog } from '../components/ui/dialog';
 import { ArtifactFrame } from './artifact-frame';
+import { ArtifactShareButton } from './artifact-share';
 import { BrowserPaneContext } from './browser/browser-pane-context';
-import type { PublishedArtifact } from './published-artifact';
+import {
+  ArtifactAnswersContext,
+  type PublishedArtifact,
+} from './published-artifact';
 
 /**
  * One published artifact, full-screen.
@@ -11,14 +18,18 @@ import type { PublishedArtifact } from './published-artifact';
  * card's size limits and padding so the page reaches every window edge below
  * the header.
  *
+ * The header holds the page's title, its version, Share and the caller's
+ * action (the save button, shared with the card). Under the page a footer
+ * states what the page holds: the answers saved on it, read from the same
+ * store the frame writes to. The row a page arrives on keeps no update time,
+ * so the footer says that rather than showing one.
+ *
  * It takes the dialog's scrolling-content escape hatch, which that component
  * documents: the ROOT goes `h-full` and the part that should move owns its own
  * overflow. Here nothing should move — the page inside the frame scrolls
  * itself, and a scrollbar on the body outside a frame that already has one is
  * the two-bars-side-by-side case the dialog's own notes describe. So the frame
- * FILLS instead of sizing to its content: a document of unknown length has no
- * height worth reserving, and the reader came here for the biggest view of it
- * the window can give.
+ * FILLS instead of sizing to its content.
  */
 export function ArtifactDialog({
   artifact,
@@ -39,38 +50,91 @@ export function ArtifactDialog({
    */
   action?: React.ReactNode;
 }): React.JSX.Element | null {
+  const answers = useContext(ArtifactAnswersContext);
+  const owner = useMemo(() => Symbol('artifact-dialog'), []);
+  const artifactId = artifact?.artifactId ?? null;
+  const [saved, setSaved] = useState<number | null>(null);
+  useEffect(() => {
+    setSaved(null);
+    if (answers === null || artifactId === null) {
+      return;
+    }
+    let live = true;
+    const show = (values: Record<string, unknown>): void => {
+      if (live) {
+        setSaved(Object.keys(values).length);
+      }
+    };
+    answers
+      .read(artifactId)
+      .then(show)
+      .catch(() => undefined);
+    const unsubscribe = answers.subscribe(artifactId, owner, show);
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, [answers, artifactId, owner]);
+
   if (artifact === null) {
     return null;
   }
+
+  const answersText =
+    answers === null
+      ? 'Answers are not available in this view'
+      : saved === null
+        ? 'Reading answers…'
+        : saved === 0
+          ? 'No answers saved on the page'
+          : `${saved} ${saved === 1 ? 'answer' : 'answers'} saved on the page`;
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
       fullScreen
       title={
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="truncate" title={artifact.title}>
+        <div className="flex min-w-0 items-center gap-2">
+          <PanelTop
+            className="size-[14px] shrink-0 text-muted-foreground"
+            aria-hidden
+          />
+          <span
+            className="min-w-0 truncate text-[14px] font-semibold"
+            title={artifact.title}>
             {artifact.title}
           </span>
           {artifact.version > 1 && (
-            <span className="shrink-0 text-xs font-normal text-muted-foreground">
+            <span
+              className="shrink-0 text-[12px] text-muted-foreground"
+              data-slot="artifact-version">
               v{artifact.version}
             </span>
           )}
-          {action !== undefined && (
-            <span className="ml-auto flex shrink-0 items-center">{action}</span>
-          )}
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+            <ArtifactShareButton artifact={artifact} />
+            {action}
+          </span>
         </div>
       }>
-      <div className="h-full">
-        {/* The full-screen page hides the chat browser, so its links go to the system one. */}
-        <BrowserPaneContext.Provider value={null}>
-          <ArtifactFrame
-            artifact={artifact}
-            fill
-            className="h-full rounded-none border-0"
-          />
-        </BrowserPaneContext.Provider>
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="min-h-0 flex-1">
+          {/* The full-screen page hides the chat browser, so its links go to the system one. */}
+          <BrowserPaneContext.Provider value={null}>
+            <ArtifactFrame
+              artifact={artifact}
+              fill
+              className="h-full rounded-none border-0"
+            />
+          </BrowserPaneContext.Provider>
+        </div>
+        <footer
+          className="flex h-[36px] shrink-0 items-center justify-between gap-3 border-t border-border px-4 text-[12px] text-muted-foreground"
+          data-slot="artifact-footer">
+          <span>{answersText}</span>
+          <span>Updated time is not recorded for this page</span>
+        </footer>
       </div>
     </Dialog>
   );

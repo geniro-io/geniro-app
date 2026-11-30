@@ -590,7 +590,7 @@ function Headline({
   const parallel =
     data.totals.workedMs === null ? null : data.totals.workedMs / span;
   return (
-    <StatGrid className="grid-cols-2 sm:grid-cols-4 xl:grid-cols-7">
+    <StatGrid className="grid-cols-2 sm:grid-cols-4 md:grid-cols-7">
       <StatCell
         label="spent"
         help={<FigureHelp label="spent" />}

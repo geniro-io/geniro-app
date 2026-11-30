@@ -53,7 +53,7 @@ describe('SaveState', () => {
     expect(active.className).toContain('text-hint');
     expect(
       cells(host).filter((cell) => cell.hasAttribute('inert')),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
   });
 
   it('shows Not saved with a Retry button that calls onRetry', () => {
@@ -75,6 +75,7 @@ describe('SaveState', () => {
     );
     const active = activeCell(host);
     expect(active.textContent).toBe('Changed elsewhereReload');
+    expect(active.querySelector('svg')).not.toBeNull();
     expect(active.className).toContain('text-attention');
     act(() => {
       active.querySelector('button')!.click();
@@ -82,10 +83,46 @@ describe('SaveState', () => {
     expect(onReload).toHaveBeenCalledTimes(1);
   });
 
+  it('names the chat that holds autosave and opens it from Open chat', () => {
+    const onOpenChat = vi.fn();
+    const host = mount(
+      <SaveState
+        state="chat-working"
+        chatWorkingLabel="The builder chat is changing this team"
+        onOpenChat={onOpenChat}
+      />,
+    );
+    const active = activeCell(host);
+    expect(active.textContent).toBe(
+      'The builder chat is changing this teamOpen chat',
+    );
+    act(() => {
+      active.querySelector('button')!.click();
+    });
+    expect(onOpenChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws the chat state without a button when nothing can open the chat', () => {
+    const host = mount(<SaveState state="chat-working" />);
+    expect(activeCell(host).querySelector('button')).toBeNull();
+  });
+
+  it('takes the page’s own words for a change made elsewhere', () => {
+    const host = mount(
+      <SaveState
+        state="changed-elsewhere"
+        elsewhereLabel="Changed elsewhere — your edits are not saved"
+      />,
+    );
+    expect(activeCell(host).textContent).toBe(
+      'Changed elsewhere — your edits are not savedReload',
+    );
+  });
+
   it("stacks every state in one grid cell, so the box keeps the widest one's width", () => {
     const host = mount(<SaveState state="saved" />);
     const all = cells(host);
-    expect(all).toHaveLength(4);
+    expect(all).toHaveLength(5);
     for (const cell of all) {
       expect(cell.className).toContain('col-start-1');
       expect(cell.className).toContain('row-start-1');

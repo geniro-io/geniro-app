@@ -192,7 +192,7 @@ export function Teams({
   openRequest?: string | null;
   onOpenRequestHandled?: () => void;
   /** Opens a Settings section, for a member warning whose fix lives there. */
-  onOpenSettings?: (section: 'general') => void;
+  onOpenSettings?: (section: 'agents') => void;
   /** Opens a project's page, where its overrides of this team are edited. */
   onOpenProject?: (projectId: string) => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */

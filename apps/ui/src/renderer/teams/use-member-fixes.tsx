@@ -139,7 +139,7 @@ export function useMemberFixes({
 }: {
   apis: DaemonApis | null;
   openMember: (memberId: string) => void;
-  openSettings: (section: 'general') => void;
+  openSettings: (section: 'agents') => void;
   onFixed: () => void;
 }): {
   fixOf: (problem: MemberProblem) => MemberFix | undefined;
@@ -205,7 +205,7 @@ export function useMemberFixes({
             };
       case 'cli_missing':
       case 'cli_unknown':
-        return { label: 'Open Settings', run: () => openSettings('general') };
+        return { label: 'Open Settings', run: () => openSettings('agents') };
       case 'profile_missing':
         return {
           label: 'Choose profile',

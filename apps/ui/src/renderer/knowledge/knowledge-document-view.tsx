@@ -222,7 +222,10 @@ export function KnowledgeDocumentView({
           {document.approvedAt === null ? (
             <KnowledgeRawText text={document.body} />
           ) : (
-            <MarkdownContent content={document.body} />
+            <MarkdownContent
+              content={document.body}
+              className="text-[13.5px] leading-[1.6]"
+            />
           )}
         </div>
       </Panel>

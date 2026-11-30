@@ -51,7 +51,7 @@ import {
 } from './stats-format';
 import { STATS_PERIODS, type StatsPeriodId, useStats } from './use-stats';
 
-const COLUMN = 'mx-auto w-full max-w-[1120px] px-4 sm:px-6';
+const COLUMN = 'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
 
 const LINES_HINT =
   "Lines added and removed in the repositories your threads work in, measured after every finished turn against the commit the repository's first measured thread started from. Threads in one repository and branch share one count, whichever folder of it they work in, so work two threads did is counted once, and commits a pull brought in count too. A repository's first measurement counts all its changes so far, on the day it was taken.";

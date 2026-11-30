@@ -2,7 +2,6 @@ import { useId, useState } from 'react';
 
 import { MarkdownContent } from '../chats/markdown-content';
 import { FieldError, Input } from '../components/ui/input';
-import { MdEditor } from '../components/ui/md-editor';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Textarea } from '../components/ui/textarea';
@@ -228,6 +227,7 @@ export function KnowledgeForm({
       </div>
       <FormField
         label="Text"
+        htmlFor={`${id}-body`}
         error={shown.body}
         hint={
           <>
@@ -257,13 +257,13 @@ export function KnowledgeForm({
           </>
         }>
         {mode === 'write' ? (
-          <MdEditor
+          <Textarea
+            id={`${id}-body`}
             value={value.body}
-            preview="edit"
-            highlight={false}
-            height={360}
-            className="[&_.w-md-editor-toolbar]:hidden"
-            onChange={(body) => set({ body })}
+            spellCheck={false}
+            aria-invalid={shown.body !== undefined}
+            className="min-h-[220px] resize-y rounded-card bg-card px-[14px] py-[12px] font-mono text-[12.5px] leading-[1.65] [field-sizing:content] [font-variant-ligatures:none]"
+            onChange={(event) => set({ body: event.target.value })}
           />
         ) : (
           <div

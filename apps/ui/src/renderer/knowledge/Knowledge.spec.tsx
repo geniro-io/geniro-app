@@ -1206,17 +1206,13 @@ describe('Knowledge — editing in the pane', () => {
     expect(
       pane(el).querySelector('[data-slot="knowledge-preview"]'),
     ).toBeNull();
-    expect(
-      pane(el).querySelector('textarea.w-md-editor-text-input'),
-    ).not.toBeNull();
+    expect(pane(el).querySelector('textarea[id$="-body"]')).not.toBeNull();
 
     await press(pane(el), 'Preview');
     expect(
       pane(el).querySelector('[data-slot="knowledge-preview"]')?.textContent,
     ).toContain('Before you start');
-    expect(
-      pane(el).querySelector('textarea.w-md-editor-text-input'),
-    ).toBeNull();
+    expect(pane(el).querySelector('textarea[id$="-body"]')).toBeNull();
 
     await press(pane(el), 'Write');
     expect(
@@ -1358,13 +1354,11 @@ describe('Knowledge — a new document', () => {
     );
     await act(async () => {
       form
-        .querySelector<HTMLTextAreaElement>('textarea.w-md-editor-text-input')!
+        .querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')!
         .dispatchEvent(new Event('focus'));
     });
     await type(
-      form.querySelector<HTMLTextAreaElement>(
-        'textarea.w-md-editor-text-input',
-      )!,
+      form.querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')!,
       '# Guide',
     );
     await press(form, 'Save');
@@ -1410,9 +1404,7 @@ describe('Knowledge — a new document', () => {
       'W',
     );
     await type(
-      form.querySelector<HTMLTextAreaElement>(
-        'textarea.w-md-editor-text-input',
-      )!,
+      form.querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')!,
       'B',
     );
     await press(form, 'Save');

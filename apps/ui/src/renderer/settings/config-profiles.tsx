@@ -1,4 +1,4 @@
-import { FolderOpen, FolderPlus, Plus } from 'lucide-react';
+import { FolderPlus, Plus } from 'lucide-react';
 import { useState } from 'react';
 
 import {
@@ -282,10 +282,6 @@ export function ConfigProfileList({
                       }
                     });
                   }}>
-                  <FolderOpen
-                    aria-hidden="true"
-                    className="size-[14px] shrink-0"
-                  />
                   {/* TWO segments, not the default three: the directory is the
                       last thing in a row, and eliding the head keeps the end that
                       says which directory it is. The full path is on the title. */}

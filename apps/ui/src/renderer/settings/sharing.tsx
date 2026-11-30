@@ -686,16 +686,11 @@ export function Sharing({
 
       <SettingsGroup
         title="Places to share to"
-        hint={
-          <>
-            <p>{PLACES_HINT}</p>
-            <p>
-              {received === null
-                ? "Geniro's background service has not received these settings yet — sharing is off until it does."
-                : "Geniro's background service is using these settings."}
-            </p>
-          </>
-        }
+        hint={`${PLACES_HINT} ${
+          received === null
+            ? "Geniro's background service has not received these settings yet — sharing is off until it does."
+            : "Geniro's background service is using these settings."
+        }`}
         actions={current.destinations.length === 0 ? null : addButton}>
         <SettingsPanel>
           <SettingsPanelRow

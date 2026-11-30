@@ -40,6 +40,7 @@ const settings: SettingsShape = {
 
 const geniro = {
   getStatus: vi.fn(),
+  onSettingsChanged: vi.fn(),
   getRemoteAccess: vi.fn(),
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
@@ -260,6 +261,7 @@ beforeEach(() => {
     isPackaged: false,
   });
   geniro.getSettings.mockReset().mockResolvedValue(settings);
+  geniro.onSettingsChanged.mockReset().mockReturnValue(() => {});
   geniro.updateSettings.mockReset().mockResolvedValue(settings);
   geniro.detectClis.mockReset().mockResolvedValue([]);
   geniro.openInTerminal.mockReset().mockResolvedValue(undefined);
@@ -2877,5 +2879,46 @@ describe('Settings — every catalog row is drawn on its screen', () => {
         .querySelector('[role="tab"][aria-selected="true"]')
         ?.textContent?.trim(),
     ).toBe(MEMORY_TAB_LABEL.waiting);
+  });
+});
+
+describe('Settings — section list values', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const remoteValue = (): string | null | undefined =>
+    container.querySelector('[data-section="remote-access"]')?.textContent;
+
+  it('reads remote access as On while it is on, and drops it once a write turns it off', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+    geniro.getSettings.mockResolvedValue({
+      ...settings,
+      remoteAccessEnabled: true,
+    });
+    await mount();
+
+    expect(remoteValue()).toContain('On');
+
+    const changed = geniro.onSettingsChanged.mock.calls.at(-1)?.[0] as
+      (() => void) | undefined;
+    expect(changed).toBeDefined();
+    geniro.getSettings.mockResolvedValue({
+      ...settings,
+      remoteAccessEnabled: false,
+    });
+    await act(async () => {
+      changed?.();
+    });
+
+    expect(remoteValue()).not.toContain('On');
   });
 });

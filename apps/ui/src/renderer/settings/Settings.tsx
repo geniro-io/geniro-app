@@ -368,8 +368,20 @@ export function Settings({
     clis === null
       ? null
       : clis.filter((cli) => cli.found && signedOutAccounts(cli) === 0).length;
-  const navValues: Partial<Record<SettingsSection, string>> =
-    readyAgents === null ? {} : { agents: `${readyAgents} ready` };
+  const [remoteAccessOn, setRemoteAccessOn] = useState(false);
+  useEffect(
+    () =>
+      window.geniro.onSettingsChanged(() => {
+        void window.geniro.getSettings().then((s) => {
+          setRemoteAccessOn(s.remoteAccessEnabled);
+        });
+      }),
+    [],
+  );
+  const navValues: Partial<Record<SettingsSection, string>> = {
+    ...(readyAgents === null ? {} : { agents: `${readyAgents} ready` }),
+    ...(remoteAccessOn ? { 'remote-access': 'On' } : {}),
+  };
   const saveState = useSettingsSaveState();
   const headerSaveState =
     saveState.kind === null ? null : (
@@ -601,6 +613,7 @@ export function Settings({
   useEffect(() => {
     void window.geniro.getSettings().then((s) => {
       setSeenChangelog(s.lastSeenChangelogVersion);
+      setRemoteAccessOn(s.remoteAccessEnabled);
       // Seed saved overrides; the detection effect backfills the rest.
       setBinaryPaths((prev) => ({ ...s.cliPaths, ...prev }));
       if (!checkForUpdatesDirtyRef.current) {

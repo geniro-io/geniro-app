@@ -572,7 +572,8 @@ export function writeChat(
      * A `running` row is only true for as long as this daemon lives: the next
      * boot reconciles every orphaned running chat run to `failed`, on purpose
      * (`ChatService`), because a run whose process died mid-turn must not sit
-     * there claiming to work. So a fixture that needs one is a re-seed away
+     * there claiming to work. Only a planned restart or update would continue
+     * it instead, and the seed entry drops that stop note (`seed.ts`). So a fixture that needs one is a re-seed away
      * rather than permanent — which is fine, since seeding takes a second and
      * the alternative is a seeder that writes rows the daemon is right to
      * distrust.

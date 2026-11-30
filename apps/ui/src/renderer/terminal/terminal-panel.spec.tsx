@@ -106,6 +106,22 @@ describe('TerminalPanel', () => {
     ).toEqual(['true', 'false']);
   });
 
+  it('keeps the tabs and shells in a bordered card, with the resize grip outside it', async () => {
+    const { container } = await mount((tabs) => {
+      tabs.openTab('/work/app');
+    });
+
+    const card = container.querySelector('[data-slot="terminal-card"]');
+    expect(card?.querySelector('[aria-label="Terminals"]')).not.toBeNull();
+    expect(card?.querySelector('[data-testid="view"]')).not.toBeNull();
+    expect(
+      card?.querySelector('[aria-label="Resize terminal panel"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Resize terminal panel"]'),
+    ).not.toBeNull();
+  });
+
   it('ends a shell when its tab is closed', async () => {
     const { container, tabs } = await mount((t) => {
       t.openTab('/work/app');

@@ -716,7 +716,7 @@ describe('RunWaterfallDialog', () => {
     // explanation over the insights the moment the view appeared.
     const view = show(dto());
 
-    expect(document.activeElement?.textContent).toBe('Critical path');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Zoom in');
     expect(view.textContent).not.toContain(
       'What the CLIs reported this run cost',
     );
@@ -914,7 +914,7 @@ describe('RunWaterfallDialog', () => {
     );
     expect(view.querySelector('[data-slot="waterfall-critical"]')).toBeNull();
 
-    press(buttonNamed(view, 'Critical path'));
+    pickMode(view, 'Critical path');
 
     expect(
       view.querySelectorAll('[data-slot="waterfall-critical"]'),
@@ -1356,16 +1356,19 @@ describe('the rest of the view answering the pointer', () => {
       [
         ...view.querySelectorAll('[data-slot="waterfall-insights"] button'),
       ].find((each) => each.textContent?.includes('nobody was working'));
-    const critical = (): string | null | undefined =>
-      buttonNamed(view, 'Critical path')?.getAttribute('aria-pressed');
-    expect(critical()).toBe('false');
+    const mode = (): string | undefined =>
+      view
+        .querySelector('[aria-label="Which work to mark"]')
+        ?.textContent?.trim();
+    expect(mode()).toBe('Everything');
+    expect(insight()?.className).toContain('bg-attention-soft');
 
     press(insight());
-    expect(critical()).toBe('true');
+    expect(mode()).toBe('Critical path');
     expect(insight()?.getAttribute('aria-pressed')).toBe('true');
 
     press(insight());
-    expect(critical()).toBe('false');
+    expect(mode()).toBe('Everything');
   });
 });
 
@@ -1374,6 +1377,17 @@ function press(element: Element | null | undefined): void {
   act(() => {
     element?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
+}
+
+function pickMode(view: HTMLElement, label: string): void {
+  press(view.querySelector('[aria-label="Which work to mark"]'));
+  press(
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="listbox"] [role="option"]',
+      ),
+    ].find((option) => option.textContent?.trim() === label),
+  );
 }
 
 function buttonNamed(view: HTMLElement, text: string): Element | undefined {

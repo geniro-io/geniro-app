@@ -187,6 +187,25 @@ function pick(files: File[]): void {
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 describe('AnalyzeThreadDialog', () => {
+  it('opens with focus on Cancel, so the focus field shows no focus ring at rest', async () => {
+    await render(source(), vi.fn());
+
+    expect(document.activeElement?.textContent).toBe('Cancel');
+    expect(document.activeElement).not.toBe(
+      document.querySelector('#analyze-thread-focus'),
+    );
+  });
+
+  it('keeps the folder on the Run as line instead of wrapping it below', async () => {
+    await render(source({ cwd: '/Users/me/code/atlas-web' }), vi.fn());
+
+    const line = document.querySelector(
+      '[data-slot="analysis-folder"]',
+    )?.parentElement;
+    expect(line?.textContent).toContain('Run as');
+    expect(line?.className).not.toContain('flex-wrap');
+  });
+
   it('sends an image pasted into the focus with the analysis, and can drop it again', async () => {
     const analyzeThread = vi.fn().mockResolvedValue({ id: 'analysis' });
     await render(source(), analyzeThread);

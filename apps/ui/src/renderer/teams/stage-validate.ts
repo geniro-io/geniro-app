@@ -234,11 +234,6 @@ export function stageIdFor(title: string, taken: ReadonlySet<string>): string {
   return candidate;
 }
 
-export interface StageFacts {
-  start: boolean;
-  branches: number;
-}
-
 export function stageTitle(stage: Pick<TeamStage, 'title'>): string {
   return stage.title.trim() === '' ? 'Untitled stage' : stage.title.trim();
 }

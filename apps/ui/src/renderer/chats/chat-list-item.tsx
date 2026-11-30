@@ -25,7 +25,7 @@ import { Input } from '../components/ui/input';
 import type { MenuGroup, MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { paletteMenuItems } from '../components/ui/palette-menu';
-import { Tag } from '../components/ui/tag';
+import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { plainPreview } from './brief-text';
 import { PullRequestBadge } from './pull-request-row';
@@ -100,14 +100,7 @@ const COLOR_ROW_PREFIX = 'color:';
 const NO_COLOR_ROW = `${COLOR_ROW_PREFIX}none`;
 const RUN_COLORS: readonly RunGroupColor[] = Object.values(RunGroupColor);
 
-/**
- * The row's own Rename / Archive / Unarchive buttons: shown on hover, so they
- * are GONE on a touch screen rather than merely transparent — at opacity 0 they
- * still take a tap, and a tap on a row's right edge archived the thread
- * instead of opening it. The phone reaches all of them through the `⋯` button.
- */
-const HOVER_ACTION_CLASS =
-  'shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-sm:hidden pointer-coarse:hidden';
+const ROW_ACTION_CLASS = 'size-[22px] rounded-md text-muted-foreground';
 
 function colorOfMenuValue(value: string): RunGroupColor | null | undefined {
   if (value === NO_COLOR_ROW) {
@@ -342,6 +335,19 @@ export const ChatListItem = memo(function ChatListItem({
   onDragEndRun?: () => void;
 }): React.JSX.Element {
   const meta = RUN_STATUS_META[status];
+  const settled =
+    status === 'completed' || status === 'cancelled' || status === 'skipped';
+  const subline =
+    status === 'needs-input' && awaiting
+      ? awaitingPhrase(awaiting)
+      : status === 'monitoring'
+        ? monitoringPhrase(monitors)
+        : isWorkingRunStatus(status)
+          ? (activity ??
+            (status === 'held' ? HELD_ACTIVITY : STANDING_ACTIVITY))
+          : lastMessage
+            ? plainPreview(lastMessage)
+            : null;
   const identities = useContext(AgentIdentityContext);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(label);
@@ -584,30 +590,8 @@ export const ChatListItem = memo(function ChatListItem({
       // selection instead of the drag, which is what "gets selected, but
       // doesn't drag" looks like from the other side of the screen.
       className={cn(
-        'group select-none',
-        // An unseen row is marked on the ROW, not only in front of its name.
-        // Reported twice: a 6px dot was missed, a 10px one still was — "точку
-        // не видно… давай что-то более заметное, дополнительная линия или
-        // выделение". A mark the width of a glyph competes with every other
-        // glyph on a 260px rail; a bar down the row's own edge and a wash
-        // behind it are read by shape and area instead, which is what a mail
-        // client uses for the same job.
-        //
-        // The bar is a pseudo-element on the row's own box (`NavListItem` is
-        // `relative`), so it costs no layout and cannot push the title the way
-        // a leading element does — and it sits INSIDE the row, clear of the
-        // group's colour rail, which is the section's mark rather than this
-        // row's.
-        unseen &&
-          'before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-attention',
-        // The wash yields to the ACTIVE row: an open chat has its own
-        // highlight, and two backgrounds on one row would read as a third
-        // state. Moot in practice — opening a thread is what marks it seen —
-        // but the frame in between is exactly when the eye is on it.
-        // A chosen colour outranks the unseen wash (the bar still marks the
-        // row unread). The open row keeps its colour a step stronger rather
-        // than trading it for the neutral highlight.
-        unseen && !active && color === null && 'bg-attention/10',
+        'group mx-[6px] gap-[2px] rounded-lg px-[10px] py-[7px] shadow-none select-none before:content-none hover:bg-card',
+        active && 'bg-accent hover:bg-accent',
         color !== null &&
           (active
             ? GROUP_ROW_ACTIVE_TINT_CLASS[color]
@@ -650,89 +634,26 @@ export const ChatListItem = memo(function ChatListItem({
             }
       }
       onActivate={() => onActivate(runId)}>
-      <span className="flex items-center gap-1.5">
-        {/* Leads the row, ahead of the team glyph: it is about the row as a
-            whole rather than about what kind of run it is, and the left edge is
-            where an eye scanning a list for "what is new" already goes. */}
-        {unseen ? (
-          // 6px of caramel on a cream rail was the thing being scanned for and
-          // the easiest thing on the row to miss — at that size it reads as
-          // punctuation in front of the name rather than as a mark on the row.
-          // 10px is the fix, and the plain disc is deliberate: a haloed variant
-          // was tried at three ring weights and each read as a target or a
-          // donut, which is a different symbol, while none of them was more
-          // legible than simply making the dot big enough to see.
-          <span
-            data-slot="unseen-dot"
-            title="Not opened since it last reported"
-            aria-label="not seen yet"
-            role="img"
-            className="size-2.5 shrink-0 rounded-full bg-attention"
-          />
-        ) : null}
-        {isTeam ? (
-          <TeamIcon
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-muted-foreground"
-          />
-        ) : null}
-        {/* What makes `Show all` legible: with both kinds of row in one list,
-            a shelved thread is otherwise identical to a live one until it is
-            hovered, and its row actions are the only difference. Under the
-            other two scopes every row is the same kind and the glyph simply
-            says which list this is. */}
-        {archived ? (
-          // The accessible name is on a WRAPPER, like the unseen dot's: lucide
-          // narrows its own props and refuses `role`, so a bare icon here would
-          // be decorative markup carrying a label nothing announces.
-          <span role="img" aria-label="archived" title="Archived">
-            <Archive
-              aria-hidden="true"
-              className="size-3.5 shrink-0 text-muted-foreground"
+      <Row gap={2} className="min-h-[18px]">
+        <span
+          data-slot="chat-row-glyph"
+          className="flex w-[14px] shrink-0 items-center justify-center">
+          {unseen && !isWorkingRunStatus(status) && status !== 'needs-input' ? (
+            <span
+              data-slot="unseen-dot"
+              title="Not opened since it last reported"
+              aria-label="not seen yet"
+              role="img"
+              className="size-[6px] rounded-full bg-attention"
             />
-          </span>
-        ) : null}
-        {/* At REST, not on hover: the band's rows sit against the ordinary
-            ones in the same list under the same rail, so with the mark behind
-            a hover the only thing saying which rows are pinned would be their
-            position — and position is exactly what a reader cannot check,
-            since the newest thread legitimately sits at the top of the rest.
-            The accessible name is on a wrapper for the archived glyph's own
-            reason. */}
-        {pinned ? (
-          <span role="img" aria-label="pinned" title="Pinned">
-            <Pin
-              aria-hidden="true"
-              className="size-3.5 shrink-0 text-muted-foreground"
-            />
-          </span>
-        ) : null}
-        {/* A real trigger rather than a `title`-carrying glyph: the row's
-            content is `pointer-events-none` so presses reach its overlay, which
-            means a glyph's own tooltip never fires. Its press still opens the
-            thread, so the mark costs the row no click target. */}
-        {preview !== null && !editing ? (
-          <HoverPopover
-            slot="thread-notes-marker"
-            label={`Notes: ${preview.replace(/\s+/g, ' ')}`}
-            panelLabel="Thread notes"
-            side="bottom"
-            align="start"
-            onPress={() => onActivate(runId)}
-            triggerClassName="text-muted-foreground hover:text-foreground"
-            // The panel renders inside the row's `pointer-events-none` content,
-            // so it re-enables its own: otherwise the pointer falls through it
-            // to the row beneath, closing the preview and clicking that row.
-            panelClassName="pointer-events-auto w-72"
-            trigger={<NotebookPen aria-hidden="true" className="size-3.5" />}>
-            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Notes
+          ) : naming ? (
+            <Sparkles aria-hidden="true" className="size-[12px] text-hint" />
+          ) : (
+            <span role="img" aria-label={meta.label} title={meta.label}>
+              <RunStatusIcon status={status} className="size-[12px]" />
             </span>
-            <p className="mt-1 line-clamp-8 text-sm break-words whitespace-pre-wrap">
-              {preview}
-            </p>
-          </HoverPopover>
-        ) : null}
+          )}
+        </span>
         {editing ? (
           <Input
             ref={inputRef}
@@ -740,23 +661,15 @@ export const ChatListItem = memo(function ChatListItem({
             disabled={busy}
             aria-label={`Rename ${label}`}
             aria-invalid={error !== null || undefined}
-            className="min-w-0 flex-1 px-1.5 py-0 text-sm"
+            className="h-[22px] min-w-0 flex-1 px-1.5 py-0 text-[13px]"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              // The commit is one request — an Enter confirming an IME
-              // composition must not fire it on a half-composed name.
               if (event.nativeEvent.isComposing) {
                 return;
               }
               if (event.key === 'Enter') {
                 void commit();
               } else if (event.key === 'Escape') {
-                // Closing unmounts the field, and removing a focused element
-                // fires no blur — so the abandoned draft cannot leak through
-                // the commit-on-blur path below. The error goes with it: it
-                // describes an attempt the user just abandoned, and the row
-                // renders it from state, so leaving it would strand a red
-                // failure line under a name that is no longer being edited.
                 setError(null);
                 setEditing(false);
               }
@@ -768,219 +681,152 @@ export const ChatListItem = memo(function ChatListItem({
             }}
           />
         ) : (
-          <>
-            <span
-              data-slot="chat-row-label"
-              // The pulse marks the LABEL and nothing else on the row: it is
-              // the one thing about to change, and animating the row would
-              // read as the chat itself doing something.
-              className={cn(
-                'min-w-0 flex-1 truncate text-sm font-medium',
-                unseen && 'font-semibold text-foreground',
-                naming && 'title-naming',
-              )}
-              title={naming ? 'Naming this chat…' : undefined}>
-              {label}
-            </span>
-            {/* Both kinds of row — see the menu's own note: the title is the
-                RUN's own name now, not the team's. */}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={HOVER_ACTION_CLASS}
-              aria-label={`Rename ${label}`}
-              title="Rename"
-              onClick={(event) => {
-                event.stopPropagation();
-                startEditing();
-              }}>
-              <Pencil className="size-3 shrink-0" />
-            </Button>
-            {/* The desk's destructive-looking action is ARCHIVE, and it is
-                reversible: nothing is destroyed, the thread moves to the
-                shelf. Both kinds of row. */}
-            {!archived && onArchive ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={HOVER_ACTION_CLASS}
-                aria-label={`Archive ${label}`}
-                title="Archive"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onArchive(runId);
-                }}>
-                <Archive className="size-3 shrink-0" />
-              </Button>
-            ) : null}
-            {archived && onUnarchive ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={HOVER_ACTION_CLASS}
-                aria-label={`Unarchive ${label}`}
-                title="Unarchive"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onUnarchive(runId);
-                }}>
-                <ArchiveRestore className="size-3 shrink-0" />
-              </Button>
-            ) : null}
-            {/* The whole row menu, for a screen that cannot right-click.
-                Reported from a phone as "I can't archive thread or do anything
-                else like change color": iOS fires no `contextmenu` on a long
-                press and has no hover, so every row action was unreachable. */}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              data-slot="chat-row-more"
-              className="hidden shrink-0 text-muted-foreground max-sm:inline-flex pointer-coarse:inline-flex"
-              aria-label={`More actions for ${label}`}
-              aria-haspopup="menu"
-              title="More actions"
-              onClick={(event) => {
-                event.stopPropagation();
-                rowMenu.openBelow(event.currentTarget);
-                readLessons();
-              }}>
-              <Ellipsis className="size-4 shrink-0" />
-            </Button>
-          </>
+          <RowText
+            data-slot="chat-row-label"
+            className={cn(
+              'flex-1 text-[13px] font-medium text-foreground',
+              settled &&
+                !unseen &&
+                !active &&
+                'font-normal text-muted-foreground',
+              naming && 'title-naming',
+            )}
+            title={naming ? 'Naming this chat…' : undefined}>
+            {label}
+          </RowText>
         )}
-      </span>
+        {isTeam ? (
+          <TeamIcon
+            aria-hidden="true"
+            className="size-[12px] shrink-0 text-hint"
+          />
+        ) : null}
+        {pinned ? (
+          <span role="img" aria-label="pinned" title="Pinned">
+            <Pin
+              aria-hidden="true"
+              className="size-[12px] shrink-0 text-hint"
+            />
+          </span>
+        ) : null}
+        {preview !== null && !editing ? (
+          <HoverPopover
+            slot="thread-notes-marker"
+            label={`Notes: ${preview.replace(/\s+/g, ' ')}`}
+            panelLabel="Thread notes"
+            side="bottom"
+            align="start"
+            onPress={() => onActivate(runId)}
+            triggerClassName="text-hint hover:text-foreground"
+            panelClassName="pointer-events-auto w-72"
+            trigger={
+              <NotebookPen aria-hidden="true" className="size-[12px]" />
+            }>
+            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Notes
+            </span>
+            <p className="mt-1 line-clamp-8 text-sm break-words whitespace-pre-wrap">
+              {preview}
+            </p>
+          </HoverPopover>
+        ) : null}
+        {editing ? null : (
+          <span className="relative flex shrink-0 items-center justify-end">
+            <time
+              dateTime={lastActivityAt}
+              title={runDatesTitle({ lastActivityAt, createdAt, archivedAt })}
+              className="text-[11.5px] whitespace-nowrap text-hint tabular-nums transition-opacity duration-fast ease-standard group-hover:opacity-0 group-focus-within:opacity-0 max-sm:group-hover:opacity-100 pointer-coarse:group-hover:opacity-100">
+              {formatRelativeTime(lastActivityAt)}
+            </time>
+            <span
+              data-slot="chat-row-actions"
+              className="absolute right-0 flex items-center gap-[2px] opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 max-sm:static max-sm:ml-[4px] max-sm:opacity-100 pointer-coarse:static pointer-coarse:ml-[4px] pointer-coarse:opacity-100">
+              {!archived && onArchive ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={cn(
+                    ROW_ACTION_CLASS,
+                    'max-sm:hidden pointer-coarse:hidden',
+                  )}
+                  aria-label={`Archive ${label}`}
+                  title="Archive"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onArchive(runId);
+                  }}>
+                  <Archive className="size-[13px] shrink-0" />
+                </Button>
+              ) : null}
+              {archived && onUnarchive ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={cn(
+                    ROW_ACTION_CLASS,
+                    'max-sm:hidden pointer-coarse:hidden',
+                  )}
+                  aria-label={`Unarchive ${label}`}
+                  title="Unarchive"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onUnarchive(runId);
+                  }}>
+                  <ArchiveRestore className="size-[13px] shrink-0" />
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-slot="chat-row-more"
+                className={ROW_ACTION_CLASS}
+                aria-label={`More actions for ${label}`}
+                aria-haspopup="menu"
+                title="More actions"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  rowMenu.openBelow(event.currentTarget);
+                  readLessons();
+                }}>
+                <Ellipsis className="size-[14px] shrink-0" />
+              </Button>
+            </span>
+          </span>
+        )}
+      </Row>
       {error ? (
-        <span className="truncate text-xs text-destructive">{error}</span>
-      ) : null}
-      {lastMessage ? (
-        <span className="truncate text-xs text-muted-foreground">
-          {plainPreview(lastMessage)}
+        <span className="truncate pl-[22px] text-[12px] text-destructive">
+          {error}
         </span>
       ) : null}
-      {/* The row's LABELS — what this thread is, in the smallest form each fact
-          has. They replace a full pull-request line that spent the row's whole
-          width restating a title ("make chip with current pr in threads list
-          smaller - just icon and pr number. And make it as label. also add
-          second label there - agent type").
-
-          Labels rather than chips, because nothing on this row is pressable:
-          the row is one activatable element and everything inside it describes
-          the thread. The pull request leads, since it is the fact that comes
-          and goes; the agent is on every row, so it reads as the column it is
-          rather than as news. */}
-      <span
+      <Row
+        gap={1.5}
         data-slot="chat-row-labels"
-        className="flex min-w-0 items-center gap-1">
-        {/* The card LEADS, unlike the volatile-first order the other two
-            follow, and its own job is what decides that: it is an IDENTIFIER —
-            asked for as "to make those threads identifiable in the list" — so
-            it is scanned down a column, which only works while it sits at the
-            same x on every row that has one. It can afford to: unlike the pull
-            request, it never appears or disappears mid-session, so leading
-            with it shifts nothing. Monospaced for the reason the card and the
-            panel set it that way: it is a key, not a word. */}
-        {taskIdentifier === null ? null : (
-          <Tag
-            data-slot="task-identifier"
-
-            title={`Working the board card ${taskIdentifier}`}
-            className="px-1.5 py-0 font-mono font-normal">
-            {taskIdentifier}
-          </Tag>
-        )}
+        className="min-h-[16px] pl-[22px] text-[12px] text-muted-foreground">
+        <RowText data-slot="chat-row-sub" className="flex-1">
+          <span data-slot="agent-kind">
+            {agentLabel(agentKind, isTeam, teamName, identities, chatTeamSize)}
+          </span>
+          {subline === null ? null : <> · {subline}</>}
+        </RowText>
         {systemKind === null ? null : (
-          <Tag
-            data-slot="system-kind"
-
-            className="shrink-0 px-1.5 py-0 font-normal">
+          <span data-slot="system-kind" className="shrink-0 text-hint">
             {systemKind}
-          </Tag>
+          </span>
+        )}
+        {taskIdentifier === null ? null : (
+          <span
+            data-slot="task-identifier"
+            title={`Working the board card ${taskIdentifier}`}
+            className="shrink-0 font-mono text-[11px] text-hint">
+            {taskIdentifier}
+          </span>
         )}
         {pullRequest ? <PullRequestBadge pullRequest={pullRequest} /> : null}
-        {/* The one label allowed to give up room: the card and the pull
-            request are both short and bounded (a key, a number), where the
-            agent word can be the longest thing on the strip
-            (`cursor-agent`) — so at the rail's narrow end this is the one
-            that degrades, rather than the strip clipping or spilling past
-            its row. */}
-        <Tag
-          data-slot="agent-kind"
-
-          title={
-            isTeam
-              ? chatTeamSize === null
-                ? 'A team of agents running as a graph'
-                : 'A chat that runs a team of agents'
-              : `Driven by ${agentKind ?? 'an unrecorded CLI'}`
-          }
-          className="min-w-0 shrink gap-1 truncate px-1.5 py-0 font-normal">
-          {agentLabel(agentKind, isTeam, teamName, identities, chatTeamSize)}
-        </Tag>
-      </span>
-      <span className="flex items-center gap-1 text-xs">
-        {/* EVERY glyph leads its label, the spinner included. It was parked at
-            the far right for a while, on the theory that a moving thing in
-            front of its word would push the line about — it does not (both
-            glyphs are the same `size-3 shrink-0` box), and what it did instead
-            was give a running row a different shape from every other row in the
-            list, so the eye had to look in two places to read one column. */}
-        <RunStatusIcon status={status} />
-        {/* Never wrapped: the status word is the shortest thing on the line and
-            the one that must stay readable, so the activity phrase beside it
-            (which already truncates) is what gives up room. Before this,
-            `needs more info` broke across two lines and made the row taller
-            than its neighbours. */}
-        <span className={cn('shrink-0 whitespace-nowrap', meta.className)}>
-          {meta.label}
-        </span>
-        {/* A parked row gets a phrase too, and it is worded from the KIND
-            rather than taken from the activity plane: the label says the run is
-            blocked on the user, this says on WHAT — the difference between
-            going to read a question and going to press a button. */}
-        {status === 'needs-input' && awaiting ? (
-          <span className="min-w-0 truncate text-muted-foreground">
-            · {awaitingPhrase(awaiting)}
-          </span>
-        ) : status === 'monitoring' ? (
-          <span className="min-w-0 truncate text-muted-foreground">
-            · {monitoringPhrase(monitors)}
-          </span>
-        ) : isWorkingRunStatus(status) ? (
-          /* Never conditional on there BEING a phrase: a null activity means
-             "working, nothing named", not "say nothing", and treating the two
-             the same is what made this row flicker once per tool call. See
-             {@link STANDING_ACTIVITY} — and {@link HELD_ACTIVITY}, which is the
-             same fallback for a turn that is held rather than thinking. */
-          <span className="min-w-0 truncate text-muted-foreground">
-            ·{' '}
-            {activity ??
-              (status === 'held' ? HELD_ACTIVITY : STANDING_ACTIVITY)}
-          </span>
-        ) : null}
-        {/* The time is for runs that have STOPPED — "when did this last do
-            anything" is only a question about a run that is no longer doing
-            it. A parked run is as live as a running one (its turn is open, its
-            process is up), so it is excluded for the same reason `running` is
-            — and on a 260px sidebar it was the third thing competing for the
-            line, which is what made the status label wrap onto two rows. A HELD
-            run is live on both of those counts too, so it is excluded with
-            them: `waiting · 24m` was the reported row, and the `24m` is exactly
-            the half of it that reads as a thread nobody has touched since. */}
-        {!isWorkingRunStatus(status) &&
-        status !== 'needs-input' &&
-        status !== 'monitoring' ? (
-          <time
-            dateTime={lastActivityAt}
-            title={runDatesTitle({ lastActivityAt, createdAt, archivedAt })}
-            className="ml-auto pl-2 text-muted-foreground">
-            {formatRelativeTime(lastActivityAt)}
-          </time>
-        ) : null}
-      </span>
+      </Row>
       {/* Rendered INSIDE the row so the menu unmounts with it — a row dropped
           by a scope switch or a delete must not leave a panel behind. Its own
           box is `fixed`, so being a descendant of a scrolling list costs it no

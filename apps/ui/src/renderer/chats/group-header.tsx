@@ -3,7 +3,6 @@ import {
   ChevronRight,
   FolderOpen,
   Loader2,
-  MessageCircleQuestion,
   MoreHorizontal,
   Pencil,
   Trash2,
@@ -205,7 +204,7 @@ export const GroupHeader = memo(function GroupHeader({
         data-slot="group-header"
         data-group-id={group.id}
         className={cn(
-          'flex w-full cursor-pointer select-none items-center gap-1.5 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent',
+          'mt-[6px] flex h-[28px] w-full cursor-pointer items-center gap-[7px] pr-[10px] pl-[16px] text-left text-[12px] font-semibold text-muted-foreground select-none focus-outline',
           dragging && 'opacity-40',
         )}
         onDragStart={(event) => {
@@ -235,12 +234,12 @@ export const GroupHeader = memo(function GroupHeader({
         {group.collapsed ? (
           <ChevronRight
             aria-hidden="true"
-            className="size-3.5 shrink-0 text-muted-foreground"
+            className="size-[12px] shrink-0 text-hint"
           />
         ) : (
           <ChevronDown
             aria-hidden="true"
-            className="size-3.5 shrink-0 text-muted-foreground"
+            className="size-[12px] shrink-0 text-hint"
           />
         )}
         {/* The dot IS the colour, so the dot is what changes it — which also
@@ -258,13 +257,13 @@ export const GroupHeader = memo(function GroupHeader({
             aria-expanded={colorMenuOpen}
             aria-label={`Colour of ${group.name}`}
             title="Group colour"
-            className="flex size-4 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="flex size-[14px] cursor-pointer items-center justify-center rounded-full focus-outline"
             onClick={() => setColorMenuOpen((open) => !open)}>
             <span
               data-slot="group-dot"
               data-color={group.color}
               className={cn(
-                'size-2 shrink-0 rounded-full',
+                'size-[8px] shrink-0 rounded-full',
                 GROUP_DOT_CLASS[group.color],
               )}
             />
@@ -342,15 +341,13 @@ export const GroupHeader = memo(function GroupHeader({
           // it counts. Pushed to the far right by `flex-1` on the name it read
           // as a second, unrelated column — and on a short name it sat a long
           // way from anything it was about.
-          <span className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span className="min-w-0 truncate text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              {group.name}
-            </span>
+          <span className="flex min-w-0 flex-1 items-center gap-[7px]">
+            <span className="min-w-0 truncate">{group.name}</span>
             {/* Always shown, including zero: an empty group the user just made
                 has to look like an empty group rather than a bug. */}
             <span
               data-slot="group-count"
-              className="shrink-0 rounded-full bg-muted px-1.5 text-[11px] leading-[18px] tabular-nums text-muted-foreground">
+              className="shrink-0 font-normal text-hint tabular-nums">
               {summary.count}
             </span>
           </span>
@@ -367,7 +364,7 @@ export const GroupHeader = memo(function GroupHeader({
             size="icon"
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
-            className="text-muted-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+            className="size-[22px] rounded-md text-muted-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
             aria-label={`Group options for ${group.name}`}
             title="Group options"
             onClick={() => setMenuOpen((open) => !open)}>
@@ -543,29 +540,25 @@ export const GroupHeader = memo(function GroupHeader({
             parked question. Its own axis rather than a third arm of the
             ternary below: "something in here is new" and "something in here is
             working" are both true of a group that has one of each. */}
-        {unseen ? (
-          <span
-            data-slot="group-unseen"
-            role="img"
-            aria-label={`${group.name} has a thread you have not opened`}
-            // The SAME 10px as the rows' own mark (`chat-list-item`), not the
-            // 6px it was: this is that mark summarised, and a summary drawn
-            // smaller than the thing it summarises is the one that gets missed
-            // — on a folded group it is also the only copy left on screen.
-            className="size-2.5 shrink-0 rounded-full bg-attention"
-          />
-        ) : null}
-        {summary.needsInput ? (
-          <MessageCircleQuestion
-            data-slot="group-needs-input"
-            aria-label={`${group.name} has a thread waiting for you`}
-            className="size-3 shrink-0 text-warning"
-          />
-        ) : summary.busy ? (
+        {group.collapsed && summary.busy ? (
           <Loader2
             data-slot="group-busy"
             aria-label={`${group.name} has a thread running`}
-            className="size-3 shrink-0 animate-spin text-info"
+            className="size-[12px] shrink-0 animate-spin text-info"
+          />
+        ) : null}
+        {group.collapsed && (unseen || summary.needsInput) ? (
+          <span
+            data-slot={
+              summary.needsInput ? 'group-needs-input' : 'group-unseen'
+            }
+            role="img"
+            aria-label={
+              summary.needsInput
+                ? `${group.name} has a thread waiting for you`
+                : `${group.name} has a thread you have not opened`
+            }
+            className="size-[6px] shrink-0 rounded-full bg-attention"
           />
         ) : null}
       </div>

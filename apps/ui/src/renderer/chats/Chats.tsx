@@ -2,10 +2,10 @@ import {
   ArchiveRestore,
   ArrowUp,
   ChevronLeft,
+  ChevronRight,
   Clock,
-  FolderPlus,
-  History,
   PanelRight,
+  ScanSearch,
   Search,
   Square,
   Trash2,
@@ -182,6 +182,7 @@ import {
 } from './chat-context';
 import { chatExportBaseName } from './chat-export-name';
 import { ChatHeader } from './chat-header';
+import { type ChatListFilter, ChatListHeader } from './chat-list-header';
 import { ChatListItem } from './chat-list-item';
 import { chatToMarkdown } from './chat-markdown';
 import { ChatMetricsLoaderContext, useChatMetricsLoader } from './chat-metrics';
@@ -311,7 +312,6 @@ import {
 } from './run-config';
 import { RunConfigPicker } from './run-config-picker';
 import {
-  GROUP_RAIL_CLASS,
   previewSectionRuns,
   runGroupSections,
   runGroupSummary,
@@ -9891,6 +9891,39 @@ export function Chats({
     () => runGroupSections(groups, orderedRuns),
     [groups, orderedRuns],
   );
+  const [listFilter, setListFilter] = useState<ChatListFilter>('all');
+  const [systemOpen, setSystemOpen] = useState(false);
+  const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean => {
+    const status = sidebarRunStatus(run);
+    return filter === 'needs-you'
+      ? status === 'needs-input' || status === 'failed' || unseen.has(run.id)
+      : isWorkingRunStatus(status) || status === 'monitoring';
+  };
+  const listCounts = { needsYou: 0, working: 0 };
+  for (const section of sections) {
+    if (section.system) {
+      continue;
+    }
+    for (const run of section.runs) {
+      if (listFilterMatches(run, 'needs-you')) {
+        listCounts.needsYou += 1;
+      }
+      if (listFilterMatches(run, 'working')) {
+        listCounts.working += 1;
+      }
+    }
+  }
+  const shownSections =
+    listFilter === 'all'
+      ? sections
+      : sections
+          .map((section) => ({
+            ...section,
+            runs: section.runs.filter((run) =>
+              listFilterMatches(run, listFilter),
+            ),
+          }))
+          .filter((section) => section.runs.length > 0);
 
   /** Show this section in full, or fold it back to its working set. */
   const handleToggleSectionAll = useLatestCallback((sectionKey: string) => {
@@ -10314,18 +10347,11 @@ export function Chats({
                           onResize={resizeListTo}
                         />
                       )}
-                      {/* A column heading, NOT part of the window's title bar —
-                      that is one band above every column now (`title-bar.tsx`).
-                      It keeps `h-11` so it still shares a baseline with the
-                      transcript's header beside it. */}
-                      <div className="flex h-11 items-center justify-between pr-2 pl-3">
-                        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                          Chats
-                        </span>
-                        <span className="flex items-center gap-0.5">
-                          {isRemoteRuntime() ? (
-                            // The desktop window opens the search from the
-                            // title bar's field; a browser draws no title bar.
+                      <ChatListHeader
+                        archived={chatScope === 'archived'}
+                        onLeaveArchive={() => handleShowScope('active')}
+                        leading={
+                          isRemoteRuntime() ? (
                             <Button
                               type="button"
                               variant="ghost"
@@ -10335,10 +10361,9 @@ export function Chats({
                               onClick={() => setGlobalSearchOpen(true)}>
                               <Search className="shrink-0" />
                             </Button>
-                          ) : null}
-                          {/* Before the add controls because it acts on the LIST
-                          the row sits above, where the three after it each add
-                          something to that list. */}
+                          ) : null
+                        }
+                        filterControl={
                           <ChatScopeFilter
                             scope={chatScope}
                             onChange={handleShowScope}
@@ -10346,37 +10371,17 @@ export function Chats({
                             preset={activityPreset}
                             onWindowChange={handleActivityWindow}
                           />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="New group"
-                            title="New group"
-                            onClick={handleNewGroup}>
-                            <FolderPlus className="shrink-0" />
-                          </Button>
-                          {/*
-                        Beside the +, not inside it. The + is a one-click new
-                        thread and has to stay one; picking up an existing
-                        conversation is a different act with a question attached
-                        to it, so it gets its own control.
-                      */}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Continue a session"
-                            title="Continue a session you already have"
-                            onClick={() => {
-                              setSessionAgent(agentKind);
-                              setSessionPickerOpen(true);
-                            }}>
-                            <History className="shrink-0" />
-                          </Button>
-                          {/* The saved setups hang off the + itself: they are ways
-                          of starting a new chat, so the control that starts one
-                          is where the user is already aiming. A click still
-                          means the plain new thread. */}
+                        }
+                        onNewGroup={handleNewGroup}
+                        onContinueSession={() => {
+                          setSessionAgent(agentKind);
+                          setSessionPickerOpen(true);
+                        }}
+                        filter={listFilter}
+                        onFilter={setListFilter}
+                        needsYouCount={listCounts.needsYou}
+                        workingCount={listCounts.working}
+                        newChat={
                           <NewChatButton
                             configs={runConfigs}
                             projects={projects}
@@ -10400,8 +10405,8 @@ export function Chats({
                               setRunConfigPickerOpen(true);
                             }}
                           />
-                        </span>
-                      </div>
+                        }
+                      />
                       {/* The list's own actions (listing, groups, pins) report
                       through the shared error, whose strip lives on the
                       composer and thread pages — off screen while a phone
@@ -10414,14 +10419,14 @@ export function Chats({
                           onDismiss={dismissError}
                         />
                       ) : null}
-                      <ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-1 overflow-y-auto p-3 pt-1">
+                      <ul className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px]">
                         {!runsLoaded && runs.length === 0 ? (
                           <li className="px-2 py-1.5 text-sm text-muted-foreground">
                             Loading chats…
                           </li>
                         ) : (
                           <>
-                            {sections.map(
+                            {shownSections.map(
                               ({ group, system, runs: sectionRuns }) => {
                                 // From the statuses the ROWS are showing, never from
                                 // the daemon column: a header computed from the row
@@ -10573,13 +10578,13 @@ export function Chats({
                                       <button
                                         type="button"
                                         data-slot="section-fold"
-                                        className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                                        className="w-full cursor-pointer py-[5px] pr-[16px] pl-[38px] text-left text-[12px] text-hint transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground"
                                         onClick={() =>
                                           handleToggleSectionAll(sectionKey)
                                         }>
                                         {showingAll
                                           ? 'Show fewer'
-                                          : `Show all ${sectionRuns.length}`}
+                                          : `Show ${folded.hidden} more`}
                                       </button>
                                     </li>
                                   ) : null;
@@ -10603,7 +10608,9 @@ export function Chats({
                                       // adding it only while a drag hovers would shift
                                       // every row down at the moment the user is aiming
                                       // at one.
-                                      'list-none rounded-lg pb-1.5',
+                                      'list-none',
+                                      system &&
+                                        'sticky bottom-0 mt-auto border-t border-border bg-sidebar',
                                       // Soft and NEUTRAL: `muted` rather than `accent`,
                                       // which is the palette's warm caramel and read as
                                       // a coloured state rather than as a destination —
@@ -10660,11 +10667,32 @@ export function Chats({
                                         onDragEnd={handleDragEnd}
                                       />
                                     ) : system ? (
-                                      <p
+                                      <button
+                                        type="button"
                                         data-slot="system-label"
-                                        className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                                        System
-                                      </p>
+                                        aria-expanded={systemOpen}
+                                        onClick={() =>
+                                          setSystemOpen((open) => !open)
+                                        }
+                                        className="flex h-[38px] w-full cursor-pointer items-center gap-[8px] px-[16px] text-left text-[12px] text-muted-foreground focus-outline">
+                                        <ChevronRight
+                                          aria-hidden="true"
+                                          className={cn(
+                                            'size-[12px] shrink-0 text-hint transition-transform duration-fast ease-standard',
+                                            systemOpen && 'rotate-90',
+                                          )}
+                                        />
+                                        <ScanSearch
+                                          aria-hidden="true"
+                                          className="size-[14px] shrink-0 text-hint"
+                                        />
+                                        <span className="min-w-0 flex-1 truncate">
+                                          System
+                                        </span>
+                                        <span className="shrink-0 text-hint tabular-nums">
+                                          {sectionRuns.length}
+                                        </span>
+                                      </button>
                                     ) : groups.length > 0 &&
                                       sectionRuns.length > 0 ? (
                                       // Only once a group exists: with none, this label
@@ -10673,14 +10701,17 @@ export function Chats({
                                       // moment anything sits above them.
                                       <p
                                         data-slot="ungrouped-label"
-                                        className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                        className="m-0 mt-[6px] flex h-[28px] items-center gap-[7px] pr-[10px] pl-[35px] text-[12px] font-semibold text-muted-foreground">
                                         Ungrouped
+                                        <span className="font-normal text-hint tabular-nums">
+                                          {sectionRuns.length}
+                                        </span>
                                       </p>
                                     ) : null}
                                     {group === null ? (
-                                      <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                                        {rows}
-                                        {foldRow}
+                                      <ul className="m-0 flex list-none flex-col p-0">
+                                        {system && !systemOpen ? null : rows}
+                                        {system && !systemOpen ? null : foldRow}
                                       </ul>
                                     ) : // An EMPTY group draws no rail: the container
                                     // exists to enclose rows, and with none it rendered
@@ -10697,10 +10728,7 @@ export function Chats({
                                       // below and the whole list read as flat.
                                       <ul
                                         data-slot="group-runs"
-                                        className={cn(
-                                          'm-0 ml-3 flex list-none flex-col gap-1 border-l-2 py-1 pl-2',
-                                          GROUP_RAIL_CLASS[group.color],
-                                        )}>
+                                        className="m-0 flex list-none flex-col p-0">
                                         {rows}
                                         {foldRow}
                                       </ul>
@@ -10710,7 +10738,7 @@ export function Chats({
                               },
                             )}
                             {runs.length === 0 ? (
-                              <li className="px-2 py-1.5 text-sm text-muted-foreground">
+                              <li className="px-[16px] py-[8px] text-[13px] text-muted-foreground">
                                 {chatScope === 'archived'
                                   ? 'Nothing archived yet'
                                   : 'No chats yet'}

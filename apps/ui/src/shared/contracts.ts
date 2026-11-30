@@ -1203,7 +1203,7 @@ export const RAIL_WIDTH = 64;
  * beside the two rail widths' users because it is the same kind of fact and
  * moving it would be a rename for its own sake.
  */
-export const CHAT_LIST_WIDTH = 260;
+export const CHAT_LIST_WIDTH = 280;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // System notifications (a banner outside the app, for a thread nobody is

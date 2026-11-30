@@ -1,0 +1,49 @@
+import { Card } from './ui/card';
+import { Row } from './ui/row';
+import { cn } from './ui/utils';
+
+/**
+ * A block of figures on a page: a card with a title row (its title, a muted
+ * hint, and the block's own controls at the right) over its content.
+ */
+export function FigureBlock({
+  title,
+  hint,
+  control,
+  children,
+  className,
+}: {
+  title: string;
+  hint?: string;
+  control?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <Card
+      data-slot="figure-block"
+      className={cn(
+        'block min-w-0 px-[16px] pt-[14px] pb-[12px] max-sm:px-[12px] max-sm:pt-[12px] max-sm:pb-[10px]',
+        className,
+      )}>
+      <Row gap={2} className="mb-[12px]">
+        <h3 className="type-group-title shrink-0 whitespace-nowrap max-sm:text-[15px]">
+          {title}
+        </h3>
+        {hint === undefined ? null : (
+          <span
+            data-slot="figure-block-hint"
+            className="type-meta min-w-0 truncate text-hint">
+            {hint}
+          </span>
+        )}
+        {control === undefined ? null : (
+          <div className="ml-auto flex shrink-0 items-center gap-[8px]">
+            {control}
+          </div>
+        )}
+      </Row>
+      {children}
+    </Card>
+  );
+}

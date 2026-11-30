@@ -90,7 +90,7 @@ function dashOf(index: number): string | undefined {
   return SERIES_DASH[index % SERIES_DASH.length];
 }
 
-/** What recharts hands a tooltip; typed here for the reason `time-charts` is. */
+/** What recharts hands a tooltip; typed here because the library's own generic would not catch a renamed data key. */
 interface TooltipProps {
   active?: boolean;
   label?: string | number;

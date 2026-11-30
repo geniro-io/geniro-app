@@ -89,6 +89,54 @@ export function namesForm(text: string, form: string): boolean {
   return false;
 }
 
+/** A form split at its last separator: the folder it sits in and its last segment. */
+export interface FormFolder {
+  folder: string;
+  name: string;
+}
+
+/**
+ * The folder a form is read through, or null when no folder reading answers
+ * it: no folder before its last segment, an empty segment, or a segment a path
+ * boundary ends (a space, a quote, an escape), which is matched as written.
+ */
+export function formFolder(form: string): FormFolder | null {
+  const cut = form.lastIndexOf('/');
+  if (cut <= 0) {
+    return null;
+  }
+  const name = form.slice(cut + 1);
+  if (name === '' || [...name].some((char) => PATH_ENDS.has(char))) {
+    return null;
+  }
+  return { folder: form.slice(0, cut), name };
+}
+
+/**
+ * The last segments a payload puts right after `<folder>/`, each followed by a
+ * path boundary: for every form of that folder with a `formFolder`, the form
+ * is named exactly when `namesForm` finds it here.
+ */
+export function namesAfter(text: string, folder: string): string[] {
+  const lead = `${folder}/`;
+  const names: string[] = [];
+  let at = text.indexOf(lead);
+  while (at !== -1) {
+    if (folder.startsWith('/') || beginsPath(text, at)) {
+      const from = at + lead.length;
+      let to = from;
+      while (to < text.length && !PATH_ENDS.has(text[to] ?? '')) {
+        to += 1;
+      }
+      if (to > from && to < text.length) {
+        names.push(text.slice(from, to));
+      }
+    }
+    at = text.indexOf(lead, at + 1);
+  }
+  return names;
+}
+
 /** Line breaks and tabs, as the stored JSON text spells them. */
 const ESCAPED_WHITESPACE = ['\\n', '\\t', '\\r'];
 

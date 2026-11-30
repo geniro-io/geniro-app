@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { SeedManager } from '@mikro-orm/seeder';
 import { MikroORM } from '@mikro-orm/sqlite';
 
+import { environment } from '../environments';
+import { consumeStopCause } from '../utils/stop-cause';
 import config from './mikro-orm.config';
 import { DatabaseSeeder } from './seeders/database.seeder';
 
@@ -18,11 +20,13 @@ import { DatabaseSeeder } from './seeders/database.seeder';
  * module before it reaches a seeder. Sharing an entry point's launch shape with
  * `dev` and `test:unit` is what keeps that from being a per-command surprise.
  *
- * It also does the two things a seeder cannot do for itself: SYNC THE SCHEMA
+ * It also does the three things a seeder cannot do for itself: SYNC THE SCHEMA
  * first, so a throwaway directory with no database is a valid target rather
- * than an error, and print where the rows went — the whole hazard here is
- * writing to a profile nobody meant, so the destination is stated out loud on
- * the way out as well as guarded on the way in.
+ * than an error; drop the previous daemon's stop note, so a boot after a
+ * planned restart cannot continue the fixtures' running chat with a real CLI;
+ * and print where the rows went — the whole hazard here is writing to a
+ * profile nobody meant, so the destination is stated out loud on the way out
+ * as well as guarded on the way in.
  */
 async function seed(): Promise<void> {
   const orm = await MikroORM.init({
@@ -52,6 +56,7 @@ async function seed(): Promise<void> {
     // destructive, so seeding twice adds rows rather than replacing them.
     await orm.schema.update({ safe: true });
     await orm.seeder.seed(DatabaseSeeder);
+    consumeStopCause(environment.userDataDir);
 
     console.log(`seeded ${orm.config.get('dbName')}`);
   } finally {

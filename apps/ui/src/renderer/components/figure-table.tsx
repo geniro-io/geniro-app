@@ -28,6 +28,11 @@ const cellVariants = cva('px-2 py-1.5 align-baseline', {
 /**
  * A compact ruled table of daemon figures: one row per thing measured, one column
  * per figure. A figure nothing measured is the caller's dash, never a zero.
+ *
+ * With `template` (a CSS grid template, one track per column) it is the
+ * redesign's ranked table instead: a 26px header in the hint tone over rows of
+ * at least 36px split by a hairline, each cell cut with an ellipsis, so a bar
+ * cell can take exactly the width its track gives.
  */
 export function FigureTable<Row>({
   columns,
@@ -35,6 +40,7 @@ export function FigureTable<Row>({
   rowKey,
   emptyLabel,
   ariaLabel,
+  template,
   className,
 }: {
   columns: readonly FigureColumn<Row>[];
@@ -42,15 +48,32 @@ export function FigureTable<Row>({
   rowKey: (row: Row) => string;
   emptyLabel: string;
   ariaLabel: string;
+  template?: string;
   className?: string;
 }): React.JSX.Element {
   if (rows.length === 0) {
     return (
       <p
         data-slot="figure-table-empty"
-        className="text-sm text-muted-foreground">
+        className={
+          template === undefined
+            ? 'text-sm text-muted-foreground'
+            : 'text-[12.5px] text-hint'
+        }>
         {emptyLabel}
       </p>
+    );
+  }
+  if (template !== undefined) {
+    return (
+      <GridFigureTable
+        columns={columns}
+        rows={rows}
+        rowKey={rowKey}
+        ariaLabel={ariaLabel}
+        template={template}
+        className={className}
+      />
     );
   }
   return (
@@ -95,5 +118,79 @@ export function FigureTable<Row>({
         </tbody>
       </table>
     </div>
+  );
+}
+
+const GRID_LINE = 'grid items-center gap-x-[14px]';
+
+function gridCell(align: 'start' | 'end' | undefined): string {
+  return cn('min-w-0 truncate', align === 'end' && 'text-right tabular-nums');
+}
+
+function GridFigureTable<Row>({
+  columns,
+  rows,
+  rowKey,
+  ariaLabel,
+  template,
+  className,
+}: {
+  columns: readonly FigureColumn<Row>[];
+  rows: readonly Row[];
+  rowKey: (row: Row) => string;
+  ariaLabel: string;
+  template: string;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <table
+      role="table"
+      aria-label={ariaLabel}
+      data-slot="figure-table"
+      data-layout="grid"
+      className={cn(
+        'block w-full text-[12.5px] max-sm:text-[14px]',
+        className,
+      )}>
+      <thead role="rowgroup" className="block">
+        <tr
+          role="row"
+          className={cn(GRID_LINE, 'min-h-[26px] text-[11.5px] text-hint')}
+          style={{ gridTemplateColumns: template }}>
+          {columns.map((column) => (
+            <th
+              key={column.header}
+              role="columnheader"
+              scope="col"
+              className={cn(
+                gridCell(column.align),
+                'text-left font-normal',
+                column.align === 'end' && 'text-right',
+              )}>
+              {column.header}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody role="rowgroup" className="block">
+        {rows.map((row) => (
+          <tr
+            key={rowKey(row)}
+            role="row"
+            className={cn(GRID_LINE, 'min-h-[36px] border-t border-border')}
+            style={{ gridTemplateColumns: template }}>
+            {columns.map((column) => (
+              <td
+                key={column.header}
+                role="cell"
+                title={column.title?.(row)}
+                className={gridCell(column.align)}>
+                {column.cell(row)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

@@ -155,16 +155,24 @@ const COMPONENTS: Components = {
   ),
   li: ({ children }) => <li className="mt-0.5">{children}</li>,
   h1: ({ children }) => (
-    <p className="m-0 font-bold not-first:mt-2.5">{children}</p>
+    <p data-md-heading="1" className="m-0 font-bold not-first:mt-2.5">
+      {children}
+    </p>
   ),
   h2: ({ children }) => (
-    <p className="m-0 font-bold not-first:mt-2.5">{children}</p>
+    <p data-md-heading="2" className="m-0 font-bold not-first:mt-2.5">
+      {children}
+    </p>
   ),
   h3: ({ children }) => (
-    <p className="m-0 font-semibold not-first:mt-2">{children}</p>
+    <p data-md-heading="3" className="m-0 font-semibold not-first:mt-2">
+      {children}
+    </p>
   ),
   h4: ({ children }) => (
-    <p className="m-0 font-semibold not-first:mt-2">{children}</p>
+    <p data-md-heading="4" className="m-0 font-semibold not-first:mt-2">
+      {children}
+    </p>
   ),
   // Only INLINE code reaches here: a fenced block is intercepted by `pre`
   // below, which renders CodeBlock instead of these children.

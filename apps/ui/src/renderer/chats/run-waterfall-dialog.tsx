@@ -122,9 +122,9 @@ const START_SCALE = 2;
 /**
  * What Recharts hands the curve's tooltip.
  *
- * Typed here rather than imported, for `time-charts.tsx`'s stated reason: the
- * library's own generic is loose enough that it would not catch a renamed data
- * key, which is the mistake this shape exists to make impossible. `readonly`
+ * Typed here rather than imported: the library's own generic is loose enough
+ * that it would not catch a renamed data key, which is the mistake this shape
+ * exists to make impossible. `readonly`
  * because the content prop is checked contravariantly.
  */
 interface SpendTooltipProps {

@@ -9,6 +9,7 @@ import {
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { FigureTable } from '../components/figure-table';
+import { KpiStrip, KpiTile } from '../components/kpi-tile';
 import { type AvatarLook, MemberAvatar } from '../components/member-avatar';
 import { MemberMarks } from '../components/member-marks';
 import { ToolUsageTables } from '../components/tool-usage-tables';
@@ -20,7 +21,6 @@ import {
   formatPercent,
   NOT_MEASURED,
 } from '../stats/stats-format';
-import { KpiStrip, KpiTile } from './kpi-tile';
 import {
   assessmentCaption,
   assessmentScope,

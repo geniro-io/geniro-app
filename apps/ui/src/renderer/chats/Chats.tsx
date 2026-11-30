@@ -1,10 +1,8 @@
 import {
   ArchiveRestore,
   ArrowUp,
-  ChevronLeft,
   ChevronRight,
   Clock,
-  PanelRight,
   ScanSearch,
   Search,
   Square,
@@ -69,8 +67,6 @@ import {
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
-import { MobileBarButton } from '../components/mobile-bar-button';
-import { MobileDrawer } from '../components/mobile-drawer';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { Button } from '../components/ui/button';
 import { Chip } from '../components/ui/chip';
@@ -82,6 +78,7 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { useSettledValue } from '../components/use-settled-value';
@@ -138,7 +135,7 @@ import {
   conversationTaskLists,
   type InstanceTaskList,
 } from './agent-instances';
-import { AgentsPanel, type AgentsPanelPopup } from './agents-panel';
+import type { AgentsPanelPopup } from './agents-panel';
 import {
   type AnalysisSubject,
   AnalyzeThreadDialog,
@@ -188,7 +185,6 @@ import { chatToMarkdown } from './chat-markdown';
 import { ChatMetricsLoaderContext, useChatMetricsLoader } from './chat-metrics';
 import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
-import { ChatSearchDialog } from './chat-search-dialog';
 import { isComposerSendKey } from './composer-keys';
 import { followUpPlaceholder } from './composer-placeholder';
 import { ComposerTopRow } from './composer-rows';
@@ -217,11 +213,6 @@ import {
 import { ConfigDirSelect } from './config-dir-select';
 import { ContextMeter } from './context-meter';
 import { useContextReadings } from './context-reading';
-import {
-  conversationWorkByCall,
-  conversationWorkOf,
-} from './conversation-work';
-import type { ConversationWorkSource } from './conversation-work-chips';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { FastActionBar } from './fast-action-bar';
 import { FolderSelect } from './folder-select';
@@ -271,15 +262,17 @@ import {
   unsentMessageContent,
   userDeliveryId,
 } from './not-sent-messages';
-import { NotesDialog } from './notes-dialog';
 import { OlderMessagesControl } from './older-messages-control';
+import {
+  AGENTS_PANEL_COLLAPSED_FLAG,
+  INSPECTOR_TABS,
+  inspectorTabFlag,
+  revealInspectorTab,
+  setInspectorOpen,
+} from './panel-flags';
 import { PinnedRequests } from './pinned-requests';
 import { PluginBlocks } from './plugin-blocks';
-import {
-  ProgressChip,
-  ProgressDialog,
-  type ProgressTab,
-} from './progress-dialog';
+import { ProgressChip } from './progress-dialog';
 import { ProjectSelect } from './project-select';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
@@ -398,14 +391,23 @@ import {
   threadDoneDismissalsOf,
   ThreadFinishKeysContext,
 } from './thread-done-context';
-import { hasThreadNotes } from './thread-notes';
+import { ThreadFindBar } from './thread-find-bar';
+import {
+  type InspectorPlacement,
+  type InspectorTab,
+  ThreadInspector,
+} from './thread-inspector';
 import {
   deliverRelayedImages,
   threadQuestionRelayOfRow,
 } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
 import type { ThreadStartReader } from './thread-start-card';
-import { forgetThread, writeThreadFlag } from './thread-ui-memory';
+import {
+  forgetThread,
+  readThreadFlag,
+  writeThreadFlag,
+} from './thread-ui-memory';
 import { TranscriptEntryView } from './transcript-entry';
 import {
   type CallBlockEntry,
@@ -418,7 +420,6 @@ import {
   conversationRoot,
   entryStartSeq,
   indexCallBlocks,
-  openCallBlocks,
   resolveCallChains,
   runningCallCallees,
   type SubagentBlockEntry,
@@ -523,8 +524,6 @@ import { useWaitingMessages } from './use-waiting-messages';
 import { useWorktreeOrigin } from './use-worktree-origin';
 import { type WaitReading, waitReadings, waitsOnUser } from './waiting';
 import { WaitingMessagesStrip } from './waiting-messages-strip';
-import { type WorkingAgentRow, workingAgentRows } from './working-agents';
-import { WorkingAgentsCard } from './working-agents-card';
 import { WorkingThreadsCard } from './working-threads-card';
 
 /**
@@ -762,41 +761,6 @@ const NO_HELD_RUNS: ReadonlySet<string> = new Set();
 /** How long a link's ask to open a call card waits for the card to be drawn. */
 const OPEN_CALL_WAIT_MS = 10_000;
 
-/**
- * Where the agents panel is hosted: its own grid column, or a right-edge
- * drawer at phone width.
- *
- * A component rather than a ternary at the call site, because the alternative
- * is writing the panel's ~40 props twice — and two call sites for one panel
- * is how one host comes to be handed a reading the other is not. The drawer
- * arm carries the panel's SURFACE (width, border, background); the drawer
- * itself owns only the backdrop, the fixed positioning and the slide, which
- * is the split `mobile-drawer.tsx` states.
- */
-function PanelHost({
-  drawer,
-  open,
-  onClose,
-  children,
-}: {
-  drawer: boolean;
-  open: boolean;
-  onClose: () => void;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  if (!drawer) {
-    return <>{children}</>;
-  }
-  return (
-    <MobileDrawer
-      open={open}
-      onClose={onClose}
-      className="flex w-[88vw] max-w-[380px] flex-col bg-sidebar">
-      {children}
-    </MobileDrawer>
-  );
-}
-
 /** A team's trigger as the composer names it: the member the first message goes to. */
 interface RunTrigger {
   id: string;
@@ -1022,6 +986,8 @@ export function Chats({
   hostedRef.current = hosted;
   const isHosted = hosted !== null;
   const narrowViewport = useNarrowViewport() && !isHosted;
+  const tabletMatch = useMediaQuery('(max-width: 1100px)');
+  const tabletViewport = tabletMatch && !narrowViewport;
   /**
    * Whether a phone shows the new-chat COMPOSER page rather than the chat
    * list. A phone has three pages — the list, the composer, an open thread —
@@ -1036,7 +1002,6 @@ export function Chats({
    * on every thread switch because it was left open in another one is the
    * opposite of what a drawer is for.
    */
-  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [composerText] = useState(createComposerText);
   const setInput = composerText.set;
   /**
@@ -3581,18 +3546,19 @@ export function Chats({
       return;
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        event.shiftKey &&
-        event.code === 'KeyF'
-      ) {
-        event.preventDefault();
+      if (!(event.metaKey || event.ctrlKey) || event.code !== 'KeyF') {
+        return;
+      }
+      event.preventDefault();
+      if (event.shiftKey) {
         setGlobalSearchOpen(true);
+      } else if (activeRunId !== null) {
+        setSearchOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, isHosted]);
+  }, [active, isHosted, activeRunId]);
 
   const chatSearchSignalSeen = useRef(chatSearchSignal);
   useEffect(() => {
@@ -3666,15 +3632,6 @@ export function Chats({
     setSearchOpen(false);
     resetChatSearch();
   }, [resetChatSearch]);
-
-  /** Land on the hit, then get out of the way — the answer is the place. */
-  const jumpToHit = useLatestCallback(
-    (seq: number): void => {
-      closeChatSearch();
-      jumpToSeq(seq);
-    },
-    [closeChatSearch, jumpToSeq],
-  );
 
   // Persist a chosen folder as the last-used default for the next new chat,
   // and remember it among the recent-folder suggestions (most recent first).
@@ -6762,6 +6719,7 @@ export function Chats({
       map.set(node.id, {
         name: node.name,
         kind: 'agent',
+        role: node.role,
         agent: node.agent,
         ...(node.pool?.length
           ? { pool: [node.agent, ...node.pool.map((member) => member.agent)] }
@@ -7320,46 +7278,6 @@ export function Chats({
     [callBlockIndex, revealCallBlock],
   );
   /**
-   * The agents this team run has started, for the working-agents card. Which
-   * calls ever ran is the daemon's, over the whole run; the window only says
-   * what has moved since it read them.
-   */
-  const startedAgents = useMemo((): WorkingAgentRow[] => {
-    if (activeRun?.teamId === null || activeRun?.teamId === undefined) {
-      return [];
-    }
-    const callsById = new Map(
-      runState.calls.map((call) => [call.callId, call] as const),
-    );
-    // A card open on a page that holds its start and not its end is over by
-    // the daemon's word once every call it holds is (`callEndedPerDaemon`).
-    const open = openCallBlocks(durableEntries).filter(
-      (block) =>
-        !block.callIds.every(
-          (callId) => callEndedPerDaemon(callsById, runState, callId) !== null,
-        ),
-    );
-    return workingAgentRows({
-      calls: runState.calls,
-      chains: callChains,
-      blocks: { open, drawn: new Set(callBlockIndex.keys()) },
-      runSettled: isSettledRunStatus(activeRun.status),
-      nodes: nodeMeta,
-      clocks: callClocks,
-      departedMembers: activeRun?.departedMembers,
-    });
-  }, [
-    activeRun?.teamId,
-    activeRun?.status,
-    activeRun?.departedMembers,
-    durableEntries,
-    callBlockIndex,
-    callChains,
-    nodeMeta,
-    runState,
-    callClocks,
-  ]);
-  /**
    * A call whose card a link asked to OPEN (`openCall`), waiting until the
    * transcript draws it: then every card around it is opened, outermost first
    * (a card inside another is mounted only while that one is open), and the
@@ -7476,10 +7394,82 @@ export function Chats({
    * The Progress window and the tab it shows. Kept here rather than in the
    * shelf, which renders under two parents and would reset it on a remount.
    */
-  const [progressOpen, setProgressOpen] = useState(false);
-  const [progressTab, setProgressTab] = useState<ProgressTab>('timeline');
+  const [, bumpInspector] = useReducer((count: number) => count + 1, 0);
+  const inspectorTab: InspectorTab =
+    activeRunId === null
+      ? 'agents'
+      : (INSPECTOR_TABS.find(
+          (tab) => readThreadFlag(activeRunId, inspectorTabFlag(tab)) === true,
+        ) ?? 'agents');
+  const inspectorPlacement: InspectorPlacement = narrowViewport
+    ? 'page'
+    : tabletViewport
+      ? 'overlay'
+      : 'column';
+  const inspectorShut =
+    activeRunId === null
+      ? null
+      : readThreadFlag(activeRunId, AGENTS_PANEL_COLLAPSED_FLAG);
+  const inspectorOpen =
+    activeRunId !== null &&
+    (inspectorShut === false ||
+      (inspectorShut === null && inspectorPlacement === 'column'));
+  const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
+  const openInspector = useLatestCallback(
+    (tab: InspectorTab): void => {
+      if (activeRunId === null) {
+        return;
+      }
+      revealInspectorTab(activeRunId, tab);
+      bumpInspector();
+    },
+    [activeRunId],
+  );
+  const toggleInspector = useLatestCallback(
+    (open: boolean): void => {
+      if (activeRunId === null) {
+        return;
+      }
+      setInspectorOpen(activeRunId, open);
+      bumpInspector();
+    },
+    [activeRunId],
+  );
+  const [agentsPopupRequest, setAgentsPopupRequest] =
+    useState<AgentsPanelPopup | null>(null);
+  const agentsPopupRequestShown: AgentsPanelPopup | null =
+    processesRequest !== null && processesRequest === activeRunId
+      ? 'processes'
+      : agentsPopupRequest;
+  const openAgentsPopup = useLatestCallback(
+    (popup: AgentsPanelPopup): void => {
+      openInspector('agents');
+      setAgentsPopupRequest(popup);
+    },
+    [openInspector],
+  );
   useEffect(() => {
-    setProgressOpen(false);
+    setAgentsPopupRequest(null);
+  }, [activeRunId]);
+  /** The team note the inspector's Notes tab opens on, read when that tab mounts. */
+  const [notesSelected, setNotesSelected] = useState<number | null>(null);
+  const openNotes = useLatestCallback(
+    (selected: number | null): void => {
+      setNotesSelected(selected);
+      openInspector('notes');
+    },
+    [openInspector],
+  );
+  const openTeamNote = useLatestCallback(
+    (seq: number | null): void => openNotes(seq),
+    [openNotes],
+  );
+  const openProgressTimeline = useLatestCallback(
+    (): void => openInspector('progress'),
+    [openInspector],
+  );
+  useEffect(() => {
+    setNotesSelected(null);
   }, [activeRunId]);
   /**
    * Every user message and key event in the thread, whatever the loaded window
@@ -7490,7 +7480,7 @@ export function Chats({
   const timeline = useChatTimeline(
     chatApi,
     joinedRunId,
-    progressOpen && progressTab === 'timeline',
+    inspectorOpen && inspectorTab === 'progress',
     arrived.turnEnds,
     arrived.userSeq,
     arrived.agentSeq,
@@ -7508,39 +7498,14 @@ export function Chats({
     joinedRunId,
     arrived.artifactSeq,
   ).artifacts;
-  /**
-   * The notes popup while open — the user's own notes and the team notes —
-   * with the team note it was opened on: from the agents panel's control row,
-   * the shelf chip, or a note's row in the transcript.
-   */
-  const [notesView, setNotesView] = useState<{
-    selected: number | null;
-  } | null>(null);
-  // A thread switch closes it: it belongs to the run it was opened over.
-  useEffect(() => {
-    setNotesView(null);
-  }, [activeRunId]);
-  const openTeamNote = useLatestCallback((seq: number) => {
-    setNotesView({ selected: seq });
-  }, []);
-  const openProgress = useLatestCallback((tab: ProgressTab) => {
-    setProgressTab(tab);
-    setProgressOpen(true);
-  }, []);
-  const openProgressTimeline = useLatestCallback(
-    () => openProgress('timeline'),
-    [openProgress],
-  );
-  const openProgressGoals = useLatestCallback(
-    () => openProgress('goals'),
-    [openProgress],
-  );
   const jumpFromProgress = useLatestCallback(
-    (seq: number) => {
-      setProgressOpen(false);
+    (seq: number): void => {
+      if (inspectorPlacement !== 'column') {
+        toggleInspector(false);
+      }
       void jumpToSeq(seq);
     },
-    [jumpToSeq],
+    [jumpToSeq, inspectorPlacement, toggleInspector],
   );
   /**
    * The newest outcome the open run's pull-request list carries — the outcome
@@ -9007,40 +8972,6 @@ export function Chats({
     [durableEntries, runState.delegates, jumpToSeq],
   );
 
-  const startedAgentsWork = useMemo((): ConversationWorkSource => {
-    const byCall = conversationWorkByCall({
-      agents,
-      shellsByAgent,
-      monitors: runState.monitors,
-      tasksByAgent,
-      notes: teamNotes,
-      actions: chatActions.actions,
-    });
-    return {
-      of: (callIds) => conversationWorkOf(byCall, callIds),
-      agentName: shelfAgentName,
-      phases: chatActions.phases,
-      onPressAction: chatActions.press,
-      onDismissAction: chatActions.dismiss,
-      onOpenNote: (seq) => setNotesView({ selected: seq }),
-      onOpenShell: setOpenShell,
-      onKillShell: handleKillShell,
-      onStopMonitor: handleStopMonitor,
-      onOpenSubagent: openSubagentById,
-    };
-  }, [
-    agents,
-    shellsByAgent,
-    runState.monitors,
-    tasksByAgent,
-    teamNotes,
-    chatActions,
-    shelfAgentName,
-    handleKillShell,
-    handleStopMonitor,
-    openSubagentById,
-  ]);
-
   /**
    * Where this thread can be picked up by hand: the CLI invocation that reopens
    * its session, or the reason there is none. Shared by the button's action and
@@ -9159,9 +9090,6 @@ export function Chats({
    * phone they were reachable from nowhere at all. Reported as "I don't see
    * how to open right sidebar".
    */
-  const showAgentsPanel = activeRunId !== null && !narrowViewport;
-  /** The same panel, in a right-edge drawer, at phone width. */
-  const showPanelDrawer = activeRunId !== null && narrowViewport;
   /**
    * The chat's in-app browser: its column, globe and link handling. Never on a
    * paired device (the browser runs on the Mac) and never on a hosted screen.
@@ -9184,7 +9112,7 @@ export function Chats({
    * empty read.
    */
   const mcpScopes = useMemo((): AgentMcpScope[] => {
-    if (!showAgentsPanel && !(showPanelDrawer && mobilePanelOpen)) {
+    if (!inspectorOpen) {
       return [];
     }
     // DEDUPED by (CLI, config directory): several nodes routinely share one
@@ -9209,7 +9137,7 @@ export function Chats({
       }
     }
     return [...byKey.values()];
-  }, [showAgentsPanel, showPanelDrawer, mobilePanelOpen, agents]);
+  }, [inspectorOpen, agents]);
   /**
    * Which of the agents panel's popups is open, as the panel itself reports
    * it. Held here only to decide which reads to pay for.
@@ -9990,7 +9918,6 @@ export function Chats({
     () => {
       // The run-details drawer belongs to the thread being left; open, it
       // would cover the next thread tapped.
-      setMobilePanelOpen(false);
       if (activeRunId !== null) {
         deactivateRun();
       } else {
@@ -10013,34 +9940,6 @@ export function Chats({
   }, [phoneHomeSignal, phoneDetailPage, phoneBack]);
   // A chat page's own back, the way a messenger's thread has one — asked for
   // beside the tab bar, which stays on screen under it.
-  const mobileBack = phoneDetailPage ? (
-    <MobileBarButton
-      label="Back to chats"
-      onClick={phoneBack}
-      className="left-2">
-      <ChevronLeft aria-hidden="true" />
-    </MobileBarButton>
-  ) : null;
-
-  /**
-   * The agents panel's opener, at the band's TRAILING edge — the edge its own
-   * drawer slides from, and the one the back button leaves free.
-   *
-   * Drawn only with a thread open, because the panel is about the run: with
-   * none there is nothing behind the control. It shares the band with
-   * `TitleBar`'s update control, which renders nothing at all unless an update
-   * is waiting (`footerUpdate` maps every other state to `none`).
-   */
-  const mobilePanelToggle = showPanelDrawer ? (
-    <MobileBarButton
-      label="Open run details"
-      expanded={mobilePanelOpen}
-      onClick={() => setMobilePanelOpen((open) => !open)}
-      className="right-2">
-      <PanelRight aria-hidden="true" />
-    </MobileBarButton>
-  ) : null;
-
   // The shelf of what this thread has produced — its own row directly above
   // the composer, or, while messages are queued, the leading half of the
   // queue's header line (see the `QueuedStrip` call below). One element for
@@ -10113,7 +10012,7 @@ export function Chats({
           <TeamNotesChip
             notes={teamNotes}
             agentName={shelfAgentName}
-            onOpen={(seq) => setNotesView({ selected: seq })}
+            onOpen={openTeamNote}
           />
           <TaskListChip
             done={sidePanelLive.tasks.done}
@@ -10200,40 +10099,6 @@ export function Chats({
       {/* Mounted only while open and keyed by the run, so its search and
           filters start clean on every open and never carry to another thread,
           and closing it is the notes field's way out: its owed text is saved. */}
-      {notesView !== null && activeRun ? (
-        <NotesDialog
-          key={activeRun.id}
-          open
-          onClose={() => setNotesView(null)}
-          threadNotes={{
-            runId: activeRun.id,
-            value: activeRun.notes,
-            onSave: (text) => handleSetRunNotes(activeRun.id, text),
-          }}
-          teamNotes={teamNotes}
-          initialSelected={notesView.selected}
-          agentName={shelfAgentName}
-          onJump={jumpToSeq}
-        />
-      ) : null}
-      {progressOpen && runGoals !== undefined ? (
-        <ProgressDialog
-          open
-          onClose={() => setProgressOpen(false)}
-          goals={runGoals}
-          stages={activeRun?.stages}
-          nameOf={activeRun?.teamId ? shelfAgentName : undefined}
-          tab={progressTab}
-          onTabChange={setProgressTab}
-          timeline={{
-            timeline,
-            // The reading the header's own `live` controls take, so the
-            // timeline's live dot and the rest of the screen agree.
-            inProgress: isWorkingRunStatus(activeRunStatus),
-            onJump: jumpFromProgress,
-          }}
-        />
-      ) : null}
       {/* An agent's buttons outlive the turn that made them,
             so they sit ahead of everything that ends within a
             turn — behind their own divider, since they are
@@ -10817,8 +10682,6 @@ export function Chats({
                           'flex min-h-0 flex-col overflow-y-auto',
                           phoneListPage && 'hidden',
                         )}>
-                        {mobileBack}
-                        {mobilePanelToggle}
                         <div
                           className="flex min-h-0 flex-1 flex-col items-center justify-center"
                           style={{ padding: START_COLUMN_PAD }}>
@@ -11121,9 +10984,11 @@ export function Chats({
                   ) : (
                     <section
                       ref={measureChatColumn}
-                      className="flex min-h-0 flex-col">
-                      {mobileBack}
-                      {mobilePanelToggle}
+                      className={
+                        narrowViewport && inspectorOpen
+                          ? 'hidden'
+                          : 'flex min-h-0 flex-col'
+                      }>
                       {activeRun && hosted?.hideHeader !== true ? (
                         <ChatHeader
                           label={runLabel(activeRun, teamNames)}
@@ -11150,10 +11015,6 @@ export function Chats({
                                     : discardHosted,
                               }) ?? null)
                             )
-                          }
-                          isTeam={
-                            activeRun.teamId !== null &&
-                            activeRun.teamId !== undefined
                           }
                           agentKind={activeRun.agentKind}
                           // Where this conversation happens. Beside the agent
@@ -11213,12 +11074,68 @@ export function Chats({
                               : null
                           }
                           pausedSpans={threadTotals.pausedSpans ?? undefined}
+                          members={agents.map((agent, index) => ({
+                            id: agent.id,
+                            name: agent.name,
+                            colorIndex: index,
+                            working: isWorkingRunStatus(agent.status),
+                          }))}
+                          onOpenAgents={() => openInspector('agents')}
+                          changesCount={chatChanges.summary?.files ?? null}
+                          onOpenChanges={() => openInspector('changes')}
+                          inspectorOpen={inspectorOpen}
+                          onTogglePanel={() => toggleInspector(!inspectorOpen)}
+                          commandsRunning={activeRun.shellsOpen}
+                          monitorsOpen={activeRun.monitorsOpen}
+                          archived={activeRunArchived}
+                          onUnarchive={() =>
+                            handleUnarchiveOpenRun(activeRun.id)
+                          }
+                          onSearch={openChatSearch}
+                          onTimeline={openProgressTimeline}
+                          onWaterfall={() => openAgentsPopup('waterfall')}
+                          onProcesses={() => openAgentsPopup('processes')}
+                          onNotes={() => openNotes(null)}
+                          notesCount={
+                            teamNotes.length > 0 ? teamNotes.length : null
+                          }
+                          onExport={() => handleExportRun(activeRun.id)}
+                          onAnalyze={
+                            isSystemChat(activeRun) || isHosted
+                              ? undefined
+                              : () => handleAnalyzeRun(activeRun.id)
+                          }
+                          onReflect={
+                            isSystemChat(activeRun) || isHosted
+                              ? undefined
+                              : () => handleReflectRun(activeRun.id)
+                          }
+                          onArchive={() => handleArchiveRun(activeRun.id)}
+                          onOpenProgress={openProgressTimeline}
+                          onOpenContext={() => openInspector('context')}
+                          onBack={
+                            narrowViewport && phoneDetailPage
+                              ? phoneBack
+                              : undefined
+                          }
+                          project={
+                            activeRun.project
+                              ? { name: activeRun.project.name }
+                              : null
+                          }
                           // The delegate, task and terminal counters that used to
                           // end this row are chips on the composer shelf now.
                           // `sidePanelLive` still feeds all three from one place
                           // — see the `ComposerShelf` below.
                         />
                       ) : null}
+                      {activeRunId === null || !searchOpen ? null : (
+                        <ThreadFindBar
+                          search={chatSearch}
+                          onClose={closeChatSearch}
+                          onJump={jumpToSeq}
+                        />
+                      )}
 
                       {/* Stating the x axis is NOT redundant beside `overflow-y-auto`.
                   CSS resolves a `visible` axis to `auto` whenever the other
@@ -11534,19 +11451,6 @@ export function Chats({
                                     onOpenThread={hosted.onOpenThread}
                                   />
                                 )}
-                                <WorkingAgentsCard
-                                  key={activeRun.id}
-                                  rows={startedAgents}
-                                  runId={activeRun.id}
-                                  api={chatApi}
-                                  client={client}
-                                  onShowInChat={openCall}
-                                  nodes={nodeMeta}
-                                  chatAgentName={activeRun.agentKind}
-                                  delegateState={runState}
-                                  collapseToolSteps={collapseToolSteps}
-                                  work={startedAgentsWork}
-                                />
                               </div>
                             </div>
                           )}
@@ -12116,215 +12020,73 @@ export function Chats({
                     />
                   ) : null}
 
-                  {showAgentsPanel || showPanelDrawer ? (
-                    /* ONE panel, two hosts — a grid column at `sm` and wider,
-                     a right-edge drawer below it. A second call site would
-                     mean this prop list twice, which is how one host comes
-                     to be handed a reading the other has. */
-                    <PanelHost
-                      drawer={showPanelDrawer}
-                      open={mobilePanelOpen}
-                      onClose={() => setMobilePanelOpen(false)}>
-                      <AgentsPanel
-                        // Remounted per run ON PURPOSE. The panel keys its open-MCP set by
-                        // agent id, and every single-agent chat's agent carries the same
-                        // sentinel — so without this the list stayed open across a chat
-                        // switch and the gate stayed raised, dialling the NEW folder's MCP
-                        // servers unprompted. That is the very defect the disclosure exists
-                        // to prevent, merely moved to the second chat.
-                        key={activeRun?.id ?? 'no-run'}
-                        pluginBlocks={
-                          activeRun ? (
-                            <PluginBlocks
-                              blocks={pluginBlocks}
-                              api={apis.plugins}
-                              runId={activeRun.id}
-                              onAsk={(text) =>
-                                setInput((current) =>
-                                  appendDraft(current, text),
-                                )
-                              }
-                              onOpenSettings={
-                                onOpenSettings
-                                  ? () => onOpenSettings('plugins')
-                                  : undefined
-                              }
-                            />
-                          ) : null
-                        }
-                        agents={agents}
-                        departedMembers={activeRun?.departedMembers}
-                        nodes={nodeMeta}
-                        // Both act on the WHOLE conversation, which is what the
-                        // panel's own control row is already for — and being on
-                        // its rail is what keeps them reachable with the column
-                        // folded.
-                        onSearch={openChatSearch}
-                        timeline={timelinePanel}
-                        artifacts={artifacts}
-                        publishedArtifacts={publishedArtifacts}
-                        threadPullRequests={openedByActiveThread}
-                        pullRequestOutcomes={pullRequestOutcomes}
-                        workflows={runWorkflows}
-                        onRevealWorkflow={revealWorkflow}
-                        goals={runGoals}
-                        onOpenProgress={openProgressGoals}
-                        stages={
-                          activeRun?.stages
-                            ? {
-                                progress: activeRun.stages,
-                                definitions: runStageDefinitions,
-                                archived: activeRun.archivedAt !== null,
-                                onMove: (moveTeamRunStageDto) =>
-                                  teamApi.moveTeamRunStage({
-                                    runId: activeRun.id,
-                                    moveTeamRunStageDto,
-                                  }),
-                              }
-                            : undefined
-                        }
-                        tasksByAgent={tasksByAgent}
-                        shellsByAgent={shellsByAgent}
-                        workByAgent={workByAgent}
-                        // The SAME guarded list the header counts — keyed per
-                        // agent by `scanTurns`, so each card adds the turn in
-                        // flight that belongs to it.
-                        openTurns={openTurnsShown}
-                        browserRunId={
-                          browserEnabled && activeRun ? activeRun.id : null
-                        }
-                        onOpenShell={setOpenShell}
-                        onKillShell={handleKillShell}
-                        leftRunningOf={sidePanelLive.shellsLeftRunning}
-                        // Withheld for a run with no working directory, and where
-                        // no terminal panel hosts it — the panel itself never
-                        // sees the path.
-                        onOpenFolderTerminal={
-                          activeRun?.cwd && onOpenTerminal
-                            ? openFolderTerminal
-                            : undefined
-                        }
-                        // The panel is per-OPEN-run, so the control is only ever
-                        // about the thread on screen — which is also why the handler
-                        // is bound to that run's id here rather than the panel being
-                        // handed one to look up.
-                        onExportChat={
-                          activeRun
-                            ? () => handleExportRun(activeRun.id)
-                            : undefined
-                        }
-                        onAnalyzeThread={
-                          activeRun && !isSystemChat(activeRun) && !isHosted
-                            ? () => handleAnalyzeRun(activeRun.id)
-                            : undefined
-                        }
-                        analysisMark={analysisMark}
-                        onReflectLessons={
-                          activeRun && !isSystemChat(activeRun) && !isHosted
-                            ? () => handleReflectRun(activeRun.id)
-                            : undefined
-                        }
-                        lessonsMark={lessonsMark}
-                        terminalReasons={terminalReasons}
-                        // In the drawer the panel owns no column, so it drops
-                        // the stored width, the resize handle and the fold —
-                        // see `fill` in `agents-panel.tsx`.
-                        fill={showPanelDrawer}
-                        // A team run's readouts are asked per NODE, each
-                        // holding its own process; a chat's is its one agent's.
-                        metricsRunId={activeRun?.id ?? null}
-                        metricsByNode={Boolean(activeRun?.teamId)}
-                        waterfall={activeRun ? runWaterfall : undefined}
-                        processes={activeRun ? runProcesses : undefined}
-                        onPopupChange={setPanelPopup}
-                        popupRequest={
-                          processesRequest !== null &&
-                          processesRequest === activeRun?.id
-                            ? 'processes'
-                            : null
-                        }
-                        onPopupRequestHandled={onProcessesOpened}
-                        notes={
-                          activeRun
-                            ? {
-                                written:
-                                  hasThreadNotes(activeRun.notes) ||
-                                  teamNotes.length > 0,
-                                onOpen: () => setNotesView({ selected: null }),
-                              }
-                            : undefined
-                        }
-                        // The HOVER half of the same resolution the button acts on.
-                        // Never passed until now, so the hint it feeds — the invocation,
-                        // selectable, with a copy control — could not open on this
-                        // screen at all: `OpenInCliButton` treats a missing resolver as
-                        // "nothing to show" and stays silent. That copyable line is the
-                        // documented way out for anyone whose terminal geniro cannot
-                        // launch (a remote host, an open tmux pane), and it was
-                        // unreachable.
-                        onResolveHandoff={resolveHandoff}
-                        onSetPoolMember={
-                          activeRun?.teamId ? setOwnPoolMember : undefined
-                        }
-                        // The HOVER half of the same resolution the button acts on.
-                        // Never passed until now, so the hint it feeds — the invocation,
-                        // selectable, with a copy control — could not open on this
-                        // screen at all: `OpenInCliButton` treats a missing resolver as
-                        // "nothing to show" and stays silent. That copyable line is the
-                        // documented way out for anyone whose terminal geniro cannot
-                        // launch (a remote host, an open tmux pane), and it was
-                        // unreachable.
-                        mcpByScope={mcp.byScope}
-                        mcpLoading={mcp.loading}
-                        onRefreshMcp={mcp.refresh}
-                        onSetMcpEnabled={mcp.setEnabled}
-                        onAddMcpPluginServer={mcp.addPluginServer}
-                        // The profile the dialog's rows came from, written at
-                        // USER scope — so the builder's node dialog, a pool
-                        // member's and this one all add to the same file.
-                        mcpConfigActionsFor={(scope) =>
-                          mcpConfigActions(agentsApi, scope)
-                        }
-                        onSignInMcp={(scope, server) => {
+                  {inspectorOpen && activeRun && runGoals !== undefined ? (
+                    <ThreadInspector
+                      key={activeRun.id}
+                      tab={inspectorTab}
+                      onTabChange={openInspector}
+                      placement={inspectorPlacement}
+                      onClose={() => toggleInspector(false)}
+                      agents={{
+                        agents,
+                        departedMembers: activeRun.departedMembers,
+                        nodes: nodeMeta,
+                        artifacts,
+                        publishedArtifacts,
+                        workflows: runWorkflows,
+                        onRevealWorkflow: revealWorkflow,
+                        timeline: timelinePanel,
+                        tasksByAgent,
+                        shellsByAgent,
+                        workByAgent,
+                        openTurns: openTurnsShown,
+                        onOpenShell: setOpenShell,
+                        onKillShell: handleKillShell,
+                        leftRunningOf: sidePanelLive.shellsLeftRunning,
+                        pluginBlocks: (
+                          <PluginBlocks
+                            blocks={pluginBlocks}
+                            api={apis.plugins}
+                            runId={activeRun.id}
+                            onAsk={(text) =>
+                              setInput((current) => appendDraft(current, text))
+                            }
+                            onOpenSettings={
+                              onOpenSettings
+                                ? () => onOpenSettings('plugins')
+                                : undefined
+                            }
+                          />
+                        ),
+                        terminalReasons,
+                        metricsRunId: activeRun.id,
+                        metricsByNode: Boolean(activeRun.teamId),
+                        waterfall: runWaterfall,
+                        processes: runProcesses,
+                        onPopupChange: setPanelPopup,
+                        popupRequest: agentsPopupRequestShown,
+                        onPopupRequestHandled: () => {
+                          setAgentsPopupRequest(null);
+                          onProcessesOpened?.();
+                        },
+                        mcpByScope: mcp.byScope,
+                        mcpLoading: mcp.loading,
+                        onRefreshMcp: mcp.refresh,
+                        onSetMcpEnabled: mcp.setEnabled,
+                        onAddMcpPluginServer: mcp.addPluginServer,
+                        mcpConfigActionsFor: (scope) =>
+                          mcpConfigActions(agentsApi, scope),
+                        onSignInMcp: (scope, server) => {
                           void signInToMcpServer(scope, server);
-                        }}
-                        // Busy for the WHOLE flow, which is two windows end to end.
-                        // The first is before the panel below can exist: the daemon
-                        // holds its first reply until the CLI prints a URL —
-                        // measured at 4001ms in the running app — and until then
-                        // there is no session to render, which is the reported
-                        // "I press Sign In and there is no loader, nothing".
-                        //
-                        // The second is longer and was not covered: `mcp login`
-                        // EXITS as soon as it has handed the browser the challenge,
-                        // so `starting` clears while the user is still authorizing
-                        // — measured at 15–20s on a real connector, during which
-                        // the row offered a live Sign in button. Pressing it again
-                        // there opens a second challenge and invalidates the first,
-                        // which is the one thing this control must not invite. The
-                        // panel is on screen for exactly that stretch, so its own
-                        // server is what marks the row busy; it comes down when the
-                        // listing says the server is authorized.
-                        mcpSigningIn={
-                          login.starting?.server ?? login.login?.server ?? null
-                        }
-                        mcpLoginServer={
+                        },
+                        mcpSigningIn:
+                          login.starting?.server ?? login.login?.server ?? null,
+                        mcpLoginServer:
                           login.login?.server ??
-                          // A refusal never becomes a session, so without this
-                          // the dialog has nothing to place and the press reads
-                          // as doing nothing. The row it was pressed on is
-                          // where the sentence belongs.
                           (login.error !== null
                             ? (login.errorTarget?.server ?? null)
-                            : null)
-                        }
-                        mcpLoginPanel={
-                          // The SERVER half of the one controller. An account
-                          // sign-in shares its lifecycle but not its home: it is
-                          // started from a failed turn in the transcript and shown
-                          // there (see the band above the composer), so routing it
-                          // here would put the progress inside a dialog the user
-                          // never opened.
+                            : null),
+                        mcpLoginPanel:
                           login.login && login.login.server !== null ? (
                             <CliLoginProgress
                               session={login.login.session}
@@ -12334,41 +12096,80 @@ export function Chats({
                               onCancel={() => void login.cancel()}
                               onDismiss={login.dismiss}
                               error={login.error}
-                              // Among rows rather than across the foot of a card,
-                              // so it does not cancel padding it is not inside —
-                              // the negative margin took the pasted-code field off
-                              // the dialog's edge, which is the second half of the
-                              // reported "broken UI".
                               variant="inline"
-                              // The one SERVER sign-in in the app — this branch is
-                              // already gated on `server !== null`. It is what
-                              // stops a clean exit reading as "Sign-in finished"
-                              // over a row that still says needs sign-in.
                               scope="server"
                             />
                           ) : login.error !== null &&
                             login.errorTarget?.server !== null &&
                             login.errorTarget?.server !== undefined ? (
-                            // The refusal itself, on the row it was pressed
-                            // on. `CliLoginProgress` needs a session and there
-                            // is none, so the sentence is the whole panel.
                             <ErrorBanner
                               message={login.error}
                               onDismiss={login.dismiss}
                             />
-                          ) : null
-                        }
-                        mcpToggleError={mcp.toggleError}
-                        onDismissMcpToggleError={mcp.dismissToggleError}
-                        onMcpOpenChange={(open) =>
-                          setMcpOpenRunId(open ? (activeRun?.id ?? null) : null)
-                        }
-                        onOpenThread={(agent, thread) =>
-                          void openThreadTerminal(agent, thread)
-                        }
-                        onOpenSubagent={openSubagentById}
-                      />
-                    </PanelHost>
+                          ) : null,
+                        mcpToggleError: mcp.toggleError,
+                        onDismissMcpToggleError: mcp.dismissToggleError,
+                        onMcpOpenChange: (open) =>
+                          setMcpOpenRunId(open ? activeRun.id : null),
+                        onOpenThread: (agent, thread) =>
+                          void openThreadTerminal(agent, thread),
+                        onOpenSubagent: openSubagentById,
+                        onResolveHandoff: resolveHandoff,
+                        onSetPoolMember: activeRun.teamId
+                          ? setOwnPoolMember
+                          : undefined,
+                      }}
+                      progress={{
+                        goals: runGoals,
+                        stages: activeRun.stages
+                          ? {
+                              progress: activeRun.stages,
+                              definitions: runStageDefinitions,
+                              archived: activeRun.archivedAt !== null,
+                              onMove: (moveTeamRunStageDto) =>
+                                teamApi.moveTeamRunStage({
+                                  runId: activeRun.id,
+                                  moveTeamRunStageDto,
+                                }),
+                            }
+                          : undefined,
+                        agentName: shelfAgentName,
+                        timeline: {
+                          timeline,
+                          inProgress: isWorkingRunStatus(activeRunStatus),
+                          onJump: jumpFromProgress,
+                        },
+                      }}
+                      changes={{
+                        summary: chatChanges.summary,
+                        truncated: chatChanges.truncated,
+                        onReview: openChatChanges,
+                        unsentComments: 0,
+                        folder: activeRun.cwd,
+                        branch: null,
+                        pullRequests: openedByActiveThread,
+                        pullRequestOutcomes,
+                      }}
+                      context={{
+                        metrics: null,
+                        loading: false,
+                        error:
+                          'The context figures are not wired into the inspector yet.',
+                        onRefresh: () => undefined,
+                      }}
+                      notes={{
+                        threadNotes: {
+                          runId: activeRun.id,
+                          value: activeRun.notes,
+                          onSave: (text) =>
+                            handleSetRunNotes(activeRun.id, text),
+                        },
+                        teamNotes,
+                        agentName: shelfAgentName,
+                        initialSelected: notesSelected,
+                        onJump: jumpToSeq,
+                      }}
+                    />
                   ) : null}
 
                   <Dialog
@@ -12405,6 +12206,11 @@ export function Chats({
                     shell={openShell}
                     onClose={() => setOpenShell(null)}
                     load={loadShellOutput}
+                    onStop={
+                      openShell === null
+                        ? undefined
+                        : () => handleKillShell(openShell)
+                    }
                   />
 
                   <ConfirmDialog
@@ -12550,19 +12356,6 @@ export function Chats({
                     onClose={() => setSessionPickerOpen(false)}
                     onResume={(row) => void resumeSession(row)}
                   />
-                  {/* Beside the session picker because they are the same kind of
-                    surface — a search whose answer is a place to go — and the
-                    two must not grow different ideas of what one looks like.
-                    Rendered only with a thread open: without one there is no
-                    conversation to search. */}
-                  {activeRunId === null ? null : (
-                    <ChatSearchDialog
-                      open={searchOpen}
-                      search={chatSearch}
-                      onClose={closeChatSearch}
-                      onJump={jumpToHit}
-                    />
-                  )}
                   {/* Mounted only while OPEN — but it no longer READS: the header
                     chip states the same figures, so one `useChatChanges` feeds
                     both and the two cannot disagree about a folder they are

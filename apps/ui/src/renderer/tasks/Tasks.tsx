@@ -14,6 +14,7 @@ import { autopilotResumesAt } from '../components/autopilot-mark';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { Button } from '../components/ui/button';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { createDaemonApis, type DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -22,7 +23,7 @@ import {
   autopilotIsPaused,
   isBreakerOpen,
 } from './autopilot-control';
-import { BoardColumn } from './board-column';
+import { BoardColumn, BoardColumnSkeleton } from './board-column';
 import { LabelInstructionsDialog } from './label-instructions-dialog';
 import { NewProjectDialog } from './new-project-dialog';
 import { NewTaskDialog } from './new-task-dialog';
@@ -31,6 +32,7 @@ import { ProjectRunConfig } from './project-run-config';
 import { RunTaskDialog } from './run-task-dialog';
 import { RunningTasks } from './running-tasks';
 import { TaskDetail } from './task-detail';
+import { taskStatusMeta } from './task-status';
 import { targetOf } from './task-target';
 import { BOARD_COLUMNS, boardColumns, useBoard } from './use-board';
 
@@ -221,6 +223,9 @@ export function Tasks({
    * actually is when they need them.
    */
   const [runConfigOpen, setRunConfigOpen] = useState(false);
+  const [autopilotOpen, setAutopilotOpen] = useState(false);
+  /** The status a phone shows; on wider screens every column is shown. */
+  const [phoneStatus, setPhoneStatus] = useState<string | null>(null);
   /**
    * The card whose Run was pressed, while the dialog asks what to add.
    *
@@ -463,6 +468,25 @@ export function Tasks({
     [waitingByRun],
   );
 
+  const columns = boardColumns(board.tasks);
+  const phoneColumn =
+    phoneStatus ??
+    columns.find((status) =>
+      board.tasks.some((row) => row.status === status),
+    ) ??
+    columns[0] ??
+    null;
+  const runningCount = board.queue?.running ?? 0;
+  const phoneStatusLine = [
+    runningCount > 0 ? runningCount + ' running' : null,
+    openProject?.autopilotEnabled === true
+      ? 'Autopilot starts from ' +
+        taskStatusMeta(openProject.autopilotIntakeStatus).label
+      : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
+
   if (!handle) {
     return <EmptyState>Connecting to the daemon…</EmptyState>;
   }
@@ -470,21 +494,7 @@ export function Tasks({
   return (
     <div className="flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Everything that acts on the BOARD AS A WHOLE lives on this one row:
-            which project is open, and adding to it. The project list was a rail
-            down the left edge and the row held a single button, so the board
-            paid 224px of its width for a choice made rarely and still read as
-            having an empty line above it. */}
-        {/* `max-sm:flex-wrap`: the project picker, the run-config/autopilot
-            chips and the running-tasks readout are `shrink-0`-ish controls
-            that, on an armed project, already run wider than a phone screen
-            — MEASURED at 390px, past the project id alone. Unlike
-            `chat-header.tsx`'s row, nothing here can give up width by
-            truncating, so wrapping is the answer rather than forcing one
-            line: each control keeps its full size and later ones move to a
-            new line. `max-sm:` only — the desktop row already fits without
-            wrapping. */}
-        <header className="flex items-center gap-2 border-b border-border px-4 py-4 max-sm:flex-wrap max-sm:gap-y-2">
+        <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[20px] max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-[8px] max-sm:py-[10px] max-sm:pl-[16px]">
           <ProjectPicker
             projects={board.projects}
             selectedProjectId={board.selectedProjectId}
@@ -496,9 +506,6 @@ export function Tasks({
           />
           {openProject !== null ? (
             <>
-              {/* BEFORE the autopilot chip: what the board runs as has to be
-                  answered before arming it is worth anything, and an unset
-                  one is why an armed project starts nothing. */}
               <ProjectRunConfig
                 project={openProject}
                 teams={teams}
@@ -516,6 +523,13 @@ export function Tasks({
               <AutopilotControl
                 project={openProject}
                 blocked={board.queue?.blocked ?? []}
+                waiting={board.queue?.waiting ?? null}
+                open={autopilotOpen}
+                onOpenChange={setAutopilotOpen}
+                onOpenTask={setOpenTaskId}
+                onFixBlocked={() => {
+                  setRunConfigOpen(true);
+                }}
                 onUpdate={(patch) => {
                   void board.updateAutopilot(patch);
                 }}
@@ -523,11 +537,6 @@ export function Tasks({
                   void board.rearmAutopilot();
                 }}
               />
-              {/* Beside the autopilot chip rather than on the intake column's
-                  band, where it was counting cards that had already left that
-                  column. It is its own readout because it is not the
-                  autopilot's figure — a run started by hand from a card is in
-                  it too. */}
               <RunningTasks running={board.queue?.running ?? null} />
             </>
           ) : (
@@ -545,17 +554,8 @@ export function Tasks({
               />
             ))
           )}
-          {/* OMITTED, never disabled, while there is no board to add to. It
-              shipped disabled on the reading that the empty state below
-              explains it — and it was reported straight back: with no project,
-              the only action on screen was a greyed one for the thing that
-              cannot be done, while the thing that CAN be done had no control at
-              all. A control drawn to be refused states that a feature exists
-              and is broken; the truth is that this board has nothing to add to
-              yet, which is the empty state's own sentence and now its own
-              button. The same rule the chat header's actions follow. */}
           {board.projects.length === 0 ? null : (
-            <div className="ml-auto flex shrink-0 items-center gap-2">
+            <div className="ml-auto flex shrink-0 items-center gap-[6px]">
               <Button
                 variant="ghost"
                 size="sm"
@@ -563,37 +563,17 @@ export function Tasks({
                 onClick={() => {
                   setLabelsOpen(true);
                 }}>
-                <Tag className="size-3.5" aria-hidden />
+                <Tag className="size-[14px]" aria-hidden />
                 Labels
               </Button>
-              {/* GHOST, and the panel's Run task is the pattern being matched
-                  — ASKED FOR on those terms ("make it same as Run task button
-                  design"). It was the filled amber `default`, which made the
-                  quietest row on the screen carry the loudest thing on it: a
-                  block of brand colour beside a project picker and an autopilot
-                  chip that are both flat, over a board whose own cards are
-                  where the eye is meant to be. Quiet and beside the other
-                  header controls it reads as one of them, which is what it is,
-                  while the glyph keeps it findable at a glance — the same
-                  trade, in the same words, the Run task button already made. */}
-              {/* Withheld on the every-project board: a card is filed into one project. */}
               {projectId === null ? null : (
                 <Button
-                  variant="ghost"
                   size="sm"
-                  className="text-foreground"
                   onClick={() => {
                     setNewTaskStatus(null);
                     setNewTaskOpen(true);
                   }}>
-                  {/* NOT lifted. Measured in the running app: the glyph
-                      already lands on the button's own centre, and the label's
-                      ink sits 0.9px above it — a font's own asymmetry, since
-                      "New task" has no descender. A 2px lift therefore
-                      overshot by more than the gap it was closing and took the
-                      glyph 1.1px ABOVE the label, which is what the whole
-                      content reading high actually was. */}
-                  <Plus className="size-3.5" aria-hidden />
+                  <Plus className="size-[14px]" aria-hidden />
                   New task
                 </Button>
               )}
@@ -636,133 +616,168 @@ export function Tasks({
         ) : (
           <>
             {board.loading && board.tasks.length === 0 ? (
-              <EmptyState>Loading the board…</EmptyState>
-            ) : null}
-            {/* The COLUMNS scroll horizontally and each scrolls its own cards;
-              the page itself never scrolls. */}
-            <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-3">
-              {boardColumns(board.tasks).map((status) => {
-                const columnTasks = board.tasks.filter(
-                  (row) => row.status === status,
-                );
-                const visibleCount =
-                  visibleCountByStatus[status] ?? TASKS_PER_BATCH;
-                const visibleTasks = columnTasks.slice(0, visibleCount);
-                const nextHiddenTaskId = columnTasks[visibleCount]?.id ?? null;
-                return (
-                  <BoardColumn
-                    key={status}
-                    status={status}
-                    // Only on the column the open project actually picks work up
-                    // from, and only while it is armed: everywhere else "work
-                    // leaves here on its own" is not a fact about what the user
-                    // is looking at.
-                    autopilot={
-                      openProject?.autopilotEnabled === true &&
-                      openProject.autopilotIntakeStatus === status
-                        ? {
-                            breakerOpen: isBreakerOpen(openProject),
-                            resumesAt: autopilotResumesAt(openProject),
-                            waiting: board.queue?.waiting ?? null,
-                            // Every blocked card is in the intake column by
-                            // construction — the daemon only ever considers that
-                            // column — and this banner is drawn on that column
-                            // alone, so the queue's whole list belongs here.
-                            blocked: board.queue?.blocked ?? [],
-                            onStop: () => {
-                              void board.stopAutopilot();
-                            },
-                            // The board's run settings are where most blocked
-                            // cards are answered, so the explanation offers them
-                            // rather than naming the chip they live behind.
-                            onFixBlocked: () => {
-                              setRunConfigOpen(true);
-                            },
+              <div className="flex min-h-0 flex-1 gap-[12px] overflow-hidden px-[16px] pt-[12px]">
+                {BOARD_COLUMNS.slice(0, 3).map((status) => (
+                  <BoardColumnSkeleton key={status} status={status} cards={2} />
+                ))}
+              </div>
+            ) : (
+              <>
+                <div className="flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[10px] sm:hidden">
+                  {columns.map((status) => {
+                    const count = board.tasks.filter(
+                      (row) => row.status === status,
+                    ).length;
+                    const selected = status === phoneColumn;
+                    return (
+                      <button
+                        key={status}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setPhoneStatus(status);
+                        }}
+                        className={cn(
+                          'flex h-[30px] shrink-0 items-center gap-[6px] rounded-full px-[12px] text-[13px] font-medium focus-outline',
+                          selected
+                            ? 'bg-accent text-foreground'
+                            : 'text-muted-foreground is-hover:bg-accent/60',
+                        )}>
+                        {taskStatusMeta(status).label}
+                        <span className="tabular-nums text-hint">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="min-h-[18px] shrink-0 px-[16px] pt-[6px] text-[12px] text-muted-foreground sm:hidden">
+                  {phoneStatusLine}
+                </p>
+                <div className="relative flex min-h-0 flex-1">
+                  {/* The COLUMNS scroll horizontally and each scrolls its own cards; the page itself never scrolls. */}
+                  <div className="flex min-h-0 flex-1 gap-[12px] overflow-x-auto px-[16px] pt-[12px] max-sm:px-[12px]">
+                    {columns.map((status) => {
+                      const columnTasks = board.tasks.filter(
+                        (row) => row.status === status,
+                      );
+                      const visibleCount =
+                        visibleCountByStatus[status] ?? TASKS_PER_BATCH;
+                      const visibleTasks = columnTasks.slice(0, visibleCount);
+                      const nextHiddenTaskId =
+                        columnTasks[visibleCount]?.id ?? null;
+                      return (
+                        <BoardColumn
+                          key={status}
+                          status={status}
+                          // Only on the column the open project actually picks work up
+                          // from, and only while it is armed: everywhere else "work
+                          // leaves here on its own" is not a fact about what the user
+                          // is looking at.
+                          boardEmpty={board.tasks.length === 0}
+                          phoneOpen={status === phoneColumn}
+                          autopilot={
+                            openProject?.autopilotEnabled === true &&
+                            openProject.autopilotIntakeStatus === status
+                              ? {
+                                  breakerOpen: isBreakerOpen(openProject),
+                                  resumesAt: autopilotResumesAt(openProject),
+                                  onOpen: () => {
+                                    setAutopilotOpen(true);
+                                  },
+                                }
+                              : undefined
                           }
-                        : undefined
-                    }
-                    tasks={visibleTasks}
-                    loadMore={{
-                      batchSize: TASKS_PER_BATCH,
-                      total: columnTasks.length,
-                      onLoadMore: () => {
-                        setVisibleCountByStatus((current) => ({
-                          ...current,
-                          [status]: visibleCount + TASKS_PER_BATCH,
-                        }));
-                        setDropTarget(null);
-                        setDropBeforeTaskId(null);
-                      },
-                    }}
-                    taskKeyOf={(task) =>
-                      projectsById.get(task.projectId)?.taskKey ?? null
-                    }
-                    {...(projectId === null
-                      ? {
-                          projectNameOf: (task: TaskDto) =>
-                            projectsById.get(task.projectId)?.name ?? null,
-                        }
-                      : {})}
-                    activeByTask={activeByTask}
-                    waitOf={waitOf}
-                    selectedTaskId={openTaskId}
-                    draggingTaskId={draggingTaskId}
-                    isDropTarget={dropTarget === status}
-                    {...(dropTarget === status ? { dropBeforeTaskId } : {})}
-                    onOpenTask={setOpenTaskId}
-                    onDragStartTask={setDraggingTaskId}
-                    onDragEndTask={() => {
-                      setDraggingTaskId(null);
-                      setDropTarget(null);
-                      setDropBeforeTaskId(null);
-                    }}
-                    onTaskKeyDown={onCardKeyDown}
-                    {...(openProject === null
-                      ? {}
-                      : {
-                          onAddTask: (into: string) => {
-                            setNewTaskStatus(into);
-                            setNewTaskOpen(true);
-                          },
-                        })}
-                    onDragOver={(event) => {
-                      if (draggingTaskId === null) {
-                        return;
-                      }
-                      // After the foreign-drag guard above and before anything
-                      // else. A dragover that returns without calling this is a
-                      // dragover the browser reads as "not a drop target", and
-                      // the card animates back to where it started.
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = 'move';
-                      setDropTarget(status);
-                      setDropBeforeTaskId(
-                        dropSlotBefore(
-                          event,
-                          visibleTasks.map((row) => row.id),
-                        ) ?? nextHiddenTaskId,
+                          tasks={visibleTasks}
+                          loadMore={{
+                            batchSize: TASKS_PER_BATCH,
+                            total: columnTasks.length,
+                            onLoadMore: () => {
+                              setVisibleCountByStatus((current) => ({
+                                ...current,
+                                [status]: visibleCount + TASKS_PER_BATCH,
+                              }));
+                              setDropTarget(null);
+                              setDropBeforeTaskId(null);
+                            },
+                          }}
+                          taskKeyOf={(task) =>
+                            projectsById.get(task.projectId)?.taskKey ?? null
+                          }
+                          {...(projectId === null
+                            ? {
+                                projectNameOf: (task: TaskDto) =>
+                                  projectsById.get(task.projectId)?.name ??
+                                  null,
+                              }
+                            : {})}
+                          activeByTask={activeByTask}
+                          waitOf={waitOf}
+                          selectedTaskId={openTaskId}
+                          draggingTaskId={draggingTaskId}
+                          isDropTarget={dropTarget === status}
+                          {...(dropTarget === status
+                            ? { dropBeforeTaskId }
+                            : {})}
+                          onOpenTask={setOpenTaskId}
+                          onDragStartTask={setDraggingTaskId}
+                          onDragEndTask={() => {
+                            setDraggingTaskId(null);
+                            setDropTarget(null);
+                            setDropBeforeTaskId(null);
+                          }}
+                          onTaskKeyDown={onCardKeyDown}
+                          {...(openProject === null
+                            ? {}
+                            : {
+                                onAddTask: (into: string) => {
+                                  setNewTaskStatus(into);
+                                  setNewTaskOpen(true);
+                                },
+                              })}
+                          onDragOver={(event) => {
+                            if (draggingTaskId === null) {
+                              return;
+                            }
+                            // After the foreign-drag guard above and before anything
+                            // else. A dragover that returns without calling this is a
+                            // dragover the browser reads as "not a drop target", and
+                            // the card animates back to where it started.
+                            event.preventDefault();
+                            event.dataTransfer.dropEffect = 'move';
+                            setDropTarget(status);
+                            setDropBeforeTaskId(
+                              dropSlotBefore(
+                                event,
+                                visibleTasks.map((row) => row.id),
+                              ) ?? nextHiddenTaskId,
+                            );
+                          }}
+                          onDragLeave={() => {
+                            setDropTarget((current) =>
+                              current === status ? null : current,
+                            );
+                          }}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            const taskId = draggingTaskId;
+                            const before = dropBeforeTaskId;
+                            setDraggingTaskId(null);
+                            setDropTarget(null);
+                            setDropBeforeTaskId(null);
+                            if (taskId !== null) {
+                              void board.placeTask(taskId, status, before);
+                            }
+                          }}
+                        />
                       );
-                    }}
-                    onDragLeave={() => {
-                      setDropTarget((current) =>
-                        current === status ? null : current,
-                      );
-                    }}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      const taskId = draggingTaskId;
-                      const before = dropBeforeTaskId;
-                      setDraggingTaskId(null);
-                      setDropTarget(null);
-                      setDropBeforeTaskId(null);
-                      if (taskId !== null) {
-                        void board.placeTask(taskId, status, before);
-                      }
-                    }}
+                    })}
+                  </div>
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-y-0 right-0 w-[36px] bg-linear-to-r from-transparent to-background max-sm:hidden"
                   />
-                );
-              })}
-            </div>
+                </div>
+              </>
+            )}
           </>
         )}
       </div>

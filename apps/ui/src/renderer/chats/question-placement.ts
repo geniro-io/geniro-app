@@ -24,7 +24,8 @@ export type QuestionPlacement = 'feed' | 'pinned';
  * once the column has been measured, and goes to the feed only while
  * its row is drawn — one whose row leaves the loaded window is pinned rather than
  * drawn nowhere. `drawnIds` is null while the thread is opening and draws no
- * rows yet: nothing is decided or moved then.
+ * rows yet: nothing is decided or moved then. Where `canPin` is false (the
+ * command center manager's chat) every question is drawn in the feed.
  *
  * Returns `previous` itself when nothing changed.
  */
@@ -34,6 +35,7 @@ export function placeOpenQuestions(
   drawnIds: ReadonlySet<string> | null,
   columnHeight: number,
   touchDevice: boolean,
+  canPin = true,
 ): ReadonlyMap<string, QuestionPlacement> {
   if (drawnIds === null) {
     return previous;
@@ -41,7 +43,9 @@ export function placeOpenQuestions(
   const next = new Map<string, QuestionPlacement>();
   for (const id of openIds) {
     const kept = previous.get(id);
-    if (kept === 'pinned') {
+    if (!canPin) {
+      next.set(id, 'feed');
+    } else if (kept === 'pinned') {
       next.set(id, 'pinned');
     } else if (kept === 'feed') {
       next.set(id, drawnIds.has(id) ? 'feed' : 'pinned');

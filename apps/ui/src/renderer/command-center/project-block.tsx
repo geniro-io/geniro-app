@@ -1,31 +1,18 @@
-import { Folder } from 'lucide-react';
-
 import type { ProfileColor } from '../../shared/contracts';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { cn } from '../components/ui/utils';
 
 export const NO_PROJECT_NAME = 'No project';
 
-const FRAME_CLASS: Record<ProfileColor, string> = {
-  blue: 'border-group-blue/60',
-  purple: 'border-group-purple/60',
-  green: 'border-group-green/60',
-  orange: 'border-group-orange/60',
-  pink: 'border-group-pink/60',
-  indigo: 'border-group-indigo/60',
-  teal: 'border-group-teal/60',
-  red: 'border-group-red/60',
-};
-
 export interface ProjectBlockProps {
   name: string;
-  /** The project's colour on the graph; null for the threads of no project. */
+  /** The project's colour on the graph, worn as the dot in the header; null for the threads of no project. */
   color: ProfileColor | null;
   threads: number;
   working: number;
 }
 
-/** The project's name, how many threads it has and how many of them work. */
+/** The project's colour dot, name, how many threads it has and how many of them work. */
 export function ProjectBlockHeader({
   name,
   color,
@@ -36,24 +23,20 @@ export function ProjectBlockHeader({
   return (
     <div
       data-slot="project-block-header"
-      className={cn(
-        'flex min-w-0 items-center gap-2 text-xs text-muted-foreground',
-        className,
-      )}>
-      <Folder aria-hidden="true" className="size-3.5 shrink-0" />
+      className={cn('flex min-w-0 items-center gap-2', className)}>
       {color === null ? null : <PaletteDot color={color} size="md" />}
-      <span className="truncate text-sm font-medium text-foreground">
+      <span className="truncate text-[12.5px] font-semibold text-foreground">
         {name}
       </span>
-      <span className="shrink-0 tabular-nums">
-        {threads}
+      <span className="shrink-0 text-[12.5px] whitespace-nowrap text-hint tabular-nums">
+        {threads} {threads === 1 ? 'thread' : 'threads'}
         {working > 0 ? ` · ${working} working` : ''}
       </span>
     </div>
   );
 }
 
-/** One project's threads on the command center's canvas: a dashed frame in its colour, headed by its name. */
+/** One project's threads on the command center's canvas: a tonal panel headed by the project's name. */
 export function ProjectBlock({
   headerClassName,
   ...props
@@ -66,15 +49,10 @@ export function ProjectBlock({
       aria-label={`Project ${props.name}`}
       data-slot="project-block"
       data-color={props.color ?? undefined}
-      className={cn(
-        'size-full rounded-card border-2 border-dashed bg-muted/20',
-        props.color === null
-          ? 'border-border-strong'
-          : FRAME_CLASS[props.color],
-      )}>
+      className="size-full rounded-[14px] bg-sidebar">
       <ProjectBlockHeader
         {...props}
-        className={cn('h-10 px-4', headerClassName)}
+        className={cn('h-[38px] px-3', headerClassName)}
       />
     </section>
   );

@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
+import type { EdgeProps } from '@xyflow/react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CONTACT_LIT_MS,
+  ContactEdge,
   ContactEdgeLine,
   type ContactEdgeLineProps,
+  type ContactFlowEdge,
   type ContactPulse,
   edgeStateOf,
   PULSE_TRAVEL_MS,
@@ -151,6 +154,16 @@ describe('ContactEdgeLine travelling dot', () => {
     ).toBe('lit');
   });
 
+  it('draws an idle wire as one solid pixel in the border tone', () => {
+    draw({ state: 'idle' });
+
+    const wire = container.querySelector('[data-slot="contact-edge"] path')!;
+    expect(wire.getAttribute('stroke-dasharray')).toBeNull();
+    expect(wire.getAttribute('stroke-width')).toBe('1');
+    expect(wire.getAttribute('class')).toContain('stroke-border');
+    expect(wire.getAttribute('class')).not.toContain('stroke-border-strong');
+  });
+
   it('dots a lit or awaiting wire with still dots in its tone, and leaves an idle one plain and still', () => {
     const flow = (): Element | null =>
       container.querySelector('[data-slot="contact-flow"]');
@@ -185,5 +198,46 @@ describe('ContactEdgeLine travelling dot', () => {
     expect(dots()).toHaveLength(0);
     draw({ pulses: [pulse('p1', before(0))] });
     expect(dots()).toHaveLength(0);
+  });
+});
+
+describe('ContactEdge — its route', () => {
+  it('turns each elbow square, with no rounded corner', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const data: ContactFlowEdge['data'] = {
+      route: [
+        { x: 0, y: 0 },
+        { x: 0, y: 40 },
+        { x: 120, y: 40 },
+      ],
+      state: 'idle',
+      pulses: [],
+      now: NOW,
+    };
+    act(() => {
+      root.render(
+        <svg>
+          <ContactEdge
+            {...({
+              id: 'edge-1',
+              data,
+            } as unknown as EdgeProps<ContactFlowEdge>)}
+          />
+        </svg>,
+      );
+    });
+
+    expect(
+      container
+        .querySelector('[data-slot="contact-edge"] path')!
+        .getAttribute('d'),
+    ).toBe('M 0 0 L 0 40 L 120 40');
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
   });
 });

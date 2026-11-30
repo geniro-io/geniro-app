@@ -1,15 +1,21 @@
 import { cva } from 'class-variance-authority';
 import {
   ArrowUpRight,
+  Bot,
   ChevronUp,
+  Circle,
   MessageCircleQuestion,
   MessageSquareText,
   Moon,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 
 import type { ProfileColor } from '../../shared/contracts';
 import { plainPreview } from '../chats/brief-text';
+import { RunStatusIcon, type RunStatusKind } from '../chats/run-status';
+import { AttentionBar } from '../components/attention-bar';
+import { CARD_HOVER_CLASS } from '../components/card-hover';
 import {
   ArchiveThreadButton,
   ArchiveThreadIcon,
@@ -18,18 +24,19 @@ import {
 import type { ThreadFaceLook } from '../components/thread-face';
 import {
   ThreadFoot,
-  ThreadHead,
   ThreadHeadIcon,
   type ThreadIdentity,
 } from '../components/thread-head';
-import type {
-  ThreadAttention,
-  ThreadCardBoardCard,
-  ThreadPullRequestState,
+import {
+  BoardCardLabel,
+  PullRequestLabel,
+  type ThreadAttention,
+  type ThreadCardBoardCard,
+  ThreadLabelChip,
+  type ThreadPullRequestState,
+  ThreadStatusChip,
 } from '../components/thread-labels';
 import { Button } from '../components/ui/button';
-import { PALETTE_DOT_CLASS } from '../components/ui/palette';
-import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 
 export type ThreadCardStatus =
@@ -44,7 +51,7 @@ export interface ThreadCardProps {
   statusText: string;
   attention: ThreadAttention;
   project: string | null;
-  /** The project's colour on the graph, worn as a stripe along the card's top and a dot on its label. */
+  /** The project's colour, drawn as the dot on its block's header; the card itself wears none. */
   projectColor?: ProfileColor | null;
   /** The agent's short name, or the team's name for a team run. */
   agentLabel: string | null;
@@ -81,13 +88,17 @@ export interface ThreadCardProps {
 
 export const THREAD_CARD_WIDTH = 296;
 
-const PAD_PX = 10;
-const GAP_PX = 6;
-const BORDER_PX = 1;
-const LINE_PX = 16;
-const ROW_PX = { head: 44, note: 20, footer: 24 } as const;
+const PAD_X_PX = 12;
+const PAD_Y_PX = 10;
+const GAP_PX = 7;
+const FOOT_GAP_PX = 8;
+const TITLE_BLOCK_PX = 35;
+const CHIP_ROW_PX = 20;
+const NOTE_PX = 20;
+const FOOT_PX = 24;
+const LINE_PX = 17.4;
 
-const MESSAGE_WIDTH_PX = THREAD_CARD_WIDTH - PAD_PX * 2 - BORDER_PX * 2;
+const MESSAGE_WIDTH_PX = THREAD_CARD_WIDTH - PAD_X_PX * 2;
 
 /** About how many characters fit one line where text cannot be measured. */
 const MESSAGE_LINE_CHARS = 44;
@@ -140,17 +151,12 @@ export function threadCardHeight(view: {
 }): number {
   const lines = previewLines(view.lastMessage);
   const rows = [
-    ROW_PX.head,
-    ...(view.note === null ? [] : [ROW_PX.note]),
-    ...(lines === 0 ? [] : [lines * LINE_PX]),
-    ROW_PX.footer,
+    TITLE_BLOCK_PX + GAP_PX + CHIP_ROW_PX,
+    ...(view.note === null ? [] : [GAP_PX + NOTE_PX]),
+    ...(lines === 0 ? [] : [GAP_PX + lines * LINE_PX]),
+    FOOT_GAP_PX + FOOT_PX,
   ];
-  return (
-    PAD_PX * 2 +
-    BORDER_PX * 2 +
-    rows.reduce((sum, row) => sum + row, 0) +
-    GAP_PX * (rows.length - 1)
-  );
+  return PAD_Y_PX * 2 + rows.reduce((sum, row) => sum + row, 0);
 }
 
 export const THREAD_STATUS_TEXT: Record<ThreadCardStatus, string> = {
@@ -170,19 +176,16 @@ export const ATTENTION_TEXT: Record<ThreadAttention, string> = {
   done: 'Done',
 };
 
-const CARD_CLASS =
-  'relative flex flex-col overflow-hidden rounded-card text-left shadow-sm transition-[border-color,box-shadow,opacity] duration-200 hover:shadow-md motion-reduce:transition-none';
-
-/** Where a thread stands, as the frame around its node on the graph and its face in the working strip. */
-export const attentionFrameVariants = cva('border', {
+/** A card's ground by where its thread stands: a blocked thread tints red, the rest sit on the card ground with nothing on their edges. */
+export const attentionGroundVariants = cva('bg-card', {
   variants: {
     attention: {
-      blocked: 'border-destructive/50 bg-destructive/5',
-      working: 'border-success/50 bg-success/5',
-      question: 'border-warning/50 bg-warning/10',
-      quiet: 'border-border bg-card',
-      inactive: 'border-border bg-muted/40 opacity-70 hover:opacity-100',
-      done: 'border-border bg-muted/40 opacity-70 hover:opacity-100',
+      blocked: 'bg-destructive-soft',
+      working: '',
+      question: '',
+      quiet: '',
+      inactive: '',
+      done: '',
     } satisfies Record<ThreadAttention, string>,
   },
 });
@@ -275,12 +278,187 @@ export function OpenInChatsIcon({
   );
 }
 
+const CHIP_TONE: Partial<Record<ThreadAttention, string>> = {
+  blocked: 'bg-destructive-soft text-destructive',
+  working: 'bg-info-soft text-info',
+  question: 'bg-attention-soft text-attention',
+  done: 'bg-success-soft text-success',
+};
+
+function glyphStatusOf(
+  attention: ThreadAttention,
+  statusText: string,
+): RunStatusKind | null {
+  if (attention === 'blocked') {
+    return statusText === 'Failed' ? 'failed' : 'needs-input';
+  }
+  if (attention === 'question') {
+    return 'needs-input';
+  }
+  if (attention === 'working') {
+    return statusText === 'Awaiting reply' ? 'monitoring' : 'running';
+  }
+  if (attention === 'done') {
+    return 'completed';
+  }
+  return null;
+}
+
+/** The chat list's status glyph for the thread; a quiet thread draws the hollow circle. */
+function ThreadGlyph({
+  attention,
+  statusText,
+}: {
+  attention: ThreadAttention;
+  statusText: string;
+}): React.JSX.Element {
+  const status = glyphStatusOf(attention, statusText);
+  if (status === null) {
+    return (
+      <Circle
+        aria-hidden="true"
+        data-status="idle"
+        className="mt-[2px] size-[13px] shrink-0 text-hint"
+      />
+    );
+  }
+  return <RunStatusIcon status={status} className="mt-[2px] size-[13px]" />;
+}
+
+function ThreadTitle({
+  identity,
+  slot,
+  onOpen,
+  wrap,
+  dimmed,
+}: {
+  identity: ThreadIdentity;
+  slot: string;
+  onOpen?: () => void;
+  wrap: boolean;
+  dimmed: boolean;
+}): React.JSX.Element {
+  const className = cn(
+    'min-w-0 text-left text-[13px] leading-[1.35] font-medium max-sm:text-[15px]',
+    wrap ? 'line-clamp-2 break-words' : 'truncate',
+    dimmed ? 'text-muted-foreground' : 'text-foreground',
+  );
+  if (onOpen === undefined) {
+    return (
+      <span
+        data-slot={`${slot}-title`}
+        title={identity.title}
+        className={className}>
+        {identity.title}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-slot={`${slot}-title`}
+      title={`Open ${identity.title}`}
+      onClick={onOpen}
+      className={cn(
+        className,
+        'cursor-pointer rounded-sm decoration-muted-foreground/60 underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring',
+      )}>
+      {identity.title}
+    </button>
+  );
+}
+
 /**
- * One thread as a card — a node of the command center's graph: the thread's
- * head (its face, title, pull request and labels), the manager's note, its
- * latest message, and a footer with when it last moved and its Show chat,
- * Archive and Open in Chats icons, kept off the title line so the title has
- * room. Its title and Show chat turn it into the thread's card on the canvas.
+ * A thread's head on a card: the status glyph at the left, its title (two
+ * lines, then an ellipsis, unless `wrapTitle` is off), and one chip line —
+ * the state, the agent or team, the pull request and the board card. The
+ * project is not a chip: the block it stands in names it. `aside` is drawn at
+ * the end of the head.
+ */
+export function ThreadCardHead({
+  slot,
+  identity,
+  attention,
+  onOpen,
+  aside,
+  wrapTitle = true,
+  className,
+}: {
+  slot: string;
+  identity: ThreadIdentity;
+  attention: ThreadAttention;
+  onOpen?: () => void;
+  aside?: React.ReactNode;
+  wrapTitle?: boolean;
+  className?: string;
+}): React.JSX.Element {
+  const status = identity.status;
+  const dimmed = attention === 'inactive' || attention === 'done';
+  return (
+    <div
+      data-slot={`${slot}-head`}
+      className={cn('flex min-w-0 items-start gap-2', className)}>
+      <ThreadGlyph attention={attention} statusText={status?.text ?? ''} />
+      <div className="flex min-w-0 flex-1 flex-col gap-[7px]">
+        <ThreadTitle
+          identity={identity}
+          slot={slot}
+          onOpen={onOpen}
+          wrap={wrapTitle}
+          dimmed={dimmed}
+        />
+        <div
+          data-slot={`${slot}-labels`}
+          className="flex min-w-0 flex-wrap items-center gap-[5px]">
+          {status === null ? null : (
+            <ThreadStatusChip
+              attention={attention}
+              slot={`${slot}-status`}
+              className={CHIP_TONE[attention]}>
+              {status.text}
+            </ThreadStatusChip>
+          )}
+          {identity.agentLabel === null ? null : (
+            <ThreadLabelChip
+              slot={`${slot}-agent`}
+              icon={identity.isTeam ? Users : Bot}
+              text={identity.agentLabel}
+              title={
+                identity.isTeam
+                  ? `Team ${identity.agentLabel}`
+                  : `Agent ${identity.agentLabel}`
+              }
+              yields={false}
+            />
+          )}
+          {identity.pullRequest === null ? null : (
+            <PullRequestLabel
+              pullRequest={identity.pullRequest}
+              slot={`${slot}-pull-request`}
+            />
+          )}
+          {identity.boardCard === null ? null : (
+            <BoardCardLabel
+              card={identity.boardCard}
+              slot={`${slot}-board-card`}
+            />
+          )}
+        </div>
+      </div>
+      {aside === undefined ? null : (
+        <span className="flex shrink-0 items-center gap-1">{aside}</span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One thread as a card — a node of the command center's graph: its head (the
+ * status glyph, title and chip line), the manager's note, its latest message,
+ * and a footer with when it last moved and its actions. Show chat, Archive and
+ * Open in Chats appear on hover and keyboard focus, and always on touch and on
+ * the phone column; their room is kept either way. Its title and Show chat turn
+ * it into the thread's card on the canvas.
  */
 export function ThreadCard({
   runId,
@@ -311,53 +489,42 @@ export function ThreadCard({
   const lines = previewLines(lastMessage);
   const ownHeight = threadCardHeight({ note, lastMessage });
   const archive = useThreadArchive(runId);
+  const identity = threadCardIdentity({
+    title,
+    face,
+    pullRequest,
+    attention,
+    statusText,
+    agentLabel,
+    isTeam,
+    boardCard,
+    project,
+    projectColor,
+  });
   return (
     <article
       aria-label={summary ?? title}
       data-slot="thread-card"
       data-status={status}
       data-attention={attention}
-      className={cn(CARD_CLASS, attentionFrameVariants({ attention }))}
+      className={cn(
+        'group relative flex flex-col overflow-hidden rounded-card text-left',
+        CARD_HOVER_CLASS,
+        attentionGroundVariants({ attention }),
+      )}
       style={{
         width: THREAD_CARD_WIDTH,
         minHeight: Math.max(ownHeight, height ?? 0),
-        padding: PAD_PX,
+        padding: `${PAD_Y_PX}px ${PAD_X_PX}px`,
         gap: GAP_PX,
       }}>
-      {projectColor === null ? null : (
-        <span
-          aria-hidden="true"
-          data-slot="thread-card-project-stripe"
-          data-color={projectColor}
-          className={cn(
-            'absolute inset-x-0 top-0 h-1',
-            PALETTE_DOT_CLASS[projectColor],
-          )}
-        />
-      )}
-      <div className="shrink-0">
-        <ThreadHead
-          wrap
-          slot="thread-card"
-          identity={threadCardIdentity({
-            title,
-            face,
-            pullRequest,
-            attention,
-            statusText,
-            agentLabel,
-            isTeam,
-            boardCard,
-            project,
-            projectColor,
-          })}
-          onOpen={onToggleCard}
-          aside={
-            attention === 'working' ? <Spinner pace="frames" /> : undefined
-          }
-          ringClassName="ring-card"
-        />
-      </div>
+      {attention === 'question' ? <AttentionBar inset="card" /> : null}
+      <ThreadCardHead
+        slot="thread-card"
+        identity={identity}
+        attention={attention}
+        onOpen={onToggleCard}
+      />
       {note === null ? null : (
         <p
           data-slot="thread-card-note"
@@ -371,8 +538,8 @@ export function ThreadCard({
           data-slot="thread-card-message"
           title={preview}
           className={cn(
-            'shrink-0 text-xs leading-4 text-muted-foreground',
-            lines === 1 ? 'h-4 truncate' : 'line-clamp-2 h-8',
+            'text-[12px] leading-[1.45] text-muted-foreground max-sm:text-[13.5px]',
+            lines === 1 ? 'truncate' : 'line-clamp-2',
           )}>
           {preview}
         </p>
@@ -414,7 +581,7 @@ export function ThreadCard({
         )}
         <span
           data-slot="thread-card-actions"
-          className="flex items-center gap-0.5">
+          className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
           {onToggleCard === undefined ? null : (
             <ShowChatIcon title={title} open={false} onToggle={onToggleCard} />
           )}

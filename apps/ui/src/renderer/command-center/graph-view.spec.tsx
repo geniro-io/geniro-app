@@ -574,21 +574,24 @@ describe('GraphView', () => {
     expect(onOpenInChats).not.toHaveBeenCalled();
   });
 
-  it('draws no project legend, on wide or narrow, and marks each card with its project’s dot', async () => {
+  it('draws no project legend, on wide or narrow, and marks each project block with its colour and no card with a dot', async () => {
     await draw({ threads: graphThreadsOf(3), projects: FIXTURE_PROJECTS });
 
     expect(all('graph-projects')).toHaveLength(0);
     expect(all('graph-project')).toHaveLength(0);
     expect(
-      threadCard('thread-1')
-        .querySelector('[data-slot="thread-card-project-dot"]')!
-        .getAttribute('data-color'),
-    ).toBe('blue');
+      container.querySelector('[data-slot="project-block"][data-color="blue"]'),
+    ).not.toBeNull();
     expect(
-      threadCard('thread-2')
-        .querySelector('[data-slot="thread-card-project-dot"]')!
-        .getAttribute('data-color'),
-    ).toBe('purple');
+      container.querySelector(
+        '[data-slot="project-block"][data-color="purple"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      threadCard('thread-1').querySelector(
+        '[data-slot="thread-card-project-dot"]',
+      ),
+    ).toBeNull();
 
     await draw({
       threads: graphThreadsOf(3),
@@ -597,6 +600,9 @@ describe('GraphView', () => {
     });
     expect(all('graph-projects')).toHaveLength(0);
     expect(all('graph-project')).toHaveLength(0);
+    expect(
+      container.querySelector('[data-slot="project-block"][data-color="blue"]'),
+    ).not.toBeNull();
   });
 
   it('offers Answer only on a thread holding a card for the user, and answers it here rather than opening it', async () => {
@@ -1485,8 +1491,8 @@ describe('GraphView', () => {
       all('project-block-header').find((element) =>
         element.textContent?.includes(name),
       )?.textContent;
-    expect(header('QA Billing')).toBe('QA Billing2 · 1 working');
-    expect(header('QA Cache')).toBe('QA Cache2');
+    expect(header('QA Billing')).toBe('QA Billing2 threads · 1 working');
+    expect(header('QA Cache')).toBe('QA Cache2 threads');
   });
 
   it('draws a thread at the place it was left, offset from the manager node', async () => {

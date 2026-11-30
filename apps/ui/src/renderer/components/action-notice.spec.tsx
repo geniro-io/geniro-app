@@ -245,21 +245,27 @@ describe('NoticeHost', () => {
     expect(container.textContent).not.toContain('First notice');
   });
 
-  it('a notice with the id of the one on screen replaces it in place', () => {
+  it('a notice with the id of the one on screen takes its new content, and its countdown starts over', () => {
     renderHosted();
     show({ id: 'archived:run-1', title: 'Archived one' });
+    const hostBefore = hostOf();
+    advance(DEFAULT_ACTION_NOTICE_MS - 2_000);
     const before = noticeOf();
-    show({
-      id: 'archived:run-1',
-      title: 'Archived one',
-      detail: 'Undo failed: offline',
-    });
 
-    expect(noticeOf()).toBe(before);
-    expect(
-      noticeOf().querySelector('[data-slot="action-notice-detail"]')
-        ?.textContent,
-    ).toBe('Undo failed: offline');
+    show({ id: 'archived:run-1', title: 'Undo failed', detail: 'offline' });
+
+    expect(hostOf()).toBe(hostBefore);
+    expect(noticeOf()).not.toBe(before);
+    expect(container.textContent).toContain('Undo failed');
+    expect(container.textContent).not.toContain('Archived one');
+
+    advance(DEFAULT_ACTION_NOTICE_MS - 2_000);
+    expect(noticeCount()).toBe(1);
+    expect(container.textContent).toContain('Undo failed');
+
+    advance(3_000);
+    advance(LEFT_THE_PAGE_MS);
+    expect(noticeCount()).toBe(0);
   });
 
   it('withdraws after eight seconds, fading out, then calls onClose', () => {
@@ -351,13 +357,46 @@ describe('NoticeHost', () => {
     expect(noticeCount()).toBe(0);
   });
 
-  it("a notice that is replaced does not call the replaced one's onClose", () => {
+  it('a notice with another id replaces the one on screen, and calls the replaced one’s onClose once', () => {
     const onClose = vi.fn();
     renderHosted();
-    show({ title: 'First notice', onClose });
+    show({ id: 'a', title: 'First notice', onClose });
+    show({ id: 'b', title: 'Second notice' });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('Second notice');
+    expect(container.textContent).not.toContain('First notice');
+
+    advance(DEFAULT_ACTION_NOTICE_MS + LEFT_THE_PAGE_MS);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a notice replaced after its close control was pressed does not call onClose again', () => {
+    const onClose = vi.fn();
+    renderHosted();
+    show({ id: 'a', title: 'First notice', onClose });
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!
+        .click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
     show({ title: 'Second notice' });
 
-    advance(DEFAULT_ACTION_NOTICE_MS);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a notice dismissed by id and then replaced by another does not call onClose', () => {
+    const onClose = vi.fn();
+    renderHosted();
+    show({ id: 'a', title: 'First notice', onClose });
+    act(() => {
+      notices.dismiss('a');
+    });
+
+    show({ id: 'b', title: 'Second notice' });
+
     expect(onClose).not.toHaveBeenCalled();
   });
 

@@ -277,7 +277,9 @@ async function settle(): Promise<void> {
   }
 }
 
-async function renderPage(): Promise<void> {
+async function renderPage(
+  options: { active?: boolean; phoneHomeSignal?: number } = {},
+): Promise<void> {
   act(() => {
     root.render(
       <NoticeHostProvider>
@@ -285,7 +287,8 @@ async function renderPage(): Promise<void> {
         <CommandCenter
           handle={{} as DaemonHandle}
           client={{} as DaemonClient}
-          active
+          active={options.active ?? true}
+          phoneHomeSignal={options.phoneHomeSignal}
           onOpenThread={onOpenThread}
         />
       </NoticeHostProvider>,
@@ -1657,5 +1660,126 @@ describe('CommandCenter — the count of unresolved notifications on the chat bu
     await renderPage();
 
     expect(probes.dock?.managerNotices).toBe(notices);
+  });
+});
+
+describe('CommandCenter — its notices and the phone’s Command tab', () => {
+  const chatBounds = (): HTMLElement =>
+    container.querySelector<HTMLElement>(
+      '[data-slot="command-center-chat-bounds"]',
+    )!;
+  const pastLeave = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+    });
+  };
+
+  it('shows the off-board notice only while the page is on show, and again when it comes back', async () => {
+    await renderPage();
+    act(() => {
+      probes.dock!.onOpenThread('run-gone');
+    });
+    expect(container.textContent).toContain(
+      'This thread is no longer on the board',
+    );
+
+    await renderPage({ active: false });
+    await pastLeave();
+    expect(container.textContent).not.toContain(
+      'This thread is no longer on the board',
+    );
+
+    await renderPage({ active: true });
+    expect(container.textContent).toContain(
+      'This thread is no longer on the board',
+    );
+  });
+
+  it('shows the Undo notice of an archive only while the page is on show, and again when it comes back', async () => {
+    const archiveChat = vi.fn(() => Promise.resolve());
+    const unarchiveChat = vi.fn(() => Promise.resolve());
+    const estimateLessons = vi.fn(() => Promise.resolve(NO_LESSONS));
+    fakes.board = boardOf([
+      cardOf('run-a', 'p1'),
+      cardOf('run-d', 'p2', 'done'),
+    ]);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: { archiveChat, unarchiveChat },
+      lessons: { estimateLessons },
+    };
+    await renderPage();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="thread-card-archive"]')!
+        .click();
+    });
+    await settle();
+    await act(async () => {
+      dialogButton('Archive').click();
+    });
+    await settle();
+    expect(container.textContent).toContain('Archived Thread run-d');
+
+    await renderPage({ active: false });
+    await pastLeave();
+    expect(container.textContent).not.toContain('Archived Thread run-d');
+
+    await renderPage({ active: true });
+    expect(container.textContent).toContain('Archived Thread run-d');
+  });
+
+  it('closes the open thread card on a phone when the Command tab is pressed again', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    act(() => {
+      probes.dock!.onOpenThread('run-b');
+    });
+    expect(probes.graph!.openCards).not.toEqual([]);
+
+    await renderPage({ phoneHomeSignal: 1 });
+
+    expect(probes.graph!.openCards).toEqual([]);
+  });
+
+  it('closes the manager chat window on a phone when the Command tab is pressed again', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="command-center-chat-toggle"]',
+        )!
+        .click();
+    });
+    expect(chatBounds().hidden).toBe(false);
+
+    await renderPage({ phoneHomeSignal: 1 });
+
+    expect(chatBounds().hidden).toBe(true);
+  });
+
+  it('leaves the open card and the manager chat window alone on a wide screen when the signal is bumped', async () => {
+    stubMatchMedia(false);
+    await renderPage();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="command-center-chat-toggle"]',
+        )!
+        .click();
+    });
+    act(() => {
+      probes.dock!.onOpenThread('run-b');
+    });
+
+    await renderPage({ phoneHomeSignal: 1 });
+
+    expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
+      'run-b',
+    ]);
+    expect(chatBounds().hidden).toBe(false);
   });
 });

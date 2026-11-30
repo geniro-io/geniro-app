@@ -142,13 +142,22 @@ vi.mock('./command-center/CommandCenter', async () => {
   const { useEffect } = await import('react');
   const { useNotice } = await import('./components/action-notice');
   return {
-    CommandCenter: ({ active }: { active?: boolean }) => {
+    CommandCenter: ({
+      active,
+      phoneHomeSignal,
+    }: {
+      active?: boolean;
+      phoneHomeSignal?: number;
+    }) => {
       const notice = useNotice();
       useEffect(() => {
         commandCenterMock.mounts += 1;
       }, []);
       return (
         <>
+          <output data-slot="command-center-home-signal">
+            {phoneHomeSignal ?? 0}
+          </output>
           <output data-slot="command-center-stub">
             {active === undefined ? 'no active prop' : String(active)}
           </output>
@@ -164,6 +173,11 @@ vi.mock('./command-center/CommandCenter', async () => {
     },
   };
 });
+vi.mock('./teams/Teams', () => ({
+  Teams: (props: { phoneHomeSignal?: number }) => (
+    <output data-slot="teams-home-signal">{props.phoneHomeSignal ?? 0}</output>
+  ),
+}));
 vi.mock('./terminal/terminal-panel', () => ({ TerminalPanel: () => null }));
 vi.mock('./debug/debug-panel', () => ({ DebugPanel: () => null }));
 
@@ -897,6 +911,35 @@ describe('App — phone pages and the tab bar', () => {
     ).toBe('More');
   });
 
+  it('bumps only the Teams view’s home signal when its tab is pressed again', async () => {
+    const signal = (): string | null | undefined =>
+      container.querySelector('[data-slot="teams-home-signal"]')?.textContent;
+    await pressTab('Teams');
+    expect(signal()).toBe('0');
+
+    await pressTab('Teams');
+
+    expect(signal()).toBe('1');
+    expect(
+      container.querySelector('[data-slot="home-signal"]')?.textContent,
+    ).toBe('0');
+  });
+
+  it('bumps only the Command view’s home signal when its tab is pressed again', async () => {
+    const signal = (): string | null | undefined =>
+      container.querySelector('[data-slot="command-center-home-signal"]')
+        ?.textContent;
+    await pressTab('Command');
+    expect(signal()).toBe('0');
+
+    await pressTab('Command');
+
+    expect(signal()).toBe('1');
+    expect(
+      container.querySelector('[data-slot="home-signal"]')?.textContent,
+    ).toBe('0');
+  });
+
   it('caps the transcript page in a browser, which parses and draws every row it holds', async () => {
     // This suite's runtime has no preload, so `isRemoteRuntime()` reads as the
     // phone's page.
@@ -1483,5 +1526,40 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
     expect(lowDiskItem()?.textContent).toContain('free on the disk');
     expect(findButton('Open Storage')).toBeUndefined();
+  });
+
+  it('does nothing on ⌘K while no daemon answers, and Settings stays on show', async () => {
+    history.replaceState(null, '', '#/settings');
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => new Promise<DaemonHandle>(() => {}),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    expect(railCurrent()).toBe('Settings');
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          metaKey: true,
+          code: 'KeyK',
+          key: 'k',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await flush();
+
+    expect(railCurrent()).toBe('Settings');
+    expect(chatSearchSignal() ?? '0').toBe('0');
   });
 });

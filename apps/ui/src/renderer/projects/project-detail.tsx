@@ -39,6 +39,7 @@ import {
 import { projectPlace, renamedNotice } from '../knowledge/knowledge-text';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
 import { ProjectRunConfig } from '../tasks/project-run-config';
+import { PropertyGroup, PropertyRow } from '../tasks/task-fields';
 import { taskStatusMeta } from '../tasks/task-status';
 import { ProjectAutopilotRows } from './project-autopilot-rows';
 import { ProjectInstructionSizes } from './project-instruction-sizes';
@@ -381,6 +382,17 @@ export function ProjectDetail({
   const placedActive = knowledgeCounts === null ? null : (placed?.active ?? 0);
   const placedWaiting = placed?.waiting ?? 0;
 
+  const saveStateNode = (
+    <SaveState
+      state={saveView}
+      chatWorkingLabel="The project chat is changing it"
+      elsewhereLabel="Changed elsewhere"
+      onRetry={() => instructionsActions.current?.retry()}
+      onReload={() => void instructionsActions.current?.reload()}
+      onOpenChat={apis === null ? undefined : () => void openProjectChat()}
+    />
+  );
+
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <PageHeader
@@ -400,17 +412,12 @@ export function ProjectDetail({
         parents={['Projects']}
         onBack={onBack}
         column={PROJECT_PAGE_COLUMN}
-        saveState={
-          <SaveState
-            state={saveView}
-            chatWorkingLabel="The project chat is changing it"
-            elsewhereLabel="Changed elsewhere"
-            onRetry={() => instructionsActions.current?.retry()}
-            onReload={() => void instructionsActions.current?.reload()}
-            onOpenChat={
-              apis === null ? undefined : () => void openProjectChat()
-            }
-          />
+        saveState={saveStateNode}
+        phoneSub={
+          <>
+            {project.taskKey === null ? null : `${project.taskKey} · `}
+            {saveStateNode}
+          </>
         }
         actions={
           <>
@@ -432,7 +439,7 @@ export function ProjectDetail({
                 }
                 onClick={() => void openProjectChat()}>
                 <MessagesSquare className="size-[14px]" aria-hidden />
-                <span className="max-sm:sr-only">Change with chat</span>
+                <span className="max-lg:sr-only">Change with chat</span>
                 {chatWaits ? (
                   <span
                     data-slot="chat-awaiting-mark"
@@ -449,7 +456,7 @@ export function ProjectDetail({
               className="max-sm:hidden"
               onClick={() => onOpenBoard(project.id)}>
               <KanbanSquare className="size-[14px]" aria-hidden />
-              Open board
+              <span className="max-lg:sr-only">Open board</span>
             </Button>
             <Button
               ref={menuTrigger}
@@ -543,8 +550,8 @@ export function ProjectDetail({
             <SettingsGroup
               title="Runs as"
               description="Who a new chat, a card and the autopilot start with.">
-              <SettingsPanel>
-                <SettingsPanelRow label="Agent or team" layout="block">
+              <PropertyGroup>
+                <PropertyRow name="Agent or team">
                   <ProjectRunConfig
                     project={project}
                     teams={sources.teams}
@@ -557,8 +564,8 @@ export function ProjectDetail({
                     onOpenChange={setRunConfigOpen}
                     onUpdate={(patch) => void patchProject(patch)}
                   />
-                </SettingsPanelRow>
-              </SettingsPanel>
+                </PropertyRow>
+              </PropertyGroup>
             </SettingsGroup>
 
             <SettingsGroup

@@ -599,10 +599,8 @@ describe('Projects page', () => {
     );
     await mountOpen();
     expect(
-      document.body.querySelector(
-        '[data-block-id="b1"] [data-slot="block-tokens"]',
-      )?.textContent,
-    ).toBe('~300 tokens');
+      document.body.querySelector('[data-block-id="b1"]')?.textContent,
+    ).toContain('~300 tokens');
 
     await act(async () => {
       buttonReading('Add block').click();
@@ -1219,15 +1217,21 @@ describe('Projects page', () => {
     ];
     expect(rows.map((row) => row.dataset.agent)).toEqual(['claude', 'codex']);
     expect(rows[0]!.textContent).toContain('~2.3k');
-    expect(rows[0]!.querySelector('[data-slot="instruction-size"]')).toBeNull();
+    const claudeBreakdown = rows[0]!.querySelector(
+      '[data-slot="instruction-size"]',
+    );
+    expect(claudeBreakdown?.textContent).toContain('Project instructions');
+    expect(claudeBreakdown?.textContent).toContain('~750');
+    expect(rows[1]!.querySelector('[data-slot="instruction-size"]')).toBeNull();
 
     await act(async () => {
-      rows[0]!.querySelector('button')!.click();
+      rows[1]!.querySelector('button')!.click();
     });
 
-    const breakdown = rows[0]!.querySelector('[data-slot="instruction-size"]');
-    expect(breakdown?.textContent).toContain('Project instructions');
-    expect(breakdown?.textContent).toContain('2,998');
+    expect(
+      rows[1]!.querySelector('[data-slot="instruction-size"]')?.textContent,
+    ).toContain('Geniro preamble');
+    expect(rows[0]!.querySelector('[data-slot="instruction-size"]')).toBeNull();
   });
 
   it('keeps the runs-as block ahead of the task board, and no team section for an agent', async () => {

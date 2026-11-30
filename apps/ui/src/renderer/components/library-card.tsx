@@ -56,7 +56,7 @@ export function LibraryCard({
         'group/card min-w-0 rounded-card bg-card px-[16px] py-[14px] is-hover:bg-accent/50',
         CARD_HOVER_CLASS,
       )}
-      contentClassName="gap-[8px]">
+      contentClassName="gap-[7px]">
       <div className="flex min-h-[28px] min-w-0 items-center gap-[8px]">
         <div className="flex min-w-0 flex-1 items-center gap-[8px]">{top}</div>
         <div className="grid shrink-0 items-center justify-items-end">

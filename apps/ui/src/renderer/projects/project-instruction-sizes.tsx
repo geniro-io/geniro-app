@@ -17,7 +17,6 @@ import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel } from '../components/settings-panel';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
-import { formatCount } from '../stats/stats-format';
 
 type Band = 'geniro' | 'yours' | 'project' | 'memory';
 
@@ -67,7 +66,9 @@ export function ProjectInstructionSizes({
   error: string | null;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  const [open, setOpen] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const openAgent =
+    picked === undefined ? (agents?.[0]?.agent ?? null) : picked;
   return (
     <SettingsGroup
       title="Instruction size"
@@ -88,7 +89,7 @@ export function ProjectInstructionSizes({
             aria-label="Instruction size per agent"
             className="m-0 list-none p-0">
             {agents.map((entry) => {
-              const expanded = open === entry.agent;
+              const expanded = openAgent === entry.agent;
               const name = agentDisplayName(identities, entry.agent);
               return (
                 <li
@@ -100,7 +101,7 @@ export function ProjectInstructionSizes({
                     type="button"
                     aria-expanded={expanded}
                     className="flex min-h-row w-full items-center gap-[10px] px-[14px] py-[8px] text-left text-[13px] is-hover:bg-accent focus-outline"
-                    onClick={() => setOpen(expanded ? null : entry.agent)}>
+                    onClick={() => setPicked(expanded ? null : entry.agent)}>
                     <AgentGlyph
                       icon={agentIconName(identities, entry.agent)}
                       className="shrink-0 text-muted-foreground"
@@ -130,9 +131,11 @@ export function ProjectInstructionSizes({
       {agents !== null && error !== null ? (
         <p className="text-[12px] text-muted-foreground">{error}</p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-[14px] gap-y-[6px] text-[12px] text-hint">
+      <div className="flex min-w-0 items-center gap-x-[14px] whitespace-nowrap text-[12px] text-hint">
         {BANDS.map((entry) => (
-          <span key={entry.band} className="inline-flex items-center gap-[6px]">
+          <span
+            key={entry.band}
+            className="inline-flex shrink-0 items-center gap-[6px]">
             <span
               aria-hidden="true"
               className={cn('size-[8px] rounded-full', entry.colorClass)}
@@ -140,7 +143,7 @@ export function ProjectInstructionSizes({
             {entry.label}
           </span>
         ))}
-        <span>A team adds its own on top.</span>
+        <span className="min-w-0 truncate">A team adds its own on top.</span>
       </div>
     </SettingsGroup>
   );
@@ -193,10 +196,7 @@ function SizeParts({
           <span className="min-w-0 flex-1 truncate text-muted-foreground">
             {labelOf(part)}
           </span>
-          <span className="shrink-0 text-muted-foreground tabular-nums">
-            {formatCount(part.chars)}
-          </span>
-          <span className="w-[56px] shrink-0 text-right tabular-nums">
+          <span className="w-[56px] shrink-0 text-right text-muted-foreground tabular-nums">
             ~{formatTokens(part.approxTokens)}
           </span>
         </div>

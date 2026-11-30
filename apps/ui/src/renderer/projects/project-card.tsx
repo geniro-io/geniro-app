@@ -8,7 +8,7 @@ import { teamSlugOf } from '../chats/composer-values';
 import type { TargetTeam } from '../chats/target-select';
 import { autopilotResumesAt } from '../components/autopilot-mark';
 import { LibraryCard } from '../components/library-card';
-import { AvatarStack, initialsOf } from '../components/member-avatar';
+import { initialsOf } from '../components/member-avatar';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
@@ -16,6 +16,8 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { WarnPill } from '../components/warn-pill';
 import { isBreakerOpen } from '../tasks/autopilot-control';
 import { targetLabel, targetOf } from '../tasks/task-target';
+import { FolderPath } from './folder-path';
+import { TeamPortraitStack } from './team-portrait-stack';
 import type { ProjectQueueReading } from './use-project-queues';
 
 const monogramVariants = cva(
@@ -183,22 +185,6 @@ function ProjectName({
   );
 }
 
-/**
- * The folder in full, cut at its start: the end, the folder's own name, stays
- * in view. The text is bidi-isolated LTR inside an RTL block, which puts the
- * ellipsis at the left and keeps the path selectable.
- */
-function FolderPath({ folder }: { folder: string }): React.JSX.Element {
-  return (
-    <span
-      data-slot="project-folder"
-      title={folder}
-      className="block min-w-0 truncate text-left font-mono text-[12px] text-hint [direction:rtl]">
-      <bdi dir="ltr">{folder}</bdi>
-    </span>
-  );
-}
-
 function WhoRuns({
   project,
   teams,
@@ -226,16 +212,7 @@ function WhoRuns({
       {team?.portrait === undefined ? (
         <TeamIcon aria-hidden="true" className="size-[14px] shrink-0" />
       ) : (
-        <AvatarStack
-          size={20}
-          max={3}
-          people={team.portrait.map((member) => ({
-            key: member.id,
-            name: member.name,
-            avatar: member.avatar,
-          }))}
-          ringClassName="ring-card"
-        />
+        <TeamPortraitStack portrait={team.portrait} />
       )}
       <span className="truncate">{label}</span>
     </span>

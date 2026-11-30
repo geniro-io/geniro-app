@@ -84,11 +84,15 @@ export function VerdictFooter({
           onClick={() => respond(true)}>
           Approve
         </Button>
-        {optionButtons}
+        {optionButtons === undefined ? null : (
+          <div className="flex items-center gap-[8px] max-sm:order-2 max-sm:basis-full max-sm:justify-center">
+            {optionButtons}
+          </div>
+        )}
         <Button
           type="button"
           variant="destructive"
-          className="ml-auto"
+          className="ml-auto max-sm:order-1 max-sm:flex-1"
           onClick={() => respond(false)}>
           Deny
         </Button>

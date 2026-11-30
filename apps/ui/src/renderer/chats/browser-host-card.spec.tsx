@@ -56,7 +56,10 @@ describe('the new-host card', () => {
       ),
     );
     expect(container.textContent).toContain(
-      'QA wants to open staging.acme.dev in the browser',
+      'QA wants to open staging.acme.dev',
+    );
+    expect(container.textContent).toContain(
+      'First visit to this site in this chat.',
     );
     expect(container.textContent).toContain('https://staging.acme.dev/login');
   });

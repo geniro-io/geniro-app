@@ -121,6 +121,21 @@ describe('ChatHeader', () => {
     ).not.toMatch(/waiting for you/i);
   });
 
+  it('says an approval the thread waits on is an approval, and a question an answer', () => {
+    const approval = render(
+      <ChatHeader {...baseProps} status="needs-input" awaiting="approval" />,
+    );
+    expect(
+      approval.querySelector('[data-slot="thread-status"]')?.textContent,
+    ).toBe('Needs your approval');
+    const question = render(
+      <ChatHeader {...baseProps} status="needs-input" awaiting="question" />,
+    );
+    expect(
+      question.querySelector('[data-slot="thread-status"]')?.textContent,
+    ).toBe('Needs your answer');
+  });
+
   it('shows the activity time once settled', () => {
     const el = render(<ChatHeader {...baseProps} status="completed" />);
     expect(el.textContent).toContain('1m');

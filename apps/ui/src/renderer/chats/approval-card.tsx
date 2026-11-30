@@ -189,7 +189,7 @@ function arityHint(arity: OptionArity): string {
   return arity === 'many'
     ? 'Pick as many as apply.'
     : arity === 'one'
-      ? 'Pick one.'
+      ? ''
       : 'Picking an option answers straight away.';
 }
 
@@ -728,11 +728,7 @@ function QuestionCard({
   // disabled button with no explanation is the defect this card had.
   const blockedReason = tooLong
     ? `That answer is ${submission.length.toLocaleString()} characters — ${MAX_ANSWER_LENGTH.toLocaleString()} is the most the agent can receive. Shorten one of the answers.`
-    : unanswered.length === 0
-      ? null
-      : questions.length > 1
-        ? `Answer every tab to submit — still empty: ${unanswered.join(', ')}.`
-        : 'Pick an option or type an answer to submit.';
+    : null;
   /**
    * The next tab still holding nothing, searching forward from `from` and
    * wrapping. Null when every other tab is already answered.
@@ -967,13 +963,6 @@ function QuestionCard({
                           ? 'bg-accent text-foreground'
                           : 'text-muted-foreground is-hover:text-foreground',
                       )}>
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'size-1.5 rounded-full',
-                          answered ? 'bg-primary' : 'bg-border',
-                        )}
-                      />
                       {tabLabel(q, qi)}
                     </button>
                   );
@@ -997,23 +986,15 @@ function QuestionCard({
                 <OptionPreviews previews={active.previews} />
                 {active.options.length > 0 ? (
                   <>
-                    {/* The arity in words, under the question and above the options
-                  it describes — and it is said for EVERY arity, not only for
-                  multi-select. A single-pick tab used to carry no line at all,
-                  so "pick as many as apply" read as a property of that one
-                  question rather than as one of two possible answers to "how
-                  many may I choose", and its absence said nothing.
-
-                  The count rides the same line, and only where counting is a
-                  question: it is the running feedback a user two picks into a
-                  list of ten wants without counting the ticks themselves, and
-                  on a pick-one tab it is a line that can only ever say "1". */}
-                    <p className="m-0 text-xs text-muted-foreground">
-                      {arityHint(optionArity)}
-                      {optionArity === 'many' && chosen.length > 0
-                        ? ` · ${chosen.length} selected`
-                        : ''}
-                    </p>
+                    {/* Multi-select says how many may be picked; a single pick needs no line. */}
+                    {optionArity === 'one' ? null : (
+                      <p className="m-0 text-xs text-muted-foreground">
+                        {arityHint(optionArity)}
+                        {optionArity === 'many' && chosen.length > 0
+                          ? ` · ${chosen.length} selected`
+                          : ''}
+                      </p>
+                    )}
                     <OptionList
                       options={active.options}
                       details={active.details}
@@ -1183,37 +1164,39 @@ function QuestionCard({
                 {blockedReason ? (
                   <p className="m-0 text-xs text-warning">{blockedReason}</p>
                 ) : null}
-                {/* Decline is the way out, not one of the choices: quiet danger text
-              at the far end of the row. */}
+                {/* Decline is the way out, not one of the choices: a quiet action at the far end of the row. */}
                 <div className="flex flex-wrap items-center gap-[8px]">
-                  <Button
-                    type="button"
-                    disabled={!canSubmit}
-                    onClick={() =>
-                      respond(true, submission, attachments.toWire())
-                    }>
-                    {staged ? 'Submit answers' : 'Send answer'}
-                  </Button>
-                  {/* The mouse counterpart to Enter's auto-advance — kept once Enter
-                gained it, because the strip is small and this button is what
-                names the move for anyone who never presses Enter in a field. */}
                   {showTabs && nextTab !== null ? (
                     <Button
                       type="button"
-                      variant="secondary"
                       disabled={responded}
                       onClick={() => focusTab(nextTab)}>
                       Next question
                     </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      disabled={!canSubmit}
+                      onClick={() =>
+                        respond(true, submission, attachments.toWire())
+                      }>
+                      {staged ? 'Submit answers' : 'Send answer'}
+                    </Button>
+                  )}
+                  {showTabs ? (
+                    <span className="text-[12px] text-hint">
+                      {questions.length - unanswered.length} of{' '}
+                      {questions.length} answered
+                    </span>
                   ) : null}
-                  {canSubmit ? null : (
+                  {canSubmit || nextTab !== null ? null : (
                     <span className="text-[12px] text-hint">
                       Pick an option or type an answer
                     </span>
                   )}
                   <Button
                     type="button"
-                    variant="destructive"
+                    variant="ghost"
                     className="ml-auto"
                     onClick={() => respond(false)}>
                     Decline
@@ -1633,20 +1616,24 @@ function PermissionCard({
         sending={sending}
         gate={gate}
         respond={respond}
-        optionButtons={options.map((option) => (
-          <Button
-            key={option.id}
-            type="button"
-            variant="secondary"
-            className={PHONE_BUTTON_CLASS}
-            title={optionScopeHint(option)}
-            disabled={option.allow && gate.blocksApprove}
-            onClick={() =>
-              respond(option.allow, undefined, undefined, option.id)
-            }>
-            {option.label}
-          </Button>
-        ))}
+        optionButtons={
+          options.length === 0
+            ? undefined
+            : options.map((option) => (
+                <Button
+                  key={option.id}
+                  type="button"
+                  variant="secondary"
+                  className={PHONE_BUTTON_CLASS}
+                  title={optionScopeHint(option)}
+                  disabled={option.allow && gate.blocksApprove}
+                  onClick={() =>
+                    respond(option.allow, undefined, undefined, option.id)
+                  }>
+                  {option.label}
+                </Button>
+              ))
+        }
         notes={
           <>
             {/* The CLI remembers the TOOL, not this command line: a remembered

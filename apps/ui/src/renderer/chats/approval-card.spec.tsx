@@ -70,6 +70,9 @@ const tabsOf = (el: HTMLElement): HTMLButtonElement[] => [
   ...el.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
 ];
 
+const buttonTexts = (el: HTMLElement): (string | null)[] =>
+  [...el.querySelectorAll('button')].map((b) => b.textContent);
+
 const buttonNamed = (el: HTMLElement, text: string): HTMLButtonElement =>
   [...el.querySelectorAll('button')].find((b) => b.textContent === text)!;
 
@@ -1209,9 +1212,8 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    expect(buttonNamed(el, 'Submit answers').hasAttribute('disabled')).toBe(
-      true,
-    );
+    expect(buttonNamed(el, 'Next question')).toBeDefined();
+    expect(buttonTexts(el)).not.toContain('Submit answers');
     typeInto(el.querySelector('input')!, 'Teal');
     click(tabsOf(el)[1]!);
     typeInto(el.querySelector('input')!, 'It matches the logo');
@@ -1412,7 +1414,7 @@ describe('ApprovalCard', () => {
     expect(buttonNamed(el, 'Yes').hasAttribute('aria-pressed')).toBe(false);
   });
 
-  it('says "pick one" on a staged single-select tab, and counts nothing there', () => {
+  it('says no pick count on a staged single-select tab, and counts nothing there', () => {
     // A staged single-select tab used to carry no hint line at all, so "pick as
     // many as apply" read as a fact about that one question rather than as one
     // of two answers to "how many may I choose".
@@ -1432,7 +1434,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.textContent).toContain('Pick one.');
+    expect(el.textContent).not.toContain('Pick one.');
     click(buttonNamed(el, 'Red'));
     click(tabsOf(el)[0]!);
     expect(buttonNamed(el, 'Red').getAttribute('aria-pressed')).toBe('true');
@@ -1503,7 +1505,7 @@ describe('ApprovalCard', () => {
     click(buttonNamed(el, 'Blue'));
 
     expect(el.textContent).toContain('Which color should the header be?');
-    expect(el.textContent).toContain('still empty: Color');
+    expect(el.textContent).toContain('0 of 2 answered');
   });
 
   it('does not advance a multi-select — one click is not the whole answer', () => {
@@ -1591,9 +1593,9 @@ describe('ApprovalCard', () => {
       />,
     );
     // Unfinished: the blocked tabs are named, not left to be guessed.
-    expect(el.textContent).toContain('still empty: Color, Size');
+    expect(el.textContent).toContain('0 of 2 answered');
     click(buttonNamed(el, 'Blue'));
-    expect(el.textContent).toContain('still empty: Size');
+    expect(el.textContent).toContain('1 of 2 answered');
     expect(el.textContent).not.toContain('still empty: Color');
 
     // The budget's PURPOSE, not its arithmetic: filling every tab right up to
@@ -1919,12 +1921,14 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
         onRespond={onRespond}
       />,
     );
-    // A multi-question card stages its picks, so its button is "Submit answers".
-    expect(buttonNamed(el, 'Submit answers').disabled).toBe(true);
+    // Every tab but the last leads with Next question; Submit is not drawn yet.
+    expect(buttonNamed(el, 'Next question')).toBeDefined();
+    expect(buttonTexts(el)).not.toContain('Submit answers');
 
     await pasteImage(el);
 
-    expect(buttonNamed(el, 'Submit answers').disabled).toBe(true);
+    expect(buttonNamed(el, 'Next question')).toBeDefined();
+    expect(buttonTexts(el)).not.toContain('Submit answers');
   });
 
   it('a picture alone ANSWERS a lone question', async () => {
@@ -2087,7 +2091,7 @@ describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', 
     typeInto(el.querySelector('input')!, 'once');
     click(tabsOf(el)[1]!);
     expect(buttonNamed(el, 'Submit answers').disabled).toBe(true);
-    expect(el.textContent).toContain('still empty: Click');
+    expect(el.textContent).toContain('2 of 3 answered');
 
     await pasteImage(el);
 

@@ -123,13 +123,10 @@ export function useCardLayout(): CardLayout {
 /** A plain action button in a gallery card's row: the field height on a desk, the touch height on a phone. */
 export const GALLERY_ACTION_CLASS = 'h-field max-sm:h-touch';
 
-const GALLERY_FOOTER_CLASS =
-  'justify-center [&>div]:justify-center [&_.ml-auto]:ml-0 [&_[data-slot=button]]:h-field max-sm:[&_[data-slot=button]]:h-touch';
-
 /**
  * A card's action row: buttons 8px apart. In the chat a refusal is pushed to
- * the right; in the gallery every action, the refusal last, sits centred at the
- * same height.
+ * the right; in the gallery the row is centred, and each card sets its own
+ * refusal alignment and button height (`GALLERY_ACTION_CLASS`).
  */
 export function TranscriptCardFooter({
   className,
@@ -142,7 +139,7 @@ export function TranscriptCardFooter({
       data-layout={layout}
       className={cn(
         'flex flex-wrap items-center gap-[8px] px-[12px] pb-[12px]',
-        layout === 'gallery' && GALLERY_FOOTER_CLASS,
+        layout === 'gallery' && 'justify-center',
         className,
       )}
       {...props}

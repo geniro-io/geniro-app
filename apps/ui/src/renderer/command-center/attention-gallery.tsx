@@ -425,7 +425,7 @@ export function AttentionGallery({
                       )}>
                       <div
                         data-slot="attention-card-body"
-                        className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                        className="flex min-h-0 flex-1 flex-col overflow-y-auto [&>*]:flex [&>*]:min-h-full [&>*]:flex-col [&>*>:last-child]:mt-auto">
                         {renderCard(card)}
                       </div>
                     </div>

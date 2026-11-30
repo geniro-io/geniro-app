@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { boardCard } from '../__fixtures__/board-cards';
 import { questionRequest } from '../__fixtures__/open-requests';
 import { ThreadOpenContext } from '../chats/thread-title';
 import { CardLayoutProvider } from '../components/transcript-card';
@@ -56,5 +57,54 @@ describe('AttentionCardBody in the gallery', () => {
     expect(card!.textContent).toContain('Fix the login redirect');
     go!.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AttentionCardBody — a failed thread', () => {
+  function drawFailed(
+    onRetry: ((runId: string) => Promise<void>) | undefined,
+    teamId: string | null = null,
+  ): HTMLElement {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const card = boardCard('f-1', { status: 'failed', title: 'Flaky e2e' });
+    const failed = { ...card, run: { ...card.run, teamId } };
+    act(() =>
+      createRoot(container).render(
+        <AttentionCardBody
+          card={{ key: 'failed:f-1', at: null, kind: 'failed', card: failed }}
+          onAnswer={() => undefined}
+          onRetry={onRetry}
+        />,
+      ),
+    );
+    return container;
+  }
+
+  it('offers Retry first, which runs the thread again through the page', async () => {
+    const onRetry = vi.fn(() => Promise.resolve());
+    const container = drawFailed(onRetry);
+    const retry = container.querySelector<HTMLButtonElement>(
+      '[data-slot="attention-failed-retry"]',
+    )!;
+    const footer = retry.parentElement!;
+
+    expect(footer.firstElementChild).toBe(retry);
+    await act(async () => {
+      retry.click();
+      await Promise.resolve();
+    });
+    expect(onRetry).toHaveBeenCalledWith('f-1');
+  });
+
+  it('offers no Retry on a team run, which has no one conversation to run again', () => {
+    const container = drawFailed(
+      vi.fn(() => Promise.resolve()),
+      'team-1',
+    );
+
+    expect(
+      container.querySelector('[data-slot="attention-failed-retry"]'),
+    ).toBeNull();
   });
 });

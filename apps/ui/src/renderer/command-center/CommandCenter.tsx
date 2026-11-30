@@ -79,7 +79,7 @@ import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { createDaemonApis } from '../daemon-api';
+import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useProjects } from '../projects/use-projects';
 import { useRunConfigSources } from '../projects/use-run-config-sources';
@@ -824,6 +824,19 @@ export function CommandCenter({
   });
   const needsCount = attention.counts.total;
   const needsSplit = attentionSplitText(attention.counts);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const retryThread = useLatestCallback(
+    async (runId: string): Promise<void> => {
+      setRetryError(null);
+      try {
+        await apis.chats.retryChat({ runId });
+        board.reload();
+      } catch (err) {
+        setRetryError(describeDaemonError(err));
+      }
+    },
+    [apis, board],
+  );
   const openFromGallery = useLatestCallback((runId: string): void => {
     setGalleryOpen(false);
     showThread(runId);
@@ -1205,11 +1218,12 @@ export function CommandCenter({
                                 cards={attention.cards}
                                 counts={attention.counts}
                                 phone={narrow}
-                                error={openRequests.error}
+                                error={openRequests.error ?? retryError}
                                 renderCard={(card) => (
                                   <AttentionCardBody
                                     card={card}
                                     onAnswer={openRequests.answer}
+                                    onRetry={retryThread}
                                   />
                                 )}
                               />

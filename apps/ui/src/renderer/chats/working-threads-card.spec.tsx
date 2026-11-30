@@ -112,7 +112,7 @@ describe('WorkingThreadsCard', () => {
     );
   });
 
-  it('reads its counts beside the faces, as the redesign\'s corner pill does', () => {
+  it("reads its counts beside the faces, as the redesign's corner pill does", () => {
     const el = render([
       thread({ runId: 'a' }),
       thread({ runId: 'b' }),

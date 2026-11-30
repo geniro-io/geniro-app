@@ -11,34 +11,6 @@ import { cn } from '../components/ui/utils';
 
 export type TeamTab = 'team' | 'memory' | 'stats';
 
-/** One section of the Team tab: a heading, a one-line hint, its content. */
-export function TeamSection({
-  title,
-  hint,
-  action,
-  children,
-  slot,
-}: {
-  title: React.ReactNode;
-  hint: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-  slot?: string;
-}): React.JSX.Element {
-  return (
-    <section data-slot={slot} className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
-        <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-0.5">
-          <h3 className="text-base font-semibold">{title}</h3>
-          <p className="text-sm text-muted-foreground">{hint}</p>
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 /** The team page's content column: the header's row and the scroll column share it. */
 const TEAM_COLUMN = 'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
 

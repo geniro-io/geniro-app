@@ -9,9 +9,9 @@ import { SettingsGroup } from '../components/settings-group';
 import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { StageJourney } from './stage-journey';
-import { TeamHero, UNMEASURED_FIGURES } from './team-hero';
 import { TeamMemoryTab, TeamStatsTab } from './team-insights';
-import { TeamPage, TeamSection, type TeamTab } from './team-page';
+import { TeamPage, type TeamTab } from './team-page';
+import { TeamSummary, UNMEASURED_FIGURES } from './team-summary';
 
 const MEMBERS = [
   {
@@ -59,9 +59,8 @@ function Page(): React.JSX.Element {
           </>
         }
         summary={
-          <TeamHero
-            name="Dev Team"
-            description="Plans a change, builds it and reviews it."
+          <TeamSummary
+            defaultFor={['Atlas']}
             people={MEMBERS.map((member) => ({ key: member.id, ...member }))}
             memberCount={2}
             stageCount={2}
@@ -95,7 +94,7 @@ function Page(): React.JSX.Element {
                 ))}
               </SettingsList>
             </SettingsGroup>
-            <TeamSection title="Stages · 2" hint="The steps every run walks.">
+            <SettingsGroup title="Stages" count={2}>
               <StageJourney
                 stages={[
                   {
@@ -118,7 +117,7 @@ function Page(): React.JSX.Element {
                 onOpenStage={() => {}}
                 onAddStage={() => {}}
               />
-            </TeamSection>
+            </SettingsGroup>
           </div>
         }
         memoryTab={<TeamMemoryTab query={query} onQueryChange={setQuery} />}

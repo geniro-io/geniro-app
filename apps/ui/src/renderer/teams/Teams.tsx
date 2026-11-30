@@ -66,6 +66,7 @@ import {
 } from '../knowledge/knowledge-fate';
 import { renamedNotice, teamPlace } from '../knowledge/knowledge-text';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
+import { useProjects } from '../projects/use-projects';
 import { currentRunSettings } from '../run-settings';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
@@ -74,6 +75,7 @@ import { HeldProblems } from './held-problems';
 import { InstructionSizeCard } from './instruction-size-card';
 import { InstructionsCard } from './instructions-card';
 import { MemberMcpRow } from './member-mcp-row';
+import { MemberMeta } from './member-meta';
 import { MemberModelGroup } from './member-model-group';
 import { MemberPerformance } from './member-performance';
 import { memberLabels } from './member-pick';
@@ -1295,6 +1297,7 @@ export function Teams({
   );
 
   const teamScopes = useTeamScopes(api, activeSlug, active);
+  const projectList = useProjects(apis, client);
 
   if (!handle) {
     return <EmptyState>Connecting to the daemon…</EmptyState>;
@@ -1305,6 +1308,7 @@ export function Teams({
       <>
         <TeamsLibrary
           summaries={summaries}
+          projects={projectList.projects ?? undefined}
           error={createOpen || pendingDelete ? null : error}
           onOpen={(slug) => void openTeam(slug)}
           onDelete={(summary) => {
@@ -1603,9 +1607,16 @@ export function Teams({
           0,
         );
   const membersCountLine =
-    instructionTotal === null
-      ? String(members.length)
-      : `${members.length} · ~${formatTokens(instructionTotal)} tokens of instructions`;
+    instructionTotal === null ? (
+      String(members.length)
+    ) : (
+      <span className="whitespace-nowrap">
+        {members.length}
+        <span className="max-sm:hidden">
+          {` · ~${formatTokens(instructionTotal)} tokens of instructions`}
+        </span>
+      </span>
+    );
 
   const teamTab = (
     <MenuAnchorContext.Provider value="viewport">
@@ -1677,12 +1688,13 @@ export function Teams({
                     </>
                   }
                   role={member.role}
-                  meta={[agentLabelOf(member.agent), member.model]
-                    .filter(
-                      (part) =>
-                        part !== undefined && part !== null && part !== '',
-                    )
-                    .join(' · ')}
+                  meta={
+                    <MemberMeta
+                      agentsApi={apis?.agents ?? null}
+                      agent={member.agent}
+                      model={member.model}
+                    />
+                  }
                   size={
                     size === null
                       ? undefined
@@ -1706,21 +1718,25 @@ export function Teams({
             </p>
           }
           count={
-            stages.length === 0
-              ? null
-              : `${stages.length}${team.mode === 'relay' ? ' · relay' : ''}`
+            stages.length === 0 ? null : (
+              <span className="whitespace-nowrap">
+                {`${stages.length}${team.mode === 'relay' ? ' · relay' : ''}`}
+              </span>
+            )
           }
           actions={
             <>
               {stages.length > 0 || team.mode === 'relay' ? (
-                <SegmentedControl
-                  ariaLabel="Who leads"
-                  options={LEAD_MODES}
-                  value={team.mode}
-                  onSelect={(mode) =>
-                    editTeam((current) => ({ ...current, mode }))
-                  }
-                />
+                <span className="max-sm:hidden">
+                  <SegmentedControl
+                    ariaLabel="Who leads"
+                    options={LEAD_MODES}
+                    value={team.mode}
+                    onSelect={(mode) =>
+                      editTeam((current) => ({ ...current, mode }))
+                    }
+                  />
+                </span>
               ) : null}
               <Button
                 type="button"

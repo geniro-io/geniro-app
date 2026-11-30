@@ -7,12 +7,44 @@ import {
   InstructionBlockCard,
   InstructionBlockList,
 } from '../components/instruction-blocks';
+import { AvatarStack } from '../components/member-avatar';
+import { Tag } from '../components/ui/tag';
 import { AudiencePick } from './member-pick';
-import { audienceOf } from './member-schema';
+import { audienceOf, type BlockAudience } from './member-schema';
 import type { BlockIssue } from './member-validate';
 
 type MemberRef = Pick<TeamMember, 'id' | 'name'> &
   Partial<Pick<TeamMember, 'avatar'>>;
+
+/** A block's audience as its shut row shows it: an Everyone tag, or the avatars of the members it names. */
+export function AudienceSummary({
+  audience,
+  members,
+}: {
+  audience: BlockAudience;
+  members: readonly MemberRef[];
+}): React.JSX.Element {
+  if (audience === 'everyone') {
+    return <Tag>Everyone</Tag>;
+  }
+  const picked = members.filter((member) => audience.includes(member.id));
+  if (picked.length === 0) {
+    return <Tag>Nobody yet</Tag>;
+  }
+  return (
+    <AvatarStack
+      people={picked.map((member) => ({
+        key: member.id,
+        name: member.name,
+        avatar: member.avatar,
+      }))}
+      total={picked.length}
+      max={5}
+      size={24}
+      ringClassName="ring-card"
+    />
+  );
+}
 
 function BlockCard({
   block,
@@ -31,6 +63,7 @@ function BlockCard({
   onChange: (patch: Partial<Omit<InstructionBlock, 'id'>>) => void;
   onRemove: () => void;
 }): React.JSX.Element {
+  const audience = audienceOf(block);
   return (
     <InstructionBlockCard
       id={block.id}
@@ -43,11 +76,12 @@ function BlockCard({
           ? undefined
           : `${size.chars.toLocaleString('en-US')} characters, carried by ${size.reaches} ${size.reaches === 1 ? 'member' : 'members'} on every turn`
       }
+      summary={<AudienceSummary audience={audience} members={members} />}
       headerExtra={
         <div className="flex max-w-[50%] min-w-0 shrink">
           <AudiencePick
             members={members}
-            audience={audienceOf(block)}
+            audience={audience}
             onChange={(next) => onChange({ audience: next })}
           />
         </div>

@@ -20,7 +20,7 @@ export function SettingsGroup({
 }: {
   title: string;
   /** How many the group holds, drawn after the title. */
-  count?: number | string | null;
+  count?: React.ReactNode;
   /** One line: what this group is for. */
   description?: React.ReactNode;
   /** The plain-language explanation behind the "?" after the title. */

@@ -157,6 +157,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       listTeamOverlays,
     },
     memories: { listMemories },
+    projects: { listProjects: vi.fn(async () => []) },
     knowledge: { knowledgeCounts },
     chats: withHistoryPages({
       readRunState: vi.fn(async () => emptyRunState()),
@@ -219,6 +220,7 @@ function fakeClient(): DaemonClient {
     onLiveText: () => () => {},
     onDisconnect: () => () => {},
     onReconnect: () => () => {},
+    onProjectsChanged: () => () => {},
     onVerdictAck: () => () => {},
     onUsageRecorded: () => () => {},
     onMemoryChanged: () => () => {},

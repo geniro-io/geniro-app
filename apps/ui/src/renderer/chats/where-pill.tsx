@@ -2,6 +2,7 @@ import { Folder, FolderGit2, GitBranch } from 'lucide-react';
 import * as React from 'react';
 
 import type { GitInfo, ProfileColor } from '../../shared/contracts';
+import { projectColorsOf } from '../command-center/project-colors';
 import { ChipChevron, chipVariants } from '../components/ui/chip';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { cn } from '../components/ui/utils';
@@ -12,24 +13,16 @@ import {
   DIRECTORY_BROWSE,
   directoryMenuGroups,
   folderName,
-  shortenPath,
 } from './directory-select';
+import { homeRelative } from './home-relative';
 import { PROJECT_NONE, projectMenuGroups } from './project-select';
 
-/** A project the where pill can name: its name, and the colour its group wears. */
+/**
+ * A project the where pill can name: its name, and the colour its group wears.
+ * A project whose folder has no group takes the app's colour for it (`projectColorsOf`).
+ */
 export interface WhereProject extends ProjectRef {
   color?: ProfileColor;
-}
-
-/** `~/code/atlas-web` when the path sits under the home folder, the short form otherwise. */
-function homeRelative(home: string | null): (path: string) => string {
-  if (home === null || home === '') {
-    return shortenPath;
-  }
-  return (path) =>
-    path === home || path.startsWith(`${home}/`)
-      ? `~${path.slice(home.length)}`
-      : shortenPath(path);
 }
 
 /**
@@ -79,6 +72,15 @@ export function WherePill({
   const [open, setOpen] = React.useState(defaultOpen);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
   const project = projects.find((entry) => entry.id === projectId) ?? null;
+  const colours = React.useMemo(
+    () =>
+      new Map(
+        projectColorsOf(projects).map((entry) => [entry.id, entry.color]),
+      ),
+    [projects],
+  );
+  const projectColour =
+    project === null ? undefined : (project.color ?? colours.get(project.id));
   const branch = git?.isRepo === true ? (git.branch ?? 'detached HEAD') : null;
   const placeName =
     project?.name ?? (folder === null ? 'No folder' : folderName(folder));
@@ -105,7 +107,7 @@ export function WherePill({
               icon: <FolderGit2 />,
               hint: (
                 <span className="inline-flex items-center gap-[6px]">
-                  {project?.color === undefined ? null : dot(project.color)}
+                  {projectColour === undefined ? null : dot(projectColour)}
                   {project?.name ?? 'None'}
                 </span>
               ),
@@ -176,7 +178,7 @@ export function WherePill({
         )}
         onClick={() => setOpen((current) => !current)}>
         <span className="text-hint">in</span>
-        {project?.color === undefined ? null : dot(project.color)}
+        {projectColour === undefined ? null : dot(projectColour)}
         <span className="min-w-0 truncate">{placeName}</span>
         {branch === null ? null : (
           <>

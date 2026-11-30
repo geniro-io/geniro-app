@@ -469,6 +469,7 @@ export function AnalyzeThreadDialog({
                 set({ ...AGENT_BLANK, agent: targetAgentKind(target) })
               }
               settings={modelSettings}
+              look="pill"
             />
             <span
               className="min-w-0 truncate"

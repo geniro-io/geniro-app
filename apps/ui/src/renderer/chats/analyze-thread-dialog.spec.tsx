@@ -206,6 +206,14 @@ describe('AnalyzeThreadDialog', () => {
     expect(line?.className).not.toContain('flex-wrap');
   });
 
+  it('draws the Run as chip with a border, as the reference does', async () => {
+    await render(source(), vi.fn());
+
+    expect(
+      document.querySelector('[data-slot="who-chip"]')?.className,
+    ).toContain('shadow-[inset_0_0_0_1px_var(--border)]');
+  });
+
   it('sends an image pasted into the focus with the analysis, and can drop it again', async () => {
     const analyzeThread = vi.fn().mockResolvedValue({ id: 'analysis' });
     await render(source(), analyzeThread);

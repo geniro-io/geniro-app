@@ -6,22 +6,16 @@ import { aProject } from '../__fixtures__/projects';
 import { WherePill, type WhereProject } from './where-pill';
 
 const PROJECTS: WhereProject[] = [
-  {
-    ...aProject({
-      id: 'p-atlas',
-      name: 'Atlas',
-      folder: '/Users/me/code/atlas-web',
-    }),
-    color: 'blue',
-  },
-  {
-    ...aProject({
-      id: 'p-geniro',
-      name: 'Geniro app',
-      folder: '/Users/me/code/geniro-app',
-    }),
-    color: 'purple',
-  },
+  aProject({
+    id: 'p-atlas',
+    name: 'Atlas',
+    folder: '/Users/me/code/atlas-web',
+  }),
+  aProject({
+    id: 'p-geniro',
+    name: 'Geniro app',
+    folder: '/Users/me/code/geniro-app',
+  }),
 ];
 
 const GIT: GitInfo = {

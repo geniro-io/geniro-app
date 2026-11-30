@@ -111,6 +111,7 @@ function WhoDemo({
   thread = false,
   defaultOpen = false,
   firstMessageOf = null,
+  look = 'flat',
 }: {
   /** A CLI kind or `team:<slug>`; ignored in a thread. */
   target?: string;
@@ -118,6 +119,7 @@ function WhoDemo({
   thread?: boolean;
   defaultOpen?: boolean;
   firstMessageOf?: string | null;
+  look?: React.ComponentProps<typeof WhoChip>['look'];
 }): React.JSX.Element {
   const [chosen, setChosen] = useState(target);
   const [model, setModel] = useState<string | null>(null);
@@ -134,6 +136,7 @@ function WhoDemo({
           {...(team ? {} : { settings: settingsFor(model, setModel) })}
           {...(thread ? { who: 'Mira', model: 'fable' } : {})}
           defaultOpen={defaultOpen}
+          look={look}
         />
       </div>
     </AgentIdentityContext.Provider>
@@ -164,6 +167,9 @@ export const AgentOpen: Story = { args: { defaultOpen: true } };
 export const TeamOpen: Story = {
   args: { target: 'team:dev-team', defaultOpen: true, firstMessageOf: 'Mira' },
 };
+
+/** The bordered look the Analyze dialog's Run as chip wears, where the chip stands alone. */
+export const Bordered: Story = { args: { look: 'pill' } };
 
 /** In a thread the chip reads who answers · model, with no agents pane. */
 export const ThreadOpen: Story = { args: { thread: true, defaultOpen: true } };

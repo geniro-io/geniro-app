@@ -282,12 +282,7 @@ export function ConfigProfileList({
                       }
                     });
                   }}>
-                  {/* TWO segments, not the default three: the directory is the
-                      last thing in a row, and eliding the head keeps the end that
-                      says which directory it is. The full path is on the title. */}
-                  <span className="min-w-0 truncate">
-                    {shortenPath(profile.dir, 2)}
-                  </span>
+                  <DirectoryPath path={shortenPath(profile.dir, 2)} />
                 </button>
                 {loggedIn === false ? (
                   <span data-slot="config-signed-out" className="shrink-0">
@@ -393,5 +388,21 @@ export function defaultName(dir: string): string {
   return (trimmed === '' ? 'Configuration' : trimmed).slice(
     0,
     MAX_CONFIG_PROFILE_NAME,
+  );
+}
+
+/**
+ * A configuration's folder with its last segment always whole: the head gives
+ * way with an ellipsis, so the end that says which folder it is stays shown.
+ */
+function DirectoryPath({ path }: { path: string }): React.JSX.Element {
+  const cut = path.lastIndexOf('/');
+  const head = cut > 0 ? path.slice(0, cut) : '';
+  const tail = cut > 0 ? path.slice(cut) : path;
+  return (
+    <span data-slot="config-dir" className="flex min-w-0">
+      <span className="min-w-0 truncate">{head}</span>
+      <span className="shrink-0">{tail}</span>
+    </span>
   );
 }

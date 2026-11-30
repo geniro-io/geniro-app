@@ -266,7 +266,7 @@ describe('Storage', () => {
     await flush();
 
     expect(rowNamed('Database').textContent).toContain(
-      'Every chat transcript, archived ones included, in one file.',
+      'Runs, messages and history.',
     );
     expect(container.textContent).not.toContain('geniro.db-wal');
     expect(container.textContent).not.toContain('teams/.backups');
@@ -506,7 +506,9 @@ describe('Storage', () => {
       '[data-slot="storage-row-actions"]',
     );
     expect(actions?.contains(archivedDelete())).toBe(true);
-    expect(figureOf('Archived chats')).toBe('778 chats');
+    expect(rowNamed('Archived chats').textContent).toContain(
+      '778 chats in the archive.',
+    );
   });
 
   it('draws the Archived chats row under its search id, so search can jump to it', async () => {
@@ -534,7 +536,9 @@ describe('Storage', () => {
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
 
-    expect(figureOf('Archived chats')).toBe('778 chats');
+    expect(rowNamed('Archived chats').textContent).toContain(
+      '778 chats in the archive.',
+    );
     expect(archivedDelete().disabled).toBe(false);
 
     await act(async () => archivedDelete().click());

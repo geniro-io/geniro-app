@@ -61,7 +61,8 @@ describe('SaveState', () => {
     const host = mount(<SaveState state="error" onRetry={onRetry} />);
     const active = activeCell(host);
     expect(active.textContent).toBe('Not savedRetry');
-    expect(active.className).toContain('text-destructive');
+    expect(active.querySelector('svg')).not.toBeNull();
+    expect(active.className).toContain('text-attention');
     act(() => {
       active.querySelector('button')!.click();
     });

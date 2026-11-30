@@ -61,7 +61,7 @@ const GROUP_TEXT: Record<StorageGroupIdEnum, { title: string; about: string }> =
     [StorageGroupIdEnum.Database]: {
       title: 'Database',
       about:
-        'Every chat transcript, archived ones included, in one file. Deleting chats leaves empty room inside the file rather than shrinking it; Compact gives that room back to the disk.',
+        'Runs, messages and history. Every chat transcript, archived ones included, lives in this one file; deleting chats leaves empty room inside it rather than shrinking it, and Compact gives that room back to the disk.',
     },
     [StorageGroupIdEnum.SearchIndex]: {
       title: 'Search index',
@@ -89,12 +89,12 @@ const GROUP_TEXT: Record<StorageGroupIdEnum, { title: string; about: string }> =
     [StorageGroupIdEnum.TeamBackups]: {
       title: 'Team backups',
       about:
-        'Copies saved before a team was replaced, changed by an analysis or restored. Safe to delete.',
+        'Copies saved before a team was replaced or restored. An analysis that changes a team saves one too. Safe to delete.',
     },
     [StorageGroupIdEnum.Plugins]: {
       title: 'Plugins',
       about:
-        'Your plugins, the copies you approved and backups of earlier versions. Managed in Settings → Plugins.',
+        'Managed in Settings → Plugins. Your plugins, the copies you approved and backups of earlier versions.',
     },
     [StorageGroupIdEnum.Logs]: {
       title: 'Logs',
@@ -1088,9 +1088,9 @@ function ArchivedChatsRow({
     <StorageRow
       settingId={archived.id}
       name={archived.label}
-      description={firstSentence(archived.hint)}
+      description={`${chatCount(total)} in the archive.`}
       hint={archived.hint}
-      size={chatCount(total)}
+      size=""
       share={null}
       action={
         <>

@@ -14,7 +14,6 @@ const wordVariants = cva(
     variants: {
       tone: {
         hint: 'text-hint',
-        destructive: 'text-destructive',
         attention: 'text-attention',
       },
       active: {
@@ -73,13 +72,14 @@ export function SaveState({
           </Button>
         )}
       </Cell>
-      <Cell active={state === 'error'} tone="destructive">
+      <Cell active={state === 'error'} tone="attention">
+        <TriangleAlert aria-hidden="true" className="size-[12px] shrink-0" />
         <span className="min-w-0 truncate">
           {errorReason === undefined
             ? 'Not saved'
             : `Not saved — ${errorReason}`}
         </span>
-        <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
+        <Button type="button" variant="secondary" size="sm" onClick={onRetry}>
           Retry
         </Button>
       </Cell>
@@ -100,7 +100,7 @@ function Cell({
   children,
 }: {
   active: boolean;
-  tone: 'hint' | 'destructive' | 'attention';
+  tone: 'hint' | 'attention';
   children: React.ReactNode;
 }): React.JSX.Element {
   return (

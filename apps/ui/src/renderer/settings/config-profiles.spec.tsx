@@ -216,6 +216,20 @@ describe('ConfigProfileList', () => {
     expect(el.textContent).not.toContain('Desktop');
   });
 
+  it('keeps the folder’s own name whole and lets only the head give way', () => {
+    const { el } = render([
+      profile({
+        dir: '/tmp/stands/redesign-settings-04c71e44-slot3/claude-work',
+      }),
+    ]);
+    const path = el.querySelector('[data-slot="config-dir"]');
+    const [head, tail] = Array.from(path?.children ?? []);
+    expect(head?.textContent).toBe('…/redesign-settings-04c71e44-slot3');
+    expect(head?.className).toContain('truncate');
+    expect(tail?.textContent).toBe('/claude-work');
+    expect(tail?.className).toContain('shrink-0');
+  });
+
   it('takes the colour from the PALETTE, never an inline value', () => {
     // `renderer-design-system.md` makes a raw colour an eslint error, and the
     // eight `--color-group-*` tokens are the app's one palette — the same ones

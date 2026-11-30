@@ -403,6 +403,23 @@ describe('AlertStrip', () => {
     expect(reason?.className).toContain('block');
   });
 
+  it('lets a phone alert line put its controls on a line of their own rather than run past the screen', () => {
+    render({
+      alerts: [alert('a1', { stoppable: true }), alert('a2')],
+      wrap: true,
+    });
+
+    expect(row().classList.contains('flex-wrap')).toBe(true);
+    const message = row().querySelector('[data-slot="alert-strip-message"]');
+    expect(message?.classList.contains('min-w-[55%]')).toBe(true);
+  });
+
+  it('keeps the desktop alert line on one line', () => {
+    render({ alerts: [alert('a1', { stoppable: true }), alert('a2')] });
+
+    expect(row().classList.contains('flex-wrap')).toBe(false);
+  });
+
   it('keeps the desktop connection line at the alert-strip height with a 24px Retry', () => {
     render({ connection: connection({ reason: 'websocket error' }) });
 

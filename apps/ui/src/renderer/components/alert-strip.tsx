@@ -243,7 +243,7 @@ function StripRow({
       className={cn(
         'flex items-center gap-[10px] pr-[10px] pl-[14px] text-muted-foreground',
         wrap
-          ? 'min-h-[40px] py-[6px] pr-[8px] text-[13px]'
+          ? 'min-h-[40px] flex-wrap gap-y-[6px] py-[6px] pr-[8px] text-[13px]'
           : 'h-alert-strip text-[12.5px]',
         tone === 'warning' ? 'bg-attention-soft' : 'bg-destructive-soft',
       )}>
@@ -256,7 +256,10 @@ function StripRow({
       />
       <span
         data-slot="alert-strip-message"
-        className={cn('min-w-0 flex-1', wrap ? 'leading-[1.35]' : 'truncate')}>
+        className={cn(
+          'min-w-0 flex-1',
+          wrap ? 'min-w-[55%] leading-[1.35]' : 'truncate',
+        )}>
         <span className="font-medium text-foreground">{headline}</span>
         {culprit === null ? null : (
           <>

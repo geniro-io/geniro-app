@@ -160,6 +160,11 @@ export const Phone: Story = {
   decorators: [(story) => <PhoneWidth>{story()}</PhoneWidth>],
 };
 
+export const PhoneWithStoppableCommand: Story = {
+  args: { alerts: [growth, threadMemory], wrap: true },
+  decorators: [(story) => <PhoneWidth>{story()}</PhoneWidth>],
+};
+
 export const BothThemes: Story = {
   args: {
     connection: { reason, retrying: false, onRetry: () => undefined },

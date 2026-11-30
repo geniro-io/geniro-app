@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
 import type { CliDetection, UpdateState } from '../../shared/contracts';
+import { CardLayoutProvider } from '../components/transcript-card';
 import type { DaemonApis } from '../daemon-api';
 import type { CliUpdatesController } from '../settings/use-cli-updates';
 import type { UpdateController } from '../updates/use-update-state';
@@ -116,6 +117,23 @@ export const AgentSignIn: Story = {
         },
       ]}
     />
+  ),
+};
+
+/** The gallery's sign-in card: the title row, the account's line, and Sign in to it centred with Dismiss last. */
+export const AgentSignInInGallery: Story = {
+  render: () => (
+    <CardLayoutProvider value="gallery">
+      <div className="w-[560px] p-4">
+        <AgentSignInCard
+          rows={[{ kind: 'cursor', configDir: null }]}
+          login={LOGIN}
+          nameOf={(kind) => (kind === 'cursor' ? 'Cursor' : nameOf(kind))}
+          profiles={[]}
+          onDismiss={noop}
+        />
+      </div>
+    </CardLayoutProvider>
   ),
 };
 

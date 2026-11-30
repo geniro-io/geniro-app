@@ -1,4 +1,4 @@
-import { CircleCheck, Inbox } from 'lucide-react';
+import { CircleCheck, Inbox, Lightbulb } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
 
 import type {
@@ -262,6 +262,7 @@ function Frame({
       slot="waiting-items"
       kind={kind}
       icon={Inbox}
+      galleryIcon={kind === 'lesson' ? Lightbulb : Inbox}
       label="Waiting for your review"
       heading={heading}
       settled={decided}

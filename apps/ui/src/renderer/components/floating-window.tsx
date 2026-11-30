@@ -192,6 +192,7 @@ export function FloatingWindow({
   open,
   phone = false,
   initialRect,
+  titleAside,
   actions,
   onClose,
   children,
@@ -203,6 +204,8 @@ export function FloatingWindow({
   phone?: boolean;
   /** Where the window first opens, given its bounds; its bottom-right corner when absent. */
   initialRect?: (bounds: WindowBounds) => WindowRect;
+  /** Drawn after the title in the head: a state, a count. */
+  titleAside?: React.ReactNode;
   /** Controls drawn in the head before maximise and close. */
   actions?: React.ReactNode;
   onClose: () => void;
@@ -338,6 +341,7 @@ export function FloatingWindow({
           }}>
           <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
             {title}
+            {titleAside}
           </div>
           <div
             className="flex shrink-0 items-center gap-0.5"

@@ -305,7 +305,7 @@ describe('TimelinePanel — threads and messages', () => {
     );
   });
 
-  it('colours an outcome that failed as a failure, and a finished one as a success', () => {
+  it('draws a finished and a failed outcome with the same hint icon, the word says which', () => {
     const el = render();
 
     const outcomes = [
@@ -314,12 +314,11 @@ describe('TimelinePanel — threads and messages', () => {
     expect(outcomes).toHaveLength(2);
     const finished = outcomes.find((row) => row.textContent.includes('done'))!;
     const failed = outcomes.find((row) => row.textContent.includes('failed'))!;
-    expect(
-      finished.querySelector('span[aria-hidden="true"]')!.className,
-    ).toContain('text-success');
-    expect(
-      failed.querySelector('span[aria-hidden="true"]')!.className,
-    ).toContain('text-destructive');
+    for (const row of [finished, failed]) {
+      expect(
+        row.querySelector('span[aria-hidden="true"]')!.className,
+      ).toContain('text-hint');
+    }
   });
 
   it('draws no link, and each button in the panel is one of its own actions', () => {

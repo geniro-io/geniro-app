@@ -53,6 +53,7 @@ export const ThreadCardChat = memo(function ThreadCardChat({
       open,
       queueScope: `command-center-thread:${runId}`,
       hideHeader: true,
+      compact: true,
       emptyText: 'Nothing has been said in this thread yet.',
       composerLabel: 'Message this thread',
       composerPlaceholder: 'Write to this thread…',

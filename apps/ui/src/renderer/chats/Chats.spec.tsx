@@ -23856,6 +23856,35 @@ describe('Chats — one hosted conversation', () => {
     ).not.toBeNull();
   });
 
+  it('draws a compact card chat with no agents panel and no composer shelf', async () => {
+    const { client } = makeClient();
+
+    const container = await mount(client, undefined, {
+      hosted: hostedThread({ compact: true }),
+    });
+
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+    expect(container.querySelector('[data-slot="composer-shelf"]')).toBeNull();
+    expect(container.querySelector('textarea')).not.toBeNull();
+  });
+
+  it('keeps the agents panel and the composer shelf on a hosted conversation that is not compact', async () => {
+    const { client } = makeClient();
+
+    const container = await mount(client, undefined, {
+      hosted: hostedThread(),
+    });
+
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="composer-shelf"]'),
+    ).not.toBeNull();
+  });
+
   it('says what an empty conversation is for, in the composer the surface names', async () => {
     const { client } = makeClient();
 

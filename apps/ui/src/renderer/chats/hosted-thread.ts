@@ -27,6 +27,11 @@ export interface HostedThread {
   /** Draw no header at all: the surface heads the conversation itself. */
   hideHeader?: boolean;
   /**
+   * A small surface with one conversation in it: no agents panel, open or
+   * folded, and no composer shelf, so the composer is one line.
+   */
+  compact?: boolean;
+  /**
    * Which stored queue is this surface's, stable across closing and reopening
    * it, so a message queued before it closed goes out once it is back.
    */

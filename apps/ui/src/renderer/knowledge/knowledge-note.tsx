@@ -9,7 +9,7 @@ export function KnowledgeNote({
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-3 rounded-card bg-muted px-4 py-3 text-sm">
+      className="type-description flex flex-wrap items-center gap-[12px] rounded-lg bg-card px-[12px] py-[10px]">
       <span className="min-w-0 flex-1 break-words">{children}</span>
       {action}
     </div>

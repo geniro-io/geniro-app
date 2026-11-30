@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { ThemePair } from '../__stories__/sheet';
 import { FigureTable } from './figure-table';
 
 interface Row {
@@ -36,3 +37,15 @@ type Story = StoryObj<typeof meta>;
 export const Playground: Story = {};
 
 export const Empty: Story = { args: { rows: [] } };
+
+/** The redesign's ranked table: a grid template, 36px rows, a hint-toned header. */
+export const Grid: Story = {
+  args: { template: 'minmax(0,1.4fr) 64px 84px' },
+  render: (args) => (
+    <ThemePair surface="block">
+      <div className="w-[420px]">
+        <FigureTable {...args} />
+      </div>
+    </ThemePair>
+  ),
+};

@@ -29,12 +29,10 @@ async function showVersion(
 ): Promise<HTMLDivElement> {
   const apis = {
     knowledge: {
-      listKnowledgeRevisions: vi.fn().mockResolvedValue({
-        revisions: [version],
-      }),
       readKnowledgeRevision: vi.fn().mockResolvedValue(version),
     },
   } as unknown as DaemonApis;
+  const { document: _document, ...head } = version;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -43,7 +41,7 @@ async function showVersion(
       <KnowledgeHistory
         apis={apis}
         document={aKnowledgeDocument()}
-        onBack={() => undefined}
+        revisions={[head]}
         onRestore={async () => undefined}
       />,
     );
@@ -87,5 +85,19 @@ describe('KnowledgeHistory', () => {
       'The version before this one is no longer kept.',
     );
     expect(el.textContent).not.toContain('no line-by-line diff');
+  });
+
+  it('names an agent write the user approved, and draws no figures for a version with no change', async () => {
+    const el = await showVersion(
+      aKnowledgeRevision({
+        status: 'applied',
+        rev: 6,
+        diff: '',
+        decidedAt: '2026-11-03T10:00:00.000Z',
+      }),
+    );
+
+    expect(el.textContent).toContain('Approved by you · from claude');
+    expect(el.querySelector('[data-slot="diff-figures"]')).toBeNull();
   });
 });

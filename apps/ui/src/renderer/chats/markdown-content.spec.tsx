@@ -104,6 +104,26 @@ describe('MarkdownContent — prose takes the whole width', () => {
   });
 });
 
+describe('MarkdownContent headings', () => {
+  it('marks each heading with its level, so a page can size them', () => {
+    const el = render(
+      <MarkdownContent content={'# One\n\n## Two\n\n### Three\n\n#### Four'} />,
+    );
+
+    expect(
+      [...el.querySelectorAll('[data-md-heading]')].map((heading) => [
+        heading.getAttribute('data-md-heading'),
+        heading.textContent,
+      ]),
+    ).toEqual([
+      ['1', 'One'],
+      ['2', 'Two'],
+      ['3', 'Three'],
+      ['4', 'Four'],
+    ]);
+  });
+});
+
 describe('MarkdownContent code', () => {
   it('routes a fenced block through the app CodeBlock, with its language', () => {
     const el = render(<MarkdownContent content={'```ts\nconst a = 1;\n```'} />);

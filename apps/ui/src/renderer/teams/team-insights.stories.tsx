@@ -121,14 +121,29 @@ const MEASURED: TeamStatsDto = {
     },
     handOffs: 14,
     tools: [
-      { tool: 'Bash', mcpServer: null, calls: 412, errors: 9, avgMs: 1_240 },
-      { tool: 'Read', mcpServer: null, calls: 380, errors: 0, avgMs: 40 },
+      {
+        tool: 'Bash',
+        mcpServer: null,
+        calls: 412,
+        errors: 9,
+        avgMs: 1_240,
+        totalMs: 510_880,
+      },
+      {
+        tool: 'Read',
+        mcpServer: null,
+        calls: 380,
+        errors: 0,
+        avgMs: 40,
+        totalMs: 15_200,
+      },
       {
         tool: 'codegraph_explore',
         mcpServer: 'codegraph',
         calls: 51,
         errors: 2,
         avgMs: 2_800,
+        totalMs: 142_800,
       },
       {
         tool: 'call_agent',
@@ -136,11 +151,12 @@ const MEASURED: TeamStatsDto = {
         calls: 38,
         errors: 1,
         avgMs: 182_000,
+        totalMs: 6_916_000,
       },
     ],
     mcpServers: [
-      { server: 'codegraph', calls: 51, errors: 2, tools: 1 },
-      { server: 'geniro', calls: 38, errors: 1, tools: 1 },
+      { server: 'codegraph', calls: 51, errors: 2, tools: 1, totalMs: 142_800 },
+      { server: 'geniro', calls: 38, errors: 1, tools: 1, totalMs: 6_916_000 },
     ],
     stages: [
       {

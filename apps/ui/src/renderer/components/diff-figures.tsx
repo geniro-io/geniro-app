@@ -31,14 +31,18 @@ export function DiffFigures({
    * is nothing below to line up with and the reservation would just be padding.
    */
   layout = 'inline',
+  /** `muted` draws both sides in the hint tone, for a list where the figures are a quiet aside (a document's revisions). */
+  tone = 'signed',
   className,
 }: {
   added: number | null;
   removed: number | null;
   layout?: 'inline' | 'columns';
+  tone?: 'signed' | 'muted';
   className?: string;
 }): React.JSX.Element | null {
   const columns = layout === 'columns';
+  const muted = tone === 'muted';
   if (!columns && added === null && removed === null) {
     return null;
   }
@@ -52,14 +56,22 @@ export function DiffFigures({
       <span
         className={cn(
           columns && 'w-12 text-right',
-          added ? 'text-success' : 'text-muted-foreground',
+          muted
+            ? 'text-hint'
+            : added
+              ? 'text-success'
+              : 'text-muted-foreground',
         )}>
         {added === null ? null : signedCount(added, '+')}
       </span>
       <span
         className={cn(
           columns && 'w-10 text-right',
-          removed ? 'text-destructive' : 'text-muted-foreground',
+          muted
+            ? 'text-hint'
+            : removed
+              ? 'text-destructive'
+              : 'text-muted-foreground',
         )}>
         {removed === null ? null : signedCount(removed, '−')}
       </span>

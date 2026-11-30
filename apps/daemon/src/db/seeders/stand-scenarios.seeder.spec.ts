@@ -599,6 +599,25 @@ describe('StandScenariosSeeder', () => {
     const RELEASE = `${PREFIX}cards-release`;
     const METRICS = `${PREFIX}cards-metrics`;
 
+    it('draws the metrics delta on one line, and paints red only the no cells of the comparison', async () => {
+      await seed(['chat-cards']);
+      const rows = await itemsOf(METRICS);
+      const metrics = JSON.parse(
+        rows.find((row) => row.kind === 'show_metrics')?.payload ?? 'null',
+      ) as { metrics: { delta: string | null; note: string | null }[] };
+      expect(metrics.metrics[0]?.delta).toBe('−100% vs last week');
+      expect(metrics.metrics[0]?.note).toBeNull();
+
+      const comparison = JSON.parse(
+        rows.find((row) => row.kind === 'show_comparison')?.payload ?? 'null',
+      ) as { criteria: { cells: { value: string; verdict: string }[] }[] };
+      const red = comparison.criteria
+        .flatMap((criterion) => criterion.cells)
+        .filter((cell) => cell.verdict === 'bad')
+        .map((cell) => cell.value);
+      expect(red).toEqual(['no', 'no']);
+    });
+
     it('writes the five chats the card pictures draw from, each settled, with the form, the screenshot and the verdicts they show', async () => {
       await seed(['chat-cards']);
       const runs = await db.em

@@ -232,3 +232,59 @@ function measureElementsAs(width: number): () => void {
     }
   };
 }
+
+describe('ChartCard plot box', () => {
+  const realObserver = (globalThis as { ResizeObserver?: unknown })
+    .ResizeObserver;
+  let report: ((width: number) => void) | null = null;
+
+  beforeEach(() => {
+    class ReportingObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element): void {
+        // recharts observes its own wrapper with a ResizeObserver of its own;
+        // only the plot box's observer is the one this card's width comes from.
+        if (target.getAttribute('style')?.includes('height: 140px')) {
+          report = (width) =>
+            this.callback(
+              [
+                {
+                  contentRect: { width, height: 140 },
+                } as unknown as ResizeObserverEntry,
+              ],
+              this,
+            );
+        }
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver =
+      ReportingObserver;
+  });
+
+  afterEach(() => {
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = realObserver;
+    report = null;
+  });
+
+  const plotBox = (card: HTMLElement): HTMLElement =>
+    card.querySelector<HTMLElement>('[style*="height: 140px"]')!;
+
+  it('keeps the drawing out of the flow of its box, so the drawing cannot hold the card wide', () => {
+    const card = draw(chart({ kind: 'bar' }));
+    expect(plotBox(card).firstElementChild?.className).toContain('absolute');
+  });
+
+  it('draws the plot at the width the box is measured at, and follows it when the card narrows', () => {
+    const card = draw(chart({ kind: 'bar' }));
+    act(() => report?.(680));
+    expect(
+      card.querySelector('svg.recharts-surface')?.getAttribute('width'),
+    ).toBe('680');
+    act(() => report?.(544));
+    expect(
+      card.querySelector('svg.recharts-surface')?.getAttribute('width'),
+    ).toBe('544');
+  });
+});

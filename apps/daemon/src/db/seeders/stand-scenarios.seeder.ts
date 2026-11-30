@@ -1883,9 +1883,9 @@ function writeMetricsChat(em: EntityManager, cwd: string): void {
             {
               label: 'Double charges',
               value: '0',
-              delta: '−100%',
+              delta: '−100% vs last week',
               sentiment: 'good',
-              note: 'vs last week',
+              note: null,
             },
             {
               label: 'Retries per order',
@@ -1935,7 +1935,7 @@ function writeMetricsChat(em: EntityManager, cwd: string): void {
               cells: [
                 { value: 'none', verdict: 'neutral' },
                 { value: 'none', verdict: 'neutral' },
-                { value: 'one column', verdict: 'bad' },
+                { value: 'one column', verdict: 'neutral' },
               ],
             },
           ],

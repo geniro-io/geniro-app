@@ -17123,7 +17123,7 @@ describe('Chats — what the status badge says the run is doing', () => {
     const container = await mount(client);
     await clickRun(container, 'My chat');
 
-    expect(headerStatus(container)).toContain('Needs your answer');
+    expect(headerStatus(container)).toContain('Needs your approval');
     expect(headerStatus(container)).not.toContain('Running');
   });
 
@@ -17142,7 +17142,7 @@ describe('Chats — what the status badge says the run is doing', () => {
     expect(
       container.querySelector('[data-slot="pinned-request"]'),
     ).not.toBeNull();
-    expect(headerStatus(container)).toContain('Needs your answer');
+    expect(headerStatus(container)).toContain('Needs your approval');
   });
 
   it('lets the pinned question shrink to a column shorter than its cap', async () => {
@@ -17511,6 +17511,41 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
 
       expect(pinned(container)).toBeNull();
       expect(approveButtons(transcript(container))).toHaveLength(1);
+    });
+
+    it('lays the pinned card in the chat column, at the width of the composer beneath it', async () => {
+      columnHeight = PIN_QUESTION_MIN_COLUMN_PX;
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        approval('r1', 1, 'req-1'),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await settle();
+
+      expect(pinned(container)?.className).toContain(
+        'px-[max(12px,calc((100%_-_720px)/2))]',
+      );
+    });
+
+    it('names a pinned approval as an approval in the header and the transcript', async () => {
+      columnHeight = PIN_QUESTION_MIN_COLUMN_PX;
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        approval('r1', 1, 'req-1'),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await settle();
+
+      expect(
+        container.querySelector('h2')!.parentElement!.textContent,
+      ).toContain('Needs your approval');
+      expect(transcript(container).textContent).toContain(
+        'waiting on your approval',
+      );
     });
 
     it('pins the open card as before off a touch device, however low the column', async () => {

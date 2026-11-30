@@ -25,6 +25,7 @@ export function VerdictFooter({
   gate,
   respond,
   optionButtons,
+  detailsButton,
   notes,
   verdictLine,
 }: {
@@ -40,6 +41,8 @@ export function VerdictFooter({
    * the call run is gated on the hazard tick exactly as Approve is.
    */
   optionButtons?: React.ReactNode;
+  /** A control about the card's own content (Show raw), drawn in the answer row beside Deny. */
+  detailsButton?: React.ReactNode;
   /** Remarks drawn under the answer row. */
   notes?: React.ReactNode;
   /** The verdict line, drawn once the call is answered. */
@@ -89,10 +92,11 @@ export function VerdictFooter({
             {optionButtons}
           </div>
         )}
+        {detailsButton}
         <Button
           type="button"
-          variant="destructive"
-          className="ml-auto max-sm:order-1 max-sm:flex-1"
+          variant="secondary"
+          className={`${PHONE_BUTTON_CLASS} ml-auto max-sm:order-1`}
           onClick={() => respond(false)}>
           Deny
         </Button>

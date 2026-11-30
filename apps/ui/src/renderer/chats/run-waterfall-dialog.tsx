@@ -672,7 +672,7 @@ function Headline({
     <StatGrid className="grid-cols-2 rounded-none border-0 shadow-none sm:grid-cols-4 md:grid-cols-7">
       <StatCell
         size="compact"
-        label="spent"
+        label="Spent"
         help={<FigureHelp label="spent" />}
         value={
           data.totals.costUsd === null
@@ -694,13 +694,13 @@ function Headline({
       />
       <StatCell
         size="compact"
-        label="wall clock"
+        label="Wall clock"
         help={<FigureHelp label="wall clock" />}
         value={formatDuration(span)}
       />
       <StatCell
         size="compact"
-        label="agent time"
+        label="Agent time"
         help={<FigureHelp label="agent time" />}
         value={
           data.totals.workedMs === null
@@ -710,13 +710,13 @@ function Headline({
       />
       <StatCell
         size="compact"
-        label="parallel"
+        label="Parallel"
         help={<FigureHelp label="parallel" />}
         value={parallel === null ? NOT_MEASURED : `${parallel.toFixed(1)}×`}
       />
       <StatCell
         size="compact"
-        label="waited on you"
+        label="Waited on you"
         help={<FigureHelp label="waited on you" />}
         value={
           data.waitedOnUserMs === null
@@ -731,13 +731,13 @@ function Headline({
       />
       <StatCell
         size="compact"
-        label="turns"
+        label="Turns"
         help={<FigureHelp label="turns" />}
         value={formatCount(turnsTaken)}
       />
       <StatCell
         size="compact"
-        label="tools"
+        label="Tools"
         help={<FigureHelp label="tools" />}
         value={formatCount(tools)}
         hint={toolsTitle(tools, delegateTools)}

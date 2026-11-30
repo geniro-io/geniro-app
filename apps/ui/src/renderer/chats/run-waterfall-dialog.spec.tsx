@@ -155,8 +155,8 @@ describe('RunWaterfallDialog', () => {
     // and collapsing them into one figure is what hides it. 1h against 10m.
     const view = show(dto());
 
-    expect(view.textContent).toContain('wall clock');
-    expect(view.textContent).toContain('agent time');
+    expect(view.textContent).toContain('Wall clock');
+    expect(view.textContent).toContain('Agent time');
     expect(view.textContent).toContain('1h');
     expect(view.textContent).toContain('10m');
   });
@@ -224,13 +224,13 @@ describe('RunWaterfallDialog', () => {
       ),
     ].map((label) => label.textContent);
     expect(labels).toEqual([
-      'spent',
-      'wall clock',
-      'agent time',
-      'parallel',
-      'waited on you',
-      'turns',
-      'tools',
+      'Spent',
+      'Wall clock',
+      'Agent time',
+      'Parallel',
+      'Waited on you',
+      'Turns',
+      'Tools',
     ]);
   });
 
@@ -261,7 +261,7 @@ describe('RunWaterfallDialog', () => {
       (stat) =>
         stat
           .querySelector('[data-slot="stat-label"]')
-          ?.textContent?.startsWith('spent'),
+          ?.textContent?.startsWith('Spent'),
     );
     expect(spent?.querySelector('[data-slot="stat-value"]')?.textContent).toBe(
       '≈$12.50',
@@ -560,7 +560,7 @@ describe('RunWaterfallDialog', () => {
     );
 
     const tile = [...view.querySelectorAll('div')].find(
-      (node) => node.textContent?.trim().startsWith('turns') === true,
+      (node) => node.textContent?.trim().startsWith('Turns') === true,
     );
     expect(tile?.textContent).toContain('4');
   });
@@ -664,7 +664,7 @@ describe('RunWaterfallDialog', () => {
     expect(view.textContent).toContain('400 own + 600 by sub-agents');
     // The tools tile counts the agents' own and names the rest under it.
     const tile = [...view.querySelectorAll('[data-slot="stat"]')].find(
-      (node) => node.textContent?.trim().startsWith('tools') === true,
+      (node) => node.textContent?.trim().startsWith('Tools') === true,
     );
     expect(tile?.textContent).toContain('400');
     expect(tile?.textContent).toContain('+ 600 by sub-agents');

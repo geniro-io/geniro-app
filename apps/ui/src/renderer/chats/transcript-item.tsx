@@ -31,8 +31,7 @@ import {
   ComposingRow,
   liveRowKind,
   ThinkingRow,
-  ThoughtFor,
-  thoughtMsOf,
+  thoughtLeadOf,
   WorkingRow,
 } from './live-row';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
@@ -103,6 +102,7 @@ import {
   cliTurnDurationMs,
   continuesAfterInterrupt,
   formatDuration,
+  type TurnDuration,
   TurnDurationContext,
 } from './turn-duration';
 import { TurnEndLine } from './turn-end-line';
@@ -204,6 +204,50 @@ export function errorRecovery(
     };
   }
   return undefined;
+}
+
+/**
+ * How a finished turn ends: its label, how long it worked, and what it cost.
+ * Shared by every turn that ends, so a stopped turn and a done one read alike.
+ */
+function TurnEndFigures({
+  label,
+  item,
+  worked,
+}: {
+  label: string;
+  item: ChatItem;
+  worked: TurnDuration | undefined;
+}): React.JSX.Element {
+  const usage = (item.payload as { usage?: unknown } | null)?.usage;
+  const usageRecord =
+    usage && typeof usage === 'object'
+      ? (usage as { costUsd?: unknown; estimatedCostUsd?: unknown })
+      : null;
+  const cost = usageRecord?.costUsd ?? null;
+  const estimated =
+    typeof usageRecord?.estimatedCostUsd === 'number'
+      ? usageRecord.estimatedCostUsd
+      : null;
+  return (
+    <span>
+      <span
+        title={
+          worked === undefined
+            ? undefined
+            : worked.source === 'cli'
+              ? `How long the agent worked, as the CLI itself measured it${apiSuffix(item.payload)}`
+              : 'How long this turn worked — measured from the transcript, minus any time waiting on you'
+        }>
+        {`${label}${worked === undefined ? '' : ` · ${formatDuration(worked.ms)}`}`}
+      </span>
+      {typeof cost === 'number' ? (
+        <span title={costEstimateTitle(cost, estimated)}>
+          {` · ${markEstimate(formatExactUsd(cost), estimated)}`}
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 /**
@@ -357,8 +401,7 @@ export const TranscriptItem = memo(function TranscriptItem({
       // `ThinkingDisclosure`; a short stretch is left alone.
       const reasoning = payloadString(item.payload, 'text') ?? '';
       const headings = reasoningHeadings(reasoning);
-      const thought = thoughtMsOf(item.payload);
-      const lead = <ThoughtFor ms={thought} />;
+      const lead = thoughtLeadOf(item.payload);
       return (
         <MessageBubble
           variant="reasoning"
@@ -370,7 +413,7 @@ export const TranscriptItem = memo(function TranscriptItem({
           {headings === null ? (
             <ThinkingDisclosure
               text={reasoning}
-              lead={thought === null || thought < 1_000 ? null : lead}
+              lead={lead}
               memoryKey={`thinking:${item.id}`}>
               <div className="whitespace-pre-wrap italic break-words">
                 {reasoning}
@@ -450,7 +493,13 @@ export const TranscriptItem = memo(function TranscriptItem({
       // A node's cancel already lands as its "<Name> cancelled" status row —
       // only the run-level cancel note remains.
       return item.memberId !== null ? null : (
-        <TurnEndLine tone="stopped">Stopped</TurnEndLine>
+        <TurnEndLine tone="stopped">
+          <TurnEndFigures
+            label="Stopped by you"
+            item={item}
+            worked={durations.get(item.id)}
+          />
+        </TurnEndLine>
       );
     case 'turn_complete': {
       // A node's finished turn already lands as its "<Name> finished" status
@@ -473,42 +522,13 @@ export const TranscriptItem = memo(function TranscriptItem({
       if (stop === 'cancelled') {
         return <TurnEndLine tone="stopped">Stopped</TurnEndLine>;
       }
-      const usage = (item.payload as { usage?: unknown } | null)?.usage;
-      const usageRecord =
-        usage && typeof usage === 'object'
-          ? (usage as { costUsd?: unknown; estimatedCostUsd?: unknown })
-          : null;
-      const cost = usageRecord?.costUsd ?? null;
-      const estimated =
-        typeof usageRecord?.estimatedCostUsd === 'number'
-          ? usageRecord.estimatedCostUsd
-          : null;
-      // How long this turn worked, beside the cost that was already here. The
-      // pair is the whole point: a turn's price meant little with no sense of
-      // what it bought, and the time was on screen only while the turn ran.
-      const worked = durations.get(item.id);
       return (
         <TurnEndLine tone="done">
-          <span>
-            <span
-              title={
-                worked === undefined
-                  ? undefined
-                  : worked.source === 'cli'
-                    ? `How long the agent worked, as the CLI itself measured it${apiSuffix(item.payload)}`
-                    : 'How long this turn worked — measured from the transcript, minus any time waiting on you'
-              }>
-              {`Done${worked === undefined ? '' : ` · ${formatDuration(worked.ms)}`}`}
-            </span>
-            {/* The shared exact format, NOT a `toFixed(4)` of its own: this
-                read `$0.4200` while the header two hundred pixels up said
-                `$0.42` — one number, two notations, one screen. */}
-            {typeof cost === 'number' ? (
-              <span title={costEstimateTitle(cost, estimated)}>
-                {` · ${markEstimate(formatExactUsd(cost), estimated)}`}
-              </span>
-            ) : null}
-          </span>
+          <TurnEndFigures
+            label="Done"
+            item={item}
+            worked={durations.get(item.id)}
+          />
         </TurnEndLine>
       );
     }

@@ -5,7 +5,7 @@ import { cn } from '../components/ui/utils';
 import { CallActivityBlock, CallBlock } from './call-block';
 import { EntryCard } from './entry-card';
 import { jumpAnchorProps } from './jump-target';
-import { liveRowKind, ThoughtFor, thoughtMsOf } from './live-row';
+import { liveRowKind, ThoughtFor, thoughtLeadOf } from './live-row';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
 import {
   reasoningRunFoldKey,
@@ -225,6 +225,7 @@ export const TurnBlock = memo(function TurnBlock({
           {headings === null ? (
             <ThinkingDisclosure
               text={reasoning}
+              lead={thoughtLeadOf(item.payload)}
               memoryKey={`thinking:${item.id}`}>
               <MarkdownContent
                 content={reasoning}
@@ -235,9 +236,11 @@ export const TurnBlock = memo(function TurnBlock({
               />
             </ThinkingDisclosure>
           ) : (
-            <ReasoningHeadings headings={headings} />
+            <>
+              <ReasoningHeadings headings={headings} />
+              {thoughtLeadOf(item.payload)}
+            </>
           )}
-          <ThoughtFor ms={thoughtMsOf(item.payload)} />
         </div>
       );
     }

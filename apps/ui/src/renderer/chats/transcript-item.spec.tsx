@@ -1185,6 +1185,22 @@ describe('turn_complete — how long the turn worked', () => {
     expect(container.textContent).not.toContain('0.4200');
   });
 
+  it('ends a turn the user stopped on the figures a done turn shows', () => {
+    const stopped = {
+      ...item('turn_cancelled', { usage: { costUsd: 0.18 } }, null),
+      id: 'stop-1',
+    };
+    render(
+      <TurnDurationContext.Provider
+        value={new Map([['stop-1', { ms: 7618, source: 'cli' as const }]])}>
+        <TranscriptItem item={stopped} />
+      </TurnDurationContext.Provider>,
+    );
+    expect(container.querySelector('[data-slot="turn-end"]')?.textContent).toBe(
+      'Stopped by you \u00b7 7.6s \u00b7 $0.18',
+    );
+  });
+
   it('marks a cost geniro priced itself as an estimate, and says so on hover', () => {
     render(
       <TranscriptItem

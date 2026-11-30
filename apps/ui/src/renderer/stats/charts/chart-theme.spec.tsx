@@ -4,7 +4,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { NOT_MEASURED } from '../stats-format';
-import { categoryToken, ChartTooltip, SERIES, STATS_INK } from './chart-theme';
+import {
+  categoryToken,
+  ChartTooltip,
+  SERIES,
+  SINGLE_SERIES,
+} from './chart-theme';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -130,11 +135,10 @@ describe('SERIES', () => {
     }
   });
 
-  it('draws the Stats page in text tones: bars secondary, below the line hint, a total primary', () => {
-    expect(STATS_INK).toEqual({
-      bar: 'var(--muted-foreground)',
-      below: 'var(--hint)',
-      line: 'var(--foreground)',
+  it('draws a Stats single series in chart-1, its hovered column in foreground', () => {
+    expect(SINGLE_SERIES).toEqual({
+      bar: 'var(--chart-1)',
+      hovered: 'var(--foreground)',
     });
   });
 

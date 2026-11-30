@@ -156,12 +156,15 @@ describe('DailyChartCard', () => {
     );
   });
 
-  it('draws the hovered column in the primary tone and the series in the secondary text tone', () => {
+  it('draws the series in chart-1 and the hovered column in foreground', () => {
     const el = draw([{ cost: 1 }]);
 
     const bar = el.querySelector<HTMLElement>('[data-slot="daily-bar"]')!;
-    expect(bar.className).toContain('group-hover/col:bg-foreground');
-    expect(bar.style.getPropertyValue('--bar')).toBe('var(--muted-foreground)');
+    expect(bar.style.getPropertyValue('--bar')).toBe('var(--chart-1)');
+    expect(bar.style.getPropertyValue('--bar-hovered')).toBe(
+      'var(--foreground)',
+    );
+    expect(bar.className).toContain('group-hover/col:bg-[var(--bar-hovered)]');
   });
 
   it('leaves a day nobody measured without a column bar, not a zero one', () => {
@@ -203,7 +206,7 @@ describe('DailyChartCard', () => {
     ).toBeNull();
   });
 
-  it('draws Lines as added above a centre line and removed below it, the removed in the hint tone', () => {
+  it('draws Lines as added above a centre line and removed below it, both in the one chart-1 hue', () => {
     const el = draw(
       [
         { added: 400, removed: 100 },
@@ -218,10 +221,12 @@ describe('DailyChartCard', () => {
     );
     expect(added!.className).toContain('rounded-t-[4px]');
     expect(removed!.className).toContain('rounded-b-[4px]');
-    expect(added!.style.getPropertyValue('--bar')).toBe(
-      'var(--muted-foreground)',
-    );
-    expect(removed!.style.getPropertyValue('--bar')).toBe('var(--hint)');
+    for (const bar of [added!, removed!]) {
+      expect(bar.style.getPropertyValue('--bar')).toBe('var(--chart-1)');
+      expect(bar.style.getPropertyValue('--bar-hovered')).toBe(
+        'var(--foreground)',
+      );
+    }
     expect(el.textContent).toContain('+400');
     expect(el.textContent).toContain('−400');
   });
@@ -244,6 +249,23 @@ describe('DailyChartCard', () => {
       el.querySelector('[data-slot="daily-chart-empty"]')!.textContent,
     ).toBe('Nothing measured in this period.');
     expect(el.querySelector('[data-slot="daily-column"]')).toBeNull();
+  });
+
+  it('draws the running total in chart-1, line and wash', () => {
+    const el = draw([{ cost: 1 }, { cost: 2 }]);
+    act(() => {
+      [...el.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Running total')!
+        .click();
+    });
+
+    const total = el.querySelector('[data-slot="running-total"]')!;
+    expect(total.querySelector('polyline')!.getAttribute('stroke')).toBe(
+      'var(--chart-1)',
+    );
+    expect(total.querySelector('polygon')!.getAttribute('fill')).toBe(
+      'var(--chart-1)',
+    );
   });
 
   it('keeps saying nothing was measured on Running total, never drawing a $0 line', () => {

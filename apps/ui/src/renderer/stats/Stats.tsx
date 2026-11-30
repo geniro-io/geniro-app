@@ -34,6 +34,7 @@ import {
   type DimensionSpec,
 } from './breakdown-card';
 import { toDayPoints } from './chart-data';
+import { OUTCOME_TONES } from './charts/chart-theme';
 import { DailyChartCard, TokensChartCard } from './charts/daily-chart';
 import type { HERO_METRIC_IDS } from './daily-metrics';
 import { type DailyMetricId } from './daily-metrics';
@@ -652,33 +653,19 @@ function GoalCells({
       ? null
       : formatPercent(goals.achievedShare * 100);
   const parts = [
-    {
-      id: 'done',
-      count: outcomes.success,
-      icon: Check,
-      bar: 'bg-success',
-      glyph: 'text-success',
-    },
+    { id: 'done', count: outcomes.success, icon: Check, ...OUTCOME_TONES.done },
     {
       id: 'partial',
       count: outcomes.partial,
       icon: Minus,
-      bar: 'bg-hint',
-      glyph: 'text-muted-foreground',
+      ...OUTCOME_TONES.partial,
     },
-    {
-      id: 'failed',
-      count: outcomes.failed,
-      icon: X,
-      bar: 'bg-destructive',
-      glyph: 'text-destructive',
-    },
+    { id: 'failed', count: outcomes.failed, icon: X, ...OUTCOME_TONES.failed },
     {
       id: 'abandoned',
       count: outcomes.abandoned,
       icon: Ban,
-      bar: 'bg-border',
-      glyph: 'text-hint',
+      ...OUTCOME_TONES.abandoned,
     },
   ];
   const ended = parts.reduce((sum, part) => sum + part.count, 0);

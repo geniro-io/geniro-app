@@ -23,16 +23,23 @@ export const SERIES = {
 } as const;
 
 /**
- * The Stats page's neutral ink, in text tones: a day's bar and a share bar in
- * the secondary tone (the hovered bar in the primary), a bar below the zero
- * line in the hint tone, and a running total's line in the primary. They name
- * the theme tokens themselves, not their `--color-*` aliases, so a nested
- * theme (the catalog's side-by-side pair) resolves them in its own scope.
+ * A single series on the Stats page — a day's column (added and removed lines
+ * alike, told apart by position), a running total, a share bar: `chart-1`, the
+ * hovered column `foreground`. They name the theme tokens themselves, not
+ * their `--color-*` aliases, so a nested theme (the catalog's side-by-side
+ * pair) resolves them in its own scope.
  */
-export const STATS_INK = {
-  bar: 'var(--muted-foreground)',
-  below: 'var(--hint)',
-  line: 'var(--foreground)',
+export const SINGLE_SERIES = {
+  bar: 'var(--chart-1)',
+  hovered: 'var(--foreground)',
+} as const;
+
+/** How a thread ended, as its part of the outcome bar and its glyph. */
+export const OUTCOME_TONES = {
+  done: { bar: 'bg-success', glyph: 'text-success' },
+  partial: { bar: 'bg-hint', glyph: 'text-muted-foreground' },
+  failed: { bar: 'bg-destructive', glyph: 'text-destructive' },
+  abandoned: { bar: 'bg-border', glyph: 'text-hint' },
 } as const;
 
 /**

@@ -95,6 +95,11 @@ describe('BreakdownCard', () => {
     );
 
     const [a, b, c] = bars(el);
+    expect(
+      el
+        .querySelector<HTMLElement>('[data-slot="share-bar"]')!
+        .style.getPropertyValue('background-color'),
+    ).toBe('var(--chart-1)');
     expect(a).toBeGreaterThan(99);
     expect(b).toBe(2);
     expect(c).toBe(0);

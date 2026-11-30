@@ -765,6 +765,11 @@ describe('Stats', () => {
         seg.getAttribute('data-outcome'),
       ),
     ).toEqual(['done', 'partial', 'failed']);
+    expect(
+      [...outcomes.querySelectorAll('[data-slot="outcome-bar"] i')].map((seg) =>
+        seg.className.split(' ').find((c) => c.startsWith('bg-')),
+      ),
+    ).toEqual(['bg-success', 'bg-hint', 'bg-destructive']);
   });
 
   it('reads outcomes nobody recorded as a dash, never as zero', async () => {

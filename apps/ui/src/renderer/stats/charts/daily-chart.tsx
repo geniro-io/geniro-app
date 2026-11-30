@@ -22,7 +22,7 @@ import {
   tokensTip,
   valueTicks,
 } from '../daily-metrics';
-import { SERIES, STATS_INK } from './chart-theme';
+import { SERIES, SINGLE_SERIES } from './chart-theme';
 
 const PLOT_HEIGHT = 'h-[190px] max-sm:h-[150px]';
 const TABLE_ROWS = 4;
@@ -128,18 +128,28 @@ function Column({
 function Bar({
   height,
   color,
+  hovered,
   className,
 }: {
   height: number;
   color: string;
+  /** The colour the bar takes while its column is hovered. */
+  hovered?: string;
   className?: string;
 }): React.JSX.Element {
   return (
     <div
       data-slot="daily-bar"
-      style={{ height: `${height}%`, '--bar': color } as React.CSSProperties}
+      style={
+        {
+          height: `${height}%`,
+          '--bar': color,
+          '--bar-hovered': hovered,
+        } as React.CSSProperties
+      }
       className={cn(
         'min-h-[2px] bg-[var(--bar)] transition-colors duration-fast ease-standard',
+        hovered !== undefined && 'group-hover/col:bg-[var(--bar-hovered)]',
         className,
       )}
     />
@@ -450,7 +460,7 @@ export function DailyChartCard({
           format={spec.axis}
           mirror={mirror}>
           {total ? (
-            <RunningTotal days={days} ticks={ticks} color={STATS_INK.line} />
+            <RunningTotal days={days} ticks={ticks} color={SINGLE_SERIES.bar} />
           ) : mirror ? (
             <div className={cn(COLUMNS, 'items-stretch')}>
               {days.map((day, index) => {
@@ -469,7 +479,8 @@ export function DailyChartCard({
                       {day.linesAdded === null ? null : (
                         <Bar
                           height={(added / 50) * 100}
-                          color={STATS_INK.bar}
+                          color={SINGLE_SERIES.bar}
+                          hovered={SINGLE_SERIES.hovered}
                           className="rounded-t-[4px]"
                         />
                       )}
@@ -478,7 +489,8 @@ export function DailyChartCard({
                       {day.linesRemoved === null ? null : (
                         <Bar
                           height={(removed / 50) * 100}
-                          color={STATS_INK.below}
+                          color={SINGLE_SERIES.bar}
+                          hovered={SINGLE_SERIES.hovered}
                           className="rounded-b-[4px]"
                         />
                       )}
@@ -505,8 +517,9 @@ export function DailyChartCard({
                     {value === null ? null : (
                       <Bar
                         height={height}
-                        color={STATS_INK.bar}
-                        className="rounded-t-[4px] group-hover/col:bg-foreground"
+                        color={SINGLE_SERIES.bar}
+                        hovered={SINGLE_SERIES.hovered}
+                        className="rounded-t-[4px]"
                       />
                     )}
                   </Column>

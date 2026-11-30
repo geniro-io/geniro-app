@@ -2109,6 +2109,10 @@ export function Teams({
         triggerMemberId={handlerKnown}
         initialSelectedId={stagesDialog?.stageId ?? null}
         addOnOpen={stagesDialog?.add ?? false}
+        mode={team.mode}
+        onModeChange={(mode) =>
+          editTeam((current) => ({ ...current, mode }))
+        }
         onClose={() => setStagesDialog(null)}
         onSave={(saved) => {
           editTeam((current) => ({

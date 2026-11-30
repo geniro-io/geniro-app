@@ -20,6 +20,7 @@ import {
   memoryRowActions,
   pressMemoryRowAction,
 } from '../__tests__/memory-row-menu';
+import { provenanceItems } from '../__tests__/provenance-items';
 import type {
   MemoriesApiListMemoryReviewRequest,
   MemoryEntry,
@@ -1058,7 +1059,7 @@ describe('Memory', () => {
       teams: teams as unknown as React.ComponentProps<typeof Memory>['teams'],
     });
 
-    expect(rowOf('m5').textContent).toContain(' · Review crew · ');
+    expect(provenanceItems(rowOf('m5'))[1]?.textContent).toBe('Review crew');
 
     await choose('Scope', 'Review crew');
 
@@ -1073,7 +1074,7 @@ describe('Memory', () => {
     ]);
     await render({ api });
 
-    expect(rowOf('m6').textContent).toContain(' · deleted-team · ');
+    expect(provenanceItems(rowOf('m6'))[1]?.textContent).toBe('deleted-team');
   });
 
   it('files a new entry under a library team', async () => {

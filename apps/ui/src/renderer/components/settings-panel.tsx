@@ -91,7 +91,7 @@ export function SettingsList({
  * 15px label.
  */
 const settingsPanelRow = cva(
-  'flex min-h-row flex-col gap-[8px] px-[14px] py-[10px] max-sm:min-h-[52px]',
+  'flex min-h-row flex-col gap-[8px] px-[14px] py-[10px] transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-accent max-sm:min-h-[52px]',
   {
     variants: {
       /**
@@ -147,9 +147,12 @@ export function SettingsPanelRow({
   hint,
   error,
   layout,
+  settingId,
   children,
 }: {
   label?: string;
+  /** The catalog id search across settings scrolls to and highlights. */
+  settingId?: string;
   htmlFor?: string;
   /** One line: what changing this does, never what it is. */
   description?: React.ReactNode;
@@ -166,6 +169,7 @@ export function SettingsPanelRow({
   return (
     <div
       data-slot="settings-panel-row"
+      data-setting-id={settingId}
       className={cn(settingsPanelRow({ layout }))}>
       {label === undefined ? null : (
         <div className={cn(settingsPanelHeading({ layout }))}>
@@ -180,7 +184,13 @@ export function SettingsPanelRow({
             </Label>
             {hint === undefined ? null : (
               <HelpHint subject={label} slot="settings-panel-hint">
-                <p>{hint}</p>
+                {typeof hint === 'string' ? (
+                  hint
+                    .split('\n\n')
+                    .map((paragraph) => <p key={paragraph}>{paragraph}</p>)
+                ) : (
+                  <p>{hint}</p>
+                )}
               </HelpHint>
             )}
           </span>

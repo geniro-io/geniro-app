@@ -30,6 +30,8 @@ export interface StorageRowProps {
   action?: ReactNode;
   /** Entries folded under the row, opened by a button in its action slot. */
   fold?: { label: string; children: ReactNode };
+  /** The catalog id search across settings scrolls to and tints. */
+  settingId?: string;
 }
 
 export function StorageRow({
@@ -41,11 +43,15 @@ export function StorageRow({
   quiet = false,
   action,
   fold,
+  settingId,
 }: StorageRowProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const foldId = useId();
   return (
-    <div data-slot="storage-row" className="flex flex-col">
+    <div
+      data-slot="storage-row"
+      data-setting-id={settingId}
+      className="flex flex-col transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-accent">
       <div className={ROW_CLASS}>
         <div className="flex min-w-0 basis-full flex-col gap-[1px] @[28rem]:basis-auto">
           <span className="flex min-w-0 items-center gap-[6px]">

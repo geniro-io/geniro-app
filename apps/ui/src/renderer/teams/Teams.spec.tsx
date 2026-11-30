@@ -2132,7 +2132,7 @@ describe('Teams — a member’s always-on instruction size', () => {
       container.querySelector(
         '[data-block-id="settings"] [data-slot="block-tokens"]',
       )?.textContent,
-    ).toBe('~1.5k tokens');
+    ).toBe('~1.5k');
     const totals = container.querySelector(
       '[data-slot="team-instruction-sizes"]',
     );

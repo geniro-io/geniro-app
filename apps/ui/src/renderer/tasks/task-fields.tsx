@@ -105,7 +105,8 @@ export function PropertyRow({
   return (
     <div
       className={cn(
-        'flex gap-[10px] py-[6px]',
+        'flex gap-[10px]',
+        dense ? 'py-0' : 'py-[6px]',
         stacked ? 'items-start' : cn('items-center', rowHeight),
       )}>
       <span

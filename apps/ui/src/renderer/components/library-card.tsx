@@ -30,7 +30,6 @@ export function LibraryCard({
   description,
   footer,
   footerAside,
-  omitEmptyDescriptionBelowSm = false,
   data,
 }: {
   /** The accessible name of the card's press, `Open Dev Team`. */
@@ -44,8 +43,6 @@ export function LibraryCard({
   description: string | null;
   footer?: React.ReactNode;
   footerAside?: React.ReactNode;
-  /** On a phone, a card with no description drops its description line instead of reserving two. */
-  omitEmptyDescriptionBelowSm?: boolean;
   data?: Readonly<Record<`data-${string}`, string>>;
 }): React.JSX.Element {
   const hasMenu = menu !== undefined && menu !== null;
@@ -92,23 +89,17 @@ export function LibraryCard({
           {sub === undefined ? null : <div className="min-w-0">{sub}</div>}
         </div>
       )}
-      {(() => {
-        const empty = description === null || description === '';
-        const paragraph = (
-          <p
-            className={cn(
-              'line-clamp-2 min-h-[36px] text-[12.5px] leading-[1.45]',
-              empty ? 'text-hint' : 'text-muted-foreground',
-            )}>
-            {empty ? 'No description' : description}
-          </p>
-        );
-        return omitEmptyDescriptionBelowSm && empty ? (
-          <div className="max-sm:hidden">{paragraph}</div>
-        ) : (
-          paragraph
-        );
-      })()}
+      <p
+        className={cn(
+          'line-clamp-2 min-h-[36px] text-[12.5px] leading-[1.45]',
+          description === null || description === ''
+            ? 'text-hint'
+            : 'text-muted-foreground',
+        )}>
+        {description === null || description === ''
+          ? 'No description'
+          : description}
+      </p>
       <div className="mt-[2px] flex min-h-[20px] min-w-0 items-center gap-[8px] text-[12px] text-hint tabular-nums">
         <div className="flex min-w-0 flex-1 items-center gap-[8px] truncate">
           {footer}

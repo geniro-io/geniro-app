@@ -123,95 +123,114 @@ export function TaskAttachments({
         'flex flex-col gap-1 rounded-md transition-colors',
         over && 'bg-accent/40 ring-1 ring-primary',
       )}>
-      {files.map((file) => (
+      {files.length === 0 && stillUploading.length === 0 ? null : (
         <div
-          key={file.id}
-          // `min-h-8` is the panel's own property-row height, and it is what
-          // makes the `Files` name line up with this first row rather than
-          // with the middle of the stack — see `PropertyRow`'s `align`.
-          className="flex min-h-8 min-w-0 items-center gap-2 rounded-md px-2 hover:bg-accent/40">
-          {/* The PATH on the tooltip, not the name: the name is on screen, and
-              the path is the thing that explains a file that has since moved. */}
-          <span className="min-w-0 flex-1 truncate text-xs" title={file.path}>
-            {file.name}
-          </span>
-          {formatBytes(file.bytes) === null ? null : (
-            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-              {formatBytes(file.bytes)}
+          data-slot="task-attachments-list"
+          className="flex max-h-56 flex-col gap-1 overflow-y-auto">
+          {files.map((file) => (
+            <div
+              key={file.id}
+              // `min-h-8` is the panel's own property-row height, and it is what
+              // makes the `Files` name line up with this first row rather than
+              // with the middle of the stack — see `PropertyRow`'s `align`.
+              className="flex min-h-8 min-w-0 items-center gap-2 rounded-md px-2 hover:bg-accent/40">
+              {/* The PATH on the tooltip, not the name: the name is on screen, and
+                  the path is the thing that explains a file that has since moved. */}
+              <span
+                className="min-w-0 flex-1 truncate text-xs"
+                title={file.path}>
+                {file.name}
+              </span>
+              {formatBytes(file.bytes) === null ? null : (
+                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                  {formatBytes(file.bytes)}
+                </span>
+              )}
+              {onDetach === undefined ? null : (
+                <button
+                  type="button"
+                  // The wording is the whole guarantee: this is not a delete, and a
+                  // control that read `Delete bundle.zip` would be a promise this
+                  // app must never keep.
+                  aria-label={`Remove ${file.name} from this task`}
+                  title="Removes it from this task. The file itself is left alone."
+                  onClick={() => {
+                    onDetach(file.id);
+                  }}
+                  className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                  <X className="size-3" aria-hidden />
+                </button>
+              )}
+            </div>
+          ))}
+          {stillUploading.map((name, index) => (
+            <div
+              // By position: two picked files may share a name.
+              key={`uploading-${index}`}
+              data-slot="task-attachment-uploading"
+              className="flex min-h-8 min-w-0 items-center gap-2 rounded-md px-2 text-muted-foreground">
+              <Spinner />
+              <span className="min-w-0 flex-1 truncate text-xs">{name}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {!canAttach && files.length < 2 ? null : (
+        <div className="flex min-h-8 items-center gap-2">
+          {!canAttach ? null : (
+            <>
+              {remote ? (
+                // Opened by the button below, synchronously inside its press —
+                // the only way a mobile browser will show its picker.
+                <input
+                  ref={input}
+                  type="file"
+                  multiple
+                  hidden
+                  data-slot="task-attachments-upload"
+                  onChange={(event) => {
+                    const picked = [...(event.target.files ?? [])];
+                    // Cleared so picking the SAME file again still fires `change`.
+                    event.target.value = '';
+                    if (picked.length > 0) {
+                      upload(picked);
+                    }
+                  }}
+                />
+              ) : null}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-fit px-2 text-[11px] text-muted-foreground"
+                disabled={uploading !== null}
+                onClick={() => {
+                  if (remote) {
+                    input.current?.click();
+                    return;
+                  }
+                  void window.geniro.pickTaskFiles().then((paths) => {
+                    if (paths.length > 0) {
+                      onAttach?.(paths);
+                    }
+                  });
+                }}>
+                <Paperclip className="size-3.5" aria-hidden />
+                {uploading !== null
+                  ? 'Uploading…'
+                  : files.length === 0
+                    ? 'Attach files'
+                    : 'Attach more'}
+              </Button>
+            </>
+          )}
+          {files.length < 2 ? null : (
+            <span
+              data-slot="task-attachments-count"
+              className="ml-auto px-2 text-[11px] tabular-nums text-muted-foreground">
+              {files.length} files
             </span>
           )}
-          {onDetach === undefined ? null : (
-            <button
-              type="button"
-              // The wording is the whole guarantee: this is not a delete, and a
-              // control that read `Delete bundle.zip` would be a promise this
-              // app must never keep.
-              aria-label={`Remove ${file.name} from this task`}
-              title="Removes it from this task. The file itself is left alone."
-              onClick={() => {
-                onDetach(file.id);
-              }}
-              className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-              <X className="size-3" aria-hidden />
-            </button>
-          )}
         </div>
-      ))}
-      {stillUploading.map((name, index) => (
-        <div
-          // By position: two picked files may share a name.
-          key={`uploading-${index}`}
-          data-slot="task-attachment-uploading"
-          className="flex min-h-8 min-w-0 items-center gap-2 rounded-md px-2 text-muted-foreground">
-          <Spinner />
-          <span className="min-w-0 flex-1 truncate text-xs">{name}</span>
-        </div>
-      ))}
-      {!canAttach ? null : (
-        <>
-          {remote ? (
-            // Opened by the button below, synchronously inside its press —
-            // the only way a mobile browser will show its picker.
-            <input
-              ref={input}
-              type="file"
-              multiple
-              hidden
-              data-slot="task-attachments-upload"
-              onChange={(event) => {
-                const picked = [...(event.target.files ?? [])];
-                // Cleared so picking the SAME file again still fires `change`.
-                event.target.value = '';
-                if (picked.length > 0) {
-                  upload(picked);
-                }
-              }}
-            />
-          ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-fit px-2 text-[11px] text-muted-foreground"
-            disabled={uploading !== null}
-            onClick={() => {
-              if (remote) {
-                input.current?.click();
-                return;
-              }
-              void window.geniro.pickTaskFiles().then((paths) => {
-                if (paths.length > 0) {
-                  onAttach?.(paths);
-                }
-              });
-            }}>
-            <Paperclip className="size-3.5" aria-hidden />
-            {uploading !== null
-              ? 'Uploading…'
-              : files.length === 0
-                ? 'Attach files'
-                : 'Attach more'}
-          </Button>
-        </>
       )}
     </div>
   );

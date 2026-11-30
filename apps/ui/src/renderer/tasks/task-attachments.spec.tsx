@@ -63,6 +63,27 @@ describe('TaskAttachments', () => {
     expect(el.textContent).toContain('2.3 MB');
   });
 
+  it('keeps a long list in a scroll box of its own and counts it', () => {
+    const files = Array.from({ length: 300 }, (_, index) =>
+      file({ id: `f${index}`, name: `file-${index}.md` }),
+    );
+    const el = render({ files, onAttach: vi.fn() });
+    const list = el.querySelector('[data-slot="task-attachments-list"]');
+
+    expect(list?.children).toHaveLength(300);
+    expect(list?.className).toContain('max-h-56');
+    expect(list?.className).toContain('overflow-y-auto');
+    expect(
+      el.querySelector('[data-slot="task-attachments-count"]')?.textContent,
+    ).toBe('300 files');
+  });
+
+  it('shows no count for a single file', () => {
+    const el = render({ files: [file()], onAttach: vi.fn() });
+
+    expect(el.querySelector('[data-slot="task-attachments-count"]')).toBeNull();
+  });
+
   it('puts the PATH on the row, which is what explains a broken link', () => {
     // The name is already on screen; the path is the fact that diagnoses a
     // file the user has since moved — geniro references rather than copies.

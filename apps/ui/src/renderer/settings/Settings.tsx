@@ -1855,6 +1855,7 @@ export function Settings({
                     <SettingsPanel>
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.theme)}
+                        layout="choice"
                         description="System follows your macOS appearance and changes with it.">
                         <SegmentedControl
                           ariaLabel="Theme"
@@ -2109,7 +2110,11 @@ export function Settings({
                   cliDetections={clis}
                 />
               ) : section === 'knowledge' ? (
-                <Knowledge onOpenKnowledge={onOpenKnowledge} />
+                <Knowledge
+                  apis={apis}
+                  client={client}
+                  onOpenKnowledge={onOpenKnowledge}
+                />
               ) : section === 'plugins' ? (
                 <PluginsSettings api={apis?.plugins ?? null} client={client} />
               ) : section === 'search' ? (

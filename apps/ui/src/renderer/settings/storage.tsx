@@ -1042,11 +1042,15 @@ function InUse({
             size="sm"
             variant="ghost"
             className="text-muted-foreground"
+            title={[
+              MEASURE_HELP.what,
+              MEASURE_HELP.how,
+              MEASURE_HELP.worth,
+            ].join(' ')}
             disabled={loading}
             onClick={onMeasure}>
             {loading ? <Spinner /> : <RefreshCw />} Measure again
           </Button>
-          <StorageActionHelp help={MEASURE_HELP} />
         </span>
       </div>
       <div className="h-[4px]">

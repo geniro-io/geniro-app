@@ -12,6 +12,9 @@ import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Switch } from '../components/ui/switch';
+import type { DaemonApis } from '../daemon-api';
+import type { DaemonClient } from '../daemon-client';
+import { useKnowledgeCounts } from '../knowledge/use-knowledge';
 import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
@@ -22,19 +25,30 @@ const AGENT_WRITES: { id: KnowledgeAgentWrites; label: string }[] = [
   { id: 'off', label: 'Agents only read' },
 ];
 
+const DOCUMENTS_HINT =
+  "Knowledge documents are longer notes, such as a project's rules, a design guide or a how-to, that you or an agent wrote once so it does not have to be explained again. Agents search and read them when a task needs them. You edit them in the Knowledge section of the app.";
+
+const DOCUMENTS_FALLBACK =
+  'The documents themselves: read, edit and review what agents propose.';
+
 /**
  * Settings → Knowledge: whether agents get the knowledge tools and index, what
  * happens to a document an agent saves, and the way to the documents themselves.
  */
 export function Knowledge({
+  apis,
+  client,
   onOpenKnowledge,
 }: {
+  apis: DaemonApis | null;
+  client: DaemonClient | null;
   /** Opens the Knowledge page; the Documents row is left out without it. */
   onOpenKnowledge?: () => void;
 }): React.JSX.Element {
   const [knowledge, setKnowledge] = useState<KnowledgeSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const save = useSettingsSave();
+  const counts = useKnowledgeCounts(apis, client);
 
   useEffect(() => {
     void window.geniro
@@ -60,6 +74,11 @@ export function Knowledge({
       });
   };
 
+  const documentsDescription =
+    counts === null
+      ? DOCUMENTS_FALLBACK
+      : `${counts.active} ${counts.active === 1 ? 'document' : 'documents'} · ${counts.waiting} waiting for review`;
+
   return (
     <SettingsGroups>
       {error !== null && (
@@ -82,6 +101,7 @@ export function Knowledge({
           </SettingsPanelRow>
           <SettingsPanelRow
             {...settingRow(KNOWLEDGE_SETTINGS.agentWrites)}
+            layout="choice"
             description="Wait for my review: a new document or change waits for you first.">
             <div id="settings-knowledge-agent-writes">
               <SegmentedControl
@@ -101,16 +121,16 @@ export function Knowledge({
         <SettingsPanel>
           <SettingsPanelRow
             label="Documents"
-            hint="Knowledge documents are longer notes, such as a project's rules, a design guide or a how-to, that you or an agent wrote once so it does not have to be explained again. Agents search and read them when a task needs them. You edit them in the Knowledge section of the app."
-            description="The documents themselves: read, edit and review what agents propose.">
+            description={documentsDescription}
+            action>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
-              title="Open the Knowledge page with every document."
+              title={DOCUMENTS_HINT}
               onClick={onOpenKnowledge}>
-              Open Knowledge
               <ArrowUpRight />
+              Open Knowledge
             </Button>
           </SettingsPanelRow>
         </SettingsPanel>

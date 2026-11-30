@@ -1212,7 +1212,6 @@ describe('Storage', () => {
     ].map((button) => button.getAttribute('aria-label'));
 
     expect(helps).toEqual([
-      'About Measure again',
       'About Compact the database',
       'About Delete archived chats',
       'About Remove',
@@ -1224,6 +1223,11 @@ describe('Storage', () => {
         '[data-slot="storage-row-actions"] [data-slot="storage-action-help"]',
       ),
     ).not.toBeNull();
+    expect(
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Measure again')
+        ?.getAttribute('title'),
+    ).toContain('Measures the data folder again.');
 
     await act(async () =>
       container

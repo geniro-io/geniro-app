@@ -659,24 +659,22 @@ describe('Sharing — explanations and long lists', () => {
     for (const label of [
       'Let agents share pages',
       'Default place to share to',
-      'Places to share to',
       'Revoke shared pages',
-      'Shared pages',
     ]) {
       expect(aboutTrigger(label), label).not.toBeNull();
     }
   });
 
-  it('keeps the background-service note in the Places "?", not in a paragraph', async () => {
+  it('keeps the background-service note on the Places title, as its tooltip', async () => {
     install(sharing([GCS]));
     await render(fakeApi());
 
-    expect(container.textContent).not.toContain("Geniro's background service");
-    await act(async () =>
-      (aboutTrigger('Places to share to') as HTMLElement).click(),
+    const places = [...container.querySelectorAll('h2')].find(
+      (h) => h.textContent === 'Places to share to',
     );
-
-    expect(document.body.textContent).toContain("Geniro's background service");
+    expect(places?.getAttribute('title')).toContain(
+      "Geniro's background service",
+    );
   });
 
   it('gives each action a plain-language title', async () => {

@@ -456,8 +456,12 @@ describe('Lessons settings', () => {
   it('explains the group and each row with a help hint, and the spend figures carry none', async () => {
     await render();
 
+    expect(
+      [...container.querySelectorAll('h2')]
+        .find((h) => h.textContent === 'Lessons')
+        ?.getAttribute('title'),
+    ).toBeTruthy();
     for (const subject of [
-      'Lessons',
       'Reflections',
       'Memory model',
       'Check found lessons with',

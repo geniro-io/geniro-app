@@ -21,18 +21,23 @@ import { AgentGlyph } from './agent-glyph';
 import { AttentionBar } from './attention-bar';
 import { CliLoginProgress } from './cli-login-progress';
 import { Field } from './field';
-import { HelpHint, HelpHintPart } from './help-hint';
 import { RowActionsMenu } from './row-actions-menu';
 import { SettingsPanel } from './settings-panel';
 import { StatusDot, type StatusTone } from './status-dot';
 import { Button } from './ui/button';
 import { Expand } from './ui/expand';
 import { Input } from './ui/input';
+import { PaletteDot } from './ui/palette-dot';
 import { Row, RowText } from './ui/row';
 import { Skeleton } from './ui/skeleton';
 import { Tag } from './ui/tag';
 import { usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
+
+/** The version's leading number: "2.1.332 (Claude Code)" reads "2.1.332". */
+export function leadingVersion(version: string): string {
+  return /\d+(?:\.\d+)+/.exec(version)?.[0] ?? version;
+}
 
 export type AgentStatus = {
   label: string;
@@ -191,8 +196,8 @@ export type CliUpdateRow = {
  *
  * - **A CLI that could not be asked still offers it** (`available: null`).
  *   claude has no check that stops short of installing, so its `update` IS the
- *   check. It carries no line of its own: the press sits in the expanded body,
- *   and where it is drawn is the row's choice, not this function's.
+ *   check. It carries no line of its own: the press sits on the row, beside its
+ *   state, the same as a known update.
  * - **A CLI that answered "up to date" does not.** Re-asking is what the
  *   `Re-check` above the list does.
  * - **A finished update does not**, whatever the pre-press check said — that
@@ -267,7 +272,8 @@ function CliUpdateBand({
 }): React.JSX.Element {
   const row = cliUpdateRow(update, result);
   const failure = result?.ok === false ? result : null;
-  const quiet = onRow && row.tone === 'news' && failure === null;
+  const quiet =
+    onRow && failure === null && (row.tone === 'news' || row.text === '');
   return (
     <div
       data-slot="cli-update"
@@ -489,12 +495,10 @@ function AgentRowGroup({
     found && onUpdate !== undefined
       ? cliUpdateRow(detection!.update, updateResults?.[kind])
       : null;
-  // The row holds the update press only for an update its CLI said is waiting,
-  // or while one runs, or after one failed. A CLI that cannot be asked keeps
-  // its press in the body, because its update is also its only check.
-  const updateOnRow =
-    updateRow !== null &&
-    (isUpdating || (detection!.update.available === true && updateRow.offer));
+  // The row holds the update press whenever the update line offers one: a known
+  // update, a failed one, a run in progress, and a CLI that cannot be asked
+  // (its update is also its only check).
+  const updateOnRow = updateRow !== null && (isUpdating || updateRow.offer);
   const signedOut = detection?.loggedIn === false;
   const rowSignsIn = accountFree && signedOut && onSignIn !== undefined;
   const attention = found && status.tone === 'warn';
@@ -574,26 +578,9 @@ function AgentRowGroup({
     <div
       data-slot="agent-default-profile"
       className="flex min-h-[40px] min-w-0 items-center gap-[9px] text-[12.5px]">
+      <PaletteDot color="blue" size="sm" />
       <span className="min-w-0 truncate font-medium">{defaultName}</span>
       <Tag>Default setup</Tag>
-      <HelpHint subject={`${name} status`} align="end" slot="agent-status-help">
-        <HelpHintPart title="Ready">
-          Geniro found the program and, where the program can say, you are
-          signed in.
-        </HelpHintPart>
-        <HelpHintPart title="Not signed in">
-          The program is installed, but you are not signed in to its own
-          account. Sign in beside this agent's name, or in its configurations
-          below.
-        </HelpHintPart>
-        <HelpHintPart title="Not installed">
-          Geniro could not find the program on this Mac. Install it here, or
-          point to a copy with the path field.
-        </HelpHintPart>
-        <HelpHintPart title="Update available">
-          A newer version exists. Update runs the program&apos;s own updater.
-        </HelpHintPart>
-      </HelpHint>
       <span className="flex-1" />
       {accountButton}
       {signedIn && onSignOut ? (
@@ -670,7 +657,12 @@ function AgentRowGroup({
             </span>
           </span>
           {status.version ? (
-            <RowText className="type-mono text-hint">{status.version}</RowText>
+            <RowText className="type-mono text-hint" title={status.version}>
+              <span className="max-sm:hidden">{status.version}</span>
+              <span className="hidden max-sm:inline">
+                {leadingVersion(status.version)}
+              </span>
+            </RowText>
           ) : null}
           <span className="flex-1" />
           <span data-slot="agent-state" className="shrink-0">

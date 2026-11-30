@@ -106,6 +106,11 @@ const projectsApi = vi.hoisted(() => ({
     Promise.reject(new Error('not stubbed')),
   ),
 }));
+const knowledgeApi = vi.hoisted(() => ({
+  knowledgeCounts: vi.fn(() =>
+    Promise.resolve({ active: 0, waiting: 0, places: [] }),
+  ),
+}));
 const GIB = 1024 ** 3;
 const agentsApi = vi.hoisted(() => ({
   readAgentMcpConfig: vi.fn(),
@@ -131,6 +136,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
     teams: teamsApi,
     projects: projectsApi,
     systemAnalyses: systemAnalysesApi,
+    knowledge: knowledgeApi,
   })),
 }));
 

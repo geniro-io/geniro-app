@@ -1425,6 +1425,7 @@ export function Memory({
           </SettingsPanelRow>
           <SettingsPanelRow
             {...settingRow(MEMORY_SETTINGS.agentNotes)}
+            layout="choice"
             description="Wait for my review: no agent sees a new note until you approve it.">
             <SegmentedControl
               ariaLabel="Agent notes"
@@ -1540,12 +1541,13 @@ export function Memory({
           {remote ? null : (
             <SettingsPanelRow
               {...settingRow(MEMORY_SETTINGS.import)}
+              action
               description="Bring the notes each CLI kept in its own memory into this one. You pick which.">
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                title="Look through the notes your CLIs kept and pick which to copy here."
+                title={MEMORY_SETTINGS.import.hint}
                 disabled={api === null}
                 onClick={openImport}>
                 Import…
@@ -1555,12 +1557,13 @@ export function Memory({
           {remote ? null : (
             <SettingsPanelRow
               {...settingRow(MEMORY_SETTINGS.export)}
+              action
               description="Every active and waiting entry as one Markdown file.">
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                title="Save every active and waiting entry to a Markdown file."
+                title={MEMORY_SETTINGS.export.hint}
                 disabled={api === null}
                 onClick={() => void exportAll()}>
                 Export…
@@ -1569,9 +1572,11 @@ export function Memory({
           )}
           <SettingsPanelRow
             {...settingRow(MEMORY_SETTINGS.forgetAll)}
+            action
             description="Hide every entry from every agent. Each stays restorable under Forgotten.">
             <ConfirmActionButton
-              title="Hide every entry from every agent, after you confirm."
+              variant="destructive"
+              title={MEMORY_SETTINGS.forgetAll.hint}
               disabled={api === null}
               question="Forget every entry?"
               description="Every entry is hidden from every agent. Each stays restorable under Forgotten."

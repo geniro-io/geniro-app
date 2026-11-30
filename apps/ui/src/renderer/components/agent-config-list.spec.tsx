@@ -11,7 +11,12 @@ import type {
 import { PUBLISHED_IDENTITIES } from '../__tests__/agent-identities';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { AgentIdentityContext } from '../agent-identity';
-import { AgentConfigList, cliUpdateRow, statusFor } from './agent-config-list';
+import {
+  AgentConfigList,
+  cliUpdateRow,
+  leadingVersion,
+  statusFor,
+} from './agent-config-list';
 import type { StatusTone } from './status-dot';
 
 (
@@ -860,7 +865,7 @@ describe('AgentConfigList — the install band', () => {
     expect(onInstall).toHaveBeenCalledWith('cursor-agent');
   });
 
-  it('explains what Install, the path field and the status mean', () => {
+  it('explains what Install and the path field mean, and draws no "?" on the default row', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -879,11 +884,13 @@ describe('AgentConfigList — the install band', () => {
     expect(
       el.querySelector('button[aria-label="About Binary path"]'),
     ).not.toBeNull();
-    // The status hint explains a found CLI's default setup; a CLI not on this
-    // Mac has no account to explain.
-    expect(el.querySelectorAll('[data-slot="agent-status-help"]')).toHaveLength(
-      1,
+    // The default row of a found CLI leads with its colour and carries no "?".
+    const defaultRow = el.querySelector<HTMLElement>(
+      '[data-slot="agent-default-profile"]',
     );
+    expect(defaultRow).not.toBeNull();
+    expect(defaultRow!.querySelector('[data-color="blue"]')).not.toBeNull();
+    expect(defaultRow!.querySelector('button[aria-label^="About"]')).toBeNull();
   });
 
   it('marks the binary path optional only where Install is offered', () => {
@@ -1054,19 +1061,20 @@ describe('AgentConfigList — the update press, More settings and the row layout
     expect(row.textContent).toContain('Update available · 2.0.0');
   });
 
-  it('keeps a CLI that cannot be asked off its row: its press is the one ghost action in its body', () => {
+  it('puts the press of a CLI that cannot be asked on its row, beside its state', () => {
     const el = render(
       <AgentConfigList {...baseProps} clis={bothFound} onUpdate={vi.fn()} />,
     );
 
+    // claude cannot say whether an update waits, so its press is its check: it
+    // sits on the row like a known update, and its body keeps only the phone's copy.
     const row = groupOf(el, 0).querySelector<HTMLElement>(
       '[data-slot="agent-row"]',
     )!;
-    expect(buttonsNamed(row, 'Update')).toHaveLength(0);
+    expect(buttonsNamed(row, 'Update')).toHaveLength(1);
     const band = groupOf(el, 0).querySelector<HTMLElement>(
       '[data-slot="cli-update"]',
     )!;
-    expect(buttonsNamed(band, 'Update')).toHaveLength(1);
     expect(band.textContent).not.toContain('no check');
   });
 
@@ -1123,5 +1131,37 @@ describe('AgentConfigList — the update press, More settings and the row layout
       'shrink-0',
     );
     expect(row.querySelector('.type-mono')!.className).toContain('truncate');
+  });
+});
+
+describe('leadingVersion', () => {
+  it("keeps the leading version number of each CLI's own string", () => {
+    expect(leadingVersion('2.1.332 (Claude Code)')).toBe('2.1.332');
+    expect(leadingVersion('2026.11.22-e9042b2')).toBe('2026.11.22');
+    expect(leadingVersion('codex-cli 0.172.0')).toBe('0.172.0');
+  });
+});
+
+describe('AgentConfigList — the version on a phone', () => {
+  it('draws the full version for a desktop and its leading number for a phone, with the full string as the tooltip', () => {
+    const el = render(
+      <AgentConfigList
+        clis={[det('claude', { version: '2.1.332 (Claude Code)' })]}
+        open={{ claude: true }}
+        onToggle={vi.fn()}
+        binaryPaths={{}}
+        onBinaryPathChange={vi.fn()}
+        onBrowse={vi.fn()}
+      />,
+    );
+
+    const full = el.querySelector<HTMLElement>(
+      '[title="2.1.332 (Claude Code)"]',
+    );
+    expect(full).not.toBeNull();
+    const desktop = full!.querySelector<HTMLElement>('.max-sm\\:hidden');
+    const phone = full!.querySelector<HTMLElement>('.max-sm\\:inline');
+    expect(desktop?.textContent).toBe('2.1.332 (Claude Code)');
+    expect(phone?.textContent).toBe('2.1.332');
   });
 });

@@ -172,6 +172,16 @@ describe('ActionNotice', () => {
     expect(skip).toHaveBeenCalledTimes(1);
   });
 
+  it('draws its action at the notice’s own 26px, not the 28px control height', () => {
+    renderNotice({ action: { label: 'Skip', onAction: () => undefined } });
+
+    const action = [
+      ...noticeOf().querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent === 'Skip')!;
+    expect(action.classList.contains('h-[26px]')).toBe(true);
+    expect(action.classList.contains('h-control')).toBe(false);
+  });
+
   it('draws no action when it has none', () => {
     renderNotice({});
 

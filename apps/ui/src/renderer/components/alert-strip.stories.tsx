@@ -88,7 +88,9 @@ const meta = {
     onOpenStorage: () => undefined,
     wrap: false,
   },
-  decorators: [(story) => <div className="w-[720px]">{story()}</div>],
+  decorators: [
+    (story) => <div className="w-full max-w-[720px]">{story()}</div>,
+  ],
 } satisfies Meta<typeof AlertStrip>;
 
 export default meta;

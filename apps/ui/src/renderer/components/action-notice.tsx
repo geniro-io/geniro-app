@@ -104,7 +104,7 @@ export function ActionNotice({
           type="button"
           variant="ghost"
           size="sm"
-          className="shrink-0 text-foreground"
+          className="h-[26px] shrink-0 text-foreground"
           onClick={action.onAction}>
           {action.label}
         </Button>

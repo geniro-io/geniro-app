@@ -1009,7 +1009,7 @@ describe('Teams — edits made while the chat agent works', () => {
     );
     const restore = [
       ...document.body.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent?.trim() === 'Restore this version');
+    ].find((button) => button.textContent?.trim() === 'Restore #1');
     expect(restore?.disabled).toBe(true);
   });
 
@@ -2404,7 +2404,7 @@ describe('Teams — the builder header', () => {
     await menuRow('Versions…');
 
     expect(readTeamVersions).toHaveBeenCalledWith({ slug: 'dev-team' });
-    expect(document.body.textContent).toContain('Versions of');
+    expect(document.body.textContent).toContain('0 runs · 0 versions');
     expect(document.body.textContent).toContain("This team hasn't run yet");
   });
 
@@ -2439,7 +2439,7 @@ describe('Teams — the builder header', () => {
 
     await menuRow('Versions…');
     await press('Show version 5d06e8b7');
-    await press('Restore this version');
+    await press('Restore #1');
     await act(async () => confirmInDialog('Restore').click());
 
     expect(restoreTeamVersion).toHaveBeenCalledWith({
@@ -2466,7 +2466,7 @@ describe('Teams — the builder header', () => {
 
     await menuRow('Versions…');
     await press('Show version 5d06e8b7');
-    await press('Restore this version');
+    await press('Restore #1');
     await act(async () => confirmInDialog('Restore').click());
 
     expect(document.body.querySelector('[role="alert"]')).not.toBeNull();
@@ -2855,7 +2855,7 @@ describe('Teams — a team another screen asked to open', () => {
     await openBuilder();
     await menuRow('Versions…');
     await press('Show version 5d06e8b7');
-    await press('Restore this version');
+    await press('Restore #1');
     await act(async () => confirmInDialog('Restore').click());
     expect(restoreTeamVersion).toHaveBeenCalled();
     listTeams.mockImplementation(async () => [

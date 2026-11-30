@@ -75,30 +75,49 @@ function press(label: string): void {
   act(() => button.click());
 }
 
+function restoreButton(label: string): HTMLButtonElement | undefined {
+  return [...document.body.querySelectorAll('button')].find(
+    (button) => button.textContent === label,
+  );
+}
+
+function changeCards(): HTMLElement[] {
+  return [
+    ...document.body.querySelectorAll<HTMLElement>(
+      '[data-slot="version-change"]',
+    ),
+  ];
+}
+
+function selectedRow(): HTMLElement | null {
+  return document.body.querySelector<HTMLElement>(
+    '[data-slot="version-row"][data-selected="true"]',
+  );
+}
+
 describe('TeamVersionsDialog', () => {
-  it('draws one card per version with its runs, average cost and line counts, under the totals', () => {
+  it('draws one row per version, newest first, with its name, hash, runs and cost, under the totals', () => {
     render({ data: DEV_TEAM_VERSIONS });
 
     const versionRows = rows('version-row');
     expect(versionRows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining('b7c1e09a'),
-      expect.stringContaining('5d06e8b7'),
-      expect.stringContaining('41aa90c3'),
+      expect.stringContaining('b7c1e09'),
+      expect.stringContaining('5d06e8b'),
+      expect.stringContaining('41aa90c'),
       expect.stringContaining('No recorded graph'),
     ]);
-    expect(versionRows[0]!.textContent).toContain('current');
     expect(versionRows[0]!.textContent).toContain('#2');
+    expect(versionRows[0]!.textContent).toContain('Current');
     expect(versionRows[0]!.textContent).toContain('2 runs');
-    expect(versionRows[0]!.textContent).toContain('$6.20');
-    expect(versionRows[0]!.textContent).toContain('+9−2');
-    expect(versionRows[1]!.textContent).toContain('≈$3.00');
-    const summary = rows('versions-summary')[0]!.textContent;
-    expect(summary).toContain('Runs7');
-    expect(summary).toContain('Versions3');
-    expect(summary).toContain('≈$3.73');
+    expect(versionRows[0]!.textContent).toContain('$6.20 a run');
+    expect(versionRows[0]!.textContent).toContain('+7−2');
+    expect(versionRows[1]!.textContent).toContain('≈$3.00 a run');
+    expect(document.body.textContent).toContain(
+      '7 runs · 3 versions · ≈$3.73 a run',
+    );
   });
 
-  it('says why a row has no diff or no cost, as text', () => {
+  it('says why a row has no words or no cost, as text', () => {
     render({ data: DEV_TEAM_VERSIONS });
 
     const [, first, inferred, copyless] = rows('version-row');
@@ -117,61 +136,96 @@ describe('TeamVersionsDialog', () => {
     expect(inferred!.textContent).toContain('before teams');
   });
 
-  it('shows a version’s git diff on a press, and goes back to the list', () => {
+  it('shows the words of the version selected at the left, beside the list, and selects the newest at open', () => {
     render({ data: DEV_TEAM_VERSIONS });
 
-    press('Show version b7c1e09a');
+    expect(selectedRow()!.textContent).toContain('#2');
+    const view = document.body.querySelector('[data-slot="version-view"]');
+    expect(view?.textContent).toContain('#2');
+    expect(view?.textContent).toContain('what changed from #1');
+    expect(rows('version-row')).toHaveLength(4);
 
-    const diff = document.body.querySelector('[data-slot="unified-diff"]');
-    expect(diff?.textContent).toContain('--- a/dev-team.team.yaml');
-    expect(diff?.textContent).toContain('+maxActiveTurns: 3');
-    expect(rows('version-row')).toEqual([]);
+    press('Show version 5d06e8b7');
 
-    press('All versions');
+    expect(selectedRow()!.textContent).toContain('#1');
+    expect(
+      document.body.querySelector('[data-slot="version-view"]')?.textContent,
+    ).toContain('first recorded version: there is nothing to compare it with');
     expect(rows('version-row')).toHaveLength(4);
   });
 
-  it('opens the diff from a press anywhere on the card', () => {
+  it('draws each change in words: the old value struck and the new one beside it', () => {
     render({ data: DEV_TEAM_VERSIONS });
 
-    const figures =
-      rows('version-row')[0]!.querySelector<HTMLElement>('.tabular-nums');
-    act(() => figures!.click());
-
-    expect(
-      document.body.querySelector('[data-slot="unified-diff"]'),
-    ).not.toBeNull();
+    const cards = changeCards();
+    expect(cards).toHaveLength(5);
+    const role = cards.find((card) => card.textContent?.includes('engineer'));
+    expect(role?.textContent).toContain('Write the code');
+    expect(role?.textContent).toContain('Write the code and its tests');
+    const oldRole = [...role!.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Write the code',
+    );
+    expect(oldRole?.className).toContain('line-through');
+    const added = cards.find((card) => card.textContent?.includes('qa'));
+    expect(added?.getAttribute('data-marker')).toBe('added');
+    const removed = cards.find((card) =>
+      card.textContent?.includes('Old release checklist'),
+    );
+    expect(removed?.getAttribute('data-marker')).toBe('removed');
   });
 
-  it('offers no press on a version whose graph was never recorded', () => {
+  it('says a version that prints alike to the one before it has no change in words', () => {
+    const data = {
+      ...DEV_TEAM_VERSIONS,
+      versions: DEV_TEAM_VERSIONS.versions.map((row, index) =>
+        index === 0
+          ? {
+              ...row,
+              changes: {
+                added: 0,
+                removed: 0,
+                diff: '',
+                teamDiff: {
+                  identical: true,
+                  teamFields: [],
+                  addedMembers: [],
+                  removedMembers: [],
+                  changedMembers: [],
+                  addedBlocks: [],
+                  removedBlocks: [],
+                  changedBlocks: [],
+                  addedStages: [],
+                  removedStages: [],
+                  changedStages: [],
+                },
+              },
+            }
+          : row,
+      ),
+    };
+    render({ data });
+
+    expect(changeCards()).toHaveLength(0);
+    expect(document.body.textContent).toContain(
+      'The team prints alike to the version before it.',
+    );
+  });
+
+  it('offers no press on a row whose graph was never recorded', () => {
     render({ data: DEV_TEAM_VERSIONS });
 
     const [, , inferred, copyless] = rows('version-row');
     for (const row of [inferred!, copyless!]) {
       expect(row.querySelector('button')).toBeNull();
-      act(() => row.querySelector<HTMLElement>('span')!.click());
-      expect(
-        document.body.querySelector('[data-slot="version-view"]'),
-      ).toBeNull();
     }
   });
 
-  it('opens the first version too, saying there is nothing to compare it with', () => {
-    render({ data: DEV_TEAM_VERSIONS });
-
-    press('Show version 5d06e8b7');
-
-    expect(
-      document.body.querySelector('[data-slot="version-view"]')?.textContent,
-    ).toContain('first recorded version: there is nothing to compare it with');
-  });
-
-  it('restores a version after confirming in the dialog, then returns to the table', async () => {
+  it('restores a version after confirming in the dialog, and keeps the list beside its words', async () => {
     const onRestore = vi.fn(async () => undefined);
     render({ data: DEV_TEAM_VERSIONS, onRestore });
     press('Show version 5d06e8b7');
 
-    press('Restore this version');
+    press('Restore #1');
     expect(onRestore).not.toHaveBeenCalled();
     await act(async () => {
       confirmInDialog('Restore').click();
@@ -179,6 +233,7 @@ describe('TeamVersionsDialog', () => {
 
     expect(onRestore).toHaveBeenCalledWith(DEV_TEAM_VERSIONS.versions[1]);
     expect(rows('version-row')).toHaveLength(4);
+    expect(selectedRow()!.textContent).toContain('#2');
   });
 
   it('shows why a restore failed and stays on the version', async () => {
@@ -188,7 +243,7 @@ describe('TeamVersionsDialog', () => {
     render({ data: DEV_TEAM_VERSIONS, onRestore });
     press('Show version 5d06e8b7');
 
-    press('Restore this version');
+    press('Restore #1');
     await act(async () => {
       confirmInDialog('Restore').click();
     });
@@ -196,64 +251,74 @@ describe('TeamVersionsDialog', () => {
     expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(
       'changed since this copy was read',
     );
-    expect(
-      document.body.querySelector('[data-slot="version-view"]'),
-    ).not.toBeNull();
+    expect(selectedRow()!.textContent).toContain('#1');
   });
 
   it('offers no restore of the current version', () => {
     render({ data: DEV_TEAM_VERSIONS, onRestore: vi.fn() });
 
-    press('Show version b7c1e09a');
-
-    expect(document.body.textContent).not.toContain('Restore this version');
+    expect(selectedRow()!.textContent).toContain('#2');
+    expect(
+      [...document.body.querySelectorAll('button')].some((button) =>
+        button.textContent?.startsWith('Restore'),
+      ),
+    ).toBe(false);
   });
 
-  it('holds the restore back, saying why, while it cannot start', () => {
+  it.each([
+    [
+      'the chat’s agent is working on this team',
+      'The chat’s agent is working on this team.',
+    ],
+    [
+      'the editor’s copy is stale',
+      'The editor’s copy is stale: reload the team first.',
+    ],
+  ])('holds the restore back, saying why, while %s', (_, reason) => {
     render({
       data: DEV_TEAM_VERSIONS,
       onRestore: vi.fn(),
-      restoreBlockedReason: 'The chat’s agent is working on this team.',
+      restoreBlockedReason: reason,
     });
 
     press('Show version 5d06e8b7');
 
-    const restore = [...document.body.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Restore this version',
-    );
-    expect(restore?.disabled).toBe(true);
-    expect(document.body.textContent).toContain(
-      'The chat’s agent is working on this team.',
-    );
+    expect(restoreButton('Restore #1')?.disabled).toBe(true);
+    expect(document.body.textContent).toContain(reason);
   });
 
-  it('forgets the open diff when the dialog closes', () => {
+  it('forgets the open version when the dialog closes', () => {
     const { onClose } = render({ data: DEV_TEAM_VERSIONS });
-    press('Show version b7c1e09a');
+    press('Show version 5d06e8b7');
 
     press('Close');
     expect(onClose).toHaveBeenCalledTimes(1);
     render({ data: DEV_TEAM_VERSIONS });
 
-    expect(rows('version-row')).toHaveLength(4);
+    expect(selectedRow()!.textContent).toContain('#2');
   });
 
-  it('shows a graph edited since its last run as the current row, not run yet, with its diff and no restore', () => {
+  it('shows a graph edited since its last run as the first row, not run yet, with its words and no restore', () => {
     render({ data: EDITED_SINCE_LAST_RUN, onRestore: vi.fn() });
 
     const edited = rows('version-row')[0]!;
-    expect(edited.textContent).toContain('c3a9e1f0');
-    expect(edited.textContent).toContain('current');
+    expect(edited.textContent).toContain('c3a9e1f');
+    expect(edited.textContent).toContain('Current');
     expect(edited.textContent).toContain('not run yet');
     expect(edited.textContent).toContain('New version');
     expect(edited.textContent).toContain('+1−1');
-    expect(rows('version-row')[1]!.textContent).not.toContain('current');
+    expect(rows('version-row')[1]!.textContent).not.toContain('Current');
+    expect(selectedRow()).toBe(edited);
 
-    press('Show version c3a9e1f0');
+    const cards = changeCards();
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.textContent).toContain('3');
+    expect(cards[0]!.textContent).toContain('4');
     expect(
-      document.body.querySelector('[data-slot="unified-diff"]')?.textContent,
-    ).toContain('+maxActiveTurns: 4');
-    expect(document.body.textContent).not.toContain('Restore this version');
+      [...document.body.querySelectorAll('button')].some((button) =>
+        button.textContent?.startsWith('Restore'),
+      ),
+    ).toBe(false);
   });
 
   it('offers to restore the version that was current before the edit', () => {
@@ -261,7 +326,7 @@ describe('TeamVersionsDialog', () => {
 
     press('Show version b7c1e09a');
 
-    expect(document.body.textContent).toContain('Restore this version');
+    expect(restoreButton('Restore #2')).toBeDefined();
   });
 
   it('focuses the list on open, so no card wears a focus ring until Tab reaches it', () => {

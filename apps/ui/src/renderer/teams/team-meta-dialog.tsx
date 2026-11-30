@@ -76,7 +76,7 @@ export function TeamMetaDialog({
   return (
     <Dialog open={open} onClose={onClose} title={title}>
       <form
-        className="flex flex-col gap-4"
+        className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
           if (!canSubmit) {
@@ -113,7 +113,7 @@ export function TeamMetaDialog({
           label="Agents working at once"
           htmlFor="team-limit-turns"
           hint="How many agent calls of a run may work at the same time, at any depth; the rest wait their turn.">
-          <div className="flex h-8 items-center justify-between gap-3">
+          <div className="flex min-h-[34px] items-center justify-between gap-[10px]">
             <label
               htmlFor="team-limit-turns"
               className="flex min-w-0 items-center gap-2 text-sm">
@@ -148,7 +148,7 @@ export function TeamMetaDialog({
         </Field>
         {error ? <ErrorText>{error}</ErrorText> : null}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" disabled={!canSubmit}>

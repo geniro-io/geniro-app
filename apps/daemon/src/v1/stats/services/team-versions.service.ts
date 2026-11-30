@@ -16,6 +16,7 @@ import {
   readTeamSource,
   sameBackupOf,
 } from '../../teams/utils/team-backup';
+import { diffTeams } from '../../teams/utils/team-diff';
 import {
   canonicalGraphJson,
   canonicalGraphOf,
@@ -190,10 +191,18 @@ export class TeamVersionsService {
     }
     const before = canonicalGraphYaml(previous.graph);
     const after = canonicalGraphYaml(next.graph);
+    const beforeTeam = teamOfCanonical(previous.graph);
+    const afterTeam = teamOfCanonical(next.graph);
     const changes =
-      before === null || after === null
+      before === null ||
+      after === null ||
+      beforeTeam === null ||
+      afterTeam === null
         ? null
-        : versionDiff(slug, before, after);
+        : {
+            ...versionDiff(slug, before, after),
+            teamDiff: diffTeams(beforeTeam, afterTeam),
+          };
     if (this.diffs.size >= DIFF_CACHE_LIMIT) {
       this.diffs.clear();
     }

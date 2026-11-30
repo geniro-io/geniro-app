@@ -686,7 +686,16 @@ export function Sharing({
 
       <SettingsGroup
         title="Places to share to"
-        hint={PLACES_HINT}
+        hint={
+          <>
+            <p>{PLACES_HINT}</p>
+            <p>
+              {received === null
+                ? "Geniro's background service has not received these settings yet — sharing is off until it does."
+                : "Geniro's background service is using these settings."}
+            </p>
+          </>
+        }
         actions={current.destinations.length === 0 ? null : addButton}>
         <SettingsPanel>
           <SettingsPanelRow
@@ -736,15 +745,6 @@ export function Sharing({
               ))}
             </ul>
           )}
-          <SettingsPanelRow layout="block">
-            <p className="text-xs text-muted-foreground">
-              {received === null
-                ? "Geniro's background service has not received these settings yet — sharing is off until it does."
-                : "Geniro's background service is using these settings."}{' '}
-              Pages are encrypted on this Mac; only the scrambled copy is
-              uploaded, and the key travels in the link after #.
-            </p>
-          </SettingsPanelRow>
         </SettingsPanel>
         <ShowAllButton
           total={current.destinations.length}

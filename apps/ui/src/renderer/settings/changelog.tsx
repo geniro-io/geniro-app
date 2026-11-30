@@ -208,6 +208,12 @@ export function ChangelogPage({
       ' ' +
       (filtered.length === 1 ? 'version' : 'versions')
     : releasedCount.toLocaleString() + ' versions';
+  const allChangesLabel = (
+    <>
+      <span className="max-sm:hidden">All changes</span>
+      <span className="sm:hidden">All</span>
+    </>
+  );
   return (
     <div className="flex flex-col gap-[14px]">
       <div
@@ -225,6 +231,7 @@ export function ChangelogPage({
             <Select
               groups={KIND_OPTIONS}
               value={kind ?? ALL_KINDS}
+              triggerLabel={kind === null ? allChangesLabel : undefined}
               onValueChange={(value) =>
                 setKind(value === ALL_KINDS ? null : (value as ChangelogKind))
               }
@@ -232,7 +239,7 @@ export function ChangelogPage({
               title="Show only one kind of change"
             />
           </div>
-          <div className="w-44">
+          <div className="w-44 max-sm:hidden">
             <Select
               groups={versionGroups(filtered)}
               value={null}

@@ -1,12 +1,11 @@
 import { cva } from 'class-variance-authority';
-import { ArrowRight, Check, Sparkles } from 'lucide-react';
+import { Check, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 
 import type { ProjectRef } from '../projects/use-projects';
 import { ErrorBanner } from './error-banner';
 import { MemberMarks, type MemberVerdict } from './member-marks';
 import {
-  deltaTone,
   Disclosure,
   type ProjectionUnit,
   type RecommendationsFolds,
@@ -485,82 +484,48 @@ function ItemRow({
         : filed.reason === null
           ? null
           : `Could not start: ${filed.reason}`;
+  const facts = [
+    `${territory.label}: ${territory.hint}`,
+    item.kind,
+    moveWith === null ? null : `moves with ${moveWith}`,
+    item.minutesSaved === 0
+      ? null
+      : minutesDelta(item.minutesSaved, look, unit),
+    item.costSavedUsd === null || item.costSavedUsd === 0
+      ? null
+      : usdDelta(item.costSavedUsd, look, unit),
+    `confidence ${item.confidence}/5`,
+    risk.label,
+    item.outcome,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
   return (
     <li
       data-slot="recommendation-row"
       data-id={item.id}
       className="flex min-w-0 flex-col gap-1 rounded-md px-1 py-1.5">
-      <div className="flex min-w-0 items-start gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
           aria-pressed={selected}
           aria-label={`${item.id} ${item.title}`}
+          title={facts}
           disabled={locked}
           onClick={onToggle}
-          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default">
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default">
           <OptionIndicator arity="many" chosen={selected} />
-          <span className="flex min-w-0 flex-col gap-1">
-            <span className="text-sm break-words">
-              <span className="mr-1.5 font-mono text-xs text-muted-foreground">
-                {item.id}
-              </span>
-              {item.title}
-            </span>
-            <span className="flex flex-wrap items-center gap-1">
-              <Tag title={territory.hint} data-slot="recommendation-territory">
-                {territory.label}
-              </Tag>
-              <Tag>{item.kind}</Tag>
-              {moveWith === null ? null : (
-                <Tag
-                  title="One move: the two are selected and applied together"
-                  data-slot="recommendation-move">
-                  moves with {moveWith}
-                </Tag>
-              )}
-              {item.minutesSaved === 0 ? null : (
-                <Tag
-                  data-slot="recommendation-time"
-                  className={deltaTone({
-                    direction: item.minutesSaved > 0 ? 'better' : 'worse',
-                  })}>
-                  {minutesDelta(item.minutesSaved, look, unit)}
-                </Tag>
-              )}
-              {item.costSavedUsd === null || item.costSavedUsd === 0 ? null : (
-                <Tag
-                  data-slot="recommendation-cost"
-                  className={deltaTone({
-                    direction: item.costSavedUsd > 0 ? 'better' : 'worse',
-                  })}>
-                  {usdDelta(item.costSavedUsd, look, unit)}
-                </Tag>
-              )}
-              <Tag>confidence {item.confidence}/5</Tag>
-              <Tag {...risk.tone}>{risk.label}</Tag>
-              {filed !== null ? (
-                <FiledBadges filed={filed} />
-              ) : result ? (
-                <Tag {...result.tone} data-slot="recommendation-outcome">
-                  {result.label}
-                </Tag>
-              ) : queued ? (
-                <Tag data-slot="recommendation-outcome">Queued</Tag>
-              ) : null}
-            </span>
-            {item.outcome === null ? null : (
-              <span
-                data-slot="recommendation-expected"
-                className="flex items-start gap-1 text-xs leading-snug text-foreground/80">
-                <ArrowRight
-                  aria-hidden="true"
-                  className="mt-0.5 size-3 shrink-0 text-success"
-                />
-                <span className="min-w-0 break-words">{item.outcome}</span>
-              </span>
-            )}
-          </span>
+          <span className="min-w-0 text-sm break-words">{item.title}</span>
         </button>
+        {filed !== null ? (
+          <FiledBadges filed={filed} />
+        ) : result ? (
+          <Tag {...result.tone} data-slot="recommendation-outcome">
+            {result.label}
+          </Tag>
+        ) : queued ? (
+          <Tag data-slot="recommendation-outcome">Queued</Tag>
+        ) : null}
       </div>
       {outcome !== null && (note !== null || outcome.backup !== null) ? (
         <p className="m-0 pl-6 text-xs text-muted-foreground">
@@ -995,7 +960,7 @@ export function RecommendationsCard({
   const groups = (
     [
       ['geniro', 'Geniro — code and system instructions'],
-      ['team', 'Team'],
+      ['team', 'Team instructions'],
       ['repo', 'Repository'],
       ['user', 'Your agent instructions'],
       ['memory', 'Memory'],
@@ -1062,8 +1027,15 @@ export function RecommendationsCard({
             : hotspots.length > 0
               ? team
                 ? 'Team analysis'
-                : 'Thread analysis'
-              : 'Recommendations'
+                : 'Analysis of this thread'
+              : actions !== undefined || team
+                ? 'Recommendations'
+                : 'Analysis of this thread'
+        }
+        meta={
+          actions !== undefined || teamStats !== null || team
+            ? undefined
+            : `${items.length} recommendation${items.length === 1 ? '' : 's'}`
         }
       />
       <TranscriptCardBody className="flex min-w-0 flex-col gap-4">
@@ -1167,25 +1139,29 @@ export function RecommendationsCard({
           <div
             data-slot="recommendations-footer"
             className="flex flex-wrap items-center gap-2">
-            <span className="mr-auto text-xs text-muted-foreground">
-              {selected.length} of {items.length} selected
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={sending}
-              onClick={() => setPicked(items.map((item) => item.id))}>
-              Select all
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={sending || selected.length === 0}
-              onClick={() => setPicked([])}>
-              Clear
-            </Button>
+            {actions === undefined ? null : (
+              <>
+                <span className="mr-auto text-xs text-muted-foreground">
+                  {selected.length} of {items.length} selected
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={sending}
+                  onClick={() => setPicked(items.map((item) => item.id))}>
+                  Select all
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={sending || selected.length === 0}
+                  onClick={() => setPicked([])}>
+                  Clear
+                </Button>
+              </>
+            )}
             {actions === undefined ? (
               <Button
                 type="button"

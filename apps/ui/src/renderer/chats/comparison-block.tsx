@@ -2,7 +2,6 @@ import { Scale } from 'lucide-react';
 
 import {
   TranscriptCard,
-  TranscriptCardBody,
   TranscriptCardHeader,
 } from '../components/transcript-card';
 import { cn } from '../components/ui/utils';
@@ -34,7 +33,12 @@ export function ComparisonCard({
         icon={<Scale aria-hidden="true" />}
         title={comparison.title}
         meta={
-          recommendation === null ? undefined : `pick: ${recommendation.option}`
+          recommendation === null ? undefined : (
+            <span
+              title={
+                recommendation.reason
+              }>{`pick: ${recommendation.option}`}</span>
+          )
         }
       />
       <div className="overflow-x-auto border-t border-border text-[12.5px]">
@@ -93,17 +97,6 @@ export function ComparisonCard({
           </tbody>
         </table>
       </div>
-      {recommendation === null ? null : (
-        <TranscriptCardBody
-          data-slot="comparison-recommendation"
-          className="pt-[8px] text-[12px] leading-snug text-muted-foreground">
-          <span className="font-medium text-foreground">
-            {recommendation.option}
-          </span>
-          {' — '}
-          {recommendation.reason}
-        </TranscriptCardBody>
-      )}
     </TranscriptCard>
   );
 }

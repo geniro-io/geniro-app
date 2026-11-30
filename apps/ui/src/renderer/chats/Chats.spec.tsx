@@ -22691,7 +22691,7 @@ describe('Chats — system chats', () => {
 
       await act(async () => {
         buttons()
-          .find((b) => b.textContent?.includes('R-1'))!
+          .find((b) => b.getAttribute('aria-label')?.startsWith('R-1 '))!
           .click();
       });
       await act(async () => {

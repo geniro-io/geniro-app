@@ -1,41 +1,26 @@
-import { Check, Columns3 } from 'lucide-react';
+import { Scale } from 'lucide-react';
 
+import {
+  TranscriptCard,
+  TranscriptCardBody,
+  TranscriptCardHeader,
+} from '../components/transcript-card';
 import { cn } from '../components/ui/utils';
-import { SectionLabel } from './block-shell';
 import type { ComparisonSpec } from './comparison-payload';
-import type { Sentiment } from './metrics-payload';
 
 /**
  * A decision table an agent handed over: options across the top, criteria down
  * the side, and the answer underneath.
  *
- * The card that has to beat MARKDOWN, since a markdown table renders perfectly
- * well in this transcript. It earns its place on the two things the table
- * cannot hold, and the layout is built around exactly those two:
+ * The table is what markdown cannot hold: a per-cell verdict and the
+ * recommended column. A bad verdict is the destructive text colour; the
+ * recommended option's name is the success colour, the mock's `.cmp .pick`.
+ * Rules are hairlines, the card carries no inner frame, and the header says
+ * which option was picked.
  *
- * 1. A per-cell VERDICT, tinted. The whole point is that the winning option's
- *    column looks greener from a metre away, so the tint is on the CELL rather
- *    than on a glyph inside it — colour has to be the largest thing the eye
- *    gets, not a mark it has to find first.
- * 2. The RECOMMENDATION, which marks its column at the head AND states its
- *    reason at the foot. Only the head would leave a verdict with no argument;
- *    only the foot would leave the reader matching a name back to a column.
- *
- * Not behind a disclosure, on the scorecard's rule: this is the answer to a
- * question that was just asked, and folding away an answer is absurd.
- *
- * The table scrolls HORIZONTALLY inside its own container rather than letting
- * the page do it — the repo rule for wide content, and the reason the option
- * cap is four: past that the thing a side-by-side is for stops working.
+ * The table scrolls horizontally inside its own container, the repo rule for
+ * wide content.
  */
-
-/** How a verdict tints its cell. Neutral is untinted, not grey-tinted. */
-const CELL_CLASS: Record<Sentiment, string> = {
-  good: 'bg-success/10 text-foreground',
-  bad: 'bg-destructive/10 text-foreground',
-  neutral: '',
-};
-
 export function ComparisonCard({
   comparison,
 }: {
@@ -43,21 +28,19 @@ export function ComparisonCard({
 }): React.JSX.Element {
   const { options, criteria, recommendation, recommendedIndex } = comparison;
   return (
-    <div data-slot="comparison-card" className="min-w-0">
-      <SectionLabel>
-        <span className="flex min-w-0 items-center gap-1.5">
-          <Columns3 aria-hidden="true" className="size-3 shrink-0" />
-          {comparison.title}
-        </span>
-      </SectionLabel>
-      <div className="overflow-x-auto rounded-lg border border-border bg-card">
-        <table className="w-full border-collapse text-sm">
+    <TranscriptCard data-slot="comparison-card" className="min-w-0">
+      <TranscriptCardHeader
+        icon={<Scale aria-hidden="true" />}
+        title={comparison.title}
+        meta={
+          recommendation === null ? undefined : `pick: ${recommendation.option}`
+        }
+      />
+      <div className="overflow-x-auto border-t border-border text-[12.5px]">
+        <table className="w-full min-w-max border-collapse">
           <thead>
-            <tr>
-              {/* The corner cell: empty, because the criteria column has no
-                  heading worth writing — "Criterion" is a word that tells the
-                  reader nothing they cannot see. */}
-              <th className="w-px px-3 py-2 text-left align-bottom" />
+            <tr className="border-b border-border">
+              <th className="w-[27%] px-[12px] py-[7px]" />
               {options.map((option, index) => (
                 <th
                   key={index}
@@ -65,40 +48,27 @@ export function ComparisonCard({
                   data-recommended={index === recommendedIndex}
                   scope="col"
                   className={cn(
-                    'min-w-[7rem] px-3 py-2 text-left align-bottom font-medium',
-                    index === recommendedIndex && 'bg-primary/8',
+                    'min-w-[7rem] px-[12px] py-[7px] text-left align-bottom font-medium',
+                    index === recommendedIndex && 'text-success',
                   )}>
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="flex min-w-0 items-center gap-1">
-                      {index === recommendedIndex ? (
-                        <Check
-                          aria-hidden="true"
-                          className="size-3.5 shrink-0 text-primary"
-                        />
-                      ) : null}
-                      <span className="min-w-0 break-words">{option.name}</span>
-                    </span>
-                    {option.note === null ? null : (
-                      <span className="text-[11px] leading-snug font-normal text-muted-foreground break-words">
-                        {option.note}
-                      </span>
-                    )}
+                  <span className="block min-w-0 break-words">
+                    {option.name}
                   </span>
+                  {option.note === null ? null : (
+                    <span className="block text-[11px] leading-snug font-normal break-words text-hint">
+                      {option.note}
+                    </span>
+                  )}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {criteria.map((criterion, row) => (
-              <tr key={row} className="border-t border-border">
+              <tr key={row} className="border-b border-border last:border-b-0">
                 <th
                   scope="row"
-                  // Wraps. `whitespace-nowrap` kept rows a line shorter and
-                  // widened the table by whatever the longest criterion is —
-                  // enough to force a horizontal scroll the cells themselves
-                  // never needed. A row is already as tall as its tallest cell,
-                  // so wrapping the label costs nothing.
-                  className="px-3 py-2 text-left align-top text-xs font-normal text-muted-foreground">
+                  className="px-[12px] py-[7px] text-left align-top font-normal break-words text-muted-foreground">
                   {criterion.label}
                 </th>
                 {criterion.cells.map((cell, column) => (
@@ -107,14 +77,11 @@ export function ComparisonCard({
                     data-slot="comparison-cell"
                     data-verdict={cell.verdict}
                     className={cn(
-                      'px-3 py-2 align-top text-xs leading-snug break-words',
-                      CELL_CLASS[cell.verdict],
+                      'px-[12px] py-[7px] align-top break-words',
+                      cell.verdict === 'bad' && 'text-destructive',
                     )}>
-                    {/* An em dash for a cell the agent left empty. A blank
-                        looks like a rendering failure; a dash says "nothing
-                        here", which is what the daemon's blank means. */}
                     {cell.value === '' ? (
-                      <span className="text-muted-foreground">—</span>
+                      <span className="text-hint">—</span>
                     ) : (
                       cell.value
                     )}
@@ -126,16 +93,16 @@ export function ComparisonCard({
         </table>
       </div>
       {recommendation === null ? null : (
-        <p
+        <TranscriptCardBody
           data-slot="comparison-recommendation"
-          className="m-0 mt-1.5 text-xs leading-snug text-muted-foreground">
+          className="pt-[8px] text-[12px] leading-snug text-muted-foreground">
           <span className="font-medium text-foreground">
             {recommendation.option}
           </span>
           {' — '}
           {recommendation.reason}
-        </p>
+        </TranscriptCardBody>
       )}
-    </div>
+    </TranscriptCard>
   );
 }

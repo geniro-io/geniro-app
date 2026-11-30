@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { BarChart3, ChevronDown } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -13,6 +13,10 @@ import {
   YAxis,
 } from 'recharts';
 
+import {
+  TranscriptCard,
+  TranscriptCardHeader,
+} from '../components/transcript-card';
 import { cn } from '../components/ui/utils';
 import {
   AXIS,
@@ -21,7 +25,6 @@ import {
   ChartTooltip,
   SeriesLegend,
 } from '../stats/charts/chart-theme';
-import { SectionLabel } from './block-shell';
 import {
   type ChartRow,
   chartRows,
@@ -165,26 +168,33 @@ export function ChartCard({
   );
 
   return (
-    <div
+    <TranscriptCard
       data-slot="chart-card"
       data-open={open}
       data-kind={chart.kind}
       className="min-w-0">
-      <SectionLabel>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="flex min-w-0 items-center gap-1">
-          <ChevronRight
-            aria-hidden="true"
-            className={cn('size-3 transition-transform', open && 'rotate-90')}
-          />
-          {heading}
-        </button>
-      </SectionLabel>
+      <TranscriptCardHeader
+        icon={<BarChart3 aria-hidden="true" />}
+        title={heading}
+        aside={
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${open ? 'Fold' : 'Unfold'} ${heading}`}
+            onClick={() => setOpen((v) => !v)}
+            className="flex size-[24px] items-center justify-center rounded-md text-hint focus-outline">
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                'size-[14px] transition-transform duration-fast ease-standard',
+                !open && '-rotate-90',
+              )}
+            />
+          </button>
+        }
+      />
       {open ? (
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-[4px] px-[12px] pb-[12px]">
           {chart.yLabel === null ? null : (
             <p className="m-0 px-1 text-[11px] text-muted-foreground">
               {chart.yLabel}
@@ -277,6 +287,6 @@ export function ChartCard({
           ) : null}
         </div>
       ) : null}
-    </div>
+    </TranscriptCard>
   );
 }

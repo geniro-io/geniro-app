@@ -1,7 +1,8 @@
-import { ArrowUpRight, UsersRound } from 'lucide-react';
+import { ArrowUpRight, TriangleAlert } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import type { ProfileColor } from '../../shared/contracts';
 import type {
   InstructionBlock,
   ProjectTeamOverlay,
@@ -11,18 +12,23 @@ import type {
 import { mcpConfigActions } from '../chats/mcp-config-actions';
 import { CliServerLoginProgress } from '../components/cli-login-progress';
 import { ConfirmActionButton } from '../components/confirm-action-button';
+import { MemberAvatar } from '../components/member-avatar';
+import { MemberRow } from '../components/member-row';
 import { NoteBox } from '../components/note-box';
+import { SettingsGroup } from '../components/settings-group';
+import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
+import { Tag } from '../components/ui/tag';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import { AgentPoolEditor } from '../teams/agent-pool-editor';
+import type { HeldProblem } from '../teams/held-problems';
 import { InstructionSizeCard } from '../teams/instruction-size-card';
-import { MemberCard } from '../teams/member-card';
 import { MemberMcpRow } from '../teams/member-mcp-row';
 import { MemberModelGroup } from '../teams/member-model-group';
-import { memberProblemsOf, memberStatusOf } from '../teams/member-problems';
+import { memberProblemsOf } from '../teams/member-problems';
 import { MemberSheet } from '../teams/member-sheet';
 import {
   allowListCapabilityOf,
@@ -32,9 +38,9 @@ import {
   projectMemberMcpHint,
 } from '../teams/node-mcp-switches';
 import { type RowScope, ScopedGroup } from '../teams/overridable-row';
+import { ProjectTag } from '../teams/project-mark';
 import { ProjectScopeInstructions } from '../teams/project-scope-instructions';
-import { stageTitle } from '../teams/stage-validate';
-import { nextBlockId, teamSnapshot, triggerMemberOf } from '../teams/team-doc';
+import { nextBlockId, teamSnapshot } from '../teams/team-doc';
 import {
   effectiveMemberOf,
   isOverridden,
@@ -60,7 +66,6 @@ import { useTeamOverlay } from '../teams/use-team-overlay';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
 import { ProjectPageSlotsContext } from './project-page-slots';
-import { ProjectSection } from './project-section';
 
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
 
@@ -74,31 +79,19 @@ function orphanWords(orphan: string): string {
   return `${orphan} names a member the team no longer has.`;
 }
 
-/** A sub-heading inside the Team section, with an optional line under it. */
-function Part({
-  title,
-  hint,
-  action,
-  children,
+function SetupMark({
+  problems,
 }: {
-  title: string;
-  hint?: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
+  problems: readonly HeldProblem[];
 }): React.JSX.Element {
+  const blocking = problems.some((problem) => problem.level === 'error');
   return (
-    <section aria-label={title} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h3 className="text-sm font-semibold">{title}</h3>
-          {hint === undefined ? null : (
-            <p className="m-0 text-sm text-muted-foreground">{hint}</p>
-          )}
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
+    <Tag
+      variant="neutral"
+      hue={blocking ? 'crimson' : 'caramel'}
+      icon={<TriangleAlert aria-hidden="true" />}>
+      {blocking ? 'cannot run' : 'needs setup'}
+    </Tag>
   );
 }
 
@@ -115,6 +108,7 @@ export function ProjectTeamOverrides({
   projectId,
   projectName,
   projectFolder,
+  projectColor = null,
   slug,
   apis,
   chatWorking,
@@ -126,6 +120,8 @@ export function ProjectTeamOverrides({
   projectName: string;
   /** The project's folder: a member's MCP servers are listed there, its own included. */
   projectFolder: string;
+  /** The project's colour, whose dot marks what it overrides; null draws a neutral dot. */
+  projectColor?: ProfileColor | null;
   slug: string;
   apis: DaemonApis;
   /** The page's chat is working: the overlay is not autosaved meanwhile. */
@@ -264,6 +260,7 @@ export function ProjectTeamOverrides({
     const memberId = selected?.id ?? '';
     return {
       projectName,
+      projectColor,
       overridden: fields.some(
         (field) => overlay !== null && isOverridden(overlay, memberId, field),
       ),
@@ -328,26 +325,15 @@ export function ProjectTeamOverrides({
       ),
     );
 
-  const stages = team?.stages ?? [];
-  const handlerId = team === null ? null : triggerMemberOf(team);
-
   const sheet =
     selected === null || shown === null || overlay === null ? null : (
       <MenuAnchorContext.Provider value="viewport">
         <MemberSheet
           key={selected.id}
           member={selected}
-          subtitle={
-            selected.id === handlerId
-              ? `${agentLabelOf(shown.agent)} · handles the first message`
-              : agentLabelOf(shown.agent)
-          }
+          subtitle={`in ${projectName} · ${agentLabelOf(shown.agent)} · ${shown.model ?? 'default model'}`}
           issuesFor={NO_ISSUES}
-          problems={problemsOf(selected.id).map((problem) => ({
-            key: problem.key,
-            message: problem.message,
-            level: problem.level,
-          }))}
+          problems={problemsOf(selected.id)}
           fullScreen={narrow}
           active
           modelGroup={
@@ -376,6 +362,7 @@ export function ProjectTeamOverrides({
                       allowed: shown.mcpAllowed,
                       scope: {
                         projectName,
+                        projectColor,
                         overridden:
                           overlay.members?.[selected.id]?.mcpAllowed !==
                           undefined,
@@ -406,6 +393,7 @@ export function ProjectTeamOverrides({
               )}
               scope={{
                 projectName,
+                projectColor,
                 overridden:
                   overlay.members?.[selected.id]?.mcpDisabled !== undefined,
                 teamValue: mcpSwitchesWords(selected.mcpDisabled),
@@ -446,6 +434,7 @@ export function ProjectTeamOverrides({
               bare
               scope={{
                 projectName,
+                projectColor,
                 overridden: poolOverridden,
                 teamValue: `${selected.pool?.length ?? 0} member${selected.pool?.length === 1 ? '' : 's'}`,
                 onReset: () =>
@@ -503,6 +492,7 @@ export function ProjectTeamOverrides({
           uploadAvatar={() => Promise.reject(new Error('read-only here'))}
           project={{
             name: projectName,
+            color: projectColor,
             extraInstructions:
               overlay.members?.[selected.id]?.extraInstructions ?? '',
             onExtraInstructions: (text) =>
@@ -525,27 +515,7 @@ export function ProjectTeamOverrides({
     );
 
   return (
-    <ProjectSection
-      slot="project-team"
-      icon={<UsersRound />}
-      title={team === null ? 'Team' : `Team · ${team.name}`}
-      hint={`How this team works in ${projectName}. What you change here applies to ${projectName}’s runs only; the team itself stays as it is.`}
-      action={
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-slot="project-manage-team"
-            className="gap-1.5 rounded-control"
-            onClick={() => {
-              void overlayState.flush().then(() => onOpenTeam(slug));
-            }}>
-            Manage team
-            <ArrowUpRight aria-hidden="true" />
-          </Button>
-        </div>
-      }>
+    <div data-slot="project-team" className="flex min-w-0 flex-col gap-[28px]">
       {teamError === null ? null : (
         <NoteBox className="text-destructive">{teamError}</NoteBox>
       )}
@@ -594,71 +564,105 @@ export function ProjectTeamOverrides({
         </p>
       ) : (
         <MenuAnchorContext.Provider value="viewport">
-          <div className="flex flex-col gap-8">
-            <Part
-              title="Members"
-              hint={`Open one to change its model, profile or fallback agents, or give it extra instructions, for ${projectName} only. A changed setting is marked ${projectName}; its reset brings the team’s back.`}>
-              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {members.map((member) => {
-                  const setup = problemsOf(member.id);
-                  return (
-                    <MemberCard
-                      key={member.id}
-                      member={effectiveMemberOf(member, overlay)}
-                      agentLabel={agentLabelOf(
-                        effectiveMemberOf(member, overlay).agent,
-                      )}
-                      health={memberStatusOf(
-                        health.health?.members.find(
-                          (entry) => entry.memberId === member.id,
-                        ),
-                        setup,
-                      )}
-                      problems={setup.map((problem) => ({
-                        key: problem.key,
-                        message: problem.message,
-                        level: problem.level,
-                      }))}
-                      stageTitles={stages
-                        .filter((stage) =>
-                          stage.responsible?.includes(member.id),
-                        )
-                        .map(stageTitle)}
-                      handlesFirstMessage={member.id === handlerId}
-                      selected={selectedId === member.id}
-                      overlayBadges={memberOverlayBadges(overlay, member.id)}
-                      onOpen={() => setSelectedId(member.id)}
-                    />
-                  );
-                })}
-              </ul>
-            </Part>
-
-            <Part
-              title={`Team blocks only in ${projectName}`}
-              hint={`Text for the members you pick, carried only by ${projectName}’s runs of this team. For every member, use ${projectName}’s instructions.`}>
-              <ProjectScopeInstructions
-                projectName={projectName}
-                overlayBlocks={overlay.instructionBlocks ?? []}
-                members={members}
-                overlaySizeOf={(blockId) =>
-                  instructionSizes.blocks?.get(
-                    `project:${projectId}:${blockId}`,
-                  )
-                }
-                onAdd={addBlock}
-                onChange={patchBlock}
-                onRemove={removeBlock}
-              />
-            </Part>
+          <div className="flex min-w-0 items-start gap-[12px]">
+            <p className="m-0 min-w-0 flex-1 type-description text-muted-foreground">
+              How <b className="font-medium text-foreground">{team.name}</b>{' '}
+              works in {projectName}. Changes here apply to {projectName}’s runs
+              only; the team itself stays as it is.
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-slot="project-manage-team"
+              className="shrink-0 gap-[6px] rounded-control"
+              onClick={() => {
+                void overlayState.flush().then(() => onOpenTeam(slug));
+              }}>
+              <ArrowUpRight aria-hidden="true" />
+              Manage team
+            </Button>
           </div>
+
+          <SettingsGroup title="Members" count={members.length}>
+            <SettingsList className="overflow-hidden">
+              {members.map((member) => {
+                const effective = effectiveMemberOf(member, overlay);
+                const name = effective.name.trim() || 'Unnamed member';
+                const setup = problemsOf(member.id);
+                const badges = memberOverlayBadges(overlay, member.id);
+                return (
+                  <MemberRow
+                    key={member.id}
+                    label={`Open ${name}`}
+                    onOpen={() => setSelectedId(member.id)}
+                    avatar={
+                      <MemberAvatar
+                        name={name}
+                        avatar={effective.avatar}
+                        colorKey={member.id}
+                        size={28}
+                      />
+                    }
+                    name={name}
+                    marks={
+                      <>
+                        {badges.overrides === 0 ? null : (
+                          <ProjectTag
+                            projectName={projectName}
+                            color={projectColor}>
+                            {`${badges.overrides} changed for ${projectName}`}
+                          </ProjectTag>
+                        )}
+                        {setup.length === 0 ? null : (
+                          <SetupMark problems={setup} />
+                        )}
+                      </>
+                    }
+                    role={effective.role?.trim().split('\n')[0]}
+                    meta={`${agentLabelOf(effective.agent)} · ${effective.model ?? 'default model'}`}
+                    selected={selectedId === member.id}
+                  />
+                );
+              })}
+            </SettingsList>
+          </SettingsGroup>
+
+          <SettingsGroup
+            title={`Team blocks only in ${projectName}`}
+            count={overlay.instructionBlocks?.length ?? 0}
+            actions={
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="rounded-control"
+                onClick={addBlock}>
+                + Add block
+              </Button>
+            }>
+            <ProjectScopeInstructions
+              projectName={projectName}
+              overlayBlocks={overlay.instructionBlocks ?? []}
+              members={members}
+              overlaySizeOf={(blockId) =>
+                instructionSizes.blocks?.get(`project:${projectId}:${blockId}`)
+              }
+              onChange={patchBlock}
+              onRemove={removeBlock}
+            />
+            <p className="m-0 type-description text-hint">
+              For the members you pick, carried only by {projectName}’s runs of
+              this team. For every member, use {projectName}’s instructions.
+            </p>
+          </SettingsGroup>
         </MenuAnchorContext.Provider>
       )}
 
       {sheet === null || slots.sheet === null
         ? null
         : createPortal(sheet, slots.sheet)}
-    </ProjectSection>
+    </div>
   );
 }
 

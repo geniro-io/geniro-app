@@ -21,7 +21,6 @@ import { memo, useContext } from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { AttentionBar } from '../components/attention-bar';
-import { ClampedText } from '../components/clamped-text';
 import {
   bareThreadIdentity,
   ThreadActionButton,
@@ -42,7 +41,6 @@ import { OptionList } from '../components/ui/option-list';
 import { cn } from '../components/ui/utils';
 import { WarnPill } from '../components/warn-pill';
 import { formatDuration } from '../stats/stats-format';
-import { plainMarkdownText } from './brief-text';
 import { RevealCallContext } from './call-block';
 import { ClampedMarkdown } from './clamped-markdown';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
@@ -348,7 +346,7 @@ export function AgentEventCard({
             <meta.icon aria-hidden="true" className={ICON_TONE[meta.tone]} />
           }
           title={identity.title}
-          chips={<ThreadLabelsRow view={identity} slot={slot} />}
+          chips={<ThreadLabelsRow view={identity} slot={slot} wrap={gallery} />}
         />
       ) : line === undefined && identity !== undefined ? (
         <ThreadHead
@@ -363,11 +361,13 @@ export function AgentEventCard({
       ) : null}
       {lead}
       {text === null || text === '' ? null : gallery ? (
-        <ClampedText
-          text={plainMarkdownText(text)}
+        <ClampedMarkdown
+          text={text}
           lines={10}
           slot={`${slot}-text`}
           className="text-[13px] leading-6 text-foreground"
+          toggleClassName="text-[12px]"
+          memoryKey={memoryKey}
         />
       ) : (
         <div className="border-l-2 border-border py-px pl-[10px]">

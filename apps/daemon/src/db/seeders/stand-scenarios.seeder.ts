@@ -47,6 +47,7 @@ import {
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
+import { ThreadMessage } from '../../v1/runs/entity/thread-message.entity';
 import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
 import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
@@ -156,6 +157,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     });
     await em.nativeDelete(CommandCenterRosterEntry, {
       managerRunId: { $like: `${STAND_PREFIX}%` },
+    });
+    await em.nativeDelete(ThreadMessage, {
+      id: { $like: `${STAND_PREFIX}%` },
     });
     const cwd = seedCwd();
     const userDataDir = context.userDataDir ?? environment.userDataDir;
@@ -1204,6 +1208,28 @@ function writeCommandCenter(
     ],
   });
   patchSeededRun(em, 'stand-cc-seed-demo', onApp);
+  em.create(
+    ThreadMessage,
+    {
+      id: fixtureId('stand-cc-awaiting-reply'),
+      fromRunId: fixtureId(STAND_MANAGER),
+      fromTitle: 'Command center',
+      fromMember: null,
+      fromSessionKey: fixtureId('stand-cc-manager-session'),
+      toRunId: fixtureId('stand-cc-seed-demo'),
+      text: 'Is the demo stand seeded with both projects? Reply once it is ready.',
+      wake: false,
+      status: 'delivered',
+      reason: null,
+      deliveryId: null,
+      wokeAt: null,
+      wakes: 0,
+      deliveredAt: at,
+      replyCreditUntil: new Date(at.getTime() + STAND_REPLY_CREDIT_MS),
+      replyCreditSpentAt: null,
+    },
+    { partial: true },
+  );
 
   writeChat(em, {
     id: 'stand-cc-changelog-links',
@@ -1336,6 +1362,8 @@ function writeCommandCenter(
 }
 
 const LONG_TRANSCRIPT_STEPS = 100;
+/** Longer than a live manager credit (2 h), so the stand keeps showing it. */
+const STAND_REPLY_CREDIT_MS = 24 * 60 * 60_000;
 const LONG_REPLY_EVERY = 25;
 
 /** A chat several hundred rows deep, whose last message fits one screen. */

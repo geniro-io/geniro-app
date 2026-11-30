@@ -57,12 +57,14 @@ export function TranscriptCardHeader({
   aside?: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
+  const gallery = useCardLayout() === 'gallery';
   return (
     <Row
       gap={2}
       data-slot="transcript-card-header"
       className={cn(
         'min-h-[36px] pr-[10px] pl-[12px] text-[13px]',
+        gallery && 'max-sm:flex-wrap max-sm:gap-y-1',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
         className,
       )}>
@@ -73,9 +75,19 @@ export function TranscriptCardHeader({
           {icon}
         </span>
       )}
-      <RowText className="font-medium">{title}</RowText>
+      <RowText
+        className={cn(
+          'font-medium',
+          gallery && 'max-sm:flex-1 max-sm:basis-0',
+        )}>
+        {title}
+      </RowText>
       {chips === undefined || chips === null ? null : (
-        <span className="flex min-w-0 shrink items-center gap-1.5">
+        <span
+          className={cn(
+            'flex min-w-0 shrink items-center gap-1.5',
+            gallery && 'max-sm:basis-full',
+          )}>
           {chips}
         </span>
       )}

@@ -7,6 +7,7 @@ import {
   CardAge,
   CardLayoutProvider,
   TranscriptCardFooter,
+  TranscriptCardHeader,
 } from './transcript-card';
 
 (
@@ -70,5 +71,50 @@ describe('TranscriptCardFooter', () => {
     expect(
       gallery.querySelector('[data-slot="transcript-card-age"]')?.textContent,
     ).toBe('4h');
+  });
+});
+
+describe('TranscriptCardHeader', () => {
+  function headerOf(node: React.ReactNode): HTMLElement {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() => root.render(node));
+    const header = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-header"]',
+    );
+    if (header === null) {
+      throw new Error('no header drawn');
+    }
+    act(() => root.unmount());
+    container.remove();
+    return header;
+  }
+
+  const chips = <b data-slot="test-chip">chip</b>;
+
+  it('keeps the chat title row on one line', () => {
+    const header = headerOf(
+      <TranscriptCardHeader title="Title" chips={chips} />,
+    );
+    expect(header.className).not.toContain('max-sm:flex-wrap');
+    expect(
+      header.querySelector('[data-slot="test-chip"]')!.parentElement!.className,
+    ).not.toContain('max-sm:basis-full');
+  });
+
+  it('lets the gallery title row wrap on a phone, the title on line one and the chips under it', () => {
+    const header = headerOf(
+      <CardLayoutProvider value="gallery">
+        <TranscriptCardHeader title="Title" chips={chips} />
+      </CardLayoutProvider>,
+    );
+    expect(header.className).toContain('max-sm:flex-wrap');
+    expect(header.querySelector('[data-slot="row-text"]')!.className).toContain(
+      'max-sm:basis-0',
+    );
+    expect(
+      header.querySelector('[data-slot="test-chip"]')!.parentElement!.className,
+    ).toContain('max-sm:basis-full');
   });
 });

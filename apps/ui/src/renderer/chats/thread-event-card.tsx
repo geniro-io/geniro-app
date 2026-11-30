@@ -170,37 +170,50 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       </div>
     );
   }
-  const doneActions = (
-    <>
-      {open === null ? null : (
-        <ThreadActionButton
-          slot="thread-event-open"
-          label={`Open ${identity.title}`}
-          title="Open this thread's chat"
-          icon={<MessageSquare aria-hidden="true" />}
-          onClick={() => open(runId)}>
-          Open chat
-        </ThreadActionButton>
-      )}
-      {dismissals === null || (seq === null && finishKey === null) ? null : (
-        <ThreadActionButton
-          slot="thread-event-dismiss"
-          label={`Dismiss ${identity.title}`}
-          title="Remove this card on every device; the thread's next finish brings a new one"
-          icon={<X aria-hidden="true" />}
-          onClick={() => dismissals.dismiss(runId, seq)}>
-          Dismiss
-        </ThreadActionButton>
-      )}
-      {archive === null ? null : (
-        <ArchiveThreadButton
-          slot="thread-event-archive"
-          title={identity.title}
-          onArchive={archive}
-        />
-      )}
-    </>
-  );
+  const openAction =
+    open === null ? null : (
+      <ThreadActionButton
+        slot="thread-event-open"
+        label={`Open ${identity.title}`}
+        title="Open this thread's chat"
+        icon={<MessageSquare aria-hidden="true" />}
+        onClick={() => open(runId)}>
+        Open chat
+      </ThreadActionButton>
+    );
+  const dismissAction =
+    dismissals === null || (seq === null && finishKey === null) ? null : (
+      <ThreadActionButton
+        slot="thread-event-dismiss"
+        label={`Dismiss ${identity.title}`}
+        title="Remove this card on every device; the thread's next finish brings a new one"
+        icon={<X aria-hidden="true" />}
+        onClick={() => dismissals.dismiss(runId, seq)}>
+        Dismiss
+      </ThreadActionButton>
+    );
+  const archiveAction =
+    archive === null ? null : (
+      <ArchiveThreadButton
+        slot="thread-event-archive"
+        title={identity.title}
+        onArchive={archive}
+      />
+    );
+  const doneActions =
+    layout === 'gallery' ? (
+      <>
+        {archiveAction}
+        {openAction}
+        {dismissAction}
+      </>
+    ) : (
+      <>
+        {openAction}
+        {dismissAction}
+        {archiveAction}
+      </>
+    );
   const shownText = kind === 'done' ? (reports?.get(runId) ?? text) : text;
   return (
     <AgentEventCard

@@ -104,6 +104,11 @@ describe('AttentionCardBody — a failed thread', () => {
     expect(onRetry).toHaveBeenCalledWith('f-1');
   });
 
+  it('shows its Failed word once, as the title row chip', () => {
+    const container = drawFailed(undefined);
+    expect(container.textContent.split('Failed').length - 1).toBe(1);
+  });
+
   it('offers no Retry on a team run, which has no one conversation to run again', () => {
     const container = drawFailed(
       vi.fn(() => Promise.resolve()),

@@ -793,6 +793,17 @@ describe('StandScenariosSeeder', () => {
       ]);
     });
 
+    it('makes the demo thread await the manager reply under a live reply credit', async () => {
+      await seed(['command-center']);
+      const rows = await db.em
+        .fork()
+        .find(ThreadMessage, { toRunId: `${PREFIX}cc-seed-demo` });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.fromRunId).toBe(MANAGER);
+      expect(rows[0]!.replyCreditSpentAt).toBeNull();
+      expect(rows[0]!.replyCreditUntil!.getTime()).toBeGreaterThan(Date.now());
+    });
+
     it('puts the question thread in Atlas, with a two-question card, on the manager roster', async () => {
       await seed(['command-center']);
       const em = db.em.fork();

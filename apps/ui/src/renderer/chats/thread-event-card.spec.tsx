@@ -515,6 +515,96 @@ describe('ThreadEventCard in the gallery layout', () => {
   });
 });
 
+describe('ThreadEventCard — the gallery footer and links', () => {
+  const ADDRESS =
+    'https://docs.example.com/atlas/crawler/queue-design/revision-four/retry-budget-and-backoff-table';
+
+  function drawDone(gallery: boolean, text: string | null): HTMLElement {
+    const dismissals: ThreadDoneDismissals = {
+      through: new Map(),
+      finishes: new Map(),
+      dismiss: vi.fn(),
+    };
+    const node = (
+      <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadOpenContext.Provider value={vi.fn()}>
+          <ThreadDoneDismissalsContext.Provider value={dismissals}>
+            <ThreadArchiveContext.Provider value={() => vi.fn()}>
+              <ThreadEventCard
+                kind="done"
+                runId="r-pelican"
+                title="Pelican"
+                seq={5}
+                text={text}
+              />
+            </ThreadArchiveContext.Provider>
+          </ThreadDoneDismissalsContext.Provider>
+        </ThreadOpenContext.Provider>
+      </ThreadIdentityContext.Provider>
+    );
+    return render(
+      gallery ? (
+        <CardLayoutProvider value="gallery">{node}</CardLayoutProvider>
+      ) : (
+        node
+      ),
+    );
+  }
+
+  function actionSlots(el: HTMLElement): (string | undefined)[] {
+    return [...el.querySelectorAll<HTMLButtonElement>('button')]
+      .map((button) => button.dataset.slot)
+      .filter(
+        (slot) =>
+          slot === 'thread-event-archive' ||
+          slot === 'thread-event-open' ||
+          slot === 'thread-event-dismiss',
+      );
+  }
+
+  function addressLink(el: HTMLElement): HTMLAnchorElement {
+    const link = [...el.querySelectorAll<HTMLAnchorElement>('a')].find(
+      (anchor) => anchor.getAttribute('href') === ADDRESS,
+    );
+    if (link === undefined) {
+      throw new Error('no link to the address');
+    }
+    return link;
+  }
+
+  it('puts Archive first, then Open chat, then Dismiss in the gallery footer', () => {
+    const el = drawDone(true, null);
+    expect(actionSlots(el)).toEqual([
+      'thread-event-archive',
+      'thread-event-open',
+      'thread-event-dismiss',
+    ]);
+  });
+
+  it('keeps Open chat first and Archive last in the manager chat', () => {
+    const el = drawDone(false, null);
+    expect(actionSlots(el)).toEqual([
+      'thread-event-open',
+      'thread-event-dismiss',
+      'thread-event-archive',
+    ]);
+  });
+
+  it('shortens a long address in the gallery, keeping the whole address as its link', () => {
+    const el = drawDone(true, `Design note: ${ADDRESS}`);
+    const link = addressLink(el);
+    expect(link.getAttribute('href')).toBe(ADDRESS);
+    expect(link.getAttribute('title')).toBe(ADDRESS);
+    expect(link.textContent).not.toBe(ADDRESS);
+    expect(link.textContent.startsWith('docs.example.com/')).toBe(true);
+  });
+
+  it('keeps the whole address as the link text in the manager chat', () => {
+    const el = drawDone(false, `Design note: ${ADDRESS}`);
+    expect(addressLink(el).textContent).toBe(ADDRESS);
+  });
+});
+
 describe("ThreadEventCard — a finished thread drawn as the graph's card", () => {
   const CREW: ThreadIdentity = {
     ...PELICAN,

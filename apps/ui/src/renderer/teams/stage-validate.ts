@@ -239,27 +239,6 @@ export interface StageFacts {
   branches: number;
 }
 
-export function stageFacts(
-  stages: readonly TeamStage[],
-): Map<string, StageFacts> {
-  const named = new Set<string>();
-  for (const stage of stages) {
-    for (const next of stage.next ?? []) {
-      named.add(next);
-    }
-  }
-  const facts = new Map<string, StageFacts>();
-  stages.forEach((stage) => {
-    if (!facts.has(stage.id)) {
-      facts.set(stage.id, {
-        start: !named.has(stage.id),
-        branches: new Set(stage.next ?? []).size,
-      });
-    }
-  });
-  return facts;
-}
-
 export function stageTitle(stage: Pick<TeamStage, 'title'>): string {
   return stage.title.trim() === '' ? 'Untitled stage' : stage.title.trim();
 }

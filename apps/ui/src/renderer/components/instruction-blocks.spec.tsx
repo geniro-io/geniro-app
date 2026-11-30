@@ -91,6 +91,22 @@ describe('InstructionBlockCard', () => {
     expect(container.querySelector('textarea')).not.toBeNull();
   });
 
+  it('shuts again from the open block's own press', () => {
+    draw(card());
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-expanded="false"]')!
+        .click(),
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Shut block"]')!
+        .click(),
+    );
+    expect(container.querySelector('[data-open="false"]')).not.toBeNull();
+    expect(container.querySelector('textarea')).toBeNull();
+  });
+
   it('opens by itself when the block is still empty', () => {
     draw(card({ title: '', text: '' }));
     expect(container.querySelector('[data-open="true"]')).not.toBeNull();

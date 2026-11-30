@@ -1,4 +1,4 @@
-import { ChevronDown, FileText, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileText, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { formatTokens } from '../chats/agent-activity';
@@ -174,6 +174,15 @@ export function InstructionBlockCard({
           className={cn('flex-1 text-[13px] font-medium', FLAT_FIELD)}
           onChange={(event) => onTitleChange(event.target.value)}
         />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Shut block"
+          title="Shut block"
+          onClick={() => setOpen(false)}>
+          <ChevronUp />
+        </Button>
       </div>
       {at('title').map((issue) => (
         <ErrorText key={issue.message} className="text-xs">

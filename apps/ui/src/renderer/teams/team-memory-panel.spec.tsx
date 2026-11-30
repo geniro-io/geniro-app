@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -79,12 +79,13 @@ function fakeClient() {
 function Harness({
   apis,
   client,
-  query = '',
+  query: initialQuery = '',
 }: {
   apis: DaemonApis;
   client: DaemonClient | null;
   query?: string;
 }): React.JSX.Element {
+  const [query, setQuery] = useState(initialQuery);
   const memories = useTeamMemories(apis, 'review-crew', query, client);
   return (
     <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
@@ -93,6 +94,8 @@ function Harness({
         slug="review-crew"
         teamName="Review crew"
         memories={memories}
+        query={query}
+        onQueryChange={setQuery}
       />
     </AgentIdentityContext.Provider>
   );
@@ -383,6 +386,17 @@ describe('TeamMemoryPanel', () => {
       q: 'pairs',
       limit: 200,
     });
+  });
+
+  it('puts the search box in the toolbar row beside New memory, showing the query', async () => {
+    const { apis } = fakeApis();
+    await render(apis, null, 'pairs');
+
+    const field = container.querySelector('[data-slot="search-field"]')!;
+    expect(field.parentElement).toBe(
+      button(container, 'New memory').parentElement,
+    );
+    expect(field.querySelector('input')?.value).toBe('pairs');
   });
 
   it('shows the daemon’s refusal with a Retry that reads again', async () => {

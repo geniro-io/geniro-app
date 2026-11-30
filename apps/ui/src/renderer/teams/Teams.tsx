@@ -106,7 +106,7 @@ import {
   withTriggerMember,
 } from './team-doc';
 import { TeamFreshSessionBases } from './team-fresh-session-bases';
-import { TeamMemoryTab, TeamStatsTab } from './team-insights';
+import { TeamStatsTab } from './team-insights';
 import { TeamInstructionSizes } from './team-instruction-sizes';
 import { type TeamMemoryFate, TeamMemoryFatePick } from './team-memory-fate';
 import { TeamMemoryPanel } from './team-memory-panel';
@@ -2029,23 +2029,22 @@ export function Teams({
         }
         teamTab={teamTab}
         memoryTab={
-          <TeamMemoryTab query={memoryQuery} onQueryChange={setMemoryQuery}>
-            {activeSlug === null ? null : (
-              <TeamMemoryPanel
-                apis={apis}
-                slug={activeSlug}
-                teamName={team.name}
-                memories={teamMemories}
-                query={memoryQuery}
-                lessons={{
-                  value: team.lessons,
-                  appMode: appLessonsMode,
-                  onChange: (value) =>
-                    editTeam((current) => ({ ...current, lessons: value })),
-                }}
-              />
-            )}
-          </TeamMemoryTab>
+          activeSlug === null ? null : (
+            <TeamMemoryPanel
+              apis={apis}
+              slug={activeSlug}
+              teamName={team.name}
+              memories={teamMemories}
+              query={memoryQuery}
+              onQueryChange={setMemoryQuery}
+              lessons={{
+                value: team.lessons,
+                appMode: appLessonsMode,
+                onChange: (value) =>
+                  editTeam((current) => ({ ...current, lessons: value })),
+              }}
+            />
+          )
         }
         statsTab={
           <TeamStatsTab

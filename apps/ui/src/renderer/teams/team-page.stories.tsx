@@ -9,9 +9,19 @@ import { SettingsGroup } from '../components/settings-group';
 import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { StageJourney } from './stage-journey';
-import { TeamMemoryTab, TeamStatsTab } from './team-insights';
+import { TeamStatsTab } from './team-insights';
+import { TeamMemoryPanel } from './team-memory-panel';
 import { TeamPage, type TeamTab } from './team-page';
 import { TeamSummary, UNMEASURED_FIGURES } from './team-summary';
+import type { TeamMemories } from './use-team-memories';
+
+const NO_MEMORIES: TeamMemories = {
+  entries: [],
+  more: false,
+  loading: false,
+  error: null,
+  reload: () => undefined,
+};
 
 const MEMBERS = [
   {
@@ -120,7 +130,16 @@ function Page(): React.JSX.Element {
             </SettingsGroup>
           </div>
         }
-        memoryTab={<TeamMemoryTab query={query} onQueryChange={setQuery} />}
+        memoryTab={
+          <TeamMemoryPanel
+            apis={null}
+            slug="dev-team"
+            teamName="Dev Team"
+            memories={NO_MEMORIES}
+            query={query}
+            onQueryChange={setQuery}
+          />
+        }
         statsTab={
           <TeamStatsTab
             stats={null}

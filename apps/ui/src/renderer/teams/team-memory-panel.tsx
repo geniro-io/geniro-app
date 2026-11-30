@@ -11,6 +11,7 @@ import {
 } from '../components/lessons-override-control';
 import { MemoryForm } from '../components/memory-form';
 import { MemoryRow } from '../components/memory-row';
+import { SearchField } from '../components/search-panel';
 import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Row } from '../components/ui/row';
@@ -48,6 +49,7 @@ export function TeamMemoryPanel({
   teamName,
   memories,
   query = '',
+  onQueryChange,
   lessons,
 }: {
   apis: DaemonApis | null;
@@ -56,6 +58,8 @@ export function TeamMemoryPanel({
   memories: TeamMemories;
   /** The search the list was read with; it decides the empty state's words. */
   query?: string;
+  /** Writes the search box's text; absent, the panel draws no search box. */
+  onQueryChange?: (query: string) => void;
   lessons?: TeamLessons;
 }): React.JSX.Element {
   const api = apis?.memories ?? null;
@@ -131,10 +135,17 @@ export function TeamMemoryPanel({
 
   return (
     <div data-slot="team-memory-panel" className="flex flex-col gap-3">
-      <Row className="justify-between gap-3">
-        {lessons === undefined ? (
-          <span />
-        ) : (
+      <Row gap={2}>
+        {onQueryChange === undefined ? null : (
+          <SearchField
+            className="min-w-0 flex-1"
+            value={query}
+            onValueChange={onQueryChange}
+            label="Search team memories"
+            placeholder="Search team memories"
+          />
+        )}
+        {lessons === undefined ? null : (
           <LessonsOverrideControl
             value={lessons.value ?? 'inherit'}
             onChange={(next) =>

@@ -69,7 +69,7 @@ const edgeVariants = cva(
       state: {
         lit: 'stroke-foreground/35 opacity-100',
         awaiting: 'stroke-warning/45 opacity-100',
-        idle: 'stroke-border-strong opacity-60',
+        idle: 'stroke-border opacity-100',
       } satisfies Record<EdgeState, string>,
     },
   },
@@ -157,8 +157,7 @@ export function ContactEdgeLine({
         d={path}
         style={pathStyle(path)}
         className={cn(edgeVariants({ state }), moving && 'transition-none')}
-        strokeWidth={state === 'idle' ? 1.25 : 2}
-        strokeDasharray={state === 'idle' ? '4 4' : undefined}
+        strokeWidth={state === 'idle' ? 1 : 2}
         strokeLinecap="round"
       />
       {state === 'idle' ? null : (
@@ -229,7 +228,7 @@ export const ContactEdge = memo(function ContactEdge({
   return (
     <ContactEdgeLine
       id={id}
-      path={roundedPath(route, 10)}
+      path={roundedPath(route, 0)}
       state={state}
       pulses={pulses}
       now={now}

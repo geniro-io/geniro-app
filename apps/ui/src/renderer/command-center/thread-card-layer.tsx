@@ -3,15 +3,14 @@ import { cva } from 'class-variance-authority';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { AttentionBar } from '../components/attention-bar';
 import {
   ArchiveThreadIcon,
   useThreadArchive,
 } from '../components/thread-archive';
-import { ThreadHead, type ThreadIdentity } from '../components/thread-head';
+import type { ThreadIdentity } from '../components/thread-head';
 import type { ThreadAttention } from '../components/thread-labels';
 import { Button } from '../components/ui/button';
-import { PALETTE_DOT_CLASS } from '../components/ui/palette';
-import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
@@ -21,7 +20,12 @@ import {
 } from '../components/use-pointer-gesture';
 import type { PlacedBox } from './graph-layout';
 import { type CardSize, MIN_CARD_SIZE } from './open-cards';
-import { OpenInChatsIcon, ShowChatIcon } from './thread-card';
+import {
+  attentionGroundVariants,
+  OpenInChatsIcon,
+  ShowChatIcon,
+  ThreadCardHead,
+} from './thread-card';
 
 /** The card's head above its chat, in pixels: the thread head and its padding. */
 export const CARD_HEAD_HEIGHT = 66;
@@ -107,21 +111,8 @@ export function resizeCard(
   );
 }
 
-const cardVariants = cva(
-  'pointer-events-auto flex flex-col overflow-hidden rounded-card border bg-card text-left shadow-lg',
-  {
-    variants: {
-      attention: {
-        blocked: 'border-destructive/50',
-        working: 'border-success/50',
-        question: 'border-warning/60',
-        quiet: 'border-border-strong',
-        inactive: 'border-border-strong',
-        done: 'border-border-strong',
-      } satisfies Record<ThreadAttention, string>,
-    },
-  },
-);
+const CARD_CLASS =
+  'pointer-events-auto flex flex-col overflow-hidden rounded-card text-left shadow-[0_0_0_1px_var(--border)]';
 
 const resizeVariants = cva('absolute z-30 touch-none select-none', {
   variants: {
@@ -133,6 +124,15 @@ const resizeVariants = cva('absolute z-30 touch-none select-none', {
   },
 });
 
+const GRIP_DOTS: readonly (readonly [number, number])[] = [
+  [7.5, 2.5],
+  [5, 5],
+  [7.5, 5],
+  [2.5, 7.5],
+  [5, 7.5],
+  [7.5, 7.5],
+];
+
 function ResizeGrip(): React.JSX.Element {
   return (
     <svg
@@ -140,11 +140,10 @@ function ResizeGrip(): React.JSX.Element {
       data-slot="thread-canvas-card-grip"
       viewBox="0 0 10 10"
       className="size-2.5"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.25"
-      strokeLinecap="round">
-      <path d="M9 3L3 9M9 6L6 9" />
+      fill="currentColor">
+      {GRIP_DOTS.map(([cx, cy]) => (
+        <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={0.9} />
+      ))}
     </svg>
   );
 }
@@ -180,7 +179,7 @@ function CardHead({
     <div
       data-slot="thread-canvas-card-head"
       className={cn(
-        'flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2.5',
+        'flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5',
         onMove !== undefined && 'cursor-grab touch-none select-none',
       )}
       style={{ height: CARD_HEAD_HEIGHT }}
@@ -190,24 +189,24 @@ function CardHead({
         }
       }}>
       {leading}
-      <div className="min-w-0 flex-1">
-        <ThreadHead
-          slot="thread-canvas-card"
-          identity={card.identity}
-          aside={
-            <>
-              {card.attention === 'working' ? <Spinner pace="frames" /> : null}
-              {open ? (
-                <ShowChatIcon title={title} open onToggle={onClose} />
-              ) : null}
-              {archive === null ? null : (
-                <ArchiveThreadIcon title={title} onArchive={archive} />
-              )}
-              <OpenInChatsIcon title={title} onOpen={onOpenInChats} />
-            </>
-          }
-        />
-      </div>
+      <ThreadCardHead
+        slot="thread-canvas-card"
+        identity={card.identity}
+        attention={card.attention}
+        wrapTitle={false}
+        className="min-w-0 flex-1 items-center"
+        aside={
+          <>
+            {open ? (
+              <ShowChatIcon title={title} open onToggle={onClose} />
+            ) : null}
+            {archive === null ? null : (
+              <ArchiveThreadIcon title={title} onArchive={archive} />
+            )}
+            <OpenInChatsIcon title={title} onOpen={onOpenInChats} />
+          </>
+        }
+      />
     </div>
   );
 }
@@ -272,19 +271,13 @@ function CanvasThreadCard({
       data-slot="thread-canvas-card"
       data-run-id={card.runId}
       data-attention={card.attention}
-      className={cn('relative', cardVariants({ attention: card.attention }))}
-      style={{ width: size.width, height: CARD_HEAD_HEIGHT + size.height }}>
-      {card.identity.projectColor === null ? null : (
-        <span
-          aria-hidden="true"
-          data-slot="thread-canvas-card-project-stripe"
-          data-color={card.identity.projectColor}
-          className={cn(
-            'pointer-events-none absolute inset-x-0 top-0 z-10 h-1',
-            PALETTE_DOT_CLASS[card.identity.projectColor],
-          )}
-        />
+      className={cn(
+        'relative',
+        CARD_CLASS,
+        attentionGroundVariants({ attention: card.attention }),
       )}
+      style={{ width: size.width, height: CARD_HEAD_HEIGHT + size.height }}>
+      {card.attention === 'question' ? <AttentionBar inset="card" /> : null}
       <CardHead
         card={card}
         open

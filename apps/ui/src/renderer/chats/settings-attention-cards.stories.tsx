@@ -126,9 +126,9 @@ export const AgentSignInInGallery: Story = {
     <CardLayoutProvider value="gallery">
       <div className="w-[560px] p-4">
         <AgentSignInCard
-          rows={[{ kind: 'cursor', configDir: null }]}
+          rows={[{ kind: 'cursor-agent', configDir: null }]}
           login={LOGIN}
-          nameOf={(kind) => (kind === 'cursor' ? 'Cursor' : nameOf(kind))}
+          nameOf={(kind) => (kind === 'cursor-agent' ? 'Cursor' : nameOf(kind))}
           profiles={[]}
           onDismiss={noop}
         />

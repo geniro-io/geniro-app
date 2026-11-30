@@ -1211,6 +1211,7 @@ export function App(): React.JSX.Element {
                             section={settingsSection}
                             onSectionChange={setSettingsSection}
                             onLeave={() => setView('more')}
+                            onOpenKnowledge={() => openKnowledge({})}
                             sectionOpen={settingsSectionOpen}
                             onSectionOpenChange={(open) => {
                               if (open) {

@@ -111,6 +111,7 @@ import {
 import { SettingsNav } from './settings-nav';
 import { SettingsSaveContext, useSettingsSaveState } from './settings-save';
 import {
+  type MemoryTab,
   SECTION_LABEL,
   SECTION_LEAD,
   type SettingsSection,
@@ -278,7 +279,10 @@ export function Settings({
   onClisDetected,
   onOpenThread,
   onLeave,
+  onOpenKnowledge,
 }: {
+  /** Settings → Knowledge's Documents row: the Knowledge page. */
+  onOpenKnowledge?: () => void;
   /** The phone section list's back press, to More. */
   onLeave?: () => void;
   handle: DaemonHandle | null;
@@ -378,10 +382,15 @@ export function Settings({
   );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [found, setFound] = useState<CatalogEntry | null>(null);
+  const [memoryTab, setMemoryTab] = useState<MemoryTab>('entries');
+  const [seenChangelog, setSeenChangelog] = useState<string | null>(null);
   const pickSetting = useLatestCallback(
     (entry: CatalogEntry): void => {
       onSectionChange?.(entry.section);
       onSectionOpenChange?.(true);
+      if (entry.tab !== undefined) {
+        setMemoryTab(entry.tab);
+      }
       setFound(entry);
     },
     [onSectionChange, onSectionOpenChange],
@@ -581,6 +590,7 @@ export function Settings({
 
   useEffect(() => {
     void window.geniro.getSettings().then((s) => {
+      setSeenChangelog(s.lastSeenChangelogVersion);
       // Seed saved overrides; the detection effect backfills the rest.
       setBinaryPaths((prev) => ({ ...s.cliPaths, ...prev }));
       if (!checkForUpdatesDirtyRef.current) {
@@ -2064,6 +2074,8 @@ export function Settings({
                 />
               ) : section === 'memory' ? (
                 <Memory
+                  tab={memoryTab}
+                  onTabChange={setMemoryTab}
                   api={apis?.memories ?? null}
                   client={client}
                   teams={apis?.teams ?? null}
@@ -2081,7 +2093,7 @@ export function Settings({
                   cliDetections={clis}
                 />
               ) : section === 'knowledge' ? (
-                <Knowledge />
+                <Knowledge onOpenKnowledge={onOpenKnowledge} />
               ) : section === 'plugins' ? (
                 <PluginsSettings api={apis?.plugins ?? null} client={client} />
               ) : section === 'search' ? (
@@ -2090,7 +2102,11 @@ export function Settings({
                   events={client}
                 />
               ) : section === 'changelog' ? (
-                <ChangelogPage releases={CHANGELOG} current={appVersion} />
+                <ChangelogPage
+                  releases={CHANGELOG}
+                  current={appVersion}
+                  seenThrough={seenChangelog}
+                />
               ) : (
                 <SystemAnalysisPage
                   api={apis?.systemAnalyses ?? null}

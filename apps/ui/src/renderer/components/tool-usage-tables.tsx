@@ -73,6 +73,67 @@ function Section({
   );
 }
 
+function toolTitle(row: ToolUse): string {
+  const time = row.avgMs === null ? NOT_MEASURED : formatDuration(row.avgMs);
+  const server = row.mcpServer === null ? '' : ` (${row.mcpServer})`;
+  return `${row.tool}${server} · ${formatCount(row.calls)} calls · ${formatCount(row.errors)} errors · ${time} avg`;
+}
+
+/** The same figures as {@link ToolUsageTables}, one line per tool and per server: name, calls, and the share that errored. */
+function ToolList({
+  tools,
+  mcpServers,
+  emptyLabel,
+}: {
+  tools: readonly ToolUse[];
+  mcpServers: readonly McpServerUse[];
+  emptyLabel: string;
+}): React.JSX.Element {
+  const shown = tools.slice(0, TOOL_ROWS);
+  if (shown.length === 0 && mcpServers.length === 0) {
+    return <p className="text-[12.5px] text-hint">{emptyLabel}</p>;
+  }
+  return (
+    <div data-slot="tool-usage" className="flex min-w-0 flex-col">
+      <ul aria-label="Tools and MCP servers" className="flex min-w-0 flex-col">
+        {shown.map((row) => (
+          <li
+            key={`${row.mcpServer ?? ''}:${row.tool}`}
+            title={toolTitle(row)}
+            className="flex min-h-[36px] min-w-0 items-center gap-[12px] border-t border-border text-[12.5px] first:border-t-0">
+            <span className="type-mono min-w-0 truncate">{row.tool}</span>
+            <span className="ml-auto whitespace-nowrap tabular-nums">
+              {formatCount(row.calls)}
+            </span>
+            <span className="type-meta w-[84px] text-right whitespace-nowrap text-hint tabular-nums">
+              {`${errorShare(row)} errors`}
+            </span>
+          </li>
+        ))}
+        {mcpServers.map((row) => (
+          <li
+            key={`server:${row.server}`}
+            title={`${row.server} · ${formatCount(row.calls)} calls · ${formatCount(row.errors)} errors · ${formatCount(row.tools)} tools`}
+            className="flex min-h-[36px] min-w-0 items-center gap-[12px] border-t border-border text-[12.5px] first:border-t-0">
+            <span className="type-mono min-w-0 truncate">{row.server}</span>
+            <span className="ml-auto whitespace-nowrap tabular-nums">
+              {formatCount(row.calls)}
+            </span>
+            <span className="type-meta w-[84px] text-right whitespace-nowrap text-hint tabular-nums">
+              {`${errorShare(row)} errors`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {tools.length > shown.length ? (
+        <p className="pt-[6px] text-[11.5px] text-muted-foreground">
+          +{formatCount(tools.length - shown.length)} more tools
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * The tools and MCP servers a set of runs called, from the daemon's tool
  * ledger: one table each, with calls, errors as a share of calls and the total
@@ -83,15 +144,23 @@ export function ToolUsageTables({
   tools,
   mcpServers,
   emptyLabel,
+  variant = 'table',
   framed = false,
 }: {
   tools: readonly ToolUse[];
   mcpServers: readonly McpServerUse[];
   emptyLabel: string;
+  /** `list` draws each tool and server as one line of name, calls and error share. */
+  variant?: 'table' | 'list';
   framed?: boolean;
 }): React.JSX.Element {
   const compact = useNarrowViewport();
   const template = compact ? COMPACT_TEMPLATE : TEMPLATE;
+  if (variant === 'list') {
+    return (
+      <ToolList tools={tools} mcpServers={mcpServers} emptyLabel={emptyLabel} />
+    );
+  }
   const shown = tools.slice(0, TOOL_ROWS);
   return (
     <div

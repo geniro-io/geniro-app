@@ -317,7 +317,7 @@ function PoolMemberRow({
   return (
     <div
       data-slot="agent-pool-member"
-      className="@container flex flex-col divide-y divide-border rounded-md border border-border bg-card">
+      className="@container flex flex-col divide-y divide-border rounded-card bg-card">
       <div className="flex items-center gap-1 px-3 py-1.5">
         <span className="flex-1 text-xs font-medium text-foreground">
           Member {number}

@@ -99,6 +99,19 @@ describe('SideSheet', () => {
     ).not.toBeNull();
   });
 
+  it('dims the page with the overlay colour and no entering animation', () => {
+    const el = render(
+      <SideSheet open scrim onClose={() => {}} title="Planner">
+        <p>body</p>
+      </SideSheet>,
+    );
+    const scrim = el.querySelector<HTMLElement>(
+      '[data-slot="side-sheet-scrim"]',
+    )!;
+    expect(scrim.classList.contains('bg-overlay')).toBe(true);
+    expect(scrim.className).not.toMatch(/animate-/);
+  });
+
   it('takes the 420px width when asked for it', () => {
     const el = render(
       <SideSheet open onClose={() => {}} title="Planner" width={420}>
@@ -106,8 +119,194 @@ describe('SideSheet', () => {
       </SideSheet>,
     );
 
-    const aside = el.querySelector('[data-slot="side-sheet"]');
-    expect(aside?.classList.contains('w-[420px]')).toBe(true);
-    expect(aside?.classList.contains('w-[360px]')).toBe(false);
+    const aside = el.querySelector<HTMLElement>('[data-slot="side-sheet"]');
+    expect(aside?.style.width).toBe('420px');
+  });
+
+  it('slides over the page by default and stands in its row when beside', () => {
+    const over = render(
+      <SideSheet open onClose={() => {}} title="Planner">
+        <p>body</p>
+      </SideSheet>,
+    );
+    const overAside = over.querySelector('[data-slot="side-sheet"]')!;
+    expect(overAside.classList.contains('absolute')).toBe(true);
+
+    act(() => {
+      root?.unmount();
+    });
+    container?.remove();
+
+    const beside = render(
+      <SideSheet open placement="beside" onClose={() => {}} title="Tess">
+        <p>body</p>
+      </SideSheet>,
+    );
+    const besideAside = beside.querySelector('[data-slot="side-sheet"]')!;
+    expect(besideAside.classList.contains('absolute')).toBe(false);
+    expect(besideAside.classList.contains('shrink-0')).toBe(true);
+  });
+
+  it('draws a member head, its banner and a docked footer', () => {
+    const el = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Tess"
+        lead={<span data-testid="lead" />}
+        sub="cursor · gpt-5 · QA"
+        actions={<button type="button">More</button>}
+        banner={<div data-testid="banner" />}
+        footer={<div data-testid="footer" />}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const head = el.querySelector('[data-slot="side-sheet-head"]')!;
+    expect(head.querySelector('[data-testid="lead"]')).not.toBeNull();
+    expect(head.textContent).toContain('cursor · gpt-5 · QA');
+    expect(head.textContent).toContain('More');
+    expect(el.querySelector('[data-testid="banner"]')).not.toBeNull();
+    expect(
+      el
+        .querySelector('[data-slot="side-sheet-footer"]')
+        ?.querySelector('[data-testid="footer"]'),
+    ).not.toBeNull();
+  });
+
+  it('puts the actions and × on a top bar over the title when given one', () => {
+    const el = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Rate limit the webhook endpoint"
+        sub="Dev Team · worked 42m"
+        topBar={<span data-testid="mark">ATL-7</span>}
+        actions={<button type="button">Open thread</button>}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const bar = el.querySelector('[data-slot="side-sheet-top-bar"]')!;
+    expect(bar.querySelector('[data-testid="mark"]')).not.toBeNull();
+    expect(bar.textContent).toContain('Open thread');
+    expect(bar.querySelector('button[aria-label="Close"]')).not.toBeNull();
+    expect(el.querySelectorAll('button[aria-label="Close"]').length).toBe(2);
+    const head = el.querySelector('[data-slot="side-sheet-head"]')!;
+    expect(head.textContent).toContain('Rate limit the webhook endpoint');
+    expect(
+      head.querySelector('.hidden button[aria-label="Close"]'),
+    ).not.toBeNull();
+  });
+
+  it('mounts the actions once, on the top bar, at a desktop width', () => {
+    const el = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Rate limit the webhook endpoint"
+        topBar={<span>ATL-7</span>}
+        phoneBar={{ title: 'ATL-7' }}
+        actions={<button type="button">More actions</button>}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const mounted = [...el.querySelectorAll('button')].filter(
+      (button) => button.textContent === 'More actions',
+    );
+    expect(mounted).toHaveLength(1);
+    expect(
+      mounted[0]!.closest('[data-slot="side-sheet-top-bar"]'),
+    ).not.toBeNull();
+  });
+
+  it('mounts the actions once, on the phone bar, when the sheet is a page on a phone', () => {
+    const matchMedia = vi.fn((query: string) => ({
+      matches: query.includes('max-width'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      const el = render(
+        <SideSheet
+          open
+          onClose={() => {}}
+          title="Rate limit the webhook endpoint"
+          topBar={<span>ATL-7</span>}
+          phoneBar={{ title: 'ATL-7' }}
+          actions={<button type="button">More actions</button>}>
+          <p>body</p>
+        </SideSheet>,
+      );
+      const mounted = [...el.querySelectorAll('button')].filter(
+        (button) => button.textContent === 'More actions',
+      );
+      expect(mounted).toHaveLength(1);
+      expect(
+        mounted[0]!.closest('[data-slot="side-sheet-phone-bar"]'),
+      ).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('draws the phone back bar only for a sheet that is a page on a phone', () => {
+    const plain = render(
+      <SideSheet open onClose={() => {}} title="Planner">
+        <p>body</p>
+      </SideSheet>,
+    );
+    expect(
+      plain.querySelector('[data-slot="side-sheet-phone-bar"]'),
+    ).toBeNull();
+
+    act(() => {
+      root?.unmount();
+    });
+    container?.remove();
+
+    const onClose = vi.fn();
+    const page = render(
+      <SideSheet
+        open
+        onClose={onClose}
+        title="Tess"
+        phoneBar={{ title: 'Dev Team' }}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const bar = page.querySelector('[data-slot="side-sheet-phone-bar"]')!;
+    expect(bar.textContent).toContain('Dev Team');
+    act(() => {
+      bar
+        .querySelector<HTMLButtonElement>('button[aria-label="Back"]')!
+        .click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('names a sheet whose title is a node by its label', () => {
+    const el = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title={<span>Planner</span>}
+        label="Task: Planner">
+        <p>body</p>
+      </SideSheet>,
+    );
+    expect(
+      el.querySelector('[data-slot="side-sheet"]')?.getAttribute('aria-label'),
+    ).toBe('Task: Planner');
+  });
+
+  it('names a sheet whose title is text by that text, whatever the label says', () => {
+    const el = render(
+      <SideSheet open onClose={() => {}} title="Planner" label="Task: Other">
+        <p>body</p>
+      </SideSheet>,
+    );
+    expect(
+      el.querySelector('[data-slot="side-sheet"]')?.getAttribute('aria-label'),
+    ).toBe('Planner');
   });
 });

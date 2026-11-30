@@ -875,12 +875,12 @@ describe('App — phone pages and the tab bar', () => {
     ).toBe('Chats');
   });
 
-  it('never lays the hidden board out on a phone, and gives it a title of its own', async () => {
+  it('never lays the hidden board out on a phone, and draws no page title over the board’s own project picker', async () => {
     const tasksView = (): Element =>
       container.querySelector('[data-slot="tasks-view"]')!;
     expect(tasksView().classList.contains('hidden')).toBe(true);
     expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
-    expect(tasksView().querySelector('h2')?.textContent).toBe('Tasks');
+    expect(tasksView().querySelector('h2')).toBeNull();
 
     await pressTab('Tasks');
     for (

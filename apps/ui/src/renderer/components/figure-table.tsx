@@ -57,7 +57,7 @@ export function FigureTable<Row>({
         data-slot="figure-table-empty"
         className={
           template === undefined
-            ? 'text-sm text-muted-foreground'
+            ? 'text-[13px] text-muted-foreground'
             : 'text-[12.5px] text-hint'
         }>
         {emptyLabel}
@@ -81,9 +81,9 @@ export function FigureTable<Row>({
       <table
         data-slot="figure-table"
         aria-label={ariaLabel}
-        className="w-full text-sm">
+        className="w-full text-[13px]">
         <thead>
-          <tr className="border-b border-border text-xs text-muted-foreground">
+          <tr className="border-b border-border text-[11.5px] text-muted-foreground">
             {columns.map((column) => (
               <th
                 key={column.header}

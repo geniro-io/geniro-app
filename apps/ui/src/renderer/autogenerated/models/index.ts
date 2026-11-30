@@ -23254,6 +23254,12 @@ export interface VersionChanges {
      * @memberof VersionChanges
      */
     diff: string;
+    /**
+     * the same change in words: each member, instruction block and stage that moved, with its quoted old and new values
+     * @type {VersionTeamDiff}
+     * @memberof VersionChanges
+     */
+    teamDiff: VersionTeamDiff;
 }
 /**
  * 
@@ -23285,6 +23291,123 @@ export interface VersionFigures {
      * @memberof VersionFigures
      */
     estimatedCostUsd: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface VersionTeamDiff
+ */
+export interface VersionTeamDiff {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof VersionTeamDiff
+     */
+    identical: boolean;
+    /**
+     * team-level fields, and the order of members, blocks or stages that moved
+     * @type {Array<VersionTeamDiffTeamFieldsInner>}
+     * @memberof VersionTeamDiff
+     */
+    teamFields: Array<VersionTeamDiffTeamFieldsInner>;
+    /**
+     * ids of members the version added
+     * @type {Array<string>}
+     * @memberof VersionTeamDiff
+     */
+    addedMembers: Array<string>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    removedMembers: Array<VersionTeamDiffRemovedMembersInner>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    changedMembers: Array<VersionTeamDiffRemovedMembersInner>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof VersionTeamDiff
+     */
+    addedBlocks: Array<string>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    removedBlocks: Array<VersionTeamDiffRemovedMembersInner>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    changedBlocks: Array<VersionTeamDiffRemovedMembersInner>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof VersionTeamDiff
+     */
+    addedStages: Array<string>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    removedStages: Array<VersionTeamDiffRemovedMembersInner>;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffRemovedMembersInner>}
+     * @memberof VersionTeamDiff
+     */
+    changedStages: Array<VersionTeamDiffRemovedMembersInner>;
+}
+/**
+ * 
+ * @export
+ * @interface VersionTeamDiffRemovedMembersInner
+ */
+export interface VersionTeamDiffRemovedMembersInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof VersionTeamDiffRemovedMembersInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {Array<VersionTeamDiffTeamFieldsInner>}
+     * @memberof VersionTeamDiffRemovedMembersInner
+     */
+    fields: Array<VersionTeamDiffTeamFieldsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface VersionTeamDiffTeamFieldsInner
+ */
+export interface VersionTeamDiffTeamFieldsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof VersionTeamDiffTeamFieldsInner
+     */
+    field: string;
+    /**
+     * the old value as JSON, or "(unset)"
+     * @type {string}
+     * @memberof VersionTeamDiffTeamFieldsInner
+     */
+    before: string;
+    /**
+     * the new value as JSON, or "(unset)"
+     * @type {string}
+     * @memberof VersionTeamDiffTeamFieldsInner
+     */
+    after: string;
 }
 /**
  * 

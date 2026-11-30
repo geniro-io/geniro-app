@@ -36,9 +36,9 @@ export class DatabaseSeeder extends Seeder {
     assertDisposableDatabase();
     const scenarios = standScenariosFrom(process.env[STAND_SCENARIOS_ENV]);
     await this.call(em, [UiFixturesSeeder]);
-    if (scenarios.length > 0) {
-      await this.call(em, [StandScenariosSeeder], { scenarios });
-    }
+    // Always, with none named too: it is what clears the scenarios' own
+    // projects and cards, which no other seeder removes.
+    await this.call(em, [StandScenariosSeeder], { scenarios });
   }
 }
 

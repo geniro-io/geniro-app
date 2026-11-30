@@ -77,6 +77,25 @@ export const Blocks: Story = { args: { initial: BLOCKS } };
 
 export const Empty: Story = { args: { initial: [] } };
 
+export const Open: Story = {
+  args: { initial: [] },
+  render: () => (
+    <ul className="w-[640px]">
+      <InstructionBlockCard
+        id="open"
+        title="Build"
+        text={'Use pnpm only.\nRun pnpm full-check before a push.'}
+        defaultOpen
+        size={{ chars: 58, approxTokens: 15 }}
+        carriedBy="carried by 4 members"
+        onTitleChange={() => undefined}
+        onTextChange={() => undefined}
+        onRemove={() => undefined}
+      />
+    </ul>
+  ),
+};
+
 export const WithIssues: Story = {
   args: { initial: [] },
   render: () => (
@@ -85,6 +104,7 @@ export const WithIssues: Story = {
         id="bad"
         title={'A title far too long '.repeat(5)}
         text="Pasted text"
+        defaultOpen
         issues={[
           {
             field: 'title',

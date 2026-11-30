@@ -18,7 +18,10 @@ export const FAILURE_BREAKER_THRESHOLD = 3;
  * reader's own clock, or null while it is not waiting on one. A stopped
  * autopilot needs a press, so it is never read as waiting.
  */
-export function autopilotResumesAt(project: ProjectDto): string | null {
+export function autopilotResumesAt(
+  project: ProjectDto,
+  length: 'full' | 'short' = 'full',
+): string | null {
   const until = project.autopilotLimitUntil;
   if (
     !project.autopilotEnabled ||
@@ -28,7 +31,16 @@ export function autopilotResumesAt(project: ProjectDto): string | null {
   ) {
     return null;
   }
-  return new Date(until).toLocaleString(undefined, {
+  const at = new Date(until);
+  if (length === 'short') {
+    const today = new Date().toDateString() === at.toDateString();
+    return at.toLocaleString(undefined, {
+      ...(today ? {} : { weekday: 'short' }),
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  }
+  return at.toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
     hour: 'numeric',

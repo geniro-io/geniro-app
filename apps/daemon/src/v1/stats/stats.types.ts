@@ -1040,6 +1040,40 @@ export const VersionFiguresSchema = z
   .meta({ id: 'VersionFigures' });
 export type VersionFiguresWire = z.infer<typeof VersionFiguresSchema>;
 
+const QuotedFieldSchema = z.object({
+  field: z.string(),
+  before: z.string().describe('the old value as JSON, or "(unset)"'),
+  after: z.string().describe('the new value as JSON, or "(unset)"'),
+});
+
+const ChangedEntrySchema = z.object({
+  id: z.string(),
+  fields: z.array(QuotedFieldSchema),
+});
+
+/** A version's team against the one before it, by member, instruction block and stage. */
+export const VersionTeamDiffSchema = z
+  .object({
+    identical: z.boolean(),
+    teamFields: z
+      .array(QuotedFieldSchema)
+      .describe(
+        'team-level fields, and the order of members, blocks or stages that moved',
+      ),
+    addedMembers: z
+      .array(z.string())
+      .describe('ids of members the version added'),
+    removedMembers: z.array(ChangedEntrySchema),
+    changedMembers: z.array(ChangedEntrySchema),
+    addedBlocks: z.array(z.string()),
+    removedBlocks: z.array(ChangedEntrySchema),
+    changedBlocks: z.array(ChangedEntrySchema),
+    addedStages: z.array(z.string()),
+    removedStages: z.array(ChangedEntrySchema),
+    changedStages: z.array(ChangedEntrySchema),
+  })
+  .meta({ id: 'VersionTeamDiff' });
+
 /** A version's team against the version recorded before it, as `git diff` prints it. */
 export const VersionChangesSchema = z
   .object({
@@ -1048,6 +1082,9 @@ export const VersionChangesSchema = z
     diff: z
       .string()
       .describe("unified diff of the two graphs' YAML; empty when they match"),
+    teamDiff: VersionTeamDiffSchema.describe(
+      'the same change in words: each member, instruction block and stage that moved, with its quoted old and new values',
+    ),
   })
   .meta({ id: 'VersionChanges' });
 export type VersionChangesWire = z.infer<typeof VersionChangesSchema>;

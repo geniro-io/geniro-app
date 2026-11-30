@@ -186,9 +186,9 @@ async function mountWith(
   await settle();
   await act(async () => {
     container!
-      .querySelector<HTMLElement>('[data-slot="member-card"]')!
-      .closest('li')!
-      .querySelector<HTMLButtonElement>(':scope > button')!
+      .querySelector<HTMLButtonElement>(
+        '[data-slot="member-row"] button[aria-label^="Open "]',
+      )!
       .click();
   });
   await settle();
@@ -261,5 +261,15 @@ describe('ProjectTeamOverrides — the MCP allow list', () => {
     expect(document.body.textContent).toContain('Team: only codegraph');
     await press('Reset Loads to the team');
     expect(savedLead()).toBeUndefined();
+  });
+});
+
+describe('ProjectTeamOverrides — the member sheet in project mode', () => {
+  it('reads the team’s role and instructions, and edits only the extra instructions for the project', async () => {
+    await mountWith({ role: 'Reviews code.', instructions: 'Be brief.' }, {});
+    expect(sheet!.querySelector('#member-name')).toBeNull();
+    expect(sheet!.textContent).toContain('Reviews code.');
+    expect(sheet!.textContent).toContain('Extra instructions for Billing API');
+    expect(sheet!.querySelector('#member-project-instructions')).not.toBeNull();
   });
 });

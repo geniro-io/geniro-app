@@ -13,6 +13,7 @@ export function SettingsGroup({
   title,
   count,
   description,
+  note,
   hint,
   actions,
   className,
@@ -20,9 +21,11 @@ export function SettingsGroup({
 }: {
   title: string;
   /** How many the group holds, drawn after the title. */
-  count?: number | string | null;
+  count?: React.ReactNode;
   /** One line: what this group is for. */
   description?: React.ReactNode;
+  /** A line of text on the title row, after the title, in the hint colour. */
+  note?: React.ReactNode;
   /** The plain-language explanation, shown as the title's tooltip. */
   hint?: string;
   /** Buttons that act on the whole group (Re-check, New entry). */
@@ -39,6 +42,11 @@ export function SettingsGroup({
         <h2 className="truncate type-group-title" title={hint}>
           {title}
         </h2>
+        {note === undefined || note === null ? null : (
+          <span className="min-w-0 truncate text-[12px]/[16px] text-hint">
+            {note}
+          </span>
+        )}
         {count === undefined || count === null ? null : (
           <span className="text-[12px]/[16px] text-hint tabular-nums">
             {count}

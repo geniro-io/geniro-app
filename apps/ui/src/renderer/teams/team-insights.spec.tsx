@@ -142,6 +142,18 @@ function render(stats: TeamStatsDto | null): void {
   });
 }
 
+function figure(label: string): HTMLElement {
+  const found = [
+    ...container.querySelectorAll<HTMLElement>(
+      '[data-slot="team-stats-figure"]',
+    ),
+  ].find((candidate) => candidate.textContent?.endsWith(label));
+  if (!found) {
+    throw new Error(`no ${label} figure`);
+  }
+  return found;
+}
+
 function tile(caption: string): HTMLElement {
   const found = [
     ...container.querySelectorAll<HTMLElement>('[data-slot="kpi-tile"]'),
@@ -159,9 +171,10 @@ describe('TeamStatsTab', () => {
     expect(tile('Runs').textContent).toContain('23');
     expect(tile('Cost').textContent).toContain('$41.20');
     expect(tile('Cost').textContent).toContain('incl. $6.40 estimated');
-    expect(tile('Turns').textContent).toContain('312');
-    expect(tile('Worked time').textContent).toContain('14h 0m');
-    expect(tile('Outcomes').textContent).toContain('6 of 9');
+    expect(figure('turns').textContent).toContain('312');
+    expect(tile('Worked').textContent).toContain('14h 0m');
+    expect(tile('Outcomes').textContent).toContain('6 done');
+    expect(tile('Outcomes').title).toBe('6 of 9 accepted');
 
     render({
       ...STATS,
@@ -171,13 +184,26 @@ describe('TeamStatsTab', () => {
       outcomes: NO_OUTCOMES,
     });
 
-    expect(tile('Cost').textContent).toBe('Cost—');
-    expect(tile('Worked time').textContent).toBe('Worked time—');
-    expect(tile('Outcomes').textContent).toBe('Outcomes—');
+    expect(tile('Cost').textContent?.trim()).toBe('Cost—');
+    expect(tile('Worked').textContent?.trim()).toBe('Worked—');
+    expect(tile('Outcomes').textContent?.trim()).toBe('Outcomes—');
     expect(tile('Runs').textContent).toContain('23');
   });
 
-  it('shows goals achieved, hand-offs, the call matrix, tools and stages from the daemon', () => {
+  it('draws the outcome bar from the daemon counts: accepted, then changes requested', () => {
+    render(STATS);
+
+    const segments = [
+      ...container.querySelectorAll<HTMLElement>(
+        '[data-slot="outcome-bar"] > span',
+      ),
+    ];
+    expect(segments).toHaveLength(2);
+    expect(parseFloat(segments[0]!.style.width)).toBeCloseTo(66.67, 1);
+    expect(parseFloat(segments[1]!.style.width)).toBeCloseTo(22.22, 1);
+  });
+
+  it('shows goals achieved, hand-offs, the call list, tools and stages from the daemon', () => {
     render({
       ...STATS,
       metrics: {
@@ -237,20 +263,23 @@ describe('TeamStatsTab', () => {
       },
     });
 
-    expect(tile('Goals achieved').textContent).toContain('67%');
-    expect(tile('Goals achieved').textContent).toContain('2 of 3 goals');
-    expect(tile('Hand-offs').textContent).toContain('4');
-    const matrix = container.querySelector(
-      'table[aria-label="Calls between members"]',
+    expect(figure('goals achieved').textContent).toContain('67%');
+    expect(figure('goals achieved').title).toContain('2 of 3 goals');
+    expect(figure('hand-offs').textContent).toContain('4');
+    const calls = container.querySelector(
+      'ul[aria-label="Calls between members"]',
     );
-    expect(matrix?.textContent).toContain('Engineer');
-    expect(matrix?.textContent).toContain('gone-member (removed)');
-    expect(matrix?.textContent).toContain('3 (1 failed)');
-    const tools = container.querySelector('table[aria-label="Tools"]');
-    expect(tools?.textContent).toContain('codegraph_explore · codegraph');
+    expect(calls?.textContent).toContain('Engineer');
+    expect(calls?.textContent).toContain('gone-member (removed)');
+    expect(calls?.textContent).toContain('3 calls (1 failed)');
+    const tools = container.querySelector(
+      'ul[aria-label="Tools and MCP servers"]',
+    );
+    expect(tools?.textContent).toContain('codegraph_explore');
     expect(
-      container.querySelector('table[aria-label="MCP servers"]')?.textContent,
-    ).toContain('codegraph');
+      tools?.querySelector('li[title^="codegraph_explore (codegraph) ·"]'),
+    ).not.toBeNull();
+    expect(tools?.querySelector('li[title^="codegraph ·"]')).not.toBeNull();
     expect(
       container.querySelector('table[aria-label="Stages"]')?.textContent,
     ).toContain('build');
@@ -259,8 +288,8 @@ describe('TeamStatsTab', () => {
   it('keeps unmeasured goals and hand-offs a dash', () => {
     render(STATS);
 
-    expect(tile('Goals achieved').textContent).toBe('Goals achieved—');
-    expect(tile('Hand-offs').textContent).toBe('Hand-offs—');
+    expect(figure('goals achieved').textContent).toBe('— goals achieved');
+    expect(figure('hand-offs').textContent).toBe('— hand-offs');
   });
 
   it('marks worked time Geniro measured by the clock, on the tile and the member', () => {
@@ -284,7 +313,7 @@ describe('TeamStatsTab', () => {
       ],
     });
 
-    expect(tile('Worked time').textContent).toContain(
+    expect(tile('Worked').textContent).toContain(
       'incl. 2h 0m measured by Geniro',
     );
     const cell = [
@@ -391,7 +420,7 @@ describe('TeamStatsTab', () => {
       [
         ...container.querySelectorAll('table[aria-label="By member"] thead th'),
       ].map((th) => th.textContent),
-    ).toEqual(['Member', 'Share of cost', 'Cost', 'Turns', 'Worked time']);
+    ).toEqual(['Member', 'Runs', 'Turns', 'Cost', 'Share of cost', 'Worked']);
   });
 
   it('says calls, tools and stages were not measured when no run was', () => {

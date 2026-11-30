@@ -108,8 +108,12 @@ export function NewProjectDialog({
   };
 
   return (
-    <Dialog open={open} onClose={close} title="New project">
-      <div className="flex flex-col gap-4">
+    <Dialog
+      open={open}
+      onClose={close}
+      title="New project"
+      className="max-w-[360px]">
+      <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="new-project-name">Name</Label>
           <Input
@@ -179,7 +183,7 @@ export function NewProjectDialog({
             />
           </div>
         </div>
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 border-t border-border pt-3">
           <Button variant="ghost" onClick={close}>
             Cancel
           </Button>

@@ -60,10 +60,6 @@ const meta = {
   args: {
     projects: PROJECTS,
     teams: [{ slug: 'ship-it', name: 'Ship it' }],
-    configCounts: new Map([
-      ['p-geniro', 2],
-      ['p-billing', 1],
-    ]),
     queues: new Map([
       ['p-geniro', queue('p-geniro', 1, 3)],
       ['p-billing', queue('p-billing', 0, 7)],

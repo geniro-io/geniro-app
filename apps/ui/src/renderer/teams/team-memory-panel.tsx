@@ -11,7 +11,10 @@ import {
 } from '../components/lessons-override-control';
 import { MemoryForm } from '../components/memory-form';
 import { MemoryRow } from '../components/memory-row';
+import { SearchField } from '../components/search-panel';
+import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
+import { Row } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import {
   awaitsApproval,
@@ -46,6 +49,7 @@ export function TeamMemoryPanel({
   teamName,
   memories,
   query = '',
+  onQueryChange,
   lessons,
 }: {
   apis: DaemonApis | null;
@@ -54,6 +58,8 @@ export function TeamMemoryPanel({
   memories: TeamMemories;
   /** The search the list was read with; it decides the empty state's words. */
   query?: string;
+  /** Writes the search box's text; absent, the panel draws no search box. */
+  onQueryChange?: (query: string) => void;
   lessons?: TeamLessons;
 }): React.JSX.Element {
   const api = apis?.memories ?? null;
@@ -129,19 +135,55 @@ export function TeamMemoryPanel({
 
   return (
     <div data-slot="team-memory-panel" className="flex flex-col gap-3">
-      {lessons === undefined ? null : (
-        <LessonsOverrideControl
-          value={lessons.value ?? 'inherit'}
-          onChange={(next) =>
-            lessons.onChange(next === 'inherit' ? undefined : next)
-          }
-          inheritedLabel="Inherit (project, then app setting)"
-          disabled={lessons.appMode === 'off'}
-          disabledReason={
-            lessons.appMode === 'off' ? LESSONS_APP_OFF_REASON : undefined
-          }
-        />
-      )}
+      <Row gap={2}>
+        {onQueryChange === undefined ? null : (
+          <SearchField
+            className="min-w-0 flex-1"
+            value={query}
+            onValueChange={onQueryChange}
+            label="Search team memories"
+            placeholder="Search team memories"
+          />
+        )}
+        {lessons === undefined ? null : (
+          <LessonsOverrideControl
+            value={lessons.value ?? 'inherit'}
+            onChange={(next) =>
+              lessons.onChange(next === 'inherit' ? undefined : next)
+            }
+            inheritedLabel="Inherit (project, then app setting)"
+            disabled={lessons.appMode === 'off'}
+            disabledReason={
+              lessons.appMode === 'off' ? LESSONS_APP_OFF_REASON : undefined
+            }
+          />
+        )}
+        {editing?.kind === 'new' ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="rounded-control text-muted-foreground"
+            disabled={api === null}
+            onClick={() => {
+              setFormError(null);
+              setEditing({
+                kind: 'new',
+                vouched: [],
+                value: {
+                  title: '',
+                  body: '',
+                  type: 'project',
+                  projectId: null,
+                  teamSlug: slug,
+                },
+              });
+            }}>
+            <Plus aria-hidden="true" />
+            New memory
+          </Button>
+        )}
+      </Row>
       {readError === null ? null : (
         <ErrorBanner
           message={readError}
@@ -163,35 +205,7 @@ export function TeamMemoryPanel({
           onDismiss={() => setActionError(null)}
         />
       )}
-      {editing?.kind === 'new' ? (
-        form('Add', editing)
-      ) : (
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="-mr-2 rounded-control text-muted-foreground"
-            disabled={api === null}
-            onClick={() => {
-              setFormError(null);
-              setEditing({
-                kind: 'new',
-                vouched: [],
-                value: {
-                  title: '',
-                  body: '',
-                  type: 'project',
-                  projectId: null,
-                  teamSlug: slug,
-                },
-              });
-            }}>
-            <Plus aria-hidden="true" />
-            New memory
-          </Button>
-        </div>
-      )}
+      {editing?.kind === 'new' ? form('Add', editing) : null}
       {memories.loading ? (
         <EmptyState className="gap-2">
           <Spinner />
@@ -206,13 +220,13 @@ export function TeamMemoryPanel({
           </EmptyState>
         ) : null
       ) : (
-        <ul className="-mx-2 flex list-none flex-col divide-y divide-border p-0">
+        <SettingsList aria-label="Team memories">
           {entries.map((entry) => (
-            <li key={entry.id} className="py-0.5">
+            <li key={entry.id} className="min-w-0">
               {row(entry)}
             </li>
           ))}
-        </ul>
+        </SettingsList>
       )}
       {memories.more ? (
         <p className="text-xs text-muted-foreground">

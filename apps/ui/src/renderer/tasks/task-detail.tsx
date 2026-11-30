@@ -1,11 +1,18 @@
-import { MessagesSquare, MoreHorizontal, Play, Workflow } from 'lucide-react';
-import { useRef, useState } from 'react';
+import {
+  MessagesSquare,
+  MoreHorizontal,
+  Pencil,
+  Play,
+  Workflow,
+} from 'lucide-react';
+import { useContext, useRef, useState } from 'react';
 
 import type {
   CliDetection,
   CliKind,
   ConfigProfile,
 } from '../../shared/contracts';
+import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
 import type {
   ChatsApi,
   TaskBlocker,
@@ -128,7 +135,6 @@ export function TaskDetail({
   onUploadFiles,
   onDetachFile,
   starting = false,
-  projectName = null,
   projectTaskKey = null,
   projectFolder = null,
   projectTarget = null,
@@ -303,9 +309,14 @@ export function TaskDetail({
   const workedMs = totals.workedMs;
   const spentUsd = totals.costUsd;
   const measured = hasThread && (workedMs !== null || spentUsd !== null);
+  const identities = useContext(AgentIdentityContext);
+  const agentName =
+    task.agentKind === null
+      ? null
+      : agentDisplayName(identities, task.agentKind);
   const actor =
     task.teamSlug === null
-      ? task.agentKind
+      ? agentName
       : (teams.find((team) => team.slug === task.teamSlug)?.name ??
         task.teamSlug);
   const factsWords = [
@@ -333,7 +344,7 @@ export function TaskDetail({
     <button
       type="button"
       aria-label="Edit title"
-      className="-mx-1 rounded-md px-1 text-left text-[16px] leading-snug font-semibold transition-colors hover:bg-accent"
+      className="-mx-1 rounded-md px-1 text-left text-[16px] leading-snug font-semibold transition-colors is-hover:bg-accent focus-outline"
       onClick={() => {
         setEditingTitle(true);
       }}>
@@ -525,7 +536,7 @@ export function TaskDetail({
     // keyboard's way in is the Edit control in the caption above.
     <div
       data-slot="task-description"
-      className="rounded-card bg-card px-[12px] py-[10px] text-[13px] transition-colors hover:bg-accent/40"
+      className="rounded-card bg-card px-[12px] py-[10px] text-[13px] transition-colors is-hover:bg-accent/40"
       onClick={(event) => {
         if (pressOpensEditor(event)) {
           setEditingBody(true);
@@ -537,7 +548,7 @@ export function TaskDetail({
     <button
       type="button"
       aria-label="Edit description"
-      className="rounded-card bg-card px-[12px] py-[10px] text-left text-[13px] text-hint transition-colors hover:bg-accent/40"
+      className="rounded-card bg-card px-[12px] py-[10px] text-left text-[13px] text-hint transition-colors is-hover:bg-accent/40 focus-outline"
       onClick={() => {
         setEditingBody(true);
       }}>
@@ -559,6 +570,7 @@ export function TaskDetail({
               onClick={() => {
                 setEditingBody(true);
               }}>
+              <Pencil className="size-[14px]" aria-hidden />
               Edit
             </Button>
           )
@@ -567,11 +579,6 @@ export function TaskDetail({
       </PanelSection>
 
       <PropertyGroup>
-        {projectName === null ? null : (
-          <PropertyRow name="Project">
-            <span className={cn('truncate', VALUE_INSET)}>{projectName}</span>
-          </PropertyRow>
-        )}
         <TaskBasicRows
           value={task}
           onChange={onSave}
@@ -744,6 +751,7 @@ export function TaskDetail({
         open
         onClose={onClose}
         title={titleNode}
+        label={`Task: ${task.title}`}
         sub={factsNode}
         topBar={topBar}
         actions={actions}

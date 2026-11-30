@@ -125,6 +125,25 @@ export const WithScrim: Story = {
   ),
 };
 
+/** A title that is a node names the sheet for a screen reader by `label`. */
+export const NodeTitle: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="relative h-[340px] w-[420px] overflow-hidden">
+        <SideSheet
+          open
+          onClose={() => {}}
+          title={<span className="font-semibold">Wire the board</span>}
+          label="Task: Wire the board"
+          width={420}
+          placement="beside">
+          <p className="text-[13px]">Card text stands here.</p>
+        </SideSheet>
+      </div>
+    </ThemePair>
+  ),
+};
+
 type MemberTab = 'role' | 'model' | 'tools' | 'results';
 
 const MEMBER_TABS: TabStripTab<MemberTab>[] = [

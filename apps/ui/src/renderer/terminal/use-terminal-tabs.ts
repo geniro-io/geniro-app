@@ -29,6 +29,13 @@ export interface TerminalTabsState {
 
 export type TerminalTabsAction =
   | { type: 'open-tab'; key: string; cwd: string | null }
+  | {
+      type: 'open-agent';
+      key: string;
+      cwd: string | null;
+      label: string;
+      color: ProfileColor | null;
+    }
   | { type: 'close-tab'; key: string }
   | { type: 'select'; key: string }
   | { type: 'exited'; key: string; exitCode: number }
@@ -63,6 +70,30 @@ export function terminalTabsReducer(
         activeKey: action.key,
         open: true,
       };
+    case 'open-agent': {
+      const label = action.label.trim().slice(0, MAX_TERMINAL_TAB_NAME);
+      const running = state.tabs.find(
+        (tab) =>
+          tab.name === label && tab.cwd === action.cwd && tab.exitCode === null,
+      );
+      if (running !== undefined) {
+        return { ...state, activeKey: running.key, open: true };
+      }
+      return {
+        tabs: [
+          ...state.tabs,
+          {
+            key: action.key,
+            cwd: action.cwd,
+            name: label === '' ? null : label,
+            color: action.color,
+            exitCode: null,
+          },
+        ],
+        activeKey: action.key,
+        open: true,
+      };
+    }
     case 'close-tab': {
       const index = state.tabs.findIndex((tab) => tab.key === action.key);
       if (index === -1) {
@@ -126,8 +157,19 @@ function updateTab(
   };
 }
 
+export interface AgentTerminal {
+  /** The tab's label, the agent's own name and role: "Tess · cursor". */
+  label: string;
+  /** The agent's folder; null is the home folder. */
+  cwd: string | null;
+  /** The agent's colour, worn by its tab. */
+  color: ProfileColor | null;
+}
+
 export interface TerminalTabs extends TerminalTabsState {
   openTab(cwd: string | null): void;
+  /** Opens the agent's own tab, or shows it when it is already running. */
+  openAgentTab(agent: AgentTerminal): void;
   closeTab(key: string): void;
   selectTab(key: string): void;
   markExited(key: string, exitCode: number): void;
@@ -145,6 +187,15 @@ export function useTerminalTabs(): TerminalTabs {
   );
   const openTab = useLatestCallback((cwd: string | null) => {
     dispatch({ type: 'open-tab', key: randomId(), cwd });
+  }, []);
+  const openAgentTab = useLatestCallback((agent: AgentTerminal) => {
+    dispatch({
+      type: 'open-agent',
+      key: randomId(),
+      cwd: agent.cwd,
+      label: agent.label,
+      color: agent.color,
+    });
   }, []);
   const closeTab = useLatestCallback((key: string) => {
     dispatch({ type: 'close-tab', key });
@@ -173,6 +224,7 @@ export function useTerminalTabs(): TerminalTabs {
   return {
     ...state,
     openTab,
+    openAgentTab,
     closeTab,
     selectTab,
     markExited,

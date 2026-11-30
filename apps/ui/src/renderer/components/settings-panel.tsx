@@ -11,10 +11,8 @@ import { cn } from './ui/utils';
  * controls, a run of saved configurations is a list — and a second copy of
  * these classes is how the two would come to disagree about a radius.
  *
- * `@container`: the rows fold at a CONTAINER width, not a viewport one. A
- * panel sits beside its group's heading on a wide page and under it on a
- * narrow one, so the viewport says nothing useful about how much room a row
- * actually has.
+ * `@container`: a row's own content may fold at the panel's width (a container
+ * query), not the viewport's.
  *
  * No `overflow-hidden` here, deliberately: a `SettingsPanel` row may hold a
  * `Select`, whose panel is absolutely placed, and clipping it to the rounded
@@ -91,23 +89,22 @@ export function SettingsList({
  * 15px label.
  */
 const settingsPanelRow = cva(
-  'flex min-h-row flex-col gap-[8px] px-[14px] py-[10px] max-sm:min-h-[52px]',
+  'flex min-h-row px-[14px] py-[10px] transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-accent max-sm:min-h-[52px]',
   {
     variants: {
       /**
        * `inline` is the ordinary setting — a name on the left, the thing that
-       * changes it on the right. It STACKS below `26rem` of container width
-       * rather than let either half give way: a description is a sentence, so
-       * truncating it says nothing, and a control pushed to a 3rem cell is
-       * unusable. The threshold is where a description still holds a short line
-       * beside the widest control these rows carry.
-       *
-       * `block` is for content that IS the width — a textarea, a run of swatches
-       * — where the label sits above it and nothing is right-aligned.
+       * changes it on the right, on a phone as on a desktop: a description
+       * wraps beside the control. `choice` is a segmented control: beside its
+       * label on a desktop, under it on a phone. `block` is for content that IS
+       * the width — a textarea, a run of swatches — where the label sits above
+       * it and nothing is right-aligned.
        */
       layout: {
-        inline: '@[26rem]:flex-row @[26rem]:items-center @[26rem]:gap-[16px]',
-        block: '',
+        inline: 'items-center gap-[16px]',
+        choice:
+          'items-center gap-[16px] max-sm:flex-col max-sm:items-stretch max-sm:gap-[8px]',
+        block: 'flex-col gap-[8px]',
       },
     },
     defaultVariants: { layout: 'inline' },
@@ -116,20 +113,24 @@ const settingsPanelRow = cva(
 
 const settingsPanelHeading = cva('flex min-w-0 flex-col gap-[2px]', {
   variants: {
-    layout: { inline: '@[26rem]:flex-1', block: '' },
+    layout: { inline: 'flex-1', choice: 'flex-1 max-sm:flex-none', block: '' },
   },
   defaultVariants: { layout: 'inline' },
 });
 
-const settingsPanelControl = cva('flex min-w-0 items-center gap-[8px]', {
-  variants: {
-    layout: {
-      inline: '@[26rem]:shrink-0 @[26rem]:justify-end',
-      block: 'w-full flex-col items-stretch',
+const settingsPanelControl = cva(
+  'flex min-w-0 items-center gap-[8px] max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch',
+  {
+    variants: {
+      layout: {
+        inline: 'shrink-0 justify-end',
+        choice: 'shrink-0 justify-end max-sm:justify-start',
+        block: 'w-full flex-col items-stretch',
+      },
     },
+    defaultVariants: { layout: 'inline' },
   },
-  defaultVariants: { layout: 'inline' },
-});
+);
 
 /**
  * One setting inside a {@link SettingsPanel}.
@@ -147,9 +148,13 @@ export function SettingsPanelRow({
   hint,
   error,
   layout,
+  settingId,
+  action,
   children,
 }: {
   label?: string;
+  /** The catalog id search across settings scrolls to and highlights. */
+  settingId?: string;
   htmlFor?: string;
   /** One line: what changing this does, never what it is. */
   description?: React.ReactNode;
@@ -161,11 +166,17 @@ export function SettingsPanelRow({
    * the rows below.
    */
   error?: React.ReactNode;
+  /**
+   * The row's control is an action — a button that does something, not a
+   * setting. It draws no "?": the button carries the hint as its `title`.
+   */
+  action?: boolean;
   children: React.ReactNode;
 } & VariantProps<typeof settingsPanelRow>): React.JSX.Element {
   return (
     <div
       data-slot="settings-panel-row"
+      data-setting-id={settingId}
       className={cn(settingsPanelRow({ layout }))}>
       {label === undefined ? null : (
         <div className={cn(settingsPanelHeading({ layout }))}>
@@ -178,9 +189,15 @@ export function SettingsPanelRow({
               )}>
               {label}
             </Label>
-            {hint === undefined ? null : (
+            {hint === undefined || action ? null : (
               <HelpHint subject={label} slot="settings-panel-hint">
-                <p>{hint}</p>
+                {typeof hint === 'string' ? (
+                  hint
+                    .split('\n\n')
+                    .map((paragraph) => <p key={paragraph}>{paragraph}</p>)
+                ) : (
+                  <p>{hint}</p>
+                )}
               </HelpHint>
             )}
           </span>

@@ -1,13 +1,13 @@
 import type React from 'react';
 
-import { HelpHint } from './help-hint';
 import { cn } from './ui/utils';
 
 /**
- * One named group of a settings page: a title row (13/600, at least 28px,
- * with its "?", an optional count in the hint colour and the group's own
- * actions at the right), an optional one-line note, then its rows — a
- * `SettingsPanel`, the tonal block whose rows a hairline separates.
+ * One named group of a settings page: a title row (13/600, at least 28px, an
+ * optional count in the hint colour and the group's own actions at the right),
+ * an optional one-line note, then its rows — a `SettingsPanel`, the tonal block
+ * whose rows a hairline separates. The title carries no "?"; its explanation is
+ * the title's tooltip.
  */
 export function SettingsGroup({
   title,
@@ -23,8 +23,8 @@ export function SettingsGroup({
   count?: number | string | null;
   /** One line: what this group is for. */
   description?: React.ReactNode;
-  /** The plain-language explanation behind the "?" after the title. */
-  hint?: React.ReactNode;
+  /** The plain-language explanation, shown as the title's tooltip. */
+  hint?: string;
   /** Buttons that act on the whole group (Re-check, New entry). */
   actions?: React.ReactNode;
   className?: string;
@@ -36,10 +36,9 @@ export function SettingsGroup({
       aria-label={title}
       className={cn('flex min-w-0 flex-col gap-[8px]', className)}>
       <header className="flex min-h-[28px] min-w-0 items-center gap-[8px]">
-        <h2 className="truncate type-group-title">{title}</h2>
-        {hint === undefined ? null : (
-          <HelpHint subject={title}>{hint}</HelpHint>
-        )}
+        <h2 className="truncate type-group-title" title={hint}>
+          {title}
+        </h2>
         {count === undefined || count === null ? null : (
           <span className="text-[12px]/[16px] text-hint tabular-nums">
             {count}

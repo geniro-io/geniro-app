@@ -23,8 +23,8 @@ import { RunNamedPathsService } from './run-named-paths.service';
 const REPO = '/repo';
 const OWN = '/repo/.claude/worktrees/cw-1256-padding';
 const SIBLING = '/repo/.claude/worktrees/cw-1257-copy';
-/** Milliseconds one read statement may hold the event loop. */
-const READ_HOLD_BUDGET_MS = 250;
+/** One read may cost at most this many single-substring reads of a window. */
+const READ_HOLD_UNITS = 8;
 
 let db: Awaited<ReturnType<typeof chatSearchDb>>;
 let orm: MikroORM;
@@ -326,7 +326,7 @@ describe('RunNamedPathsService', () => {
   });
 
   describe('a long thread', () => {
-    it('holds the event loop for less than the budget in any one read of its first ask', async () => {
+    it('holds the event loop for no more than eight single-substring window reads in any one read of its first ask', async () => {
       const ROWS = 20_000;
       const PAYLOAD_CHARS = 1_200;
       const NAMED = 30;
@@ -385,7 +385,22 @@ describe('RunNamedPathsService', () => {
         named: [candidates[NAMED]],
       });
       const longest = Math.max(...holds);
-      expect(longest).toBeLessThan(READ_HOLD_BUDGET_MS);
+
+      // The cheapest a window read of these rows can be: one substring, the
+      // same windows, measured after the ask so the pages are warm and the
+      // machine is under the same load.
+      let unit = 0;
+      for (let from = 0; from < ROWS; from += 2_000) {
+        const started = performance.now();
+        await read('run-a', from, Math.min(from + 2_000, ROWS), [
+          '/repo/.claude/worktrees/',
+        ]);
+        unit = Math.max(unit, performance.now() - started);
+      }
+      expect(
+        longest,
+        `longest read ${longest.toFixed(1)} ms, one-substring window ${unit.toFixed(1)} ms`,
+      ).toBeLessThan(unit * READ_HOLD_UNITS);
     }, 60_000);
   });
 

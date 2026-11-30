@@ -88,7 +88,7 @@ export function TaskBlockersEditor({
             <Button
               variant="ghost"
               size="icon"
-              className="size-6 shrink-0 text-muted-foreground"
+              className="shrink-0 text-muted-foreground"
               aria-label={`Stop waiting on ${name}`}
               onClick={() => {
                 onChange(ids.filter((id) => id !== blocker.id));
@@ -105,7 +105,7 @@ export function TaskBlockersEditor({
           value={draft}
           aria-label="Find a card to wait on"
           placeholder="Key or title"
-          className="h-7 text-xs"
+          className="text-xs"
           onChange={(event) => {
             setDraft(event.target.value);
           }}
@@ -129,7 +129,7 @@ export function TaskBlockersEditor({
         <Button
           variant="ghost"
           size="sm"
-          className="h-7 gap-1 self-start px-2 text-xs text-muted-foreground"
+          className="gap-1 self-start px-2 text-xs text-muted-foreground"
           disabled={candidates.every((card) => ids.includes(card.id))}
           onClick={() => {
             setAdding(true);

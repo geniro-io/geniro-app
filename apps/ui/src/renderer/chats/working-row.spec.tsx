@@ -1,0 +1,42 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { WorkingRow } from './live-row';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+describe('WorkingRow held on background work', () => {
+  it('names the background tasks the turn waits on, with a pause glyph and no spinner', () => {
+    act(() => root.render(<WorkingRow since={Date.now() - 8_000} held={2} />));
+
+    expect(container.textContent).toContain('Waiting for 2 background tasks');
+    expect(container.querySelector('.animate-spin')).toBeNull();
+    expect(container.querySelector('svg.lucide-pause')).not.toBeNull();
+  });
+
+  it('keeps the spinner and names no wait when nothing is held', () => {
+    act(() => root.render(<WorkingRow since={Date.now() - 8_000} />));
+
+    expect(container.textContent).not.toContain('Waiting for');
+    expect(container.querySelector('.animate-spin')).not.toBeNull();
+    expect(container.querySelector('svg.lucide-pause')).toBeNull();
+  });
+});

@@ -57,6 +57,53 @@ describe('DisclosureRow', () => {
     expect(container.textContent).not.toContain('full stderr line 2');
   });
 
+  describe('a failure and a sign-in problem', () => {
+    it('wears the failure tint for a failed turn', () => {
+      act(() =>
+        root.render(
+          <DisclosureRow
+            caption="error"
+            message="Run interrupted"
+            recovery={{
+              label: 'Retry',
+              icon: null,
+              title: 'Carry on',
+              onClick: () => undefined,
+            }}
+          />,
+        ),
+      );
+
+      const row = container.querySelector('[data-role="error"]');
+      expect(row?.className).toContain('bg-destructive-soft');
+      expect(row?.className).not.toContain('attention');
+    });
+
+    it('wears the attention tint and offers Sign in when the CLI is signed out', () => {
+      act(() =>
+        root.render(
+          <DisclosureRow
+            caption="cursor"
+            message="cursor is signed out — sign in to carry on with this chat."
+            recovery={{
+              label: 'Sign in',
+              icon: null,
+              title: 'Sign in',
+              onClick: () => undefined,
+            }}
+          />,
+        ),
+      );
+
+      const row = container.querySelector('[data-role="error"]');
+      expect(row?.className).toContain('bg-attention-soft');
+      expect(row?.className).not.toContain('destructive-soft');
+      expect(container.querySelector('button')?.textContent).toContain(
+        'Sign in',
+      );
+    });
+  });
+
   describe('the muted tone', () => {
     // Relayed CLI text is not an advisory: it must not be able to look like one.
     it('drops the failure chrome and the warning glyph, and says it is a system row', () => {

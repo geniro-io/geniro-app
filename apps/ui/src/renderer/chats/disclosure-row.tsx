@@ -59,6 +59,137 @@ export type DisclosureTone = NonNullable<
   VariantProps<typeof rowVariants>['tone']
 >;
 
+type Recovery = {
+  label: string;
+  icon: React.ReactNode;
+  title: string;
+  onClick: () => void;
+};
+
+/**
+ * A failure as the one tinted block of the transcript: a crimson glyph, the
+ * first line in ink, the rest of the message beneath it, then the cure and a
+ * fold for the details. A sign-in problem wears the attention tint instead,
+ * since the user is asked to act on it and nothing failed.
+ */
+function FailureBlock({
+  caption,
+  message,
+  detail,
+  facts,
+  copyText,
+  recovery,
+  open,
+  onToggle,
+}: {
+  caption: string;
+  message: string;
+  detail?: string;
+  facts: readonly { label: string; value: string }[];
+  copyText?: string;
+  recovery?: Recovery;
+  open: boolean;
+  onToggle: () => void;
+}): React.JSX.Element {
+  const signIn = recovery?.label === 'Sign in';
+  const [firstLine = ''] = message.split('\n');
+  const headline = detail ?? firstLine;
+  if (signIn && recovery) {
+    return (
+      <div
+        data-role="error"
+        className="flex w-full min-w-0 items-center gap-[10px] rounded-xl bg-attention-soft px-[14px] py-[10px] text-sm text-foreground">
+        <TriangleAlert
+          aria-hidden="true"
+          className="size-[14px] shrink-0 text-attention"
+        />
+        <span className="min-w-0 flex-1 break-words text-[13px]">
+          {headline}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          title={recovery.title}
+          onClick={recovery.onClick}>
+          {recovery.icon}
+          {recovery.label}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div
+      data-role="error"
+      className={cn(
+        'flex w-full min-w-0 flex-col gap-1.5 rounded-xl px-[14px] py-[11px] text-sm text-foreground',
+        signIn ? 'bg-attention-soft' : 'bg-destructive-soft',
+      )}>
+      {caption === 'error' ? null : (
+        <span className="text-[11px] text-hint">{caption}</span>
+      )}
+      <div className="flex min-w-0 items-start gap-[8px]">
+        <TriangleAlert
+          aria-hidden="true"
+          className={cn(
+            'mt-[2px] size-[14px] shrink-0',
+            signIn ? 'text-attention' : 'text-destructive',
+          )}
+        />
+        <span className="min-w-0 break-words text-[13px] font-medium">
+          {headline}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-[12px] pl-[22px]">
+        {recovery ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            title={recovery.title}
+            onClick={recovery.onClick}>
+            {recovery.icon}
+            {recovery.label}
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="h-auto p-0 text-[12px] text-muted-foreground hover:text-foreground">
+          {open ? 'Hide details' : 'Show details'}
+        </Button>
+      </div>
+      {open && facts.length > 0 ? (
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 pl-[22px] font-mono text-xs">
+          {facts.map((fact) => (
+            <Fragment key={fact.label}>
+              <dt className="opacity-70">{fact.label}</dt>
+              <dd className="m-0 break-all">{fact.value}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      ) : null}
+      {open ? (
+        <div className="flex min-w-0 items-start gap-2 pl-[22px]">
+          <pre className="m-0 min-w-0 flex-1 overflow-x-auto font-mono text-xs break-words whitespace-pre-wrap">
+            {message}
+          </pre>
+          {copyText !== undefined ? (
+            <CopyButton
+              text={copyText}
+              label="Copy the error report"
+              className="shrink-0"
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function DisclosureRow({
   caption,
   message,
@@ -129,6 +260,20 @@ export function DisclosureRow({
   };
 }): React.JSX.Element {
   const [open, setOpen] = useThreadFlag(memoryKey, false);
+  if (tone === 'destructive') {
+    return (
+      <FailureBlock
+        caption={caption}
+        message={message}
+        detail={detail}
+        facts={facts}
+        copyText={copyText}
+        recovery={recovery}
+        open={open}
+        onToggle={() => setOpen((v) => !v)}
+      />
+    );
+  }
   const firstLine = message.split('\n', 1)[0] ?? '';
   const quiet = tone === 'muted';
   return (

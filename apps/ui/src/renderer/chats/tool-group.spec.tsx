@@ -999,3 +999,42 @@ describe('ToolGroup — in-app browser calls', () => {
     expect(kinds).toEqual(['tool', 'browser', 'tool']);
   });
 });
+
+it('counts a lifted edit by the lines it added and removed', () => {
+  const group = makeGroup([
+    toolItem('tool_call', {
+      id: 'e',
+      name: 'Edit',
+      input: {
+        file_path: 'src/a.ts',
+        old_string: 'one\ntwo',
+        new_string: 'one\nthree\nfour',
+      },
+    }),
+    toolItem('tool_result', { id: 'e', result: 'ok' }),
+  ]);
+  render(group, true);
+  expect(
+    container.querySelector('[data-slot="tool-row-result"]')?.textContent,
+  ).toBe('+2 −1');
+});
+
+it('marks a row whose result is an error as failed', () => {
+  const group = makeGroup([
+    toolItem('tool_call', {
+      id: 'l',
+      name: 'Bash',
+      input: { command: 'pnpm lint' },
+    }),
+    toolItem('tool_result', { id: 'l', result: 'exit 1', isError: true }),
+  ]);
+  render(group, true);
+  act(() => {
+    container
+      .querySelector('button[aria-expanded]')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  expect(
+    container.querySelector('[data-slot="tool-row-result"]')?.textContent,
+  ).toBe('failed');
+});

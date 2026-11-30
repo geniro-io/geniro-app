@@ -83,7 +83,7 @@ function Thumbnail({
   return (
     <span
       data-slot="message-attachment"
-      className="block size-32 overflow-hidden rounded-lg border border-border bg-muted">
+      className="block size-14 overflow-hidden rounded-lg border border-border bg-muted">
       {src ? (
         // The thumbnail is an `object-cover` square, so a pasted screenshot —
         // the overwhelmingly common case — is cropped to its middle third and
@@ -113,7 +113,7 @@ export function MessageAttachments({
     return null;
   }
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="mb-[4px] flex flex-wrap gap-2">
       {attachments.map((attachment) => (
         <Thumbnail key={attachment.id} runId={runId} attachment={attachment} />
       ))}

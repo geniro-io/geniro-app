@@ -646,6 +646,13 @@ export function CommandCenter({
   );
 
   const inAppNotice = useNotice();
+  const offBoardTitle =
+    offBoard === null
+      ? null
+      : (timeline.events.find(
+          (event) =>
+            event.threadRunId === offBoard && event.threadTitle !== null,
+        )?.threadTitle ?? null);
   const openOffBoardThread = useLatestCallback((runId: string): void => {
     setOffBoard(null);
     onOpenThread(runId);
@@ -655,14 +662,12 @@ export function CommandCenter({
       return;
     }
     const id = `off-board:${offBoard}`;
-    const title = timeline.events.find(
-      (event) => event.threadRunId === offBoard && event.threadTitle !== null,
-    )?.threadTitle;
+    const title = offBoardTitle;
     inAppNotice.show({
       id,
       icon: <Info className="size-[14px]" />,
       title:
-        title === undefined || title === null
+        title === null
           ? 'This thread is no longer on the board.'
           : `“${title}” is no longer on the board.`,
       action: {
@@ -672,7 +677,7 @@ export function CommandCenter({
       onClose: () => setOffBoard(null),
     });
     return () => inAppNotice.dismiss(id);
-  }, [inAppNotice, offBoard, openOffBoardThread, active, timeline.events]);
+  }, [inAppNotice, offBoard, openOffBoardThread, active, offBoardTitle]);
 
   const archivedRunId = archived?.runId ?? null;
   useEffect(() => {

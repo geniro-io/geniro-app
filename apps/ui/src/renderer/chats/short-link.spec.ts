@@ -29,4 +29,21 @@ describe('shortLinkText', () => {
     const broken = 'https://[bad-address-that-is-long-enough-to-matter-here';
     expect(shortLinkText(broken)).toBe(broken);
   });
+
+  it('cuts the middle of a last segment that alone runs long, staying near the limit', () => {
+    const short = shortLinkText(
+      'https://example.com/case/83cd2b75-4126-43e6-960f-7be405228072-the-tasks-page',
+    );
+
+    expect(short).toBe('example.com/…/83cd2b75-4126-43e…2-the-tasks-page');
+    expect(short.length).toBeLessThanOrEqual(48);
+  });
+
+  it('cuts a long query down to the host when the path is empty', () => {
+    expect(
+      shortLinkText(
+        'https://example.com/?redirect=https%3A%2F%2Fanother.example.com%2Flogin',
+      ),
+    ).toBe('example.com/…');
+  });
 });

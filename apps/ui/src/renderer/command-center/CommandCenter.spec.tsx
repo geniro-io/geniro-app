@@ -821,6 +821,39 @@ describe('CommandCenter — the Needs you gallery', () => {
     };
   });
 
+  it('runs a failed thread again from its card, shows a refusal in the gallery, and clears it on the next try', async () => {
+    const failed = cardOf('run-f', 'p1') as { run: { status: string } };
+    failed.run.status = 'failed';
+    fakes.board = boardOf([failed]);
+    fakes.requests = { requests: [], error: null, answer: vi.fn() };
+    const retryChat = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('the chat is busy'))
+      .mockResolvedValueOnce(undefined);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: { retryChat },
+    };
+    await renderPage();
+    clickOn(needsToggle());
+    const retry = (): HTMLButtonElement =>
+      document.body.querySelector<HTMLButtonElement>(
+        '[data-slot="attention-failed-retry"]',
+      )!;
+
+    clickOn(retry());
+    await settle();
+
+    expect(retryChat).toHaveBeenCalledWith({ runId: 'run-f' });
+    expect(gallery()!.textContent).toContain('the chat is busy');
+
+    clickOn(retry());
+    await settle();
+
+    expect(retryChat).toHaveBeenCalledTimes(2);
+    expect(gallery()!.textContent).not.toContain('the chat is busy');
+  });
+
   it('opens the gallery from the header button, with no sidebar list', async () => {
     await renderPage();
     expect(gallery()).toBeNull();

@@ -932,6 +932,14 @@ describe('StandScenariosSeeder', () => {
       expect(status.isAuthenticated).toBe(false);
     });
 
+    it('stops the seed rather than write over a settings.json it cannot read', async () => {
+      const file = join(userDataRoot, 'settings.json');
+      writeFileSync(file, '{ not json');
+
+      await expect(seed(['command-center'])).rejects.toThrow('cannot be read');
+      expect(readFileSync(file, 'utf8')).toBe('{ not json');
+    });
+
     it('stops the compare thread with its stop row and no finished turn', async () => {
       await seed(['command-center']);
       const kinds = (await itemsOf(COMPARE)).map((row) => row.kind);

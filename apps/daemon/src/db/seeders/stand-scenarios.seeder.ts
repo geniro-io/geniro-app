@@ -883,9 +883,19 @@ function setStandCliPath(
   path: string,
 ): void {
   const file = join(userDataDir, 'settings.json');
-  const settings: Record<string, unknown> = existsSync(file)
-    ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)
-    : {};
+  let settings: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    try {
+      settings = JSON.parse(readFileSync(file, 'utf8')) as Record<
+        string,
+        unknown
+      >;
+    } catch {
+      throw new Error(
+        `${file} cannot be read; the stand's stub CLIs were not wired (fix or remove the file and seed again)`,
+      );
+    }
+  }
   const cliPaths = isRecord(settings.cliPaths) ? settings.cliPaths : {};
   writeFileSync(
     file,

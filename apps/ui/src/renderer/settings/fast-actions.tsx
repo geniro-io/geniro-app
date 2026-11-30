@@ -202,7 +202,7 @@ export function FastActionsPane({
                 </Button>
               }>
               Name one and write what it should say — its button appears under
-              the composer, and a press drops that text into the message box.
+              the composer.
             </EmptyState>
           </SettingsPanel>
         )}

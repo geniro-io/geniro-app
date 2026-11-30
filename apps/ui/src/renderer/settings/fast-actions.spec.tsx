@@ -152,6 +152,10 @@ describe('FastActionsPane — list', () => {
   it('an empty set says so rather than showing a bare list', () => {
     render({ actions: [] });
     expect(container.textContent).toContain('No fast actions yet');
+    expect(container.textContent).toContain(
+      'Name one and write what it should say — its button appears under the composer.',
+    );
+    expect(container.textContent).not.toContain('a press drops');
   });
 
   it('says it ONCE — the toolbar counter is silent on an empty set', () => {

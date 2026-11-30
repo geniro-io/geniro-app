@@ -146,7 +146,20 @@ describe('Knowledge settings', () => {
       'Agents find and read documents, whatever their CLI. Off, they get no knowledge tools and no index — the documents stay here to edit.',
     );
     expect(container.textContent).toContain(
-      "Saved at once: agents find an agent's document by search right away; it stays out of every chat's index until you load it there.",
+      'Wait for my review: a new document or change waits for you first.',
+    );
+    expect(container.textContent).not.toContain(
+      "Saved at once: agents find an agent's document",
+    );
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="About Agent writes"]',
+        )!
+        .click(),
+    );
+    expect(document.body.textContent).toContain(
+      'nothing changes until you approve it',
     );
   });
 });

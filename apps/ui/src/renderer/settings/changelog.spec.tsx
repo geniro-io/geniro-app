@@ -179,6 +179,24 @@ describe('ChangelogPage', () => {
     ).toBe(false);
   });
 
+  it('shows the kind filter as "All" on a phone and hides the version jump below sm', () => {
+    act(() =>
+      root.render(<ChangelogPage releases={RELEASES} current="1.2.0" />),
+    );
+
+    const row = container.querySelector('[data-slot="changelog-selects"]')!;
+    const jump = row.querySelector('[class~="w-44"]');
+    expect(jump?.className).toContain('max-sm:hidden');
+    expect(
+      jump?.querySelector('[aria-label="Jump to version"]'),
+    ).not.toBeNull();
+    const kind = row.querySelector('[aria-label="Kind of change"]')!;
+    expect(kind.querySelector('[class~="sm:hidden"]')?.textContent).toBe('All');
+    expect(kind.querySelector('[class~="max-sm:hidden"]')?.textContent).toBe(
+      'All changes',
+    );
+  });
+
   it('shows the newest releases first and the rest behind Show all', () => {
     const releases = manyReleases(CHANGELOG_PAGE + 5);
     act(() =>

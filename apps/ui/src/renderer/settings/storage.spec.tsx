@@ -156,12 +156,9 @@ function dialogText(): string {
 }
 
 async function unfold(name: string): Promise<void> {
-  const button =
-    name === 'Breakdown'
-      ? buttonNamed('Breakdown')
-      : rowNamed(name).querySelector<HTMLButtonElement>(
-          'button[aria-expanded]',
-        );
+  const button = rowNamed(name).querySelector<HTMLButtonElement>(
+    'button[aria-expanded]',
+  );
   if (!button) {
     throw new Error('nothing to unfold in "' + name + '"');
   }
@@ -297,7 +294,7 @@ describe('Storage', () => {
     expect(container.querySelector('[data-slot="storage-total"]')).toBeNull();
   });
 
-  it('leads with the total in use, and the breakdown and folder one press away', async () => {
+  it('leads with the total in use, its folder as a tip, and Measure again on the total row', async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),
       getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
@@ -305,33 +302,33 @@ describe('Storage', () => {
     };
     await act(async () => root.render(<Storage api={api} remote={false} />));
     await flush();
-    const legend = (): (string | null)[] =>
-      [...container.querySelectorAll('li')].map((row) => row.textContent);
 
-    expect(
-      container.querySelector('[data-slot="storage-total"]')?.textContent,
-    ).toBe('12 GB');
+    const total = container.querySelector('[data-slot="storage-total"]');
+    expect(total?.textContent).toBe('12 GB');
+    expect(total?.getAttribute('title')).toBe(
+      '/Users/me/Library/Application Support/Geniro',
+    );
+    expect(container.textContent).not.toContain(
+      '/Users/me/Library/Application Support/Geniro',
+    );
     expect(
       container.querySelector('[data-slot="storage-measured-at"]')?.textContent,
     ).toContain('in use · ');
     expect(container.querySelector('[data-slot="segment-bar"]')).toBeNull();
+    expect(
+      [...container.querySelectorAll('button')].some((b) =>
+        b.textContent?.includes('Breakdown'),
+      ),
+    ).toBe(false);
     expect(buttonNamed('Measure again').disabled).toBe(false);
-    expect(buttonNamed('Breakdown').getAttribute('aria-expanded')).toBe(
-      'false',
-    );
-    expect(legend()).not.toContain('Database9.0 GB78%');
-    expect(container.textContent).not.toContain(
-      '/Users/me/Library/Application Support/Geniro',
-    );
-
-    await unfold('Breakdown');
-
-    expect(buttonNamed('Breakdown').getAttribute('aria-expanded')).toBe('true');
-    expect(legend()).toContain('Database9.0 GB78%');
-    expect(legend()).toContain('Task worktrees1.4 GB12%');
-    expect(container.textContent).toContain(
-      '/Users/me/Library/Application Support/Geniro',
-    );
+    const totalRow = container.querySelector('[data-slot="storage-total-row"]');
+    expect(
+      totalRow?.querySelector('[data-slot="storage-total"]'),
+    ).not.toBeNull();
+    expect(totalRow?.contains(buttonNamed('Measure again'))).toBe(true);
+    expect(
+      container.querySelector('[data-slot="storage-measured-at"]')?.className,
+    ).not.toContain('whitespace-nowrap');
   });
 
   it('keeps sizes out of the names, in one column of their own', async () => {
@@ -1294,14 +1291,17 @@ describe('Storage — groups and counts', () => {
     await flush();
   }
 
-  it('explains each group with a "?" beside its title', async () => {
+  it('puts no "?" beside a group title, and each row keeps its own', async () => {
     await open();
     for (const title of ['Chats', 'Teams and app']) {
       expect(
         container.querySelector(`button[aria-label="About ${title}"]`),
         title,
-      ).not.toBeNull();
+      ).toBeNull();
     }
+    expect(
+      container.querySelector('button[aria-label="About Database"]'),
+    ).not.toBeNull();
   });
 
   it('keeps the In use card above every group', async () => {

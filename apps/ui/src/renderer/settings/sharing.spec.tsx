@@ -667,6 +667,18 @@ describe('Sharing — explanations and long lists', () => {
     }
   });
 
+  it('keeps the background-service note in the Places "?", not in a paragraph', async () => {
+    install(sharing([GCS]));
+    await render(fakeApi());
+
+    expect(container.textContent).not.toContain("Geniro's background service");
+    await act(async () =>
+      (aboutTrigger('Places to share to') as HTMLElement).click(),
+    );
+
+    expect(document.body.textContent).toContain("Geniro's background service");
+  });
+
   it('gives each action a plain-language title', async () => {
     install(sharing([GCS]));
     await render(fakeApi([SHARED]));

@@ -82,7 +82,7 @@ export function Knowledge({
           </SettingsPanelRow>
           <SettingsPanelRow
             {...settingRow(KNOWLEDGE_SETTINGS.agentWrites)}
-            description="Saved at once: agents find an agent's document by search right away; it stays out of every chat's index until you load it there. Wait for my review: a new document or change waits for you first.">
+            description="Wait for my review: a new document or change waits for you first.">
             <div id="settings-knowledge-agent-writes">
               <SegmentedControl
                 ariaLabel="Agent writes"

@@ -10,11 +10,9 @@ import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 
 function inheritedLabel(appMode: LessonsMode | null): string {
   if (appMode === null) {
-    return 'Inherit (app setting)';
+    return 'Inherit, from the app setting.';
   }
-  return appMode === 'auto'
-    ? 'Inherit (On — app setting)'
-    : 'Inherit (Off — app setting)';
+  return `Inherit — ${appMode === 'auto' ? 'on' : 'off'}, from the app setting.`;
 }
 
 export function ProjectLessonsCard({

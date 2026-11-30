@@ -312,7 +312,7 @@ export function ProjectDetail({
             aria-hidden="true"
             data-slot="project-color-dot"
             className={cn(
-              'size-[8px] shrink-0 rounded-full',
+              'size-[8px] shrink-0 rounded-full max-sm:hidden',
               projectColor === null
                 ? 'bg-hint'
                 : PALETTE_DOT_CLASS[projectColor],

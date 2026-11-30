@@ -13,8 +13,8 @@ import {
   InstructionBlockList,
 } from '../components/instruction-blocks';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
+import { Textarea } from '../components/ui/textarea';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
@@ -255,7 +255,7 @@ export function ProjectInstructionsForm({
       {drift ? (
         <ErrorBanner
           tone="warning"
-          message="Changed elsewhere — reload to see the latest"
+          message="Changed elsewhere — your edits are not saved"
           action={
             <Button
               type="button"
@@ -277,12 +277,19 @@ export function ProjectInstructionsForm({
             what this project is
           </span>
         </div>
-        <Input
+        <Textarea
           id="project-description"
           aria-label="Project description"
+          rows={1}
           maxLength={DESCRIPTION_MAX}
+          className="min-h-[32px] py-[6px] leading-[20px] [field-sizing:content]"
           value={texts.description}
           onChange={(event) => edit({ description: event.target.value })}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+            }
+          }}
         />
       </div>
       <div className="flex flex-col gap-[8px]">

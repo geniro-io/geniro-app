@@ -150,8 +150,11 @@ export const ProjectCard = memo(function ProjectCard({
       onOpen={open}
       top={<ProjectName project={project} color={color} />}
       aside={<AutopilotPill project={project} />}
-      menu={menu}
-      omitEmptyDescriptionBelowSm
+      menu={
+        menu === undefined ? undefined : (
+          <div className="max-sm:hidden">{menu}</div>
+        )
+      }
       sub={<FolderPath folder={project.folder} />}
       description={project.description}
       footer={<WhoRuns project={project} teams={teams} />}

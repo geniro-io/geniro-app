@@ -1401,16 +1401,11 @@ describe('Projects page', () => {
         .mockResolvedValue({ members: [], blocks: [] });
     });
 
-    const memberCard = (el: HTMLElement): HTMLElement =>
-      el.querySelector<HTMLElement>(
-        '[data-slot="project-team"] [data-slot="member-card"]',
-      )!;
     const openMember = async (el: HTMLElement): Promise<HTMLElement> => {
       await act(async () => {
-        memberCard(el)
-          .closest('li')!
-          .querySelector<HTMLButtonElement>(':scope > button')!
-          .click();
+        el.querySelector<HTMLButtonElement>(
+          'button[aria-label="Open Lead"]',
+        )!.click();
       });
       await settle();
       return document.querySelector<HTMLElement>('[data-slot="member-sheet"]')!;
@@ -1426,7 +1421,7 @@ describe('Projects page', () => {
       const el = await mountOpen();
 
       const section = el.querySelector('[data-slot="project-team"]')!;
-      expect(section.textContent).toContain('Team · Crew');
+      expect(section.textContent).toContain('How Crew works in One.');
       expect(teamsApi.getTeamOverlay).toHaveBeenCalledWith({
         slug: 'crew',
         projectId: 'p1',
@@ -1443,7 +1438,7 @@ describe('Projects page', () => {
       const section = el.querySelector('[data-slot="project-team"]')!;
       expect(section.textContent).toContain('No blocks only One carries yet.');
       await act(async () => {
-        buttonReading('Add block for One').click();
+        buttonReading('+ Add block').click();
       });
       type(field('block-block-1-title'), 'Checklist');
       type(field('block-block-1-text'), 'Run tests.');
@@ -1510,7 +1505,7 @@ describe('Projects page', () => {
       ).toContain('Project only');
 
       await act(async () => {
-        buttonReading('Add block for One').click();
+        buttonReading('+ Add block').click();
       });
 
       expect(field('block-block-2-title')).not.toBeNull();
@@ -1528,8 +1523,9 @@ describe('Projects page', () => {
           ?.contains(sheet),
       ).toBe(true);
       expect(
-        sheet.querySelector('[data-slot="member-sheet-project"]')?.textContent,
-      ).toBe('One');
+        sheet.querySelector('label[for="member-project-instructions"]')
+          ?.textContent,
+      ).toContain('Extra instructions for One');
       const notes = sheet.querySelector<HTMLTextAreaElement>(
         '#member-project-instructions',
       )!;

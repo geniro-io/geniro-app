@@ -392,57 +392,59 @@ export function ThreadCardHead({
   return (
     <div
       data-slot={`${slot}-head`}
-      className={cn('flex min-w-0 items-start gap-2', className)}>
-      <ThreadGlyph attention={attention} statusText={status?.text ?? ''} />
-      <div className="flex min-w-0 flex-1 flex-col gap-[7px]">
-        <ThreadTitle
-          identity={identity}
-          slot={slot}
-          onOpen={onOpen}
-          wrap={wrapTitle}
-          dimmed={dimmed}
-        />
-        <div
-          data-slot={`${slot}-labels`}
-          className="flex min-w-0 flex-wrap items-center gap-[5px]">
-          {status === null ? null : (
-            <ThreadStatusChip
-              attention={attention}
-              slot={`${slot}-status`}
-              className={CHIP_TONE[attention]}>
-              {status.text}
-            </ThreadStatusChip>
-          )}
-          {identity.agentLabel === null ? null : (
-            <ThreadLabelChip
-              slot={`${slot}-agent`}
-              icon={identity.isTeam ? Users : Bot}
-              text={identity.agentLabel}
-              title={
-                identity.isTeam
-                  ? `Team ${identity.agentLabel}`
-                  : `Agent ${identity.agentLabel}`
-              }
-              yields={false}
-            />
-          )}
-          {identity.pullRequest === null ? null : (
-            <PullRequestLabel
-              pullRequest={identity.pullRequest}
-              slot={`${slot}-pull-request`}
-            />
-          )}
-          {identity.boardCard === null ? null : (
-            <BoardCardLabel
-              card={identity.boardCard}
-              slot={`${slot}-board-card`}
-            />
-          )}
+      className={cn('flex min-w-0 flex-col gap-[7px]', className)}>
+      <div className="flex min-w-0 items-start gap-[8px]">
+        <ThreadGlyph attention={attention} statusText={status?.text ?? ''} />
+        <div className="min-w-0 flex-1">
+          <ThreadTitle
+            identity={identity}
+            slot={slot}
+            onOpen={onOpen}
+            wrap={wrapTitle}
+            dimmed={dimmed}
+          />
         </div>
+        {aside === undefined ? null : (
+          <span className="flex shrink-0 items-center gap-1">{aside}</span>
+        )}
       </div>
-      {aside === undefined ? null : (
-        <span className="flex shrink-0 items-center gap-1">{aside}</span>
-      )}
+      <div
+        data-slot={`${slot}-labels`}
+        className="flex min-w-0 flex-wrap items-center gap-[5px]">
+        {status === null ? null : (
+          <ThreadStatusChip
+            attention={attention}
+            slot={`${slot}-status`}
+            className={CHIP_TONE[attention]}>
+            {status.text}
+          </ThreadStatusChip>
+        )}
+        {identity.agentLabel === null ? null : (
+          <ThreadLabelChip
+            slot={`${slot}-agent`}
+            icon={identity.isTeam ? Users : Bot}
+            text={identity.agentLabel}
+            title={
+              identity.isTeam
+                ? `Team ${identity.agentLabel}`
+                : `Agent ${identity.agentLabel}`
+            }
+            yields={false}
+          />
+        )}
+        {identity.pullRequest === null ? null : (
+          <PullRequestLabel
+            pullRequest={identity.pullRequest}
+            slot={`${slot}-pull-request`}
+          />
+        )}
+        {identity.boardCard === null ? null : (
+          <BoardCardLabel
+            card={identity.boardCard}
+            slot={`${slot}-board-card`}
+          />
+        )}
+      </div>
     </div>
   );
 }

@@ -112,7 +112,7 @@ describe('WorkingThreadsCard', () => {
     );
   });
 
-  it('draws the tile alone, with no count of the threads beside it', () => {
+  it('reads its counts beside the faces, as the redesign\'s corner pill does', () => {
     const el = render([
       thread({ runId: 'a' }),
       thread({ runId: 'b' }),
@@ -120,7 +120,9 @@ describe('WorkingThreadsCard', () => {
     ]);
 
     expect(slot(el, 'working-threads-count')).toBeNull();
-    expect(trigger(el).textContent).not.toMatch(/working|waiting/);
+    expect(slot(el, 'working-threads-tile-summary')!.textContent).toBe(
+      '2 working · 1 waiting on you',
+    );
   });
 
   it('leaves out the waiting count in the label when nobody waits', () => {

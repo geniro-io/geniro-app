@@ -340,6 +340,26 @@ const buttonReading = (text: string): HTMLButtonElement =>
     (node) => (node.textContent ?? '').trim() === text,
   )!;
 
+/** Opens an instruction block's collapsed row, unless it is open: a block is drawn collapsed. */
+async function openBlock(id: string): Promise<void> {
+  const collapsedRow = document.body.querySelector<HTMLButtonElement>(
+    `[data-slot="block-card"][data-block-id="${id}"] > button[aria-expanded="false"]`,
+  );
+  if (collapsedRow === null) {
+    if (
+      document.body.querySelector(
+        `[data-slot="block-card"][data-block-id="${id}"][data-open="true"]`,
+      ) === null
+    ) {
+      throw new Error(`no instruction block ${id}`);
+    }
+    return;
+  }
+  await act(async () => {
+    collapsedRow.click();
+  });
+}
+
 /** The page's title: the heading of its header, null where no header is drawn. */
 const pageTitle = (el: HTMLElement): string | null =>
   el.querySelector('h2.type-page-header')?.textContent ?? null;
@@ -529,8 +549,10 @@ describe('Projects page', () => {
         }),
     );
     await mountOpen();
+    await openBlock('b1');
     expect(field('block-b1-text').value).toBe('Use pnpm.');
 
+    await openBlock('b1');
     type(field('block-b1-text'), 'Use pnpm. Keep diffs small.');
     await afterDebounce();
     type(field('project-description'), '   ');
@@ -604,8 +626,15 @@ describe('Projects page', () => {
       },
     ]);
 
+    await openBlock('b1');
     await act(async () => {
-      buttonNamed('Remove block b1').click();
+      [
+        ...document.body.querySelectorAll<HTMLButtonElement>(
+          '[data-block-id="b1"] button',
+        ),
+      ]
+        .find((button) => button.textContent?.trim() === 'Delete block')!
+        .click();
     });
     await afterDebounce();
 
@@ -623,6 +652,7 @@ describe('Projects page', () => {
     ]);
     await mountOpen();
 
+    await openBlock('b1');
     type(field('block-b1-text'), `Use pnpm.${String.fromCharCode(7)}`);
     await afterDebounce();
 
@@ -643,9 +673,11 @@ describe('Projects page', () => {
     );
     const el = await mountOpen();
 
+    await openBlock('b1');
     type(field('block-b1-text'), 'Mine.');
     await afterDebounce();
 
+    await openBlock('b1');
     expect(field('block-b1-text').value).toBe('Mine.');
     expect(el.textContent).toContain(
       'Changed elsewhere — reload to see the latest',
@@ -658,12 +690,14 @@ describe('Projects page', () => {
     await settle();
 
     expect(projectsApi.readProject).toHaveBeenCalledWith({ projectId: 'p1' });
+    await openBlock('b1');
     expect(field('block-b1-text').value).toBe('Use yarn.');
     expect(saveStateOf(el)).toBe('saved');
 
     projectsApi.updateProject.mockResolvedValue(
       aProject({ instructions: 'Use yarn!', instructionsRevision: 8 }),
     );
+    await openBlock('b1');
     type(field('block-b1-text'), 'Use yarn!');
     await afterDebounce();
 
@@ -700,6 +734,7 @@ describe('Projects page', () => {
     ]);
     await mountOpen({ client });
 
+    await openBlock('b1');
     type(field('block-b1-text'), 'Half a sente');
     projectsApi.listProjects.mockResolvedValue([
       aProject({
@@ -713,6 +748,7 @@ describe('Projects page', () => {
     });
     await settle();
 
+    await openBlock('b1');
     expect(field('block-b1-text').value).toBe('Half a sente');
     expect(field('project-description').value).toBe('New');
   });
@@ -1278,6 +1314,7 @@ describe('Projects page', () => {
     );
     await mountOpen();
 
+    await openBlock('b1');
     type(field('block-b1-text'), 'Use pnpm. Keep diffs small.');
     expect(updates()).toEqual([]);
     await act(async () => {
@@ -1477,6 +1514,7 @@ describe('Projects page', () => {
       });
 
       expect(field('block-block-2-title')).not.toBeNull();
+      await openBlock('block-1');
       expect(field('block-block-1-title').value).toBe('Project only');
     });
 

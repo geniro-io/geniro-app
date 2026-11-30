@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { CardLayoutProvider } from '../components/transcript-card';
 import { ThreadDonePages } from './thread-done-pages';
 import {
   ThreadContextReaderContext,
@@ -91,5 +92,43 @@ describe('ThreadDonePages', () => {
     await draw('2026-11-28T10:06:00.000Z');
     expect(chipTitles()).toHaveLength(1);
     expect(chipTitles()[0]).toContain('Release notes');
+  });
+
+  it('lays the pages out as rows in the gallery and as chips in the manager chat', async () => {
+    const reader = threadContextReaderOf(
+      {
+        listRunItems: vi.fn(),
+        listCallMessages: vi.fn(),
+        readLocalImage: vi.fn(),
+        readArtifactAnswers: vi.fn(),
+        saveArtifactAnswers: vi.fn(),
+        readRunArtifacts: vi.fn().mockResolvedValue({ artifacts: [PAGE] }),
+      },
+      HANDLE,
+    );
+    const draw = async (layout: 'chat' | 'gallery'): Promise<HTMLElement> => {
+      await act(async () => {
+        root.render(
+          <CardLayoutProvider value={layout}>
+            <ThreadContextReaderContext.Provider value={reader}>
+              <ThreadDonePages
+                runId="run-1"
+                finishedAt="2026-11-28T10:06:00.000Z"
+              />
+            </ThreadContextReaderContext.Provider>
+          </CardLayoutProvider>,
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      return container.querySelector<HTMLElement>(
+        '[data-slot="thread-done-pages"]',
+      )!;
+    };
+    expect((await draw('gallery')).className).toContain(
+      '[&_[data-slot=question-attachments]]:flex-col',
+    );
+    expect((await draw('chat')).className).toBe('min-w-0');
   });
 });

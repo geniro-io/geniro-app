@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { boardCard } from '../__fixtures__/board-cards';
 import { questionRequest } from '../__fixtures__/open-requests';
@@ -13,30 +13,42 @@ import { AttentionCardBody } from './attention-card';
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-function drawGalleryQuestion(onOpen: (runId: string) => void): HTMLElement {
+const mounted: { root: Root; container: HTMLElement }[] = [];
+
+afterEach(() => {
+  for (const { root, container } of mounted.splice(0)) {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+function mountCard(node: React.ReactElement): HTMLElement {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
-  act(() =>
-    root.render(
-      <CardLayoutProvider value="gallery">
-        <ThreadOpenContext.Provider value={onOpen}>
-          <AttentionCardBody
-            card={{
-              key: 'request:q:q-1',
-              at: null,
-              kind: 'question',
-              request: questionRequest('q', 'q-1', {
-                title: 'Fix the login redirect',
-              }),
-            }}
-            onAnswer={() => undefined}
-          />
-        </ThreadOpenContext.Provider>
-      </CardLayoutProvider>,
-    ),
-  );
+  mounted.push({ root, container });
+  act(() => root.render(node));
   return container;
+}
+
+function drawGalleryQuestion(onOpen: (runId: string) => void): HTMLElement {
+  return mountCard(
+    <CardLayoutProvider value="gallery">
+      <ThreadOpenContext.Provider value={onOpen}>
+        <AttentionCardBody
+          card={{
+            key: 'request:q:q-1',
+            at: null,
+            kind: 'question',
+            request: questionRequest('q', 'q-1', {
+              title: 'Fix the login redirect',
+            }),
+          }}
+          onAnswer={() => undefined}
+        />
+      </ThreadOpenContext.Provider>
+    </CardLayoutProvider>,
+  );
 }
 
 describe('AttentionCardBody in the gallery', () => {
@@ -65,20 +77,15 @@ describe('AttentionCardBody — a failed thread', () => {
     onRetry: ((runId: string) => Promise<void>) | undefined,
     teamId: string | null = null,
   ): HTMLElement {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
     const card = boardCard('f-1', { status: 'failed', title: 'Flaky e2e' });
     const failed = { ...card, run: { ...card.run, teamId } };
-    act(() =>
-      createRoot(container).render(
-        <AttentionCardBody
-          card={{ key: 'failed:f-1', at: null, kind: 'failed', card: failed }}
-          onAnswer={() => undefined}
-          onRetry={onRetry}
-        />,
-      ),
+    return mountCard(
+      <AttentionCardBody
+        card={{ key: 'failed:f-1', at: null, kind: 'failed', card: failed }}
+        onAnswer={() => undefined}
+        onRetry={onRetry}
+      />,
     );
-    return container;
   }
 
   it('offers Retry first, which runs the thread again through the page', async () => {

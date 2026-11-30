@@ -120,6 +120,9 @@ export function useCardLayout(): CardLayout {
   return useContext(CardLayoutContext);
 }
 
+/** A plain action button in a gallery card's row: the field height on a desk, the touch height on a phone. */
+export const GALLERY_ACTION_CLASS = 'h-field max-sm:h-touch';
+
 const GALLERY_FOOTER_CLASS =
   'justify-center [&>div]:justify-center [&_.ml-auto]:ml-0 [&_[data-slot=button]]:h-field max-sm:[&_[data-slot=button]]:h-touch';
 

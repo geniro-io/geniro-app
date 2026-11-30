@@ -3,7 +3,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 
-import { ShortLinksContext, TranscriptLink } from './transcript-link';
+import { CardLayoutProvider } from '../components/transcript-card';
+import { TranscriptLink } from './transcript-link';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -35,9 +36,9 @@ describe('TranscriptLink', () => {
 
   it('shows a shortened address in the gallery and keeps the full one in its title', () => {
     const link = linkOf(
-      <ShortLinksContext value>
+      <CardLayoutProvider value="gallery">
         <TranscriptLink href={URL_TEXT}>{URL_TEXT}</TranscriptLink>
-      </ShortLinksContext>,
+      </CardLayoutProvider>,
     );
     expect(link.textContent).toBe('github.com/…/files');
     expect(link.getAttribute('title')).toBe(URL_TEXT);

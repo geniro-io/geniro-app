@@ -202,10 +202,21 @@ describe('ContactEdgeLine travelling dot', () => {
 });
 
 describe('ContactEdge — its route', () => {
-  it('turns each elbow square, with no rounded corner', () => {
-    const container = document.createElement('div');
+  let root: Root;
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement('div');
     document.body.appendChild(container);
-    const root = createRoot(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it('turns each elbow square, with no rounded corner', () => {
     const data: ContactFlowEdge['data'] = {
       route: [
         { x: 0, y: 0 },
@@ -234,10 +245,5 @@ describe('ContactEdge — its route', () => {
         .querySelector('[data-slot="contact-edge"] path')!
         .getAttribute('d'),
     ).toBe('M 0 0 L 0 40 L 120 40');
-
-    act(() => {
-      root.unmount();
-    });
-    container.remove();
   });
 });

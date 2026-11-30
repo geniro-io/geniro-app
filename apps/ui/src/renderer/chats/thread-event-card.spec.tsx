@@ -9,6 +9,7 @@ import {
   ThreadUnarchiveContext,
 } from '../components/thread-archive';
 import type { ThreadIdentity } from '../components/thread-head';
+import { CardLayoutProvider } from '../components/transcript-card';
 import {
   type ThreadArchived,
   ThreadArchivedContext,
@@ -477,6 +478,40 @@ describe('ThreadEventRow', () => {
       'r-otter',
       'r-elves',
     ]);
+  });
+});
+
+describe('ThreadEventCard in the gallery layout', () => {
+  it("draws a finished thread's Open chat in the footer, with no node head", () => {
+    const el = render(
+      <CardLayoutProvider value="gallery">
+        <ThreadIdentityContext.Provider value={IDENTITIES}>
+          <ThreadOpenContext.Provider value={vi.fn()}>
+            <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
+          </ThreadOpenContext.Provider>
+        </ThreadIdentityContext.Provider>
+      </CardLayoutProvider>,
+    );
+    expect(el.querySelector('[data-slot="thread-event-head"]')).toBeNull();
+    const footer = el.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(
+      footer.querySelector('[data-slot="thread-event-open"]'),
+    ).not.toBeNull();
+  });
+
+  it('keeps the node head and no footer row in the manager chat', () => {
+    const el = render(
+      <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadOpenContext.Provider value={vi.fn()}>
+          <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
+        </ThreadOpenContext.Provider>
+      </ThreadIdentityContext.Provider>,
+    );
+    expect(el.querySelector('[data-slot="thread-event-head"]')).not.toBeNull();
+    expect(el.querySelector('[data-slot="transcript-card-footer"]')).toBeNull();
+    expect(el.querySelector('[data-slot="thread-event-open"]')).not.toBeNull();
   });
 });
 

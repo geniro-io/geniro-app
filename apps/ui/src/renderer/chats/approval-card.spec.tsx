@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { answerButtonsOf, openReceipt } from '../__tests__/receipt';
+import { CardLayoutProvider } from '../components/transcript-card';
 import {
   ApprovalCard,
   imagesAttachedNote,
@@ -3354,6 +3355,76 @@ describe("a question the thread asked, on the thread's own card", () => {
     expect(
       el.querySelectorAll('[data-slot="question-attachment-chip"]'),
     ).toHaveLength(0);
+  });
+});
+
+describe('ApprovalCard in the gallery layout', () => {
+  const ONE_QUESTION = {
+    questions: [
+      {
+        question: 'Which color should the header be?',
+        header: 'Color',
+        options: [{ label: 'Red' }, { label: 'Blue' }],
+        multiSelect: false,
+      },
+    ],
+  };
+
+  it('draws the question actions in the footer, the refusal last and not pushed right', () => {
+    const el = render(
+      <CardLayoutProvider value="gallery">
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow(ONE_QUESTION)}
+          verdict={null}
+          onRespond={vi.fn()}
+        />
+      </CardLayoutProvider>,
+    );
+    const footer = el.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(footer.dataset.layout).toBe('gallery');
+    const actions = [...footer.querySelectorAll('button')];
+    expect(actions.map((b) => b.textContent)).toEqual([
+      'Send answer',
+      'Decline',
+    ]);
+    expect(actions[1]!.className).not.toContain('ml-auto');
+  });
+
+  it('draws no fold control on an answered question, where the chat keeps one', () => {
+    const el = render(
+      <CardLayoutProvider value="gallery">
+        <ApprovalCard
+          toolName="AskUserQuestion"
+          {...cardRow(ONE_QUESTION)}
+          verdict={true}
+          answer="Red"
+          onRespond={vi.fn()}
+        />
+      </CardLayoutProvider>,
+    );
+    expect(el.querySelector('[data-slot="question-card-toggle"]')).toBeNull();
+  });
+
+  it('keeps the chat look: a fold control, and the refusal pushed to the far end of the footer', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(ONE_QUESTION)}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="question-card-toggle"]'),
+    ).not.toBeNull();
+    const footer = el.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(footer.dataset.layout).toBe('chat');
+    expect(buttonNamed(el, 'Decline').className).toContain('ml-auto');
   });
 });
 

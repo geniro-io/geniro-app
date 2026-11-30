@@ -1,10 +1,6 @@
-import { createContext, useContext } from 'react';
-
+import { useCardLayout } from '../components/transcript-card';
 import { ChatLink } from './browser/chat-link';
 import { shortLinkText } from './short-link';
-
-/** Whether a link whose text is its own address shows that address shortened (the gallery's cards). */
-export const ShortLinksContext = createContext(false);
 
 /**
  * A transcript link, with the chat's link rules (`chats/browser/chat-link.tsx`).
@@ -18,7 +14,7 @@ export function TranscriptLink({
   title?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const shorten = useContext(ShortLinksContext);
+  const shorten = useCardLayout() === 'gallery';
   const shown =
     shorten && typeof children === 'string'
       ? shortLinkText(children)

@@ -181,6 +181,127 @@ describe('GoalsList', () => {
   });
 });
 
+describe('GoalsList — inspector variant', () => {
+  const five = [1, 2, 3, 4, 5].map((n) =>
+    goal({ id: `g${n}`, text: `goal ${n}` }),
+  );
+  const rowIds = (): (string | undefined)[] =>
+    [...container.querySelectorAll<HTMLElement>('[data-goal-id]')].map(
+      (row) => row.dataset.goalId,
+    );
+  const showAll = (): HTMLButtonElement | undefined =>
+    [...container.querySelectorAll('button')].find((button) =>
+      /^Show (all \d+|fewer)$/.test(button.textContent ?? ''),
+    );
+  const submitAdd = async (): Promise<void> => {
+    await act(async () => {
+      container
+        .querySelector('form[data-slot="goal-add"]')!
+        .dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+    });
+  };
+  const openAdd = (): void =>
+    act(() =>
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Add a goal')!
+        .click(),
+    );
+
+  it('shows three rows and expands to every goal from Show all', () => {
+    act(() => root.render(<GoalsList variant="inspector" goals={five} />));
+    expect(rowIds()).toEqual(['g1', 'g2', 'g3']);
+    expect(showAll()?.textContent).toBe('Show all 5');
+
+    act(() => showAll()!.click());
+    expect(rowIds()).toEqual(['g1', 'g2', 'g3', 'g4', 'g5']);
+    expect(showAll()?.textContent).toBe('Show fewer');
+  });
+
+  it('offsets Show all past the ring only while the ring is drawn', () => {
+    act(() => root.render(<GoalsList variant="inspector" goals={five} />));
+    expect(showAll()!.className).toContain('ml-[56px]');
+
+    act(() =>
+      root.render(
+        <GoalsList
+          variant="inspector"
+          goals={five.map((item) => ({ ...item, status: 'dropped' }))}
+        />,
+      ),
+    );
+    expect(showAll()!.className).not.toContain('ml-[56px]');
+  });
+
+  it('makes the row actions visible where nothing hovers', () => {
+    act(() =>
+      root.render(
+        <GoalsList
+          variant="inspector"
+          goals={[goal({})]}
+          actions={actions()}
+        />,
+      ),
+    );
+    const bar = container.querySelector(
+      'button[aria-label="Edit g1"]',
+    )!.parentElement!;
+    expect(bar.className).toContain('pointer-coarse:opacity-100');
+    expect(bar.className).toContain('max-sm:opacity-100');
+    const text = container.querySelector(
+      '[data-slot="goal-text"]',
+    )!.parentElement!;
+    expect(text.className).toContain('pointer-coarse:pr-[60px]');
+    expect(text.className).toContain('max-sm:pr-[60px]');
+  });
+
+  it('opens the add form focused and closes it once a goal is added', async () => {
+    const hand = actions();
+    act(() =>
+      root.render(
+        <GoalsList variant="inspector" goals={[goal({})]} actions={hand} />,
+      ),
+    );
+    expect(container.querySelector('form[data-slot="goal-add"]')).toBeNull();
+
+    openAdd();
+    const field = container.querySelector<HTMLInputElement>(
+      'input[aria-label="New goal"]',
+    )!;
+    expect(document.activeElement).toBe(field);
+
+    act(() => typeInto(field, 'ship it'));
+    await submitAdd();
+    expect(hand.add).toHaveBeenCalledWith('ship it');
+    expect(container.querySelector('form[data-slot="goal-add"]')).toBeNull();
+  });
+
+  it('keeps the add form open when the daemon refuses the goal', async () => {
+    const hand = actions();
+    hand.add.mockRejectedValueOnce(new Error('a run holds at most 40 goals'));
+    act(() =>
+      root.render(
+        <GoalsList variant="inspector" goals={[goal({})]} actions={hand} />,
+      ),
+    );
+    openAdd();
+    act(() =>
+      typeInto(
+        container.querySelector<HTMLInputElement>(
+          'input[aria-label="New goal"]',
+        )!,
+        'one more',
+      ),
+    );
+    await submitAdd();
+    expect(
+      container.querySelector('form[data-slot="goal-add"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  });
+});
+
 describe('goalsFigure', () => {
   it('counts achieved over the goals not dropped', () => {
     expect(

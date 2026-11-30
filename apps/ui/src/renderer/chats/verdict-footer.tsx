@@ -1,10 +1,17 @@
+import {
+  ReceiptRow,
+  TranscriptCardFooter,
+} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { HazardAck, type useHazardGate } from './text-hazard-gate';
+import { useThreadOverride } from './thread-ui-memory';
 
 /**
- * The verdict footer of an approval card: the hazard tick, Approve and Deny,
- * and the verdict line once the call is answered. A permission card and a
- * thread message share it, so Approve is gated the same way on both.
+ * The verdict footer of an approval card: the hazard tick, Approve, the
+ * agent's own options and Deny, and the verdict line once the call is answered.
+ * A permission card and a thread message share it, so Approve is gated the same
+ * way on both. Approve is the one filled button; the options are tonal; the
+ * refusal is quiet danger text at the far end of the row.
  */
 export function VerdictFooter({
   verdict,
@@ -35,19 +42,25 @@ export function VerdictFooter({
 }): React.JSX.Element {
   if (expired && verdict === null) {
     return (
-      <p className="text-xs text-muted-foreground">
-        ⏱ expired — the turn ended before an answer
-      </p>
+      <TranscriptCardFooter>
+        <p className="m-0 text-[12px] text-hint">
+          ⏱ expired — the turn ended before an answer
+        </p>
+      </TranscriptCardFooter>
     );
   }
   if (sending) {
-    return <p className="text-xs text-muted-foreground">Sending…</p>;
+    return (
+      <TranscriptCardFooter>
+        <p className="m-0 text-[12px] text-hint">Sending…</p>
+      </TranscriptCardFooter>
+    );
   }
   if (verdict !== null) {
-    return <>{verdictLine}</>;
+    return <TranscriptCardFooter>{verdictLine}</TranscriptCardFooter>;
   }
   return (
-    <div className="flex flex-col gap-2">
+    <TranscriptCardFooter className="flex-col items-stretch">
       {/* Deny is never gated here — refusing a suspicious call must stay
           one click, on the same rule the question card's arity warning
           follows: only the button that COMMITS needs a second thought. */}
@@ -58,7 +71,7 @@ export function VerdictFooter({
           onCheckedChange={gate.setAcknowledged}
         />
       ) : null}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-[8px]">
         <Button
           type="button"
           disabled={gate.blocksApprove}
@@ -66,11 +79,48 @@ export function VerdictFooter({
           Approve
         </Button>
         {optionButtons}
-        <Button type="button" variant="outline" onClick={() => respond(false)}>
+        <Button
+          type="button"
+          variant="destructive"
+          className="ml-auto"
+          onClick={() => respond(false)}>
           Deny
         </Button>
       </div>
       {notes}
-    </div>
+    </TranscriptCardFooter>
+  );
+}
+
+/**
+ * A card the user has answered, drawn as its receipt: one line — "You approved ·
+ * pnpm db:migrate" — that opens onto the card as it was. Closed until pressed.
+ */
+export function AnsweredReceipt({
+  outcome,
+  verb,
+  detail,
+  memoryKey,
+  children,
+}: {
+  outcome: boolean;
+  /** "You approved", "You answered", "You declined", "You denied". */
+  verb: string;
+  detail: string | null;
+  /** Where the reader's press is remembered within the thread; absent, it is kept by the card alone. */
+  memoryKey?: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const [pressed, setPressed] = useThreadOverride(memoryKey);
+  const open = pressed ?? false;
+  return (
+    <ReceiptRow
+      outcome={outcome ? 'yes' : 'no'}
+      verb={verb}
+      detail={detail}
+      open={open}
+      onToggle={() => setPressed(!open)}>
+      {children}
+    </ReceiptRow>
   );
 }

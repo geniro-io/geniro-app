@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
+import { answerButtonsOf, openReceipt } from '../__tests__/receipt';
 import {
   ApprovalCard,
   imagesAttachedNote,
@@ -285,7 +286,8 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.querySelectorAll('button')).toHaveLength(0);
+    openReceipt(el);
+    expect(answerButtonsOf(el)).toHaveLength(0);
     expect(el.textContent).toContain('✗ denied');
   });
 
@@ -418,7 +420,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(el));
+    openReceipt(el);
     expect(settledNote(el)).toBe(
       '✓ answered — answers are not saved when a question is secret',
     );
@@ -440,7 +442,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(el));
+    openReceipt(el);
     expect(settledNote(el)).toBe(
       '✓ answered — answers are not saved when a question is secret',
     );
@@ -457,7 +459,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(el));
+    openReceipt(el);
     expect(settledNote(el)).toBe('✓ answered');
     expect(el.textContent).not.toContain('not saved');
   });
@@ -669,7 +671,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(settled));
+    openReceipt(settled);
     expect(
       settled.querySelector('[data-slot="option-preview"] strong')?.textContent,
     ).toBe('root cause');
@@ -802,7 +804,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(settled));
+    openReceipt(settled);
     const picture = settled.querySelector('[data-slot="option-preview"]')!;
     expect(scrollBoxOf(picture).className).toContain(PICTURE_LIFTS_BOUND);
     expect(scrollBoxOf(picture).matches(PICTURE_SELECTOR)).toBe(true);
@@ -897,7 +899,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(settled));
+    openReceipt(settled);
     const previews = settled.querySelectorAll('[data-slot="option-preview"]');
     expect(previews).toHaveLength(1);
     expect(previews[0]!.getAttribute('aria-label')).toBe('Preview');
@@ -927,7 +929,7 @@ describe('ApprovalCard', () => {
       />,
     );
     const answerButton = [...el.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Answer',
+      (b) => b.textContent === 'Send answer',
     )!;
     // Empty free text must not be sendable.
     expect(answerButton.hasAttribute('disabled')).toBe(true);
@@ -949,7 +951,7 @@ describe('ApprovalCard', () => {
     });
     act(() => {
       [...el.querySelectorAll('button')]
-        .find((b) => b.textContent === 'Answer')!
+        .find((b) => b.textContent === 'Send answer')!
         .click();
     });
     expect(onRespond).toHaveBeenLastCalledWith(true, 'Teal, to match the logo');
@@ -992,8 +994,9 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
+    openReceipt(settled);
     // The fold toggle is the header, not an answer control.
-    expect(answerControlsOf(settled)).toHaveLength(0);
+    expect(answerButtonsOf(settled)).toHaveLength(0);
     expect(settled.textContent).toContain('✓ answered');
 
     const expired = render(
@@ -1024,6 +1027,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
+    openReceipt(el);
 
     expect(el.textContent).toContain('✓ answered');
     expect(el.textContent).toContain('Blue — the lighter one from the mock');
@@ -1043,6 +1047,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
+    openReceipt(el);
 
     expect(el.textContent).toContain('✗ declined');
     expect(el.textContent).not.toContain('the lighter one from the mock');
@@ -1722,11 +1727,11 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    click(toggleOf(el));
+    openReceipt(el);
     // Tabs would hide half the record: a settled card is a transcript row.
     expect(tabsOf(el)).toHaveLength(0);
     expect(
-      answerControlsOf(el).filter((button) => !button.disabled),
+      answerButtonsOf(el).filter((button) => !button.disabled),
     ).toHaveLength(0);
     expect(el.querySelector('input')).toBeNull();
     expect(el.textContent).toContain('Which color should the header be?');
@@ -1744,6 +1749,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
+    openReceipt(approved);
     const approvedLine = [...approved.querySelectorAll('p')].find((p) =>
       p.textContent?.includes('✓ approved'),
     )!;
@@ -1759,6 +1765,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
+    openReceipt(declined);
     const declinedLine = [...declined.querySelectorAll('p')].find((p) =>
       p.textContent?.includes('✗ declined'),
     )!;
@@ -1826,7 +1833,7 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
     await pasteImage(el);
     typeInto(el.querySelector('input')!, 'this one');
     act(() => {
-      buttonNamed(el, 'Answer').click();
+      buttonNamed(el, 'Send answer').click();
     });
 
     expect(onRespond).toHaveBeenCalledTimes(1);
@@ -1933,11 +1940,11 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
         onRespond={onRespond}
       />,
     );
-    expect(buttonNamed(el, 'Answer').disabled).toBe(true);
+    expect(buttonNamed(el, 'Send answer').disabled).toBe(true);
 
     await pasteImage(el);
 
-    expect(buttonNamed(el, 'Answer').disabled).toBe(false);
+    expect(buttonNamed(el, 'Send answer').disabled).toBe(false);
   });
 
   it('sends NO third argument when nothing was pasted', async () => {
@@ -1956,7 +1963,7 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
 
     typeInto(el.querySelector('input')!, 'no picture here');
     act(() => {
-      buttonNamed(el, 'Answer').click();
+      buttonNamed(el, 'Send answer').click();
     });
 
     expect(onRespond).toHaveBeenCalledWith(true, 'no picture here');
@@ -2240,6 +2247,7 @@ describe('ApprovalCard — Enter moves to the next question', () => {
         onRespond={vi.fn()}
       />,
     );
+    openReceipt(el);
     expect(el.textContent).toContain('✓ approved — saved as revision 4');
   });
 
@@ -2254,6 +2262,7 @@ describe('ApprovalCard — Enter moves to the next question', () => {
         onRespond={vi.fn()}
       />,
     );
+    openReceipt(el);
     expect(el.textContent).toContain(
       '✗ Not saved — the project has been deleted',
     );
@@ -2285,7 +2294,7 @@ describe('ApprovalCard — Enter moves to the next question', () => {
     );
     // The HEADING is what this pins — the raw-JSON body below it still prints
     // every argument verbatim, `summary` included, exactly as it always has.
-    expect(el.querySelector('span')?.textContent).toBe(
+    expect(el.querySelector('[data-slot="row-text"]')?.textContent).toBe(
       'Agent asks to run a tool',
     );
   });
@@ -2305,7 +2314,7 @@ describe('ApprovalCard — Enter moves to the next question', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.querySelector('span')?.textContent).toBe(
+    expect(el.querySelector('[data-slot="row-text"]')?.textContent).toBe(
       'Agent asks to run a tool',
     );
     expect(el.querySelector('[data-slot="diff"]')).toBeNull();
@@ -2668,12 +2677,12 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      expect(
-        el.querySelector('[data-slot="question-card-summary"]')?.textContent,
-      ).toBe('✓ answered · Blue · the lighter one');
+      expect(el.querySelector('[data-slot="receipt"]')?.textContent).toContain(
+        'Blue · the lighter one',
+      );
     });
 
-    it('an answered card folds by default to its question and answer', () => {
+    it('an answered card opens as its receipt: the answer, and the card on a press', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2683,25 +2692,26 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
-      expect(answerControlsOf(el)).toHaveLength(0);
+      const receipt = el.querySelector('[data-slot="receipt"]')!;
+      expect(receipt.textContent).toContain('You answered');
+      expect(receipt.textContent).toContain('Blue');
+      expect(
+        receipt.querySelector('button')!.getAttribute('aria-expanded'),
+      ).toBe('false');
+      expect(answerButtonsOf(el)).toHaveLength(0);
       expect(el.textContent).not.toContain('Red');
-      expect(
-        el.querySelector('[data-slot="question-card-question"]')?.textContent,
-      ).toBe('Which color should the header be?');
-      expect(
-        el.querySelector('[data-slot="question-card-summary"]')?.textContent,
-      ).toBe('✓ answered · Blue');
+      expect(el.textContent).not.toContain('Which color should the header be?');
 
-      click(toggleOf(el));
-      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
-      expect(el.textContent).toContain('Which color should the header be?');
+      openReceipt(el);
       expect(
-        el.querySelector('[data-slot="question-card-summary"]'),
-      ).toBeNull();
+        el
+          .querySelector('[data-slot="receipt"] button')!
+          .getAttribute('aria-expanded'),
+      ).toBe('true');
+      expect(el.textContent).toContain('Which color should the header be?');
     });
 
-    it('a declined card folds by default to its question and "declined"', () => {
+    it('a declined card opens as its receipt, naming the question it declined', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2710,16 +2720,17 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+      const receipt = el.querySelector('[data-slot="receipt"]')!;
+      expect(receipt.textContent).toContain('You declined');
+      expect(receipt.textContent).toContain(
+        'Which color should the header be?',
+      );
       expect(
-        el.querySelector('[data-slot="question-card-question"]')?.textContent,
-      ).toBe('Which color should the header be?');
-      expect(
-        el.querySelector('[data-slot="question-card-summary"]')?.textContent,
-      ).toBe('✗ declined');
+        receipt.querySelector('button')!.getAttribute('aria-expanded'),
+      ).toBe('false');
     });
 
-    it('a folded settled multi-question card names its first question and how many follow', () => {
+    it('a settled multi-question receipt names its first question and how many follow', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2729,33 +2740,16 @@ describe('ApprovalCard — hazardous-character warning', () => {
               { question: 'Which **size**?', options: [{ label: 'S' }] },
             ],
           })}
-          verdict={true}
-          answer={'Red\nS'}
+          verdict={false}
           onRespond={vi.fn()}
         />,
       );
-      expect(
-        el.querySelector('[data-slot="question-card-question"]')?.textContent,
-      ).toBe('Which color? (+1 more)');
-      expect(
-        el.querySelector('[data-slot="question-card-summary"]')?.textContent,
-      ).toBe('✓ answered · Red · S');
-    });
-
-    it('an expired card with no answer stays open by default', () => {
-      const el = render(
-        <ApprovalCard
-          toolName="AskUserQuestion"
-          {...cardRow(QUESTION_INPUT)}
-          verdict={null}
-          expired
-          onRespond={vi.fn()}
-        />,
+      expect(el.querySelector('[data-slot="receipt"]')?.textContent).toContain(
+        'Which color? (+1 more)',
       );
-      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
     });
 
-    it('a pending card answered while it is open folds by itself', () => {
+    it('a pending card answered while it is open becomes its receipt, closed', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2777,10 +2771,14 @@ describe('ApprovalCard — hazardous-character warning', () => {
           />,
         );
       });
-      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+      expect(
+        el
+          .querySelector('[data-slot="receipt"] button')
+          ?.getAttribute('aria-expanded'),
+      ).toBe('false');
     });
 
-    it('a pending card the user folded and reopened stays open once answered', () => {
+    it('a card the user folded and reopened while pending starts as its receipt once answered', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2805,10 +2803,14 @@ describe('ApprovalCard — hazardous-character warning', () => {
           />,
         );
       });
-      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
+      expect(
+        el
+          .querySelector('[data-slot="receipt"] button')
+          ?.getAttribute('aria-expanded'),
+      ).toBe('false');
     });
 
-    it('a press on an answered card is remembered in its thread across a remount', () => {
+    it('a press on an answered receipt is remembered in its thread across a remount', () => {
       const card = (
         <ThreadUiMemoryContext.Provider value="thread-question-fold">
           <ApprovalCard
@@ -2822,15 +2824,23 @@ describe('ApprovalCard — hazardous-character warning', () => {
         </ThreadUiMemoryContext.Provider>
       );
       const el = render(card);
-      click(toggleOf(el));
-      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
+      openReceipt(el);
+      expect(
+        el
+          .querySelector('[data-slot="receipt"] button')
+          ?.getAttribute('aria-expanded'),
+      ).toBe('true');
 
       act(() => {
         root!.unmount();
       });
       container!.remove();
       const remounted = render(card);
-      expect(toggleOf(remounted).getAttribute('aria-expanded')).toBe('true');
+      expect(
+        remounted
+          .querySelector('[data-slot="receipt"] button')
+          ?.getAttribute('aria-expanded'),
+      ).toBe('true');
     });
 
     it('an expanded answered card shows the options it offered, the one picked marked and inert', () => {
@@ -2844,7 +2854,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={onRespond}
         />,
       );
-      click(toggleOf(el));
+      openReceipt(el);
       expect(buttonNamed(el, 'Blue').getAttribute('aria-pressed')).toBe('true');
       expect(buttonNamed(el, 'Red').getAttribute('aria-pressed')).toBe('false');
       expect(buttonNamed(el, 'Red').disabled).toBe(true);
@@ -2874,7 +2884,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      click(toggleOf(el));
+      openReceipt(el);
       expect(pressedLabelsOf(el)).toEqual(['Red', 'Green']);
     });
 
@@ -2903,7 +2913,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      click(toggleOf(el));
+      openReceipt(el);
       expect(pressedLabelsOf(el)).toEqual(['Blue', 'S', 'M']);
     });
 
@@ -2916,7 +2926,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      click(toggleOf(el));
+      openReceipt(el);
       expect(buttonNamed(el, 'Red')).toBeDefined();
       expect(buttonNamed(el, 'Blue')).toBeDefined();
       expect(pressedLabelsOf(el)).toEqual([]);
@@ -2940,7 +2950,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      click(toggleOf(el));
+      openReceipt(el);
       expect(buttonNamed(el, 'Blue')).toBeDefined();
       expect(pressedLabelsOf(el)).toEqual([]);
     });
@@ -2957,7 +2967,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
           onRespond={vi.fn()}
         />,
       );
-      click(toggleOf(el));
+      openReceipt(el);
       expect(el.querySelector('[role="group"]')).toBeNull();
     });
   });
@@ -3150,7 +3160,9 @@ describe("ApprovalCard — the agent's remembering options", () => {
       />,
     );
     expect(
-      [...el.querySelectorAll('button')].map((button) => button.textContent),
+      [...el.querySelectorAll('button')]
+        .filter((button) => button.textContent !== 'Show raw')
+        .map((button) => button.textContent),
     ).toEqual(['Approve', 'Allow for this session', 'Deny']);
 
     click(buttonNamed(el, 'Allow for this session'));
@@ -3191,6 +3203,7 @@ describe("ApprovalCard — the agent's remembering options", () => {
         onRespond={() => {}}
       />,
     );
+    openReceipt(el);
     expect(el.textContent).toContain('✓ approved — Allow for this session');
     expect(buttonNamed(el, 'Allow for this session')).toBeUndefined();
   });
@@ -3213,7 +3226,9 @@ describe("ApprovalCard — the agent's remembering options", () => {
       />,
     );
     expect(
-      [...el.querySelectorAll('button')].map((button) => button.textContent),
+      [...el.querySelectorAll('button')]
+        .filter((button) => button.textContent !== 'Show raw')
+        .map((button) => button.textContent),
     ).toEqual(['Approve', 'Always allow', 'Deny']);
   });
 

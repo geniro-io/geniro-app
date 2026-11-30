@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { openReceipt } from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
 import { PROPOSE_PLAN, readPlan } from './plan-card';
 
@@ -107,10 +108,10 @@ describe('PlanCard', () => {
     const el = render(card());
     const steps = [...el.querySelectorAll('li')];
     expect(steps).toHaveLength(2);
-    expect(steps[0]?.textContent).toContain('1.');
+    expect(steps[0]?.querySelector('span')?.textContent).toBe('1');
     expect(steps[0]?.textContent).toContain('Reproduce it');
     expect(steps[0]?.textContent).toContain('Run the suite 20× with --seed');
-    expect(steps[1]?.textContent).toContain('2.');
+    expect(steps[1]?.querySelector('span')?.textContent).toBe('2');
     expect(steps[1]?.textContent).toContain(
       'Replace the sleep with a wait-for',
     );
@@ -125,7 +126,7 @@ describe('PlanCard', () => {
     // entered with an empty string, which it would then quote back at the user.
     const onRespond = vi.fn();
     const el = render(card({ onRespond }));
-    click(buttonNamed(el, 'Approve'));
+    click(buttonNamed(el, 'Approve plan'));
     expect(onRespond).toHaveBeenCalledWith(true);
   });
 
@@ -133,8 +134,8 @@ describe('PlanCard', () => {
     // The reason this card beats a prose plan: a rejection that says what to
     // do instead redirects the agent in the same press.
     for (const [label, allow] of [
-      ['Approve', true],
-      ['Reject', false],
+      ['Approve plan', true],
+      ['Decline', false],
     ] as const) {
       const onRespond = vi.fn();
       const el = render(card({ onRespond }));
@@ -147,7 +148,7 @@ describe('PlanCard', () => {
   it('FREEZES after one press, so a double-click cannot send twice', () => {
     const onRespond = vi.fn();
     const el = render(card({ onRespond }));
-    click(buttonNamed(el, 'Approve'));
+    click(buttonNamed(el, 'Approve plan'));
     expect(el.textContent).toContain('Sending…');
     expect(onRespond).toHaveBeenCalledTimes(1);
   });
@@ -156,6 +157,7 @@ describe('PlanCard', () => {
     const el = render(
       card({ verdict: false, answer: 'leave the parser alone' }),
     );
+    openReceipt(el);
     expect(el.textContent).toContain('rejected');
     expect(el.textContent).toContain('leave the parser alone');
     // The plan stays on screen: the rest of the conversation refers back to it.

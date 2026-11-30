@@ -719,7 +719,10 @@ export function Tasks({
                             openProject.autopilotIntakeStatus === status
                               ? {
                                   breakerOpen: isBreakerOpen(openProject),
-                                  resumesAt: autopilotResumesAt(openProject),
+                                  resumesAt: autopilotResumesAt(
+                                    openProject,
+                                    'short',
+                                  ),
                                   onOpen: () => {
                                     setAutopilotOpen(true);
                                   },

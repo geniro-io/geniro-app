@@ -110,7 +110,7 @@ export function InstructionBlockCard({
         <button
           type="button"
           aria-expanded={false}
-          className="flex min-h-row w-full min-w-0 items-center gap-[12px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard hover:bg-accent/50 focus-outline"
+          className="flex min-h-row w-full min-w-0 items-center gap-[12px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline"
           onClick={() => setOpen(true)}>
           <FileText
             aria-hidden="true"

@@ -268,7 +268,7 @@ export function MemberSheet({
         aria-expanded={pickerOpen}
         aria-label={`Change ${name || 'this member'}’s avatar`}
         disabled={project !== null}
-        className="rounded-pill outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised"
+        className="rounded-pill focus-outline"
         onClick={() => setPickerOpen((open) => !open)}>
         <MemberAvatar
           name={shownName}
@@ -285,7 +285,7 @@ export function MemberSheet({
         align="start"
         anchor="viewport"
         label="Avatar"
-        className="p-4">
+        className="p-[15px]">
         <AvatarPicker
           name={shownName}
           colorKey={member.id}
@@ -334,7 +334,7 @@ export function MemberSheet({
       <ConfirmActionButton
         data-slot="member-restore-team-settings"
         variant="ghost"
-        className="gap-2 rounded-control"
+        className="gap-[8px] rounded-control"
         question={`Restore the team’s settings for ${shownName}?`}
         description={`Every setting, the pool and the MCP switches ${project.name} changed for this member go back to the team’s. Its extra instructions for ${project.name} stay.`}
         confirmLabel="Restore"

@@ -53,7 +53,7 @@ export function LibraryCard({
       onActivate={onOpen}
       data={{ 'data-slot': 'library-card', ...data }}
       className={cn(
-        'group/card min-w-0 rounded-card bg-card px-[16px] py-[14px] hover:bg-accent/50',
+        'group/card min-w-0 rounded-card bg-card px-[16px] py-[14px] is-hover:bg-accent/50',
         CARD_HOVER_CLASS,
       )}
       contentClassName="gap-[8px]">
@@ -79,13 +79,15 @@ export function LibraryCard({
           ) : null}
         </div>
       </div>
-      {title === undefined ? null : (
-        <h3 className="min-w-0 truncate text-[14px] leading-[20px] font-semibold">
-          {title}
-        </h3>
-      )}
-      {sub === undefined ? null : (
-        <div className="-mt-[2px] min-w-0">{sub}</div>
+      {title === undefined && sub === undefined ? null : (
+        <div className="flex min-w-0 flex-col gap-[6px]">
+          {title === undefined ? null : (
+            <h3 className="min-w-0 truncate text-[14px] leading-[20px] font-semibold">
+              {title}
+            </h3>
+          )}
+          {sub === undefined ? null : <div className="min-w-0">{sub}</div>}
+        </div>
       )}
       <p
         className={cn(

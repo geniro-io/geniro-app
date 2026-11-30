@@ -155,8 +155,8 @@ function VersionListItem({
   ].join(' · ');
   const body = (
     <>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-2">
+      <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+        <span className="flex min-w-0 items-center gap-[8px]">
           <span className="text-[13px] font-semibold">{versionName(row)}</span>
           {row.version !== null ? (
             <span className="font-mono text-[11px] text-muted-foreground">
@@ -164,7 +164,7 @@ function VersionListItem({
             </span>
           ) : null}
         </span>
-        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-muted-foreground">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[4px] text-[12px] text-muted-foreground">
           {current ? <span>Current ·</span> : null}
           <span className="truncate">{meta}</span>
           <VersionBadges row={row} current={false} />
@@ -181,7 +181,7 @@ function VersionListItem({
     </>
   );
   const className = cn(
-    'flex w-full min-w-0 items-center gap-3 rounded-md px-3 py-2 text-left',
+    'flex w-full min-w-0 items-center gap-[11px] rounded-md px-[11px] py-[8px] text-left',
     selected && 'bg-accent',
     !opens(row) && 'opacity-75',
   );
@@ -194,7 +194,7 @@ function VersionListItem({
           aria-current={selected || undefined}
           className={cn(
             className,
-            'min-h-11 transition-colors duration-fast ease-standard is-hover:bg-accent focus-outline',
+            'min-h-[41px] transition-colors duration-fast ease-standard is-hover:bg-accent focus-outline',
           )}
           onClick={() => onOpen(rowKey(row))}>
           {body}
@@ -236,7 +236,7 @@ function ChangeCard({ row }: { row: DiffRow }): React.JSX.Element {
     <li
       data-slot="version-change"
       data-marker={row.marker}
-      className="flex flex-col gap-1 rounded-xl bg-card px-4 py-3">
+      className="flex flex-col gap-[4px] rounded-xl bg-card px-[15px] py-[11px]">
       <span className="text-[12px] text-muted-foreground">
         {changeLabel(row)}
       </span>
@@ -324,7 +324,7 @@ function VersionDetail({
   const restorable =
     onRestore !== undefined && !current && row.ordinal !== null;
   return (
-    <div data-slot="version-view" className="flex min-w-0 flex-col gap-3">
+    <div data-slot="version-view" className="flex min-w-0 flex-col gap-[11px]">
       {onBack === null ? null : (
         <Button
           type="button"
@@ -336,7 +336,7 @@ function VersionDetail({
           All versions
         </Button>
       )}
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-[8px] gap-y-[4px]">
         <span className="text-[15px] font-semibold">{versionName(row)}</span>
         <span className="text-[13px] text-muted-foreground">
           {previous === null
@@ -348,16 +348,16 @@ function VersionDetail({
       </div>
       <Changes row={row} />
       {failure !== null ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-[11.5px] text-destructive">
           {failure}
         </p>
       ) : null}
       {restorable ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-          <span className="text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-[11px] border-t border-border pt-[11px]">
+          <span className="text-[11.5px] text-muted-foreground">
             Restoring makes a new version; nothing is lost.
           </span>
-          <span className="flex items-center gap-2 text-xs">
+          <span className="flex items-center gap-[8px] text-[11.5px]">
             {restoreBlockedReason !== null ? (
               <span className="text-muted-foreground">
                 {restoreBlockedReason}
@@ -473,8 +473,10 @@ export function TeamVersionsDialog({
         tabIndex={-1}
         aria-label="Versions, newest first"
         className={cn(
-          'flex flex-col gap-0.5 outline-none',
-          narrow ? 'gap-2' : 'max-h-[60vh] min-w-0 overflow-y-auto pr-2',
+          'flex flex-col gap-[2px] focus-outline',
+          narrow
+            ? 'gap-[8px]'
+            : 'max-h-[60vh] min-w-0 overflow-y-auto pr-[8px]',
         )}>
         {rows.map((row) => (
           <VersionListItem
@@ -492,8 +494,8 @@ export function TeamVersionsDialog({
     if (narrow) {
       body =
         selected === null ? (
-          <div className="flex flex-col gap-3">
-            <p className="text-xs text-muted-foreground">
+          <div className="flex flex-col gap-[11px]">
+            <p className="text-[11.5px] text-muted-foreground">
               Newest first. Press a version to see what it changed.
             </p>
             {list}
@@ -517,11 +519,11 @@ export function TeamVersionsDialog({
         );
     } else {
       body = (
-        <div className="grid min-w-0 grid-cols-[260px_minmax(0,1fr)] gap-4">
+        <div className="grid min-w-0 grid-cols-[260px_minmax(0,1fr)] gap-[15px]">
           {list}
-          <div className="min-w-0 border-l border-border pl-4">
+          <div className="min-w-0 border-l border-border pl-[15px]">
             {selected === null ? (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-[13px] text-muted-foreground">
                 No version to show.
               </p>
             ) : (
@@ -555,7 +557,7 @@ export function TeamVersionsDialog({
       className={narrow ? undefined : 'max-h-[85vh] max-w-[860px]'}
       initialFocus={listRef}
       title={
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-[11px] gap-y-[4px]">
           <span>Versions</span>
           {data === null ? null : (
             <span className="text-[13px] font-normal text-muted-foreground">

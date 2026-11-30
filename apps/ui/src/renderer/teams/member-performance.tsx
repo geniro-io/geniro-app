@@ -464,7 +464,7 @@ export function MemberPerformance({
                 variant="ghost"
                 size="sm"
                 data-slot="member-changes-open"
-                className="gap-1.5 px-2.5 text-xs"
+                className="gap-[6px] px-[9px] text-[11.5px]"
                 onClick={() => setChangesOpen(true)}>
                 <History aria-hidden="true" className="size-3.5" />
                 {row.changes.length <= CHANGES_SHOWN

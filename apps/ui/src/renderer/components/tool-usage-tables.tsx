@@ -106,7 +106,7 @@ function ToolList({
         ))}
       </ul>
       {tools.length > shown.length ? (
-        <p className="pt-[6px] text-xs text-muted-foreground">
+        <p className="pt-[6px] text-[11.5px] text-muted-foreground">
           +{formatCount(tools.length - shown.length)} more tools
         </p>
       ) : null}
@@ -147,7 +147,7 @@ export function ToolUsageTables({
           emptyLabel={emptyLabel}
         />
         {tools.length > shown.length ? (
-          <p className="px-2 text-xs text-muted-foreground">
+          <p className="px-[8px] text-[11.5px] text-muted-foreground">
             +{formatCount(tools.length - shown.length)} more tools
           </p>
         ) : null}

@@ -99,7 +99,7 @@ export function ProjectInstructionSizes({
                   <button
                     type="button"
                     aria-expanded={expanded}
-                    className="flex min-h-row w-full items-center gap-[10px] px-[14px] py-[8px] text-left text-[13px] outline-none is-hover:bg-accent focus-outline"
+                    className="flex min-h-row w-full items-center gap-[10px] px-[14px] py-[8px] text-left text-[13px] is-hover:bg-accent focus-outline"
                     onClick={() => setOpen(expanded ? null : entry.agent)}>
                     <AgentGlyph
                       icon={agentIconName(identities, entry.agent)}

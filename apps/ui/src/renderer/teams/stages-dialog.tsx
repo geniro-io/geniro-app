@@ -747,21 +747,21 @@ function StageMoveMenu({
         side="bottom"
         align="end"
         triggerRef={triggerRef}
-        className="min-w-44"
+        className="min-w-[165px]"
         groups={[
           {
             items: [
               {
                 value: 'up',
                 label: 'Move up',
-                icon: <ArrowUp className="size-4" />,
+                icon: <ArrowUp className="size-[15px]" />,
                 action: true,
                 disabled: first,
               },
               {
                 value: 'down',
                 label: 'Move down',
-                icon: <ArrowDown className="size-4" />,
+                icon: <ArrowDown className="size-[15px]" />,
                 action: true,
                 disabled: last,
               },

@@ -78,14 +78,14 @@ export function RunTaskDialog({
     <Dialog open={open} onClose={onClose} title="Run task">
       <div data-slot="run-task" className="flex flex-col gap-4">
         {task === null ? null : (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-[6px]">
             {identifier === null ? null : (
-              <span className="font-mono text-xs text-muted-foreground">
+              <span className="font-mono text-[11.5px] text-muted-foreground">
                 {identifier}
               </span>
             )}
-            <span className="text-sm font-semibold">{task.title}</span>
-            <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="text-[13px] font-semibold">{task.title}</span>
+            <p className="flex min-w-0 flex-wrap items-center gap-[6px] text-[11.5px] text-muted-foreground">
               {who === null ? null : <MemberAvatar name={who} size={20} />}
               {who ?? 'No agent'}
               <span aria-hidden>·</span>
@@ -104,7 +104,7 @@ export function RunTaskDialog({
         <div className="flex flex-col gap-1.5">
           <Label
             htmlFor="run-task-prompt"
-            className="text-xs text-muted-foreground">
+            className="text-[11.5px] text-muted-foreground">
             Anything to add?
             <span className="ml-auto text-hint">optional</span>
           </Label>
@@ -129,7 +129,7 @@ export function RunTaskDialog({
           ) : null}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-border pt-3">
+        <div className="flex justify-end gap-[8px] border-t border-border pt-[11px]">
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>

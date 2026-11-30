@@ -1,7 +1,8 @@
-import { Waypoints } from 'lucide-react';
-import { memo, useContext } from 'react';
+import { Circle, Waypoints } from 'lucide-react';
+import { Fragment, memo, useContext } from 'react';
 
 import { PanelActionRow } from '../components/panel-link-row';
+import { StateGlyph } from '../components/state-mark';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { formatTokens } from './agent-activity';
@@ -13,6 +14,8 @@ import {
   BlockStatusIcon,
   REVEALABLE_CARD_CLASS,
   SectionLabel,
+  WorkRow,
+  WorkRows,
 } from './block-shell';
 import { formatElapsed, RunSettledContext, useSecondsTick } from './live-row';
 import { SHELF_CHIP_CLASS } from './shelf-chip';
@@ -84,40 +87,43 @@ function agentSpendParts(agent: WorkflowAgentRow): string[] {
   ];
 }
 
-/** One roster row: what this agent is, how it is doing, and what it cost. */
+/** One agent of a step: its state, its label and what it spent, as an indented row. */
 function AgentRow({ agent }: { agent: WorkflowAgentRow }): React.JSX.Element {
   const spend = agentSpendParts(agent);
   return (
-    <li
+    <WorkRow
       data-slot="workflow-agent"
       data-state={agent.state}
-      className="flex items-baseline gap-2 py-0.5 text-[11px]">
-      <span className="flex h-4 shrink-0 items-center">
-        <AgentMark state={agent.state} />
-      </span>
-      <span
-        className={cn(
-          'min-w-0 flex-1 truncate',
-          agent.state === 'failed' ? 'text-destructive' : 'text-foreground',
-        )}>
-        {agent.label ?? `agent ${agent.index}`}
-      </span>
-      {spend.length === 0 ? null : (
-        <span className="shrink-0 text-muted-foreground tabular-nums">
-          {spend.join(' · ')}
+      indent
+      leading={<AgentMark state={agent.state} />}
+      title={
+        <span
+          className={agent.state === 'failed' ? 'text-destructive' : undefined}>
+          {agent.label ?? `agent ${agent.index}`}
         </span>
-      )}
-    </li>
+      }
+      detail={spend.length === 0 ? undefined : spend.join(' · ')}
+    />
   );
 }
 
+/** A step's state from its agents: failed beats running beats completed. */
+function stepStatus(agents: readonly WorkflowAgentRow[]): BlockStatus {
+  if (agents.some((agent) => agent.state === 'failed')) {
+    return 'error';
+  }
+  if (agents.some((agent) => agent.state === 'running')) {
+    return 'running';
+  }
+  return 'done';
+}
+
 /**
- * The roster, in the workflow's own numbering, captioned wherever the phase
- * changes.
- *
- * Sorted by {@link WorkflowAgentRow.index} rather than left in arrival order:
- * the CLI merges its roster by that key and re-emits it, so the array's order
- * is the order agents were first SEEN, which under `parallel()` is a race.
+ * The roster, grouped by the phase each agent is in: one row per step with its
+ * agent count at the right, the step's agents indented under it. Sorted by
+ * {@link WorkflowAgentRow.index} rather than left in arrival order: the CLI
+ * merges its roster by that key and re-emits it, so the array's order is the
+ * order agents were first SEEN, which under `parallel()` is a race.
  */
 function AgentRoster({
   agents,
@@ -125,23 +131,56 @@ function AgentRoster({
   agents: readonly WorkflowAgentRow[];
 }): React.JSX.Element {
   const ordered = [...agents].sort((a, b) => a.index - b.index);
-  const rows: React.JSX.Element[] = [];
-  let phase: string | null = null;
+  const steps: { phase: string | null; agents: WorkflowAgentRow[] }[] = [];
   for (const agent of ordered) {
-    if (agent.phase !== null && agent.phase !== phase) {
-      phase = agent.phase;
-      rows.push(
-        <li
-          key={`phase-${agent.index}`}
-          data-slot="workflow-phase"
-          className="pt-1.5 first:pt-0 text-[10px] tracking-wide text-muted-foreground uppercase">
-          {phase}
-        </li>,
-      );
+    const last = steps[steps.length - 1];
+    if (last !== undefined && last.phase === agent.phase) {
+      last.agents.push(agent);
+    } else {
+      steps.push({ phase: agent.phase, agents: [agent] });
     }
-    rows.push(<AgentRow key={agent.index} agent={agent} />);
   }
-  return <ul className="m-0 list-none p-0">{rows}</ul>;
+  return (
+    <WorkRows>
+      {steps.map((step) => {
+        const running = step.agents.filter((a) => a.state === 'running').length;
+        const count = `${step.agents.length} agent${step.agents.length === 1 ? '' : 's'}${running > 0 ? ` · ${running} running` : ''}`;
+        return (
+          <Fragment key={`step-${step.agents[0]?.index ?? 0}`}>
+            <WorkRow
+              data-slot="workflow-step"
+              leading={<StepMark status={stepStatus(step.agents)} />}
+              title={step.phase ?? 'Agents'}
+              state={
+                <span className="text-[12px] whitespace-nowrap text-muted-foreground tabular-nums">
+                  {count}
+                </span>
+              }
+            />
+            {step.agents.map((agent) => (
+              <AgentRow key={agent.index} agent={agent} />
+            ))}
+          </Fragment>
+        );
+      })}
+    </WorkRows>
+  );
+}
+
+/** A step's mark: the working spinner, the completed check, the failed cross, or an empty circle for a step not begun. */
+function StepMark({ status }: { status: BlockStatus }): React.JSX.Element {
+  if (status === 'running') {
+    return <StateGlyph state="working" />;
+  }
+  if (status === 'error') {
+    return <StateGlyph state="failed" />;
+  }
+  if (status === 'done') {
+    return <StateGlyph state="completed" />;
+  }
+  return (
+    <Circle aria-hidden="true" className="size-[12px] shrink-0 text-hint" />
+  );
 }
 
 /**
@@ -276,15 +315,9 @@ export const WorkflowCard = memo(function WorkflowCard({
       className={REVEALABLE_CARD_CLASS}>
       <BlockShell
         eyebrow="Dynamic workflow"
-        eyebrowIcon={<Waypoints aria-hidden="true" className="size-3.5" />}
-        header={
-          <>
-            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-              {heading}
-            </span>
-            <WorkflowFacts entry={entry} since={since} />
-          </>
-        }
+        eyebrowIcon={<Waypoints aria-hidden="true" />}
+        title={heading}
+        meta={<WorkflowFacts entry={entry} since={since} />}
         status={status}
         collapsible
         memoryKey={`workflow:${entry.id}`}

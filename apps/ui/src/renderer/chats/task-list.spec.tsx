@@ -83,17 +83,12 @@ function disclosure(): HTMLButtonElement {
 }
 
 describe('TaskListCard', () => {
-  it('draws its heading INSIDE the section caption, which is what sizes it', () => {
-    // The reported "task list title should be smaller", pinned where jsdom can
-    // see it. The size itself is a cascade — `SectionLabel` scopes a rule to
-    // the buttons under it (block-shell.spec pins that rule) — so the fact this
-    // card has to hold up is that its heading is UNDER that caption. Lift the
-    // button out of `SectionLabel`, as an ordinary refactor easily might, and
-    // the base `button` rule takes it back to 15px with nothing else changing.
+  it('draws its heading as the disclosure of the block header', () => {
     render(<TaskListCard entry={card()} />);
-    const caption = container.querySelector('[data-slot="task-list-card"] p')!;
+    const header = container.querySelector('[data-slot="block-header"]')!;
 
-    expect(caption.contains(disclosure())).toBe(true);
+    expect(header.contains(disclosure())).toBe(true);
+    expect(header.textContent).toContain('Tasks');
   });
 
   it('lists every task and says how far along the list is', () => {

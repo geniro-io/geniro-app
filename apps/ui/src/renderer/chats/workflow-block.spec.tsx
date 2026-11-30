@@ -384,7 +384,9 @@ describe('WorkflowCard', () => {
       ...container.querySelectorAll('[data-slot="workflow-agent"]'),
     ];
     expect(
-      rows.map((row) => row.querySelector('span:nth-child(2)')?.textContent),
+      rows.map(
+        (row) => row.querySelector('[data-slot="row-text"]')?.textContent,
+      ),
     ).toEqual(['probe-1', 'probe-2', 'probe-3']);
     // The state is the row's own attribute, so a reader scanning for the one
     // that failed has something to find and a test something to assert.
@@ -410,8 +412,8 @@ describe('WorkflowCard', () => {
     );
     act(() => container.querySelector('button')?.click());
     expect(
-      [...container.querySelectorAll('[data-slot="workflow-phase"]')].map(
-        (row) => row.textContent,
+      [...container.querySelectorAll('[data-slot="workflow-step"]')].map(
+        (row) => row.querySelector('[data-slot="row-text"]')?.textContent,
       ),
     ).toEqual(['Find', 'Verify']);
   });

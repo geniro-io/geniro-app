@@ -170,7 +170,7 @@ function disclosure(): HTMLButtonElement | null {
  */
 function badge(): Element | null {
   return container.querySelector(
-    '[data-role="block-shell"] [data-slot="block-status-badge"]',
+    '[data-role="block-shell"] [data-slot="block-state"]',
   );
 }
 
@@ -213,7 +213,7 @@ describe('SubagentBlock', () => {
       entries: [],
     };
     act(() => root.render(<TranscriptEntryView entry={block} />));
-    expect(badge()?.textContent).toBe('untracked');
+    expect(badge()?.getAttribute('data-state')).toBe('untracked');
     // Shut, the card still says what the bare word means.
     expect(badge()?.getAttribute('title')).toContain('may still be running');
     expect(

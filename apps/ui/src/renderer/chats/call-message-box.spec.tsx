@@ -491,6 +491,9 @@ describe('messaging a call’s callee directly', () => {
     expect(openButton()!.title).toBe('no mid-turn channel');
 
     render(<Harness block={blockOf()} send={vi.fn()} followUp={null} />);
+    if (openButton() === null) {
+      toggleCard();
+    }
     expect(openButton()!.disabled).toBe(true);
     expect(openButton()!.title).toContain('Checking whether Poet');
   });

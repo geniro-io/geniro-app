@@ -1,3 +1,6 @@
+import { ChevronDown } from 'lucide-react';
+import { useState } from 'react';
+
 import type {
   InstructionSizePart,
   InstructionSizeSource,
@@ -11,6 +14,7 @@ import {
   SegmentLegend,
 } from '../components/segment-breakdown';
 import { Spinner } from '../components/ui/spinner';
+import { cn } from '../components/ui/utils';
 import { formatCount } from '../stats/stats-format';
 
 /** A measured block: a member's (with the turn it measured) or one CLI's. */
@@ -144,6 +148,7 @@ export function InstructionSizeCard({
   /** The title of an instruction block, for its row. */
   blockName: (blockId: string) => string;
 }): React.JSX.Element {
+  const [detailsOpen, setDetailsOpen] = useState(false);
   if (!size) {
     return (
       <p className="m-0 flex items-center gap-[6px] text-[12px] text-muted-foreground">
@@ -175,7 +180,7 @@ export function InstructionSizeCard({
       label: CATEGORY_LABEL[total.category],
       value: total.chars,
       colorClass: categoryColorOf(total.category),
-      figures: [formatCount(total.chars), `~${formatTokens(total.tokens)}`],
+      figures: [`~${formatTokens(total.tokens)}`],
     }),
   );
   return (
@@ -187,8 +192,10 @@ export function InstructionSizeCard({
         <span className="text-[13px] font-medium tabular-nums text-foreground">
           ~{formatTokens(size.approxTokens)} tokens
         </span>
-        <span className="tabular-nums text-muted-foreground">
-          {formatCount(size.totalChars)} characters
+        <span
+          className="text-muted-foreground"
+          title={`${formatCount(size.totalChars)} characters`}>
+          every turn
         </span>
         {loading ? <Spinner className="self-center" /> : null}
       </div>
@@ -198,35 +205,54 @@ export function InstructionSizeCard({
         </p>
       ) : null}
       <SegmentBar segments={segments} denominator={size.totalChars} />
-      <div data-slot="instruction-size-categories">
-        <SegmentLegend
-          segments={totals}
-          {...(size.separatorChars > 0
-            ? {
-                remainder: {
-                  label: 'Paragraph breaks',
-                  figures: [formatCount(size.separatorChars), ''],
-                },
-              }
-            : {})}
-        />
+      <div
+        data-slot="instruction-size-categories"
+        className="[&>ul]:flex [&>ul]:flex-row [&>ul]:flex-wrap [&>ul]:gap-x-[14px] [&>ul]:gap-y-[4px]">
+        <SegmentLegend segments={totals} />
       </div>
-      <ul
-        data-slot="instruction-size-parts"
-        className="m-0 flex flex-col gap-[2px] p-0 text-muted-foreground list-none">
-        {segments.map((segment) => (
-          <li key={segment.key} className="flex items-center gap-[6px]">
-            <span
-              className={`size-[8px] shrink-0 rounded-full ${segment.colorClass}`}
-            />
-            <span className="min-w-0 flex-1 truncate">{segment.label}</span>
-            <span className="shrink-0 tabular-nums">{segment.figures[0]}</span>
-            <span className="w-[56px] shrink-0 text-right tabular-nums">
-              {segment.figures[1]}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <button
+        type="button"
+        aria-expanded={detailsOpen}
+        onClick={() => setDetailsOpen((open) => !open)}
+        className="inline-flex w-fit items-center gap-[4px] rounded-sm text-[12px] text-muted-foreground transition-colors duration-fast focus-outline is-hover:text-foreground">
+        Details
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            'size-[12px] transition-transform duration-fast motion-reduce:transition-none',
+            detailsOpen && 'rotate-180',
+          )}
+        />
+      </button>
+      {detailsOpen ? (
+        <ul
+          data-slot="instruction-size-parts"
+          className="m-0 flex flex-col gap-[2px] p-0 text-muted-foreground list-none">
+          {segments.map((segment) => (
+            <li key={segment.key} className="flex items-center gap-[6px]">
+              <span
+                className={`size-[8px] shrink-0 rounded-full ${segment.colorClass}`}
+              />
+              <span className="min-w-0 flex-1 truncate">{segment.label}</span>
+              <span className="shrink-0 tabular-nums">
+                {segment.figures[0]}
+              </span>
+              <span className="w-[56px] shrink-0 text-right tabular-nums">
+                {segment.figures[1]}
+              </span>
+            </li>
+          ))}
+          {size.separatorChars > 0 ? (
+            <li className="flex items-center gap-[6px]">
+              <span className="size-[8px] shrink-0 rounded-full bg-muted" />
+              <span className="min-w-0 flex-1 truncate">Paragraph breaks</span>
+              <span className="shrink-0 tabular-nums">
+                {formatCount(size.separatorChars)}
+              </span>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
       {error ? <p className="m-0 text-muted-foreground">{error}</p> : null}
     </div>
   );

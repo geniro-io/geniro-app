@@ -91,7 +91,7 @@ function summaryOf(data: TeamVersionsDto): string {
   const cost = avgCost(data.totals);
   const recorded = data.versions.filter((row) => row.recorded).length;
   return [
-    `${formatCount(data.totals.runs)} runs`,
+    `${formatCount(data.totals.runs)} ${data.totals.runs === 1 ? 'run' : 'runs'}`,
     plural(recorded, 'version'),
     cost.reason === null ? `${cost.text} a run` : NOT_MEASURED,
   ].join(' · ');

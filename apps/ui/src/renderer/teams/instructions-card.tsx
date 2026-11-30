@@ -77,6 +77,11 @@ function BlockCard({
           : `${size.chars.toLocaleString('en-US')} characters, carried by ${size.reaches} ${size.reaches === 1 ? 'member' : 'members'} on every turn`
       }
       summary={<AudienceSummary audience={audience} members={members} />}
+      carriedBy={
+        size === undefined
+          ? undefined
+          : `carried by ${size.reaches} ${size.reaches === 1 ? 'member' : 'members'}`
+      }
       headerExtra={
         <div className="flex max-w-[50%] min-w-0 shrink">
           <AudiencePick

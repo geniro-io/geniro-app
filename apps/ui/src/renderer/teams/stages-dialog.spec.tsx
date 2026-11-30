@@ -258,6 +258,45 @@ describe('StagesDialog', () => {
     ).toEqual(['Reviewer', 'Tester']);
   });
 
+  it('sets Responsible and Next stages side by side, and the goals switch after its label on a phone', () => {
+    render(LINE);
+
+    const grid = document
+      .querySelector('[data-slot="responsible-pick"]')
+      ?.closest('.grid');
+    expect(grid?.className).toContain('sm:grid-cols-2');
+    expect(grid?.textContent).toContain('Next stages');
+    const goalsSwitch = document.querySelector(
+      'button[role="switch"][aria-label^="Require the run"]',
+    );
+    expect(goalsSwitch?.className).toContain('max-sm:order-last');
+  });
+
+  it('draws the Goal as a field that wraps, not one cut line', () => {
+    render(LINE);
+
+    expect(field('Goal')).toBeInstanceOf(HTMLTextAreaElement);
+  });
+
+  it('hides the move arrows of a Responsible chip until the chip is hovered or focused', () => {
+    render([{ ...LINE[0]!, responsible: ['coder', 'reviewer'] }, LINE[1]!]);
+    const arrowClasses = ['Coder', 'Reviewer'].flatMap((name) =>
+      ['up', 'down'].map(
+        (way) =>
+          document.querySelector<HTMLElement>(
+            `button[aria-label="Move ${name} ${way}"]`,
+          )?.className ?? '',
+      ),
+    );
+
+    expect(arrowClasses).toHaveLength(4);
+    for (const className of arrowClasses) {
+      expect(className).toContain('invisible');
+      expect(className).toContain('group-hover/chip:visible');
+      expect(className).toContain('group-focus-within/chip:visible');
+    }
+  });
+
   it('moves a stage up and down from its menu, and offers neither past the ends', () => {
     render(LINE);
     pickRowMenuItem(0, 'Move down');
@@ -387,7 +426,7 @@ describe('StagesDialog', () => {
   it('shows a field’s error once the field is edited or left, and the rest only after Done is pressed', () => {
     render([{ id: 'a', title: 'A', goal: 'a' }]);
     click(button('Add stage'));
-    const goal = field('Goal') as HTMLInputElement;
+    const goal = field('Goal') as HTMLTextAreaElement;
     expect(fieldIssues('error')).toEqual([]);
 
     act(() => goal.focus());

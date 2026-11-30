@@ -202,7 +202,7 @@ function DefaultChip({
   }
   return (
     <Tag
-      className="min-w-0 shrink text-[12px]"
+      className="min-w-0 shrink text-[11px]"
       title={defaults.map((project) => project.name).join(', ')}>
       <span
         aria-hidden="true"

@@ -8,9 +8,9 @@ import { formatDateTime, formatRelativeTime } from './relative-time';
 import { TeamNoteKindBadge } from './team-note-kind';
 
 /**
- * One team note as a row of a pickable list: who, what kind, when, and its
- * first three lines until it is picked, then every word and the ways on from
- * it.
+ * One team note as a row of a pickable list: its kind, its first three lines
+ * until it is picked (then every word and the ways on from it), and its author
+ * and time under the text.
  */
 export function TeamNoteEntry({
   note,
@@ -44,46 +44,41 @@ export function TeamNoteEntry({
         onSelect(note.seq);
       }}
       className={cn(
-        'group flex flex-col gap-1.5 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 motion-safe:transition-colors',
-        selected
-          ? 'border-primary/60 bg-accent'
-          : 'cursor-pointer hover:border-primary/40 hover:bg-accent',
+        'group flex flex-col gap-1 border-b border-border py-2.5 last:border-b-0 motion-safe:transition-colors',
+        selected ? 'bg-accent' : 'cursor-pointer hover:bg-accent',
         superseded && !selected && 'opacity-60',
       )}>
+      <div className="flex min-w-0 items-start gap-2">
+        <TeamNoteKindBadge kind={note.kind} />
+        <MarkdownContent
+          content={note.text}
+          className={cn(
+            'min-w-0 flex-1 text-[13px] leading-[1.45]',
+            !selected && 'line-clamp-3',
+            superseded && 'line-through decoration-muted-foreground/50',
+          )}
+        />
+      </div>
       <button
         type="button"
         onClick={() => onSelect(note.seq)}
         aria-expanded={selected}
         aria-label={`${note.kind} note by ${author}`}
-        className="-mx-1 flex min-w-0 items-center justify-between gap-2 rounded px-1 text-left text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-xs font-medium text-foreground">
-            {author}
-          </span>
-          <TeamNoteKindBadge kind={note.kind} />
-          {superseded ? (
-            <span
-              title="A newer note replaces this one"
-              className="shrink-0 text-[11px] text-muted-foreground">
-              superseded
-            </span>
-          ) : null}
-        </span>
+        className="-mx-1 flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[12px] text-hint focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <span className="truncate">{author}</span>
+        <span aria-hidden>·</span>
         <time
           dateTime={note.createdAt}
           title={formatDateTime(note.createdAt)}
-          className="shrink-0 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+          className="shrink-0 whitespace-nowrap tabular-nums">
           {formatRelativeTime(note.createdAt)}
         </time>
+        {superseded ? (
+          <span title="A newer note replaces this one" className="shrink-0">
+            superseded
+          </span>
+        ) : null}
       </button>
-      <MarkdownContent
-        content={note.text}
-        className={cn(
-          'text-xs leading-relaxed',
-          !selected && 'line-clamp-3',
-          superseded && 'line-through decoration-muted-foreground/50',
-        )}
-      />
       {selected ? (
         <div
           data-slot="team-note-actions"

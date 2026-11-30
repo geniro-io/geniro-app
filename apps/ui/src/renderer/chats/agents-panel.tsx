@@ -37,7 +37,7 @@ import { CopyButton } from '../components/copy-button';
 import { ErrorBanner } from '../components/error-banner';
 import type { McpConfigActions } from '../components/mcp-add-dialog';
 import { McpDialogButton } from '../components/mcp-dialog-button';
-import { MemberAvatar } from '../components/member-avatar';
+import { avatarToneOf, MemberAvatar } from '../components/member-avatar';
 import { ModelPrice } from '../components/model-price';
 import { PanelActionRow } from '../components/panel-link-row';
 import { PanelSection } from '../components/panel-section';
@@ -278,6 +278,34 @@ function OpenInCliButton({
  * Drawn on the RAIL as well, so folding the panel away does not take it with
  * it — one component for both, or the two would drift.
  */
+/** A member's terminal: a plain shell in the run's folder, named for the member and its CLI. */
+function AgentTerminalButton({
+  name,
+  label,
+  cwd,
+  color,
+  onOpen,
+}: {
+  name: string;
+  label: string;
+  cwd: string | null;
+  color: string;
+  onOpen: (target: AgentTerminalTarget) => void;
+}): React.JSX.Element {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={`Open terminal for ${name}`}
+      title={`Open a terminal for ${label}`}
+      onClick={() => onOpen({ label, cwd, color })}
+      className="size-6 shrink-0 text-muted-foreground">
+      <TerminalIcon className="size-3.5" />
+    </Button>
+  );
+}
+
 export function OpenFolderTerminalButton({
   onOpen,
   className,
@@ -451,6 +479,13 @@ export function AnalyzeThreadButton({
  *
  * One at a time, because each is a modal dialog.
  */
+/** A terminal a member's card asks the owner to open: its name, folder and tint. */
+export interface AgentTerminalTarget {
+  label: string;
+  cwd: string | null;
+  color: string | null;
+}
+
 export type AgentsPanelPopup = 'waterfall' | 'processes';
 
 /**
@@ -1941,6 +1976,8 @@ export function AgentsTab({
   onDismissMcpToggleError,
   onMcpOpenChange,
   onOpenThread,
+  onOpenAgentTerminal,
+  workFolder = null,
   onOpenSubagent,
   pluginBlocks,
   timeline,
@@ -2117,6 +2154,14 @@ export function AgentsTab({
   onMcpOpenChange?: (open: boolean) => void;
   /** Open a terminal mirroring one thread of one agent. */
   onOpenThread: (agent: AgentDisplay, thread: AgentThread) => void;
+  /**
+   * Open a terminal for one member of the run: a plain shell in the run's
+   * folder, named for the member and its CLI and tinted with its avatar. Absent,
+   * a card keeps its own terminal control, which mirrors the member's thread.
+   */
+  onOpenAgentTerminal?: (target: AgentTerminalTarget) => void;
+  /** The folder the run works in; each member's terminal opens there. Null when it has none. */
+  workFolder?: string | null;
   /**
    * Show one sub-agent's timeline and conversation, by the id of the tool call
    * that launched it. Absent leaves sub-agent rows listed but inert — the
@@ -2480,6 +2525,10 @@ export function AgentsTab({
                 agent.threads.find((thread) => thread.kind === 'main') ?? null;
               const mainTerminal =
                 mainThread !== null && terminal !== null ? mainThread : null;
+              const memberLabel =
+                agent.agent === null
+                  ? agent.name
+                  : `${agent.name} · ${agent.agent}`;
               // Everything this agent is doing, split by the CONVERSATION it
               // belongs to (`agent-instances.ts`). A node that has been CALLED
               // holds one conversation per call, and each is drawn below as its
@@ -2724,7 +2773,18 @@ export function AgentsTab({
                           className="size-6 justify-center"
                         />
                       )}
-                      {mainTerminal ? (
+                      {onOpenAgentTerminal !== undefined ? (
+                        <AgentTerminalButton
+                          name={agent.name}
+                          label={memberLabel}
+                          cwd={workFolder}
+                          color={avatarToneOf(
+                            agent.id,
+                            nodes?.get(agent.id)?.avatar,
+                          )}
+                          onOpen={onOpenAgentTerminal}
+                        />
+                      ) : mainTerminal ? (
                         <OpenInCliButton
                           agent={agent}
                           thread={mainTerminal}

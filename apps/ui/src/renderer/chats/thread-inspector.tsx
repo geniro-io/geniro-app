@@ -206,7 +206,13 @@ export function ThreadInspector({
 
   if (placement === 'overlay') {
     return (
-      <SideSheet open onClose={onClose} title="Thread" scrim tabs={strip}>
+      <SideSheet
+        open
+        onClose={onClose}
+        title="Thread"
+        scrim
+        hideTitle
+        tabs={strip}>
         {body}
       </SideSheet>
     );

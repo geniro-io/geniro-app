@@ -24,6 +24,7 @@ export function SideSheet({
   tabs,
   width = 360,
   scrim = false,
+  hideTitle = false,
   className,
   children,
 }: {
@@ -34,6 +35,11 @@ export function SideSheet({
   tabs?: React.ReactNode;
   width?: 360 | 420;
   scrim?: boolean;
+  /**
+   * Draws no title in the header row; the title stays the sheet's accessible
+   * name. For a sheet whose own tabs already say what it is.
+   */
+  hideTitle?: boolean;
   className?: string;
   children: React.ReactNode;
 }): React.JSX.Element | null {
@@ -77,11 +83,18 @@ export function SideSheet({
           className,
         )}>
         <div className="flex shrink-0 items-center gap-[8px] pt-[14px] pr-[12px] pb-[10px] pl-[16px]">
-          <div
-            data-slot="side-sheet-title"
-            className="min-w-0 flex-1 truncate type-page-header">
-            {title}
-          </div>
+          {hideTitle ? (
+            <>
+              <span className="sr-only">{title}</span>
+              <span className="flex-1" />
+            </>
+          ) : (
+            <div
+              data-slot="side-sheet-title"
+              className="min-w-0 flex-1 truncate type-page-header">
+              {title}
+            </div>
+          )}
           <Button
             type="button"
             variant="ghost"

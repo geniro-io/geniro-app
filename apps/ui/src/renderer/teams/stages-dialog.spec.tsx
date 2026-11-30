@@ -230,11 +230,11 @@ describe('StagesDialog', () => {
     addMember('Reviewer');
     addMember('Coder');
     expect(listed()).toEqual(['reviewer', 'coder']);
-    expect(rowWords('investigate')).toBe('start · Reviewer');
+    expect(rowWords('investigate')).toBeUndefined();
 
     click(document.querySelector('button[aria-label="Move Coder up"]'));
     expect(listed()).toEqual(['coder', 'reviewer']);
-    expect(rowWords('investigate')).toBe('start · Coder');
+    expect(rowWords('investigate')).toBeUndefined();
     click(doneButton());
     expect(lastSaved()[0]!.responsible).toEqual(['coder', 'reviewer']);
 
@@ -291,35 +291,26 @@ describe('StagesDialog', () => {
     ]);
   });
 
-  it('says in the hint line where the run goes: one stage, a fork, or the end', () => {
+  it('draws no hint under Next stages, and a stage row names only its problems', () => {
     render([
       { id: 'a', title: 'A', goal: 'a', next: ['b'] },
       { id: 'b', title: 'B', goal: 'b' },
       { id: 'c', title: 'C', goal: 'c' },
     ]);
-    const hint = (): string =>
-      document.querySelector('[data-slot="stage-next-hint"]')!.textContent;
-    expect(hint()).toBe('Then B');
+    expect(document.querySelector('[data-slot="stage-next-hint"]')).toBeNull();
+    expect(document.body.textContent).not.toContain(
+      'Pick two or more for a fork',
+    );
+    expect(rowWords('a')).toBeUndefined();
 
-    expect(rowWords('a')).toBe('start');
     toggleNext('C');
-    expect(hint()).toBe('Fork — the run takes one of 2');
     expect(isNext('B')).toBe(true);
     expect(isNext('C')).toBe(true);
-    expect(rowWords('a')).toBe('start · fork');
-
-    toggleNext('B');
-    expect(hint()).toBe('Then C');
-    toggleNext('C');
-    expect(hint()).toBe('Final stage — the run ends here');
-    expect(rowWords('a')).toBe('start · final');
+    expect(rowWords('a')).toBeUndefined();
   });
 
   it('names a next stage that does not exist by its id', () => {
     render([{ id: 'a', title: 'A', goal: 'a', next: ['ghost'] }]);
-    expect(
-      document.querySelector('[data-slot="stage-next-hint"]')!.textContent,
-    ).toBe('Then ghost');
     expect(errorAlert()).toBeNull();
     click(doneButton());
     expect(onSave).not.toHaveBeenCalled();
@@ -492,7 +483,7 @@ describe('StagesDialog', () => {
     expect(warning.textContent).toContain(
       "B: Stage 'b' names 'ghost' as responsible",
     );
-    expect(rowWords('b')).toBe('warning · final · ghost');
+    expect(rowWords('b')).toBe('warning');
     expect(fieldIssues('warning')).toEqual([]);
 
     click(rows()[1]!.querySelector('button'));

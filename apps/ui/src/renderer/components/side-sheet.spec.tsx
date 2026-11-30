@@ -99,6 +99,19 @@ describe('SideSheet', () => {
     ).not.toBeNull();
   });
 
+  it('dims the page with the overlay colour and no entering animation', () => {
+    const el = render(
+      <SideSheet open scrim onClose={() => {}} title="Planner">
+        <p>body</p>
+      </SideSheet>,
+    );
+    const scrim = el.querySelector<HTMLElement>(
+      '[data-slot="side-sheet-scrim"]',
+    )!;
+    expect(scrim.classList.contains('bg-overlay')).toBe(true);
+    expect(scrim.className).not.toMatch(/animate-/);
+  });
+
   it('takes the 420px width when asked for it', () => {
     const el = render(
       <SideSheet open onClose={() => {}} title="Planner" width={420}>

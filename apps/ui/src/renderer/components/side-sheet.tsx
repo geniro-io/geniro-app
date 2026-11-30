@@ -114,7 +114,7 @@ export function SideSheet({
           onClick={onClose}
           className={cn(
             'absolute inset-0 z-30 bg-overlay',
-            leaving ? 'animate-fade-out' : 'animate-fade-in',
+            leaving && 'animate-fade-out',
           )}
         />
       ) : null}

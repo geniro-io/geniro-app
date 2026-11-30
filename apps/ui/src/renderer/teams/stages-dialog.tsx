@@ -33,8 +33,6 @@ import { memberLabels, ResponsiblePick } from './member-pick';
 import { StageJourney } from './stage-journey';
 import {
   MAX_TEAM_STAGES,
-  type StageFacts,
-  stageFacts,
   stageIdFor,
   type StageIssue,
   stageTitle,
@@ -100,14 +98,6 @@ const ISSUE_FIELD: Record<StageIssue['code'], FormField | null> = {
   STAGE_NEXT_DUPLICATE: 'next',
   STAGE_CYCLE: 'next',
 };
-
-function kindWords(facts: StageFacts): string[] {
-  return [
-    ...(facts.start ? ['start'] : []),
-    ...(facts.branches >= 2 ? ['fork'] : []),
-    ...(facts.branches === 0 ? ['final'] : []),
-  ];
-}
 
 const LEAD_MODES: readonly { id: TeamMode; label: string }[] = [
   { id: 'lead', label: 'One lead' },
@@ -193,7 +183,6 @@ export function StagesDialog({
       warnings: shape.warnings,
     };
   }, [draft, members]);
-  const facts = useMemo(() => stageFacts(draft), [draft]);
   const labels = useMemo(() => memberLabels(members), [members]);
   const revealedErrors = useMemo(
     () =>
@@ -227,10 +216,6 @@ export function StagesDialog({
     const stage = id === undefined ? undefined : draft.find((s) => s.id === id);
     return stage === undefined ? null : stageTitle(stage);
   };
-  const leadOf = (stage: TeamStage): string | null =>
-    stage.responsible?.[0] === undefined
-      ? null
-      : (labels.get(stage.responsible[0]) ?? stage.responsible[0]);
   const peopleOf = (stage: TeamStage): AvatarPerson[] =>
     (stage.responsible ?? []).map((id) => ({
       key: id,
@@ -492,8 +477,6 @@ export function StagesDialog({
                     index={index}
                     title={stageTitle(stage)}
                     people={peopleOf(stage)}
-                    lead={leadOf(stage)}
-                    facts={facts.get(stage.id)!}
                     selected={stage.id === selectedId}
                     hasError={errorIds.has(stage.id)}
                     hasWarning={warningIds.has(stage.id)}
@@ -677,19 +660,13 @@ const wordToneVariants = cva('', {
 function StageWords({
   hasError,
   hasWarning,
-  facts,
-  lead,
 }: {
   hasError: boolean;
   hasWarning: boolean;
-  facts: StageFacts;
-  lead: string | null;
 }): React.JSX.Element | null {
-  const words: { text: string; tone: 'plain' | 'error' | 'warning' }[] = [
+  const words: { text: string; tone: 'error' | 'warning' }[] = [
     ...(hasError ? [{ text: 'error', tone: 'error' as const }] : []),
     ...(hasWarning ? [{ text: 'warning', tone: 'warning' as const }] : []),
-    ...kindWords(facts).map((text) => ({ text, tone: 'plain' as const })),
-    ...(lead === null ? [] : [{ text: lead, tone: 'plain' as const }]),
   ];
   if (words.length === 0) {
     return null;
@@ -790,8 +767,6 @@ function StageRow({
   index,
   title,
   people,
-  lead,
-  facts,
   selected,
   hasError,
   hasWarning,
@@ -807,9 +782,6 @@ function StageRow({
   index: number;
   title: string;
   people: AvatarPerson[];
-  /** The label of the member who leads the stage, when one is named. */
-  lead: string | null;
-  facts: StageFacts;
   selected: boolean;
   hasError: boolean;
   hasWarning: boolean;
@@ -856,12 +828,7 @@ function StageRow({
           className="min-w-0 flex-1 truncate text-foreground">
           {title}
         </span>
-        <StageWords
-          hasError={hasError}
-          hasWarning={hasWarning}
-          facts={facts}
-          lead={lead}
-        />
+        <StageWords hasError={hasError} hasWarning={hasWarning} />
         {people.length > 0 ? (
           <AvatarStack
             people={people}
@@ -1037,13 +1004,6 @@ function StageForm({
   });
   const invalid = (field: FormField): true | undefined =>
     at(field).errors.length > 0 || undefined;
-  const onlyNext = stages.find((other) => other.id === next[0]);
-  const nextLine =
-    next.length >= 2
-      ? `Fork — the run takes one of ${next.length}`
-      : next.length === 1
-        ? `Then ${onlyNext ? stageTitle(onlyNext) : next[0]}`
-        : 'Final stage — the run ends here';
   return (
     <div data-slot="stage-form" className="flex min-w-0 flex-col gap-[12px]">
       <FieldIssues {...at('id')} />
@@ -1098,7 +1058,12 @@ function StageForm({
               onChange({ requireGoals: on ? true : undefined })
             }
           />
-          Goals must be recorded before the run leaves this stage
+          <span className="sm:hidden">
+            Goals must be recorded before leaving
+          </span>
+          <span className="max-sm:hidden">
+            Goals must be recorded before the run leaves this stage
+          </span>
         </label>
       </StageField>
       <StageField
@@ -1118,16 +1083,7 @@ function StageForm({
         />
         <FieldIssues {...at('responsible')} />
       </StageField>
-      <StageField
-        label="Next stages"
-        aside={
-          <>
-            <span data-slot="stage-next-hint">{nextLine}</span>
-            {next.length < 2 && others.length > 1
-              ? '. Pick two or more for a fork.'
-              : null}
-          </>
-        }>
+      <StageField label="Next stages">
         {others.length === 0 ? (
           <p className="text-[13px] text-muted-foreground">
             Add another stage to choose what follows this one.

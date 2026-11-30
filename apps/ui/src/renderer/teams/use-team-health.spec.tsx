@@ -185,7 +185,7 @@ describe('useTeamHealth', () => {
 });
 
 describe('useLibraryHealth', () => {
-  it('asks every team with probe=false and sums its problems', async () => {
+  it('asks every team with probe=false and counts its distinct problems', async () => {
     const problem = {
       kind: 'mcp_failed' as const,
       level: 'warning' as const,
@@ -207,7 +207,12 @@ describe('useLibraryHealth', () => {
                 }),
                 member('ok', { mcpCheckedAt: '2026-11-02T08:00:00.000Z' }),
               ],
-              { team: [{ ...problem, kind: 'no_trigger' }], blocking: true },
+              {
+                team: [
+                  { ...problem, kind: 'no_trigger', level: 'error' as const },
+                ],
+                blocking: true,
+              },
             )
           : dto([member('ok')]),
       ),
@@ -225,7 +230,7 @@ describe('useLibraryHealth', () => {
       { slug: 'docs', probe: 'false' },
     ]);
     expect(latest.get('dev')).toEqual({
-      count: 3,
+      count: 2,
       blocking: true,
       mcpCheckedAt: '2026-11-02T08:00:00.000Z',
     });

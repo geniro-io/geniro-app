@@ -430,6 +430,7 @@ async function paint(
   firstLaunch?: TeamLaunch,
   onFirstLaunchHandled?: () => void,
   open?: { request: string | null; onHandled: () => void },
+  phoneHomeSignal?: number,
 ): Promise<void> {
   await act(async () => {
     root.render(
@@ -444,6 +445,7 @@ async function paint(
           onOpenRequestHandled={open?.onHandled}
           onOpenProject={openProject}
           onOpenThread={onOpenThread}
+          phoneHomeSignal={phoneHomeSignal}
         />
       </BeforeSendGuardsContext.Provider>,
     );
@@ -3404,5 +3406,57 @@ describe('Teams — the team page', () => {
     await paint(true);
     await wait(LIVE_REFRESH_DEBOUNCE_MS + 50);
     expect(readTeamStats).toHaveBeenCalledTimes(opened + 1);
+  });
+});
+
+describe('Teams — the phone’s Teams tab pressed again', () => {
+  function stubPhone(matches: boolean): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  }
+  const openButton = (): HTMLButtonElement | undefined =>
+    [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.getAttribute('aria-label') === 'Open Dev Team',
+    );
+
+  it('goes back to the library from an open team on a phone', async () => {
+    stubPhone(true);
+    await openBuilder();
+    await wait(50);
+    expect(inBuilder()).toBe(true);
+
+    await paint(true, undefined, undefined, undefined, 1);
+    await wait(50);
+
+    expect(inBuilder()).toBe(false);
+  });
+
+  it('leaves the library as it is on a phone when the signal comes with no team open', async () => {
+    stubPhone(true);
+    listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
+    await paint(true);
+    await wait(50);
+    expect(openButton()).toBeDefined();
+
+    await paint(true, undefined, undefined, undefined, 1);
+    await wait(50);
+
+    expect(inBuilder()).toBe(false);
+    expect(openButton()).toBeDefined();
+  });
+
+  it('keeps an open team on the desktop when the signal comes', async () => {
+    await openBuilder();
+    await wait(50);
+    expect(inBuilder()).toBe(true);
+
+    await paint(true, undefined, undefined, undefined, 1);
+    await wait(50);
+
+    expect(inBuilder()).toBe(true);
   });
 });

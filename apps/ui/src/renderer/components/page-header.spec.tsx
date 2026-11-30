@@ -73,6 +73,17 @@ describe('PageHeader', () => {
     expect(band.className).not.toContain('max-w-');
   });
 
+  it('draws the phone band as a 52px row with no hairline and a phone-sized title', () => {
+    const host = mount({ title: 'Teams' });
+    const band = host.querySelector('header')!;
+    const title = host.querySelector('h2')!;
+
+    expect(band.className.split(' ')).toEqual(
+      expect.arrayContaining(['max-sm:h-[52px]', 'max-sm:border-b-0']),
+    );
+    expect(title.className.split(' ')).toContain('max-sm:type-phone-title');
+  });
+
   it('reserves the same scrollbar gutter as the scroll pane under it', () => {
     const host = mount({ title: 'Teams' });
     const band = host.querySelector('header')!;

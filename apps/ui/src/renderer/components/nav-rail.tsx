@@ -1,26 +1,24 @@
 import {
   BookOpen,
   ChartColumn,
+  Ellipsis,
   FolderGit2,
   KanbanSquare,
   type LucideIcon,
   MessageSquare,
-  PanelLeftClose,
-  PanelLeftOpen,
   RadioTower,
   Settings,
   UsersRound as TeamIcon,
 } from 'lucide-react';
 
-import {
-  RAIL_COLLAPSED_WIDTH,
-  RAIL_EXPANDED_WIDTH,
-} from '../../shared/contracts';
-import { Logo } from './logo';
-import { navAnnouncement, NavWarning } from './nav-warning';
+import { RAIL_WIDTH } from '../../shared/contracts';
+import { navAnnouncement, NavCount, NavWarning } from './nav-warning';
 import { cn } from './ui/utils';
 
-/** The top-level views the nav rail switches between. */
+/**
+ * The top-level views. `more` is the phone's own page listing the views its
+ * five tabs leave out; the rail never shows it.
+ */
 export type AppView =
   | 'chats'
   | 'command-center'
@@ -29,51 +27,105 @@ export type AppView =
   | 'projects'
   | 'knowledge'
   | 'stats'
-  | 'settings';
+  | 'settings'
+  | 'more';
 
 export interface NavItem {
   view: AppView;
+  /** The view's full name: the accessible name and the tooltip. */
   label: string;
+  /** What a rail item or a tab prints under its icon. */
+  shortLabel: string;
   icon: LucideIcon;
 }
 
-/** Primary destinations (pinned to the top). */
-const PRIMARY_ITEMS: readonly NavItem[] = [
-  { view: 'chats', label: 'Chats', icon: MessageSquare },
-  { view: 'command-center', label: 'Command center', icon: RadioTower },
-  { view: 'teams', label: 'Teams', icon: TeamIcon },
-  { view: 'tasks', label: 'Tasks', icon: KanbanSquare },
-  { view: 'projects', label: 'Projects', icon: FolderGit2 },
-  { view: 'knowledge', label: 'Knowledge', icon: BookOpen },
-  { view: 'stats', label: 'Stats', icon: ChartColumn },
+const ITEM: Record<AppView, NavItem> = {
+  chats: {
+    view: 'chats',
+    label: 'Chats',
+    shortLabel: 'Chats',
+    icon: MessageSquare,
+  },
+  'command-center': {
+    view: 'command-center',
+    label: 'Command center',
+    shortLabel: 'Command',
+    icon: RadioTower,
+  },
+  teams: { view: 'teams', label: 'Teams', shortLabel: 'Teams', icon: TeamIcon },
+  tasks: {
+    view: 'tasks',
+    label: 'Tasks',
+    shortLabel: 'Tasks',
+    icon: KanbanSquare,
+  },
+  projects: {
+    view: 'projects',
+    label: 'Projects',
+    shortLabel: 'Projects',
+    icon: FolderGit2,
+  },
+  knowledge: {
+    view: 'knowledge',
+    label: 'Knowledge',
+    shortLabel: 'Knowledge',
+    icon: BookOpen,
+  },
+  stats: {
+    view: 'stats',
+    label: 'Stats',
+    shortLabel: 'Stats',
+    icon: ChartColumn,
+  },
+  settings: {
+    view: 'settings',
+    label: 'Settings',
+    shortLabel: 'Settings',
+    icon: Settings,
+  },
+  more: { view: 'more', label: 'More', shortLabel: 'More', icon: Ellipsis },
+};
+
+const RAIL_TOP: readonly NavItem[] = [
+  ITEM.chats,
+  ITEM['command-center'],
+  ITEM.teams,
+  ITEM.tasks,
+  ITEM.projects,
+  ITEM.knowledge,
+  ITEM.stats,
+];
+const RAIL_BOTTOM: readonly NavItem[] = [ITEM.settings];
+
+/** Every destination the rail offers, in its order. */
+export const NAV_ITEMS: readonly NavItem[] = [...RAIL_TOP, ...RAIL_BOTTOM];
+
+/** The phone's five tabs. */
+export const PHONE_TABS: readonly NavItem[] = [
+  ITEM.chats,
+  ITEM['command-center'],
+  ITEM.tasks,
+  ITEM.teams,
+  ITEM.more,
 ];
 
-/** Utility destinations (pinned to the bottom). */
-const SECONDARY_ITEMS: readonly NavItem[] = [
-  { view: 'settings', label: 'Settings', icon: Settings },
-];
-
-/**
- * Every destination in rail order — what the phone's bottom tab bar draws, so
- * the two navigations cannot disagree about a view's name or icon.
- */
-export const NAV_ITEMS: readonly NavItem[] = [
-  ...PRIMARY_ITEMS,
-  ...SECONDARY_ITEMS,
+/** What the phone's More page lists, in its order. */
+export const MORE_ITEMS: readonly NavItem[] = [
+  ITEM.projects,
+  ITEM.knowledge,
+  ITEM.stats,
+  ITEM.settings,
 ];
 
 function NavButton({
   item,
   active,
-  collapsed,
   count,
   warning,
   onSelect,
 }: {
   item: NavItem;
   active: boolean;
-  collapsed: boolean;
-  /** What waits on the user there; zero draws nothing. */
   count: number;
   warning: string | undefined;
   onSelect: (view: AppView) => void;
@@ -82,58 +134,42 @@ function NavButton({
   return (
     <button
       type="button"
+      data-slot="nav-item"
       aria-current={active ? 'page' : undefined}
-      // When collapsed the label is hidden — keep it reachable to assistive tech
-      // and surface it as a hover tooltip.
-      aria-label={
-        collapsed ? navAnnouncement(item.label, count, warning) : undefined
-      }
-      title={collapsed ? navAnnouncement(item.label, 0, warning) : warning}
+      aria-label={navAnnouncement(item.label, count, warning)}
+      title={navAnnouncement(item.label, 0, warning)}
       onClick={() => onSelect(item.view)}
       className={cn(
-        'relative flex w-full items-center rounded-md text-left text-sm font-medium outline-none transition-colors',
-        'hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring/50',
-        collapsed ? 'justify-center px-0 py-2' : 'gap-3 px-3 py-2',
+        'relative flex h-[46px] w-[54px] shrink-0 flex-col items-center justify-center gap-[3px] rounded-lg text-[10px] leading-[12px] font-medium transition-colors duration-fast ease-standard focus-outline',
         active
-          ? 'bg-sidebar-accent text-sidebar-primary-strong'
-          : 'text-sidebar-foreground/75',
+          ? 'bg-accent text-foreground'
+          : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
       )}>
-      <NavWarning marked={warning !== undefined}>
-        <Icon aria-hidden="true" className="size-4 shrink-0" />
+      <NavWarning marked={warning !== undefined} surface="window">
+        <Icon
+          aria-hidden="true"
+          className={cn('size-[18px] shrink-0', active && 'text-primary')}
+        />
       </NavWarning>
-      {collapsed ? null : item.label}
+      {/* Wider than the 54px item in the system font ("Knowledge"): it may
+          spill into the rail's 5px margins, never be cut. */}
+      <span aria-hidden="true" className="whitespace-nowrap tracking-[-0.01em]">
+        {item.shortLabel}
+      </span>
       {count > 0 ? (
-        <span
-          data-slot="nav-count"
-          className={cn(
-            'rounded-full bg-attention px-1.5 text-[10px] leading-4 font-semibold text-attention-foreground tabular-nums',
-            collapsed ? 'absolute top-0.5 right-0.5' : 'ml-auto',
-          )}>
-          {count}
-        </span>
+        <NavCount count={count} className="top-[2px] right-[calc(50%-20px)]" />
       ) : null}
     </button>
   );
 }
 
 /**
- * The app's persistent left navigation. The single home for switching between
- * the top-level surfaces (Chats, Teams, Stats, Settings). Collapses to an
- * icon-only rail — REMEMBERED across launches in `settings.json` — and
- * collapsed items expose their label as a tooltip + aria-label.
- *
- * It is NAVIGATION and nothing else now. The daemon status and the version sat
- * in a footer under a rule, and collapsed that footer shrank to a single green
- * pip alone under a line ("this little dot looks all alone") — a readout
- * with nothing to read it against. Both moved to the title bar, beside the
- * other things that describe the app as a whole rather than this column.
+ * The app's left navigation on the desktop and a tablet: 64px, each view an
+ * icon over its name, Settings at the bottom. It always stands at this width.
  */
 export function NavRail({
   view,
   onNavigate,
-  collapsed,
-  hydrated,
-  onToggleCollapsed,
   counts = {},
   warnings = {},
 }: {
@@ -142,94 +178,26 @@ export function NavRail({
   /** What waits on the user, by destination. */
   counts?: Partial<Record<AppView, number>>;
   warnings?: Partial<Record<AppView, string>>;
-  /**
-   * Collapsed state, OWNED by the shell (`useSidebarCollapsed`).
-   *
-   * A prop rather than this component's own `useState` because the toggle that
-   * flips it now lives in the title bar, above this column — two `useState`s
-   * reading one setting would be two answers to one question, and the first
-   * press would make them disagree.
-   */
-  collapsed: boolean;
-  /** Whether the remembered width has been applied — see the hook. */
-  hydrated: boolean;
-  /**
-   * Flip the width.
-   *
-   * The control is HERE, at the top of the rail, and not in the title bar it
-   * briefly moved to: it acts on this column rather than on the window, so it
-   * belongs to the column ("let's leave it in the menu itself, in the same
-   * place it was"). Only the STATE is the shell's, because the width it sets
-   * is what the title bar's divider has to line up with.
-   */
-  onToggleCollapsed: () => void;
 }): React.JSX.Element {
+  const button = (item: NavItem): React.JSX.Element => (
+    <NavButton
+      key={item.view}
+      item={item}
+      active={view === item.view}
+      count={counts[item.view] ?? 0}
+      warning={warnings[item.view]}
+      onSelect={onNavigate}
+    />
+  );
   return (
     <nav
-      className={cn(
-        'flex shrink-0 flex-col gap-1 border-r border-sidebar-border bg-sidebar px-3 py-3',
-        hydrated && 'transition-[width]',
-      )}
-      // From `shared/contracts.ts` because the title bar's divider is placed
-      // from the same numbers — the band above has to end exactly on this
-      // column's border, not near it.
-      style={{
-        width: collapsed ? RAIL_COLLAPSED_WIDTH : RAIL_EXPANDED_WIDTH,
-      }}>
-      {/* The rail's own top row: the app mark and the width toggle, which is
-          where both were before the shell grew a title bar and where they went
-          back to ("move the logo into the menu, and leave the collapse
-          button in the menu itself looking the way it does now"). The mark
-          belongs to the app rather than to the window, and the toggle acts on
-          THIS column — so the band above keeps only what is about the window
-          itself. Collapsed there is no room for both, and the toggle is the
-          one that does something. */}
-      <div
-        className={cn(
-          'mb-1 flex h-9 shrink-0 items-center',
-          collapsed ? 'justify-center' : 'gap-2',
-        )}>
-        {collapsed ? null : <Logo size="nav" />}
-        <button
-          type="button"
-          aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
-          title={collapsed ? 'Expand menu' : 'Collapse menu'}
-          onClick={onToggleCollapsed}
-          className={cn(
-            'flex size-7 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/70 outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring/50',
-            collapsed ? null : 'ml-auto',
-          )}>
-          {collapsed ? (
-            <PanelLeftOpen aria-hidden="true" className="size-4" />
-          ) : (
-            <PanelLeftClose aria-hidden="true" className="size-4" />
-          )}
-        </button>
-      </div>
-      {PRIMARY_ITEMS.map((item) => (
-        <NavButton
-          key={item.view}
-          item={item}
-          active={view === item.view}
-          collapsed={collapsed}
-          count={counts[item.view] ?? 0}
-          warning={warnings[item.view]}
-          onSelect={onNavigate}
-        />
-      ))}
-
-      <div className="mt-auto flex flex-col gap-1">
-        {SECONDARY_ITEMS.map((item) => (
-          <NavButton
-            key={item.view}
-            item={item}
-            active={view === item.view}
-            collapsed={collapsed}
-            count={counts[item.view] ?? 0}
-            warning={warnings[item.view]}
-            onSelect={onNavigate}
-          />
-        ))}
+      aria-label="Main"
+      data-slot="nav-rail"
+      className="flex shrink-0 flex-col items-center gap-[2px] bg-window pt-[2px] pb-[10px]"
+      style={{ width: RAIL_WIDTH }}>
+      {RAIL_TOP.map(button)}
+      <div className="mt-auto flex flex-col items-center gap-[2px]">
+        {RAIL_BOTTOM.map(button)}
       </div>
     </nav>
   );

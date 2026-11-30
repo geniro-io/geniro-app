@@ -1,6 +1,8 @@
+import { MessageCircleQuestion } from 'lucide-react';
+
 import { TITLE_BAR_CONTROL } from '../components/title-bar';
+import { Kbd } from '../components/ui/kbd';
 import { cn } from '../components/ui/utils';
-import { WaitMark } from './wait-mark';
 import {
   OWED_STATES,
   type OwedState,
@@ -19,10 +21,10 @@ const COUNT_WORDS: Record<OwedState, string> = {
 };
 
 /**
- * The title bar's "what is waiting on you" line: a count per wait, and the
+ * The title bar's "N need you ⌘J": how many threads wait on the user, and the
  * chord that goes to the longest one. A waiting thread never moves itself to
- * the front — this line says it is there, and a press (or the chord) goes to it.
- * Nothing at all while nothing waits.
+ * the front — this line says it is there, and a press (or the chord) goes to
+ * it. Nothing at all while nothing waits.
  */
 export function WaitingStatus({
   readings,
@@ -37,6 +39,7 @@ export function WaitingStatus({
   if (parts.length === 0) {
     return null;
   }
+  const total = parts.reduce((sum, state) => sum + counts[state], 0);
   const spoken = parts
     .map((state) => `${counts[state]} ${COUNT_WORDS[state]}`)
     .join(', ');
@@ -46,23 +49,19 @@ export function WaitingStatus({
       data-slot="waiting-status"
       onClick={onJump}
       aria-label={`${spoken} — open the one that has waited longest (${NEXT_WAITING_KEYS})`}
-      title={`Open the thread that has waited longest (${NEXT_WAITING_KEYS})`}
+      title={`${spoken}. Open the thread that has waited longest (${NEXT_WAITING_KEYS})`}
       className={cn(
         TITLE_BAR_CONTROL,
-        'flex h-6 items-center gap-2 px-1.5 text-xs',
+        'flex h-[24px] items-center gap-[6px] px-[4px] text-[12px] font-medium whitespace-nowrap text-attention hover:text-attention',
       )}>
-      {parts.map((state) => (
-        <span
-          key={state}
-          data-wait-count={state}
-          className="flex items-center gap-1 tabular-nums">
-          <WaitMark state={state} />
-          {counts[state]}
-        </span>
-      ))}
-      <span aria-hidden="true" className="font-mono text-[11px]">
-        {NEXT_WAITING_KEYS}
+      <MessageCircleQuestion
+        aria-hidden="true"
+        className="size-[14px] shrink-0"
+      />
+      <span data-slot="waiting-total" className="tabular-nums">
+        {total} need you
       </span>
+      <Kbd aria-hidden="true">{NEXT_WAITING_KEYS}</Kbd>
     </button>
   );
 }

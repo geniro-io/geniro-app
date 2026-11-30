@@ -31,16 +31,18 @@ Main process (git, task worktrees, **Daemon supervision**, **Terminal panel**, *
 - The phone page is not a secure context: the gateway serves plain http. Use `renderer/random-id.ts`, never `crypto.randomUUID`, and `renderer/clipboard.ts`, never `navigator.clipboard`. eslint bans both direct uses.
 - A new secure-context-only API passes every test and fails only on the phone.
 - Stale bundle: `renderer/stale-bundle.ts` → `reloadForNewBundle` reloads once, from whichever of three places sees a chunk-load failure first: `vite:preloadError`, the root `ErrorBoundary`, or `boot-app.tsx`. A second page failing within 30s shows the error instead of looping.
-- Phone layout (below `sm`) is pages under `components/bottom-tab-bar.tsx`.
+- Breakpoints: phone below `sm` (640px) is pages under `components/bottom-tab-bar.tsx`; tablet and desktop draw the 64px rail (`components/nav-rail.tsx`, `RAIL_WIDTH`), the list and the content.
+  - The phone's five tabs are Chats, Command, Tasks, Teams and More (`PHONE_TABS`); More (`components/more-page.tsx`, the `more` view) lists Projects, Knowledge, Stats and Settings (`MORE_ITEMS`), and its tab is active on those views. The shell leaves the bar out while a chat page is open; pressing the tab on show goes back to its first page.
   - Each detail page holds one marked browser-history entry (`components/use-phone-back-entry.ts`). Every way back goes through `history.back()`.
   - The shell's hash sync must pass `history.state` through `replaceState`, never `null`.
 - The window never scrolls (`html, body, #root { overflow: clip }`). A full-screen view scrolls an outer pane and caps width with a separate inner column, never with one element.
 - jsdom computes no layout. Specs pin the DOM fact that decides a layout (which element scrolls, the class, document order), never a measured position.
-- Title bar (`components/title-bar.tsx`, one band above all columns):
+- Title bar (`components/title-bar.tsx`, one band above all columns, on the window surface `bg-window`), drawn only in the desktop window: a browser (`isRemoteRuntime()`) has none, and its pages carry their own titles.
   - `TRAFFIC_LIGHT_*` and `TITLEBAR_CONTENT_INSET` live in `shared/contracts.ts`, because main positions the buttons and the renderer reserves room for them. Re-measure before changing them.
-  - `trafficLightPosition.y` and the bar's `h-11` move together.
+  - `trafficLightPosition.y` and the bar's `h-titlebar` (38px) move together.
   - The title bar is the only drag region (`.app-drag`). Any control inside it needs `.app-no-drag`.
-  - The title is centred on the window, never measured from a column's width. Never put a flex `gap` on the bar row. The title bar is the one header band: no per-column header rows and no divider.
+  - It carries no title. The "Search chats…" field is centred on the window (absolute), never measured from a column's width; it and ⌘K (`useGlobalChord` in `App.tsx`) bump `chatSearchSignal`, which opens Chats' own chat search; ⌘⇧F stays Chats' own chord while that screen is shown. Never put a flex `gap` on the bar row. The update control stands first in the right cluster, so its width never moves the glyphs after it.
+  - One alert line sits under it (`components/alert-strip.tsx`): the connection outranks resource alerts, the rest wait behind "N more". In-app notices go through one bottom-centre host (`useNotice` in `components/action-notice.tsx`), never placed by a screen.
   - The debug log is ⌥⌘L only.
   - `components/background-jobs-button.tsx` is the bar's background work, desktop only like the usage glyph: `use-background-jobs.ts` reads `GET /v1/background-jobs` on mount, on `background_jobs_changed` and after a reconnect, never by polling; its "All runs" history pages from `nextBefore` while open and starts over on a change. A new kind of background work registers a daemon source and adds its words to `components/background-job-labels.ts`.
   - `chats/waiting-status.tsx` counts what waits on the user (asking, failed, unread); a press or ⌘J (`chats/use-next-waiting-shortcut.ts`) opens the next one. Window-wide chords go through `components/use-global-chord.ts`.

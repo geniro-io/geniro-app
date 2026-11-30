@@ -51,7 +51,7 @@ import {
   type WorkingThread,
   WorkingThreadsCard,
 } from '../chats/working-threads-card';
-import { ActionNotice } from '../components/action-notice';
+import { useNotice } from '../components/action-notice';
 import {
   archiveWorkOf,
   useArchiveThread,
@@ -169,6 +169,7 @@ export function CommandCenter({
   onOpenMemoryConflicts,
   onOpenMemory,
   onOpenKnowledge,
+  phoneHomeSignal = 0,
 }: {
   handle: DaemonHandle;
   client: DaemonClient | null;
@@ -184,6 +185,8 @@ export function CommandCenter({
   onOpenMemory?: (handle: string) => void;
   /** Open a knowledge document or revision. */
   onOpenKnowledge?: (target: KnowledgeOpenTarget) => void;
+  /** Bumped by the shell when the Command tab is pressed while it is on show. */
+  phoneHomeSignal?: number;
 }): React.JSX.Element {
   const apis = useMemo(() => createDaemonApis(handle), [handle]);
   const contextReader = useMemo(
@@ -623,15 +626,92 @@ export function CommandCenter({
         });
     };
   }, [board.cards, threadIdentities, archiveFlow.ask]);
-  const undoArchive = useLatestCallback((runId: string): void => {
-    void apis.chats
-      .unarchiveChat({ runId })
-      .then(() => {
-        setArchived(null);
-        board.reload();
-      })
-      .catch((err: unknown) => setUndoError(String(err)));
+  const undoArchive = useLatestCallback(
+    (
+      runId: string,
+      restore: { runId: string; title: string } | null = null,
+    ): void => {
+      void apis.chats
+        .unarchiveChat({ runId })
+        .then(() => {
+          setArchived(null);
+          board.reload();
+        })
+        .catch((err: unknown) => {
+          if (restore !== null) {
+            setArchived(restore);
+          }
+          setUndoError(String(err));
+        });
+    },
+    [],
+  );
+
+  const inAppNotice = useNotice();
+  const openOffBoardThread = useLatestCallback((runId: string): void => {
+    setOffBoard(null);
+    onOpenThread(runId);
   }, []);
+  useEffect(() => {
+    if (offBoard === null || !active) {
+      return;
+    }
+    const id = `off-board:${offBoard}`;
+    inAppNotice.show({
+      id,
+      icon: <Archive className="size-4" />,
+      title: 'This thread is no longer on the board',
+      detail: 'It was archived or removed; Chats still has it.',
+      action: {
+        label: 'Open in Chats',
+        onAction: () => openOffBoardThread(offBoard),
+      },
+      onClose: () => setOffBoard(null),
+    });
+    return () => inAppNotice.dismiss(id);
+  }, [inAppNotice, offBoard, openOffBoardThread, active]);
+
+  const archivedRunId = archived?.runId ?? null;
+  useEffect(() => {
+    if (archivedRunId === null || !active) {
+      return;
+    }
+    const id = `archived:${archivedRunId}`;
+    return () => inAppNotice.dismiss(id);
+  }, [inAppNotice, archivedRunId, active]);
+  useEffect(() => {
+    if (archived === null || !active) {
+      return;
+    }
+    inAppNotice.show({
+      id: `archived:${archived.runId}`,
+      icon: <Archive className="size-4" />,
+      title: `Archived ${archived.title}`,
+      detail: undoError ?? 'It left the board; Undo puts it back where it was.',
+      action: {
+        label: 'Undo',
+        onAction: () => undoArchive(archived.runId, archived),
+      },
+      onClose: () => {
+        setArchived(null);
+        setUndoError(null);
+      },
+    });
+  }, [inAppNotice, archived, undoError, undoArchive, active]);
+
+  const homeSignalSeen = useRef(phoneHomeSignal);
+  useEffect(() => {
+    if (phoneHomeSignal === homeSignalSeen.current) {
+      return;
+    }
+    homeSignalSeen.current = phoneHomeSignal;
+    if (narrow) {
+      for (const card of cards.cards) {
+        cards.close(card.runId);
+      }
+      setChatOpen(false);
+    }
+  }, [phoneHomeSignal, narrow, cards]);
 
   const unarchiveOf = useLatestCallback<ThreadUnarchiveOf>(
     (runId) => () => undoArchive(runId),
@@ -1052,43 +1132,6 @@ export function CommandCenter({
                     </aside>
                   )}
                 </div>
-                {offBoard === null ? null : (
-                  <ActionNotice
-                    key={offBoard}
-                    className="absolute bottom-4 left-1/2 z-40 w-[min(34rem,calc(100%-2rem))] -translate-x-1/2"
-                    icon={<Archive className="size-4" />}
-                    title="This thread is no longer on the board"
-                    detail="It was archived or removed; Chats still has it."
-                    action={{
-                      label: 'Open in Chats',
-                      onAction: () => {
-                        setOffBoard(null);
-                        onOpenThread(offBoard);
-                      },
-                    }}
-                    onDismiss={() => setOffBoard(null)}
-                  />
-                )}
-                {archived === null ? null : (
-                  <ActionNotice
-                    key={archived.runId}
-                    className="absolute bottom-4 left-1/2 z-40 w-[min(34rem,calc(100%-2rem))] -translate-x-1/2"
-                    icon={<Archive className="size-4" />}
-                    title={`Archived ${archived.title}`}
-                    detail={
-                      undoError ??
-                      'It left the board; Undo puts it back where it was.'
-                    }
-                    action={{
-                      label: 'Undo',
-                      onAction: () => undoArchive(archived.runId),
-                    }}
-                    onDismiss={() => {
-                      setArchived(null);
-                      setUndoError(null);
-                    }}
-                  />
-                )}
                 <ThreadOpenContext.Provider value={openFromGallery}>
                   <ThreadIdentityContext.Provider value={threadIdentities}>
                     <ThreadReportsContext.Provider value={threadReports}>

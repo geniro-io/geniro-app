@@ -1,12 +1,20 @@
 import { X } from 'lucide-react';
 import * as React from 'react';
-import { useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { Button } from './ui/button';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 
 export const DEFAULT_ACTION_NOTICE_MS = 8_000;
+const NOTICE_LEAVE_MS = 120;
 
 export interface ActionNoticeAction {
   label: string;
@@ -18,16 +26,7 @@ export interface ActionNoticeAction {
  * most one quiet action and a close control. It withdraws itself after
  * `durationMs`, and the countdown pauses while the pointer is over it.
  */
-export function ActionNotice({
-  icon,
-  title,
-  detail,
-  detailHint,
-  action,
-  durationMs = DEFAULT_ACTION_NOTICE_MS,
-  onDismiss,
-  className,
-}: {
+export interface ActionNoticeProps {
   icon: React.ReactNode;
   title: string;
   detail?: string;
@@ -37,7 +36,18 @@ export function ActionNotice({
   durationMs?: number;
   onDismiss: () => void;
   className?: string;
-}): React.JSX.Element {
+}
+
+export function ActionNotice({
+  icon,
+  title,
+  detail,
+  detailHint,
+  action,
+  durationMs = DEFAULT_ACTION_NOTICE_MS,
+  onDismiss,
+  className,
+}: ActionNoticeProps): React.JSX.Element {
   const [hovered, setHovered] = useState(false);
   const remaining = useRef(durationMs);
   const dismiss = useLatestCallback(() => onDismiss(), [onDismiss]);
@@ -64,7 +74,7 @@ export function ActionNotice({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       className={cn(
-        'flex max-w-[420px] animate-notice-in items-center gap-[10px] rounded-card bg-accent py-[7px] pr-[7px] pl-[12px] text-foreground shadow-[0_0_0_1px_var(--border),0_8px_20px_rgb(0_0_0/0.25)]',
+        'flex max-w-[420px] animate-notice-in items-center gap-[10px] rounded-card bg-accent py-[7px] pr-[7px] pl-[12px] text-foreground shadow-[0_0_0_1px_var(--border),0_12px_32px_rgb(0_0_0/0.3)]',
         className,
       )}>
       <span
@@ -94,7 +104,7 @@ export function ActionNotice({
           type="button"
           variant="ghost"
           size="sm"
-          className="shrink-0 text-foreground"
+          className="h-[26px] shrink-0 text-foreground"
           onClick={action.onAction}>
           {action.label}
         </Button>
@@ -109,6 +119,178 @@ export function ActionNotice({
         onClick={onDismiss}>
         <X className="size-[14px]" />
       </Button>
+    </div>
+  );
+}
+
+export type ActionNoticeInput = Omit<
+  ActionNoticeProps,
+  'onDismiss' | 'className'
+> & {
+  /** Called when the notice withdraws itself: by its timer, its close control or its action. */
+  onClose?: () => void;
+};
+
+export type NoticeInput = ActionNoticeInput & { id?: string };
+
+export interface NoticeApi {
+  show: (notice: NoticeInput) => void;
+  dismiss: (id: string) => void;
+}
+
+interface NoticeControls extends NoticeApi {
+  close: (seq: number) => void;
+}
+
+interface ShownNotice {
+  seq: number;
+  id: string | undefined;
+  notice: ActionNoticeInput;
+  closing: boolean;
+  /** Bumped when the same id is shown again, so its countdown starts over. */
+  version: number;
+}
+
+const NoticeControlsContext = createContext<NoticeControls | null>(null);
+const ShownNoticeContext = createContext<ShownNotice | null>(null);
+const NO_NOTICES: NoticeApi = {
+  show: () => undefined,
+  dismiss: () => undefined,
+};
+
+/**
+ * Owns the one in-app notice on screen. Mount it once above the page; the
+ * notice then floats over whatever <NoticeHost /> is placed in.
+ */
+export function NoticeHostProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const [shown, setShown] = useState<ShownNotice | null>(null);
+  const shownRef = useRef<ShownNotice | null>(null);
+  shownRef.current = shown;
+  const lastSeq = useRef(0);
+  const [controls] = useState<NoticeControls>(() => ({
+    show: (notice) => {
+      lastSeq.current += 1;
+      const seq = lastSeq.current;
+      const current = shownRef.current;
+      const sameNotice =
+        current !== null &&
+        notice.id !== undefined &&
+        current.id === notice.id &&
+        !current.closing;
+      if (current !== null && !current.closing && !sameNotice) {
+        current.notice.onClose?.();
+      }
+      setShown((prev) =>
+        prev !== null &&
+        notice.id !== undefined &&
+        prev.id === notice.id &&
+        !prev.closing
+          ? { ...prev, notice, version: prev.version + 1 }
+          : { seq, id: notice.id, notice, closing: false, version: 0 },
+      );
+    },
+    dismiss: (id) => {
+      setShown((prev) =>
+        prev !== null && prev.id === id && !prev.closing
+          ? { ...prev, closing: true }
+          : prev,
+      );
+    },
+    close: (seq) => {
+      setShown((prev) =>
+        prev !== null && prev.seq === seq && !prev.closing
+          ? { ...prev, closing: true }
+          : prev,
+      );
+    },
+  }));
+  const leavingSeq = shown !== null && shown.closing ? shown.seq : null;
+
+  useEffect(() => {
+    if (leavingSeq === null) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setShown((prev) =>
+        prev !== null && prev.seq === leavingSeq && prev.closing ? null : prev,
+      );
+    }, NOTICE_LEAVE_MS);
+    return () => clearTimeout(timer);
+  }, [leavingSeq]);
+
+  return (
+    <NoticeControlsContext.Provider value={controls}>
+      <ShownNoticeContext.Provider value={shown}>
+        {children}
+      </ShownNoticeContext.Provider>
+    </NoticeControlsContext.Provider>
+  );
+}
+
+/** Show or dismiss the in-app notice. Outside a provider it does nothing. */
+export function useNotice(): NoticeApi {
+  const controls = useContext(NoticeControlsContext);
+  return useMemo<NoticeApi>(
+    () =>
+      controls === null
+        ? NO_NOTICES
+        : { show: controls.show, dismiss: controls.dismiss },
+    [controls],
+  );
+}
+
+/** The notice on screen, drawn bottom-centre over its positioned parent without moving anything. */
+export function NoticeHost(): React.JSX.Element | null {
+  const shown = useContext(ShownNoticeContext);
+  const controls = useContext(NoticeControlsContext);
+  if (shown === null || controls === null) {
+    return null;
+  }
+  const { seq, notice, closing, version } = shown;
+  const close = (): void => {
+    if (closing) {
+      return;
+    }
+    notice.onClose?.();
+    controls.close(seq);
+  };
+  const noticeAction = notice.action;
+  const action =
+    noticeAction === undefined
+      ? undefined
+      : {
+          label: noticeAction.label,
+          onAction: () => {
+            noticeAction.onAction();
+            close();
+          },
+        };
+
+  return (
+    <div
+      data-slot="notice-host"
+      className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center">
+      <div
+        key={seq}
+        className={cn(
+          'pointer-events-auto',
+          closing && 'pointer-events-none animate-fade-out',
+        )}>
+        <ActionNotice
+          key={version}
+          icon={notice.icon}
+          title={notice.title}
+          detail={notice.detail}
+          detailHint={notice.detailHint}
+          action={action}
+          durationMs={notice.durationMs}
+          onDismiss={close}
+        />
+      </div>
     </div>
   );
 }

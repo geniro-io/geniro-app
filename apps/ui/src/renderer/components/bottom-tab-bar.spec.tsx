@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { BottomTabBar } from './bottom-tab-bar';
+import { BottomTabBar, phoneTabOf } from './bottom-tab-bar';
 import type { AppView } from './nav-rail';
 
 (
@@ -24,10 +24,16 @@ afterEach(() => {
 
 function render(
   view: AppView,
-  onNavigate: (next: AppView) => void = () => undefined,
-  warnings: Partial<Record<AppView, string>> = {},
-  counts: Partial<Record<AppView, number>> = {},
+  options: {
+    onNavigate?: (next: AppView) => void;
+    warnings?: Partial<Record<AppView, string>>;
+    counts?: Partial<Record<AppView, number>>;
+  } = {},
 ): HTMLDivElement {
+  act(() => {
+    root?.unmount();
+  });
+  container?.remove();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -35,9 +41,9 @@ function render(
     root!.render(
       <BottomTabBar
         view={view}
-        onNavigate={onNavigate}
-        warnings={warnings}
-        counts={counts}
+        onNavigate={options.onNavigate ?? (() => undefined)}
+        warnings={options.warnings}
+        counts={options.counts}
       />,
     );
   });
@@ -48,24 +54,33 @@ const tabs = (el: HTMLElement): HTMLButtonElement[] => [
   ...el.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button'),
 ];
 
+const tabNamed = (el: HTMLElement, name: string): HTMLButtonElement =>
+  tabs(el).find((tab) => tab.getAttribute('aria-label')?.startsWith(name))!;
+
 describe('BottomTabBar', () => {
-  it('offers every destination the rail does, in the rail’s order', () => {
-    const labels = tabs(render('chats')).map((tab) =>
+  it('offers exactly five tabs in order, each with its visible label', () => {
+    const visible = tabs(render('chats')).map(
+      (tab) => tab.querySelector('span[aria-hidden="true"]')?.textContent,
+    );
+
+    expect(visible).toEqual(['Chats', 'Command', 'Tasks', 'Teams', 'More']);
+  });
+
+  it('names the Command tab in full, as Command center', () => {
+    const names = tabs(render('chats')).map((tab) =>
       tab.getAttribute('aria-label'),
     );
-    expect(labels).toEqual([
+
+    expect(names).toEqual([
       'Chats',
       'Command center',
-      'Teams',
       'Tasks',
-      'Projects',
-      'Knowledge',
-      'Stats',
-      'Settings',
+      'Teams',
+      'More',
     ]);
   });
 
-  it('marks the current view as the page and only that one', () => {
+  it('marks the current tab as the page and only that one', () => {
     const current = tabs(render('tasks')).filter(
       (tab) => tab.getAttribute('aria-current') === 'page',
     );
@@ -74,37 +89,72 @@ describe('BottomTabBar', () => {
     ]);
   });
 
-  it('navigates to the tab pressed', () => {
-    const onNavigate = vi.fn();
-    const el = render('chats', onNavigate);
-    const settings = tabs(el).find(
-      (tab) => tab.getAttribute('aria-label') === 'Settings',
-    )!;
-    act(() => {
-      settings.click();
-    });
-    expect(onNavigate).toHaveBeenCalledWith('settings');
+  it('draws only the current tab’s icon in the primary ink', () => {
+    const inked = tabs(render('tasks'))
+      .filter((tab) =>
+        tab.querySelector('svg')?.classList.contains('text-primary'),
+      )
+      .map((tab) => tab.getAttribute('aria-label'));
+
+    expect(inked).toEqual(['Tasks']);
   });
 
-  it('marks Settings with a warning dot and says so, and leaves its count alone', () => {
-    const el = render(
-      'chats',
-      () => undefined,
-      { settings: '1 account needs sign-in' },
-      { settings: 2 },
-    );
-    const flagged = tabs(el).filter((tab) =>
-      tab.querySelector('[data-slot="nav-warning"]'),
-    );
-    expect(flagged.map((tab) => tab.getAttribute('aria-label'))).toEqual([
-      'Settings, 2 waiting, 1 account needs sign-in',
-    ]);
-    expect(flagged[0]?.getAttribute('title')).toBe(
-      'Settings, 1 account needs sign-in',
+  it('marks More as the current tab on each view it holds', () => {
+    for (const view of [
+      'projects',
+      'knowledge',
+      'stats',
+      'settings',
+      'more',
+    ] as const) {
+      const current = tabs(render(view)).filter(
+        (tab) => tab.getAttribute('aria-current') === 'page',
+      );
+      expect(current.map((tab) => tab.getAttribute('aria-label'))).toEqual([
+        'More',
+      ]);
+    }
+  });
+
+  it('navigates to the tab pressed, More included', () => {
+    const onNavigate = vi.fn();
+    const el = render('chats', { onNavigate });
+
+    act(() => {
+      tabNamed(el, 'More').click();
+    });
+    act(() => {
+      tabNamed(el, 'Tasks').click();
+    });
+
+    expect(onNavigate.mock.calls).toEqual([['more'], ['tasks']]);
+  });
+
+  it('counts only what More lists under its own tab, and leaves the other tabs their counts', () => {
+    const el = render('chats', {
+      counts: { projects: 1, settings: 2, chats: 5 },
+    });
+
+    expect(tabNamed(el, 'More').getAttribute('aria-label')).toBe(
+      'More, 3 waiting',
     );
     expect(
-      flagged[0]?.querySelector('[data-slot="nav-count"]')?.textContent,
-    ).toBe('2');
+      tabNamed(el, 'More').querySelector('[data-slot="nav-count"]')
+        ?.textContent,
+    ).toBe('3');
+    expect(
+      tabNamed(el, 'Chats').querySelector('[data-slot="nav-count"]')
+        ?.textContent,
+    ).toBe('5');
+  });
+
+  it('carries the warning of a view More lists onto More, and says so', () => {
+    const el = render('chats', { warnings: { stats: 'Stats are stale' } });
+    const more = tabNamed(el, 'More');
+
+    expect(more.querySelector('[data-slot="nav-warning"]')).not.toBeNull();
+    expect(more.getAttribute('aria-label')).toBe('More, Stats are stale');
+    expect(el.querySelectorAll('[data-slot="nav-warning"]')).toHaveLength(1);
   });
 
   it('draws no warning dot where no warning is given', () => {
@@ -113,9 +163,31 @@ describe('BottomTabBar', () => {
     ).toBeNull();
   });
 
-  it('is drawn below `sm` only — the rail is the navigation at wider widths', () => {
+  it('is drawn below sm only, at the tab bar height', () => {
     const nav = render('chats').querySelector('nav')!;
+
+    expect(nav.classList.contains('h-tab-bar')).toBe(true);
     expect(nav.classList.contains('sm:hidden')).toBe(true);
     expect(nav.classList.contains('max-sm:hidden')).toBe(false);
+  });
+});
+
+describe('phoneTabOf', () => {
+  it('folds the four More views and More itself into the More tab', () => {
+    for (const view of [
+      'projects',
+      'knowledge',
+      'stats',
+      'settings',
+      'more',
+    ] as const) {
+      expect(phoneTabOf(view)).toBe('more');
+    }
+  });
+
+  it('keeps every other view on its own tab', () => {
+    for (const view of ['chats', 'command-center', 'teams', 'tasks'] as const) {
+      expect(phoneTabOf(view)).toBe(view);
+    }
   });
 });

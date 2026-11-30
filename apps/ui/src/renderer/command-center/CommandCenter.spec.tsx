@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonHandle } from '../../shared/contracts';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
+import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import type * as componentsUiSelectModule from '../components/ui/select';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -269,6 +270,10 @@ afterEach(() => {
 async function settle(): Promise<void> {
   for (let round = 0; round < 10; round += 1) {
     await act(async () => {
+      if (vi.isFakeTimers()) {
+        await vi.advanceTimersByTimeAsync(0);
+        return;
+      }
       await new Promise((resolve) => {
         setTimeout(resolve, 0);
       });
@@ -276,17 +281,29 @@ async function settle(): Promise<void> {
   }
 }
 
-async function renderPage(): Promise<void> {
+function drawPage(
+  options: { active?: boolean; phoneHomeSignal?: number } = {},
+): void {
   act(() => {
     root.render(
-      <CommandCenter
-        handle={{} as DaemonHandle}
-        client={{} as DaemonClient}
-        active
-        onOpenThread={onOpenThread}
-      />,
+      <NoticeHostProvider>
+        <NoticeHost />
+        <CommandCenter
+          handle={{} as DaemonHandle}
+          client={{} as DaemonClient}
+          active={options.active ?? true}
+          phoneHomeSignal={options.phoneHomeSignal}
+          onOpenThread={onOpenThread}
+        />
+      </NoticeHostProvider>,
     );
   });
+}
+
+async function renderPage(
+  options: { active?: boolean; phoneHomeSignal?: number } = {},
+): Promise<void> {
+  drawPage(options);
   await settle();
 }
 
@@ -1065,7 +1082,74 @@ describe('CommandCenter — archiving a finished thread', () => {
 
     expect(unarchiveChat).toHaveBeenCalledTimes(1);
     expect(unarchiveChat).toHaveBeenCalledWith({ runId: 'run-d' });
+    expect(
+      container.querySelector('[data-slot="notice-host"] .animate-fade-out'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+    });
     expect(container.textContent).not.toContain('Archived Thread run-d');
+  });
+
+  it('withdraws the Undo notice eight seconds after the archive, however often the board updates meanwhile', async () => {
+    vi.useFakeTimers();
+    fakes.board = boardOf([
+      cardOf('run-a', 'p1'),
+      cardOf('run-d', 'p2', 'done'),
+    ]);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: {
+        archiveChat: vi.fn(() => Promise.resolve()),
+        unarchiveChat: vi.fn(() => Promise.resolve()),
+      },
+      lessons: { estimateLessons: vi.fn(() => Promise.resolve(NO_LESSONS)) },
+    };
+    try {
+      await renderPage();
+      act(() => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="thread-card-archive"]',
+          )!
+          .click();
+      });
+      await settle();
+      await act(async () => {
+        dialogButton('Archive').click();
+      });
+      await settle();
+      expect(container.textContent).toContain('Archived Thread run-d');
+
+      for (let second = 1; second <= 7; second += 1) {
+        fakes.board = boardOf([cardOf('run-a', 'p1')]);
+        drawPage();
+        act(() => {
+          vi.advanceTimersByTime(1_000);
+        });
+      }
+      act(() => {
+        vi.advanceTimersByTime(900);
+      });
+      expect(container.textContent).toContain('Archived Thread run-d');
+
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(
+        container.querySelector('[data-slot="notice-host"] .animate-fade-out'),
+      ).not.toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(container.textContent).not.toContain('Archived Thread run-d');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the toast up with the error when Undo fails, and re-reads nothing', async () => {
@@ -1644,5 +1728,126 @@ describe('CommandCenter — the count of unresolved notifications on the chat bu
     await renderPage();
 
     expect(probes.dock?.managerNotices).toBe(notices);
+  });
+});
+
+describe('CommandCenter — its notices and the phone’s Command tab', () => {
+  const chatBounds = (): HTMLElement =>
+    container.querySelector<HTMLElement>(
+      '[data-slot="command-center-chat-bounds"]',
+    )!;
+  const pastLeave = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+    });
+  };
+
+  it('shows the off-board notice only while the page is on show, and again when it comes back', async () => {
+    await renderPage();
+    act(() => {
+      probes.dock!.onOpenThread('run-gone');
+    });
+    expect(container.textContent).toContain(
+      'This thread is no longer on the board',
+    );
+
+    await renderPage({ active: false });
+    await pastLeave();
+    expect(container.textContent).not.toContain(
+      'This thread is no longer on the board',
+    );
+
+    await renderPage({ active: true });
+    expect(container.textContent).toContain(
+      'This thread is no longer on the board',
+    );
+  });
+
+  it('shows the Undo notice of an archive only while the page is on show, and again when it comes back', async () => {
+    const archiveChat = vi.fn(() => Promise.resolve());
+    const unarchiveChat = vi.fn(() => Promise.resolve());
+    const estimateLessons = vi.fn(() => Promise.resolve(NO_LESSONS));
+    fakes.board = boardOf([
+      cardOf('run-a', 'p1'),
+      cardOf('run-d', 'p2', 'done'),
+    ]);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: { archiveChat, unarchiveChat },
+      lessons: { estimateLessons },
+    };
+    await renderPage();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="thread-card-archive"]')!
+        .click();
+    });
+    await settle();
+    await act(async () => {
+      dialogButton('Archive').click();
+    });
+    await settle();
+    expect(container.textContent).toContain('Archived Thread run-d');
+
+    await renderPage({ active: false });
+    await pastLeave();
+    expect(container.textContent).not.toContain('Archived Thread run-d');
+
+    await renderPage({ active: true });
+    expect(container.textContent).toContain('Archived Thread run-d');
+  });
+
+  it('closes the open thread card on a phone when the Command tab is pressed again', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    act(() => {
+      probes.dock!.onOpenThread('run-b');
+    });
+    expect(probes.graph!.openCards).not.toEqual([]);
+
+    await renderPage({ phoneHomeSignal: 1 });
+
+    expect(probes.graph!.openCards).toEqual([]);
+  });
+
+  it('closes the manager chat window on a phone when the Command tab is pressed again', async () => {
+    stubMatchMedia(true);
+    await renderPage();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="command-center-chat-toggle"]',
+        )!
+        .click();
+    });
+    expect(chatBounds().hidden).toBe(false);
+
+    await renderPage({ phoneHomeSignal: 1 });
+
+    expect(chatBounds().hidden).toBe(true);
+  });
+
+  it('leaves the open card and the manager chat window alone on a wide screen when the signal is bumped', async () => {
+    stubMatchMedia(false);
+    await renderPage();
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="command-center-chat-toggle"]',
+        )!
+        .click();
+    });
+    act(() => {
+      probes.dock!.onOpenThread('run-b');
+    });
+
+    await renderPage({ phoneHomeSignal: 1 });
+
+    expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
+      'run-b',
+    ]);
+    expect(chatBounds().hidden).toBe(false);
   });
 });

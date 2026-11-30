@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ReactNode } from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -31,13 +32,16 @@ afterEach(() => {
 
 function bar(
   options: {
-    title?: string;
     update?: {
       state: UpdateState | null;
       engaged?: boolean;
       onInstall?: () => void;
       onRelaunch?: () => void;
     };
+    onOpenSearch?: () => void;
+    waiting?: ReactNode;
+    background?: ReactNode;
+    usage?: ReactNode;
   } = {},
 ): HTMLDivElement {
   container = document.createElement('div');
@@ -46,7 +50,6 @@ function bar(
   act(() => {
     root!.render(
       <TitleBar
-        title={options.title ?? 'New chat'}
         // Through the REAL projection, not a hand-made value: what the bar
         // shows for a given phase is the thing under test, so a fixture that
         // skipped `footerUpdate` would pin the markup against a shape nothing
@@ -57,6 +60,10 @@ function bar(
         )}
         onInstallUpdate={options.update?.onInstall}
         onRelaunchUpdate={options.update?.onRelaunch}
+        onOpenSearch={options.onOpenSearch}
+        waiting={options.waiting}
+        background={options.background}
+        usage={options.usage}
       />,
     );
   });
@@ -79,6 +86,9 @@ function updateState(patch: Partial<UpdateState>): UpdateState {
 
 const updateControl = (el: HTMLElement): HTMLButtonElement | null =>
   el.querySelector<HTMLButtonElement>('[data-slot="update-control"]');
+
+const searchField = (el: HTMLElement): HTMLElement | null =>
+  el.querySelector<HTMLElement>('[data-slot="titlebar-search"]');
 
 describe('TitleBar', () => {
   it('is the window’s drag handle, and still lets its own controls be pressed', () => {
@@ -122,41 +132,103 @@ describe('TitleBar', () => {
     );
   });
 
-  it('names what the window is showing', () => {
-    // The OS strip said "Geniro" and nothing else, directly above a row that
-    // already named the open chat. This says the thing instead.
-    const el = bar({ title: 'Refine the plan' });
+  it('is the window’s surface at the title-bar height, with the content inset as its left padding', () => {
+    const titlebar = bar().querySelector<HTMLElement>(
+      '[data-slot="titlebar"]',
+    )!;
+    const classes = titlebar.className.split(/\s+/);
 
-    expect(el.querySelector('[data-slot="titlebar-title"]')?.textContent).toBe(
-      'Refine the plan',
+    expect(classes).toEqual(
+      expect.arrayContaining(['app-drag', 'h-titlebar', 'bg-window']),
     );
+    expect(titlebar.style.paddingLeft).toBe(`${TITLEBAR_CONTENT_INSET}px`);
   });
 
-  it('centres the title on the WINDOW, and lets nothing displace it', () => {
-    // REPORTED twice. It was centred over the CONTENT pane, measured from the
-    // column widths — right until a column opens on the other side: with the
-    // agents panel out, the midpoint of "everything right of the chat list"
-    // sits well right of the transcript, and the title drifted with it
-    // ("the title in the header is still shifted somehow, it's not in the
-    // middle", measured at 1322px into a 2000px window).
-    const el = bar();
-    const title = el.querySelector('[data-slot="titlebar-title"]');
-    const classes = (title?.getAttribute('class') ?? '').split(/\s+/);
+  it('carries no title text, so the bar names nothing but its controls', () => {
+    expect(bar().querySelector('[data-slot="titlebar"]')?.textContent).toBe('');
+  });
 
-    // Centred against the bar itself, which spans the window.
-    expect(classes).toContain('absolute');
-    expect(classes).toContain('left-1/2');
-    expect(classes).toContain('-translate-x-1/2');
-    expect(title?.parentElement?.dataset.slot).toBe('titlebar');
+  it('draws the search field only when there is a search to open', () => {
+    expect(searchField(bar())).toBeNull();
+  });
 
-    // …and nothing between the bar's edges can shift that centre. A flex `gap`
-    // displaces every child after it by its own width — measured 8px out when
-    // the bar carried one. jsdom computes no layout, so the gap is the
-    // observable: spacing belongs to the children.
-    const bandClasses = (
-      el.querySelector('[data-slot="titlebar"]')?.getAttribute('class') ?? ''
+  it('opens the chat search when the field is pressed', () => {
+    const opened: string[] = [];
+    const field = searchField(
+      bar({ onOpenSearch: () => opened.push('search') }),
+    );
+
+    act(() => {
+      field?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(opened).toEqual(['search']);
+  });
+
+  it('keeps the search field out of the drag region, centred on the window rather than on the controls', () => {
+    const el = bar({ onOpenSearch: () => undefined });
+    const field = searchField(el);
+    const classes = (field?.getAttribute('class') ?? '').split(/\s+/);
+
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        'app-no-drag',
+        'absolute',
+        'left-1/2',
+        '-translate-x-1/2',
+      ]),
+    );
+    expect(field?.parentElement?.dataset.slot).toBe('titlebar');
+  });
+
+  it('fills the search field with the raised block tone, never the window’s own', () => {
+    const classes = (
+      searchField(bar({ onOpenSearch: () => undefined }))?.getAttribute(
+        'class',
+      ) ?? ''
     ).split(/\s+/);
+
+    expect(classes).toContain('bg-card');
+    expect(classes).not.toContain('bg-accent');
+    expect(classes).not.toContain('bg-window');
+  });
+
+  it('shows the ⌘K keycap beside the field’s placeholder', () => {
+    const field = searchField(bar({ onOpenSearch: () => undefined }));
+
+    expect(field?.textContent).toContain('Search chats…');
+    expect(field?.textContent).toContain('⌘K');
+  });
+
+  it('spaces nothing with a flex gap, so the centred field is not displaced', () => {
+    // A flex `gap` displaces every child after it by its own width — measured
+    // 8px out when the bar carried one. jsdom computes no layout, so the gap
+    // class is the observable: spacing belongs to the children.
+    const bandClasses = (
+      bar().querySelector('[data-slot="titlebar"]')?.getAttribute('class') ?? ''
+    ).split(/\s+/);
+
     expect(bandClasses.some((c) => /^gap(-x)?-/.test(c))).toBe(false);
+  });
+
+  it('orders the right cluster: the update control first, then waiting, background and usage', () => {
+    const el = bar({
+      update: {
+        state: updateState({ phase: 'available', version: '1.47.0' }),
+        onInstall: () => undefined,
+      },
+      waiting: <i data-probe="waiting" />,
+      background: <i data-probe="background" />,
+      usage: <i data-probe="usage" />,
+    });
+
+    const order = [
+      ...el.querySelectorAll<HTMLElement>(
+        '[data-slot="titlebar"] [data-slot="update-control"], [data-slot="titlebar"] [data-probe]',
+      ),
+    ].map((node) => node.dataset.probe ?? node.dataset.slot);
+
+    expect(order).toEqual(['update-control', 'waiting', 'background', 'usage']);
   });
 
   it('offers the update, and reports which version it is offering', () => {
@@ -278,12 +350,12 @@ describe('TitleBar', () => {
   it('carries neither a version nor a daemon-status readout', () => {
     // Both were reported out of the band, in that order — the version to the
     // app menu (`main/app-menu.ts`), the status to nowhere, because a daemon
-    // that is not answering already raises `ConnectionBanner` across every
+    // that is not answering already raises the alert line (`AlertStrip`) across every
     // view. Pinned three ways, since each half could come back on its own: the
     // slot the readout rendered into, the STATUS DOT it was built from (a
     // version-less readout would still draw one), and any digit at all in the
     // bar's own chrome, which is what a restored version looks like.
-    const rendered = bar({ title: 'New chat' });
+    const rendered = bar({ onOpenSearch: () => undefined });
 
     expect(rendered.querySelector('[data-slot="titlebar-status"]')).toBeNull();
     expect(rendered.querySelectorAll('span.rounded-full')).toHaveLength(0);

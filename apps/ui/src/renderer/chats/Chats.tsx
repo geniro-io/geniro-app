@@ -841,6 +841,7 @@ export function Chats({
   onWaitingChange,
   heldRunIds = NO_HELD_RUNS,
   phoneHomeSignal = 0,
+  chatSearchSignal = 0,
   firstLaunchAgent = null,
   onFirstLaunchHandled,
   transcriptPageCap,
@@ -963,6 +964,8 @@ export function Chats({
    * the phone's way back from a detail page to the chat list.
    */
   phoneHomeSignal?: number;
+  /** Bumped by the shell to open the chat search (the title bar's field, ⌘K). */
+  chatSearchSignal?: number;
 }): React.JSX.Element {
   const apis = useMemo(() => createDaemonApis(handle), [handle]);
   const projectRefs = useProjectRefs(apis, client);
@@ -3590,6 +3593,15 @@ export function Chats({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [active, isHosted]);
+
+  const chatSearchSignalSeen = useRef(chatSearchSignal);
+  useEffect(() => {
+    if (chatSearchSignal === chatSearchSignalSeen.current || isHosted) {
+      return;
+    }
+    chatSearchSignalSeen.current = chatSearchSignal;
+    setGlobalSearchOpen(true);
+  }, [chatSearchSignal, isHosted]);
 
   const openGlobalSearchHit = useLatestCallback(
     (hit: GlobalChatSearchHit): void => {
@@ -10311,15 +10323,19 @@ export function Chats({
                           Chats
                         </span>
                         <span className="flex items-center gap-0.5">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Search all chats"
-                            title="Search all chats (⌘⇧F / Ctrl+Shift+F)"
-                            onClick={() => setGlobalSearchOpen(true)}>
-                            <Search className="shrink-0" />
-                          </Button>
+                          {isRemoteRuntime() ? (
+                            // The desktop window opens the search from the
+                            // title bar's field; a browser draws no title bar.
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Search all chats"
+                              title="Search all chats (⌘⇧F / Ctrl+Shift+F)"
+                              onClick={() => setGlobalSearchOpen(true)}>
+                              <Search className="shrink-0" />
+                            </Button>
+                          ) : null}
                           {/* Before the add controls because it acts on the LIST
                           the row sits above, where the three after it each add
                           something to that list. */}

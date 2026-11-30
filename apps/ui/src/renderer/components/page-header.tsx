@@ -15,7 +15,8 @@ export const PAGE_BODY_SCROLL =
  * the page's one heading; breadcrumb parents, a count and a save state sit
  * beside it, and the actions sit at the right. The band spans the page; its
  * row takes `column`, the page's own content column (width and side padding),
- * so the title starts where the page's content does.
+ * so the title starts where the page's content does. On a phone the band is
+ * the page's 52px title row: a 22px title and no hairline.
  */
 export function PageHeader({
   title,
@@ -37,7 +38,7 @@ export function PageHeader({
   column: string;
 }): React.JSX.Element {
   return (
-    <header className="h-page-header overflow-hidden border-b border-border [scrollbar-gutter:stable]">
+    <header className="h-page-header overflow-hidden border-b border-border [scrollbar-gutter:stable] max-sm:h-[52px] max-sm:border-b-0">
       <div className={cn('flex h-full items-center gap-[10px]', column)}>
         {parents.map((parent) => (
           <React.Fragment key={parent}>
@@ -49,7 +50,7 @@ export function PageHeader({
             </span>
           </React.Fragment>
         ))}
-        <h2 className="type-page-header min-w-0 truncate text-foreground">
+        <h2 className="type-page-header min-w-0 truncate text-foreground max-sm:type-phone-title">
           {title}
         </h2>
         {count === null || count === undefined ? null : (

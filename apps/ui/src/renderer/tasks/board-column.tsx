@@ -130,7 +130,7 @@ export function BoardColumn({
             onClick={() => {
               onAddTask(status);
             }}
-            className="ml-auto flex size-[22px] items-center justify-center rounded-md text-hint is-hover:bg-accent is-hover:text-foreground focus-outline">
+            className="ml-auto flex size-[22px] shrink-0 items-center justify-center rounded-md text-hint is-hover:bg-accent is-hover:text-foreground focus-outline">
             <Plus className="size-[14px]" aria-hidden />
           </button>
         )}
@@ -245,7 +245,7 @@ function IntakeTag({
       ) : (
         <Tag
           icon={<Zap className="size-[12px]" aria-hidden />}
-          className="h-[22px] min-w-0 gap-[4px] px-[7px] text-[12px] font-medium text-muted-foreground">
+          className="h-[22px] min-w-0 gap-[4px] overflow-hidden px-[7px] text-[12px] font-medium text-muted-foreground">
           <span className="min-w-0 truncate">
             {resumesAt === null ? 'Autopilot' : `Waits · ${resumesAt}`}
           </span>

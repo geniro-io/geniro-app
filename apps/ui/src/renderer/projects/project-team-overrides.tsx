@@ -116,6 +116,7 @@ export function ProjectTeamOverrides({
   chatWorking,
   reloadKey,
   flushRef,
+  onStaleChange,
   onOpenTeam,
 }: {
   projectId: string;
@@ -132,6 +133,8 @@ export function ProjectTeamOverrides({
   reloadKey: number;
   /** Set to the overlay's pending-write flush, which the page's chat runs before every send. */
   flushRef: React.RefObject<(() => Promise<unknown>) | null>;
+  /** Told when the overlay goes stale and when it is fresh again, with the reload that fixes it. */
+  onStaleChange?: (reload: (() => Promise<void>) | null) => void;
   onOpenTeam: (slug: string) => void;
 }): React.JSX.Element {
   const slots = useContext(ProjectPageSlotsContext);
@@ -164,6 +167,12 @@ export function ProjectTeamOverrides({
     !chatWorking,
   );
   const overlay = overlayState.overlay;
+  const reloadOverlay = useRef(overlayState.reload);
+  reloadOverlay.current = overlayState.reload;
+  useEffect(() => {
+    onStaleChange?.(overlayState.stale ? () => reloadOverlay.current() : null);
+  }, [overlayState.stale, onStaleChange]);
+  useEffect(() => () => onStaleChange?.(null), [onStaleChange]);
   // Leaving the page (another project, another screen, a new default team)
   // unmounts this section: what is typed but not yet autosaved goes out first.
   const flushOverlay = useRef(overlayState.flush);

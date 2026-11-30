@@ -150,6 +150,15 @@ export function ProjectDetail({
     'saved',
   );
   const [drifted, setDrifted] = useState(false);
+  const [overlayReload, setOverlayReload] = useState<
+    (() => Promise<void>) | null
+  >(null);
+  const overlayStale = useLatestCallback(
+    (reload: (() => Promise<void>) | null): void => {
+      setOverlayReload(() => reload);
+    },
+    [],
+  );
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -280,7 +289,7 @@ export function ProjectDetail({
 
   const saveView: SaveStateKind = chatWorking
     ? 'chat-working'
-    : drifted
+    : drifted || overlayReload !== null
       ? 'changed-elsewhere'
       : saveStatus;
 
@@ -298,7 +307,14 @@ export function ProjectDetail({
       chatWorkingLabel="The project chat is changing it"
       elsewhereLabel="Changed elsewhere"
       onRetry={() => instructionsActions.current?.retry()}
-      onReload={() => void instructionsActions.current?.reload()}
+      onReload={() => {
+        if (overlayReload !== null) {
+          void overlayReload();
+        }
+        if (drifted) {
+          void instructionsActions.current?.reload();
+        }
+      }}
       onOpenChat={apis === null ? undefined : () => void openProjectChat()}
     />
   );
@@ -564,6 +580,7 @@ export function ProjectDetail({
                     chatWorking={chatWorking}
                     reloadKey={chatTurns}
                     flushRef={overlayFlush}
+                    onStaleChange={overlayStale}
                     onOpenTeam={onOpenTeam}
                   />
                 )}

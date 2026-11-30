@@ -2073,6 +2073,7 @@ describe('Projects page', () => {
         el.querySelector('[data-slot="project-team"]')?.textContent,
       ).toContain('Changed elsewhere — your edits are not saved');
       expect(notes.value).toBe('Mine.');
+      expect(saveStateOf(el)).toBe('changed-elsewhere');
     });
 
     it('writes what was just typed before leaving for the team’s page', async () => {

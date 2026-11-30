@@ -35,7 +35,7 @@ export function ProjectSummary({
           {project.taskKey}
         </span>
       )}
-      <span className="flex min-w-0 shrink items-center gap-[6px] max-sm:flex-1">
+      <span className="flex min-w-0 shrink items-center gap-[6px] max-sm:basis-full">
         <Folder aria-hidden="true" className="size-[14px] shrink-0" />
         <FolderPath folder={project.folder} className="text-foreground" />
         <CopyButton text={project.folder} label="Copy folder path" />

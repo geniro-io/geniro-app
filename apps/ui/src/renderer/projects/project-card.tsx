@@ -13,7 +13,6 @@ import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { WarnPill } from '../components/warn-pill';
 import { isBreakerOpen } from '../tasks/autopilot-control';
 import { targetLabel, targetOf } from '../tasks/task-target';
 import { FolderPath } from './folder-path';
@@ -69,17 +68,15 @@ export function AutopilotPill({
   const waiting = autopilotResumesAt(project) !== null;
   return (
     <span data-slot="autopilot-pill" className="inline-flex shrink-0">
-      {stopped || waiting ? (
-        <WarnPill
-          tone="attention"
-          icon={<Zap aria-hidden="true" className="size-[12px]" />}>
-          {stopped ? 'Autopilot stopped' : 'Autopilot waits'}
-        </WarnPill>
-      ) : (
-        <Tag icon={<Zap aria-hidden="true" className="size-[12px]" />}>
-          Autopilot
-        </Tag>
-      )}
+      <Tag
+        icon={<Zap aria-hidden="true" className="size-[12px]" />}
+        className={cn(stopped && 'text-attention')}>
+        {stopped
+          ? 'Autopilot stopped'
+          : waiting
+            ? 'Autopilot waits'
+            : 'Autopilot'}
+      </Tag>
     </span>
   );
 }

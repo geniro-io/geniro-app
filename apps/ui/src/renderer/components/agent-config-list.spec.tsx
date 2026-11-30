@@ -169,6 +169,10 @@ describe('statusFor', () => {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
+/** The buttons a user sees: a phone's copy of an action is hidden on desktop. */
+const shownButtons = (el: HTMLElement): HTMLButtonElement[] =>
+  [...el.querySelectorAll('button')].filter((b) => !b.closest('.hidden'));
+
 function render(element: React.ReactElement): HTMLDivElement {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -282,7 +286,7 @@ describe('AgentConfigList — the account control matches the reported state', (
     // contain the substring `Sign in`, so a filter on that alone drops the very
     // state these tests are about and reports an empty list instead of a wrong
     // one.
-    return [...el.querySelectorAll('button')]
+    return shownButtons(el)
       .filter(
         (b) =>
           b.textContent?.includes('Sign in') === true ||
@@ -636,9 +640,7 @@ describe('AgentConfigList — the update band', () => {
   // `Updat`, not `Update`: a running card's button reads `Updating…`, so the
   // obvious substring silently drops the very button the disabled case is about.
   const updateButtons = (el: HTMLElement): HTMLButtonElement[] =>
-    [...el.querySelectorAll('button')].filter((b) =>
-      b.textContent?.startsWith('Updat'),
-    );
+    shownButtons(el).filter((b) => b.textContent?.startsWith('Updat'));
 
   it('draws no band at all when the owner passes no handler — onboarding’s shape', () => {
     // An out-of-date CLI is not a setup step, and onboarding has nowhere to
@@ -697,7 +699,7 @@ describe('AgentConfigList — the update band', () => {
     expect(button.title).toContain('own updater on this Mac');
   });
 
-  it('marks an available update in its own colour, on the button and in the card header', () => {
+  it('names an available update in its row, beside the one Update button', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -711,9 +713,9 @@ describe('AgentConfigList — the update band', () => {
           }),
           det('cursor-agent', {
             update: {
-              available: null,
+              available: false,
               latestVersion: null,
-              checkUnavailableReason: 'cannot be asked',
+              checkUnavailableReason: null,
             },
           }),
         ]}
@@ -721,12 +723,11 @@ describe('AgentConfigList — the update band', () => {
       />,
     );
 
-    const [claudeButton, cursorButton] = updateButtons(el);
-    expect(claudeButton!.className).toContain('bg-update');
-    expect(cursorButton!.className).not.toContain('bg-update');
-    const badges = el.querySelectorAll('[data-slot="update-available"]');
-    expect(badges).toHaveLength(1);
-    expect(badges[0]!.textContent).toBe('Update available');
+    const rows = el.querySelectorAll('[data-slot="agent-row"]');
+    expect(rows[0]!.textContent).toContain('Update available · 2.1.255');
+    expect(rows[1]!.textContent).not.toContain('Update available');
+    expect(updateButtons(el)).toHaveLength(1);
+    expect(rows[0]!.contains(updateButtons(el)[0]!)).toBe(true);
   });
 
   it('keeps the header saying "Updating…" while main runs that CLI’s update', () => {
@@ -739,9 +740,7 @@ describe('AgentConfigList — the update band', () => {
       />,
     );
 
-    expect(
-      el.querySelector('[data-slot="update-available"]')?.textContent,
-    ).toBe('Updating…');
+    expect(updateButtons(el)[0]!.textContent).toBe('Updating…');
     expect(updateButtons(el)[0]!.disabled).toBe(true);
   });
 
@@ -849,13 +848,23 @@ describe('AgentConfigList — the install band', () => {
   };
 
   const installButtons = (el: HTMLElement): HTMLButtonElement[] =>
-    [...el.querySelectorAll('button')].filter((b) =>
+    shownButtons(el).filter((b) =>
       /^(Install|Installing…|Retry)$/.test(b.textContent ?? ''),
     );
 
   it('offers Install on the missing CLI’s card alone, and presses through to its kind', () => {
     const onInstall = vi.fn();
-    const el = render(<AgentConfigList {...baseProps} onInstall={onInstall} />);
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude'),
+          det('cursor-agent', { found: false, path: null, version: null }),
+          det('codex'),
+        ]}
+        onInstall={onInstall}
+      />,
+    );
 
     const bands = el.querySelectorAll('[data-slot="cli-install"]');
     expect(bands).toHaveLength(1);

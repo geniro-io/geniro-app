@@ -1,5 +1,5 @@
-import { Download, Loader2 } from 'lucide-react';
-import { useContext } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { type ReactNode, useContext } from 'react';
 
 import {
   CLI_KINDS,
@@ -19,14 +19,19 @@ import { signedOutConfigurations } from '../cli-sign-ins';
 import { isLoginOver } from '../use-cli-login';
 import { AccountButton } from './account-button';
 import { AgentGlyph } from './agent-glyph';
+import { AttentionBar } from './attention-bar';
 import { CliLoginProgress } from './cli-login-progress';
-import { CollapsibleCard } from './collapsible-card';
 import { Field } from './field';
 import { HelpHint, HelpHintPart } from './help-hint';
+import { SettingsPanel } from './settings-panel';
 import { StatusDot, type StatusTone } from './status-dot';
 import { Button } from './ui/button';
+import { Expand } from './ui/expand';
 import { Input } from './ui/input';
+import { Row, RowText } from './ui/row';
+import { Skeleton } from './ui/skeleton';
 import { Tag } from './ui/tag';
+import { usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
 
 export type AgentStatus = {
@@ -79,17 +84,10 @@ export function statusFor(
   return { label: 'Ready', tone: 'ok', version };
 }
 
-const STATUS_BADGE: Record<StatusTone, string> = {
-  ok: 'bg-success/10 text-success',
-  warn: 'bg-warning/10 text-warning',
-  bad: 'bg-destructive/10 text-destructive',
-  unknown: 'bg-muted text-muted-foreground',
-};
-
 export interface AgentConfigListProps {
   /** Detection results (null while probing). */
   clis: CliDetection[] | null;
-  /** Which agent cards are expanded. */
+  /** Which agent rows are expanded. */
   open: Partial<Record<CliKind, boolean>>;
   onToggle: (kind: CliKind) => void;
   /** Per-agent binary path override (blank = auto-detect on PATH). */
@@ -98,7 +96,7 @@ export interface AgentConfigListProps {
   onBrowse: (kind: CliKind) => void;
   /**
    * Sign one CLI itself back in, in the user's own terminal. Settings-only —
-   * onboarding passes nothing, and a card renders no control without it: the
+   * onboarding passes nothing, and a row renders no control without it: the
    * decided placement for this action is Settings, not first-run setup.
    */
   onSignIn?: (kind: CliKind) => void;
@@ -106,13 +104,13 @@ export interface AgentConfigListProps {
    * The CLI whose sign-in has been asked for and not yet answered, or null.
    *
    * The caller's, because the controller is: one sign-in runs at a time across
-   * the screen, so a flag kept in here would let two cards each think they own
+   * the screen, so a flag kept in here would let two rows each think they own
    * it.
    */
   signingIn?: CliKind | null;
   /**
-   * The CLIs whose ACCOUNT is per-config-directory, so this card's row can say
-   * which profile it is reporting on. From the daemon's `configDirs[]`
+   * The CLIs whose ACCOUNT is per-config-directory, so this row's account line
+   * can say which profile it is reporting on. From the daemon's `configDirs[]`
    * capability — see {@link accountRowText}. Absent (onboarding, or before
    * capabilities answer) means no qualifier anywhere, which is the honest
    * rendering rather than a guessed one.
@@ -122,7 +120,7 @@ export interface AgentConfigListProps {
    * Sign one CLI itself OUT, in the user's own terminal. Settings-only, for the
    * reason its sibling is.
    *
-   * Separate handler rather than one `onAccountAction(kind, verb)`: the card
+   * Separate handler rather than one `onAccountAction(kind, verb)`: the row
    * decides which of the two to OFFER from the detection state, and the two
    * resolve different daemon routes. A single handler would move that choice
    * into the parent, where the detection it depends on is not the parent's to
@@ -131,7 +129,7 @@ export interface AgentConfigListProps {
   onSignOut?: (kind: CliKind) => void;
   /**
    * Update one CLI by running its own updater. Settings-only, like the account
-   * controls beside it — a card renders no update band without it.
+   * controls beside it — a row renders no update control without it.
    */
   onUpdate?: (kind: CliKind) => void;
   /** The CLIs whose update is running, as main reports them. */
@@ -142,13 +140,13 @@ export interface AgentConfigListProps {
    * A record rather than one kind-tagged result, unlike {@link login}: a
    * sign-in panel belongs to the flow that is running, while these outcomes
    * OUTLIVE the press — updating claude and then cursor must not erase what the
-   * first card is still reporting.
+   * first row is still reporting.
    */
   updateResults?: Partial<Record<CliKind, CliUpdateResult>>;
   /**
    * Install a CLI this machine does not have, with its vendor's own installer.
    * Offered on BOTH screens — first-run setup is exactly where a missing CLI
-   * is met — and drawn only on a card whose CLI was not found.
+   * is met — and drawn only on a row whose CLI was not found.
    */
   onInstall?: (kind: CliKind) => void;
   /** The CLIs whose installer is running — several may run at once. */
@@ -156,26 +154,20 @@ export interface AgentConfigListProps {
   /** What the last finished install of each CLI did. */
   installResults?: Partial<Record<CliKind, CliInstallResult>>;
   /**
-   * That agent's OWN settings, drawn inside its card — whatever is true of one
-   * CLI and of no other.
-   *
-   * REPORTED as "все специфические, именно к агентам специфичные настройки
-   * должны быть там": cursor's Max Mode and claude's browser tools each had a
-   * section of their own further down the page, so a reader looking for what
-   * they could change about cursor found half of it in the card named cursor
-   * and half two screens below, under a heading that named a topic instead.
+   * That agent's OWN settings, drawn inside its expanded row — whatever is true
+   * of one CLI and of no other.
    *
    * Passed IN rather than built here, which is the rule the daemon's adapters
-   * follow as well: this component knows how to draw a card, not what is true
+   * follow as well: this component knows how to draw a row, not what is true
    * of claude. It also keeps onboarding — which shares this list — free of
    * settings that belong to a running app, by simply passing none.
    */
-  agentSettings?: Partial<Record<CliKind, React.ReactNode>>;
+  agentSettings?: Partial<Record<CliKind, ReactNode>>;
   /**
-   * A sign-in the daemon is running right now, rendered on the card it belongs
-   * to. Absent on onboarding, and absent between attempts.
+   * A sign-in the daemon is running right now, rendered under the row it
+   * belongs to. Absent on onboarding, and absent between attempts.
    *
-   * The card takes this rather than owning it: polling a daemon route is not a
+   * The row takes this rather than owning it: polling a daemon route is not a
    * presentational concern, and this component is shared with a screen that has
    * no daemon handle at all.
    */
@@ -189,23 +181,16 @@ export interface AgentConfigListProps {
   } | null;
 }
 
-/** How the update row reads, and whether it offers the press. */
+/** How the update line reads, and whether it offers the press. */
 export type CliUpdateRow = {
   text: string;
   tone: 'ok' | 'news' | 'muted' | 'bad';
-  /** Draw the Update button — there is something a press could achieve. */
+  /** Offer the Update button — there is something a press could achieve. */
   offer: boolean;
 };
 
-const UPDATE_TEXT: Record<CliUpdateRow['tone'], string> = {
-  ok: 'text-success',
-  news: 'text-update',
-  muted: 'text-muted-foreground',
-  bad: 'text-destructive',
-};
-
 /**
- * What one card says about updating that CLI, from the check and the last run.
+ * What one row says about updating that CLI, from the check and the last run.
  *
  * A pure function over the two facts, because the interesting part is not the
  * layout but WHICH STATES OFFER A PRESS, and the answer is not "whenever an
@@ -214,7 +199,7 @@ const UPDATE_TEXT: Record<CliUpdateRow['tone'], string> = {
  * - **A CLI that could not be asked still offers it** (`available: null`).
  *   claude has no check that stops short of installing, so its `update` IS the
  *   check — hiding the button until something told us a version was waiting
- *   would mean nothing ever could. The row says so in the CLI's stead.
+ *   would mean nothing ever could. The line says so in the CLI's stead.
  * - **A CLI that answered "up to date" does not.** That is the app's own rule
  *   about controls with nothing behind them, which cost an inert `no effort
  *   control` chip its place in the composer; re-asking is what `Re-check` above
@@ -268,96 +253,82 @@ export function cliUpdateRow(
   };
 }
 
+const UPDATE_TEXT: Record<CliUpdateRow['tone'], string> = {
+  ok: 'text-success',
+  news: 'text-foreground',
+  muted: 'text-muted-foreground',
+  bad: 'text-destructive',
+};
+
 /**
- * The update band, between what identifies the binary and how it behaves —
- * because an update is a fact about the BINARY, and the card reads top-to-bottom
- * as which binary, how it behaves, whose account.
- *
- * Nothing is drawn without `onUpdate` (onboarding passes none: an out-of-date
- * CLI is not a setup step) or on a CLI that was not found, where the header
- * already says so and a press would run a binary that is not there.
+ * The update line in an expanded row: what the last check or run said, with the
+ * reason of a failure. The Update button of a row sits in the row itself on a
+ * desktop; a phone draws its copy here, because its row has no room for one.
  */
 function CliUpdateBand({
-  kind,
   update,
   result,
-  updating,
-  onUpdate,
+  phoneAction,
 }: {
-  kind: CliKind;
   update: CliUpdateState;
   result: CliUpdateResult | undefined;
-  /** True while THIS card's update is running. */
-  updating: boolean;
-  onUpdate: (kind: CliKind) => void;
+  /** The phone's copy of the Update button, drawn by the row. */
+  phoneAction: ReactNode;
 }): React.JSX.Element {
   const row = cliUpdateRow(update, result);
   const failure = result?.ok === false ? result : null;
   return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className={cn('text-sm', UPDATE_TEXT[row.tone])}>{row.text}</span>
+    <div
+      data-slot="cli-update"
+      className={cn(
+        'flex items-center justify-between gap-[12px]',
+        row.tone === 'news' && 'hidden max-sm:flex',
+      )}>
+      <div className="flex min-w-0 flex-col gap-[2px]">
+        <span className={cn('text-[12.5px]', UPDATE_TEXT[row.tone])}>
+          {row.text}
+        </span>
         {failure?.reason ? (
-          // WHY, on the card itself: "Update failed" with the reason only on
+          // WHY, on the row itself: "Update failed" with the reason only on
           // hover was reported as no reason at all. The updater's whole
           // output stays reachable on hover for a bug report.
           <span
             data-slot="update-failure-reason"
-            className="text-xs break-words text-muted-foreground"
+            className="text-[12px] break-words text-muted-foreground"
             title={failure.output ?? undefined}>
             {failure.reason}
           </span>
         ) : null}
       </div>
-      {row.offer || updating ? (
-        // Disabled as well as spinning, on the sign-in button's reasoning one
-        // band down: a second press would run a second installer over the files
-        // the first is writing.
-        <Button
-          type="button"
-          variant={row.tone === 'news' ? 'update' : 'outline'}
-          size="sm"
-          className="shrink-0"
-          disabled={updating}
-          title="Runs this agent's own updater on this Mac and replaces the installed program with its newest version."
-          onClick={() => onUpdate(kind)}>
-          {updating ? (
-            <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-          ) : (
-            <Download className="size-3.5" />
-          )}
-          {updating ? 'Updating…' : 'Update'}
-        </Button>
-      ) : null}
+      {phoneAction}
     </div>
   );
 }
 
 /**
- * The install band — the first thing on the card of a CLI this machine does
- * not have, because installing it is the one thing to do there. The binary
- * path field under it stays, as the way to point at a copy installed somewhere
- * detection does not look.
+ * The install line of a row whose CLI is not on this Mac: what installing does,
+ * what is running, and why the last attempt failed. The Install button sits in
+ * the row on a desktop; a phone draws its copy here.
  */
 function CliInstallBand({
   kind,
   result,
   installing,
-  onInstall,
+  phoneAction,
 }: {
   kind: CliKind;
   result: CliInstallResult | undefined;
-  /** True while THIS card's installer is running. */
+  /** True while THIS row's installer is running. */
   installing: boolean;
-  onInstall: (kind: CliKind) => void;
+  phoneAction: ReactNode;
 }): React.JSX.Element {
   const failure = result?.ok === false ? result : null;
   return (
     <div
       data-slot="cli-install"
-      className="flex items-center justify-between gap-3">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-sm text-foreground">
+      className="flex items-center justify-between gap-[12px]">
+      <div className="flex min-w-0 flex-col gap-[2px]">
+        <span className="text-[12.5px] text-foreground">
           {installing
             ? `Installing ${kind} — this can take a few minutes.`
             : failure
@@ -367,48 +338,33 @@ function CliInstallBand({
         {failure?.reason && !installing ? (
           <span
             data-slot="install-failure-reason"
-            className="text-xs break-words text-destructive"
+            className="text-[12px] break-words text-destructive"
             title={failure.output ?? undefined}>
             {failure.reason}
           </span>
         ) : null}
       </div>
-      {/* Disabled as well as spinning, on the Update button's reasoning: a
-          second press would run a second installer over the first one's files. */}
-      <Button
-        type="button"
-        size="sm"
-        className="shrink-0"
-        disabled={installing}
-        title="Downloads and runs this agent's own installer on this Mac, the one its maker publishes. Nothing else is installed."
-        onClick={() => onInstall(kind)}>
-        {installing ? (
-          <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-        ) : (
-          <Download className="size-3.5" />
-        )}
-        {installing ? 'Installing…' : failure ? 'Retry' : 'Install'}
-      </Button>
+      {phoneAction}
     </div>
   );
 }
 
 /**
- * What this card's account row is TALKING ABOUT, and the state it is in.
+ * What this row's account line is TALKING ABOUT, and the state it is in.
  *
- * The scope prefix is the fix for a real ambiguity: this row's probe and its
+ * The scope prefix is the fix for a real ambiguity: this line's probe and its
  * button both run with no config directory, so they are about the CLI's DEFAULT
  * profile — while a chat can run under a different one, on a different
- * subscription. Unqualified, the row claimed to speak for an account it had
+ * subscription. Unqualified, the line claimed to speak for an account it had
  * never asked about: a user whose chats all run under `~/profiles/work` would
  * read "not signed in" beside runs that were working perfectly.
  *
  * `profileScoped` is per CLI and comes from the daemon's own
  * `configDirs[].unavailableReason`, never from a name: a CLI that cannot run
  * under another account has exactly one, and "Default profile" would invent a
- * distinction it does not have. Unknown — onboarding, or capabilities not yet answered — is
- * treated as NOT scoped: at first run there are no profiles to distinguish, and
- * a prefix is worse than none if it might be wrong.
+ * distinction it does not have. Unknown — onboarding, or capabilities not yet
+ * answered — is treated as NOT scoped: at first run there are no profiles to
+ * distinguish, and a prefix is worse than none if it might be wrong.
  *
  * Composed from a scope and a clause rather than written out per combination:
  * three states times two scopes times "is there a handler" is an eight-arm
@@ -429,7 +385,7 @@ function accountRowText({
   const clause =
     loggedIn === false
       ? // Signed out with no control is REACHABLE, not theoretical: the sign-in
-        // lives on Settings only, and Onboarding — which auto-expands a card
+        // lives on Settings only, and Onboarding — which auto-expands a row
         // that is not ready — passes no handler. Naming where the cure is keeps
         // that screen from being a dead end without moving the control.
         canSignIn
@@ -447,13 +403,60 @@ function accountRowText({
 }
 
 /**
- * The list of per-agent configuration cards — the single implementation shared
- * by onboarding and Settings, so both surfaces show detection state and
- * binary-path overrides identically. Fully controlled: the parent owns all
- * state and decides how a change is persisted (completeOnboarding vs.
- * updateSettings).
+ * The list of per-agent rows — the single implementation shared by onboarding
+ * and Settings, so both surfaces show detection state and binary-path overrides
+ * identically. Fully controlled: the parent owns all state and decides how a
+ * change is persisted (completeOnboarding vs. updateSettings).
+ *
+ * One row per CLI: its state at the right, one action beside it and a chevron.
+ * A row's height never changes with its state. An expanded row shows what the
+ * CLI keeps: its default account, its configurations (`agentSettings`), the
+ * binary path and any sign-in in progress.
  */
-export function AgentConfigList({
+export function AgentConfigList(
+  props: AgentConfigListProps,
+): React.JSX.Element {
+  const { clis } = props;
+  if (clis === null) {
+    return (
+      <SettingsPanel>
+        {CLI_KINDS.map((kind) => (
+          <Row
+            key={kind}
+            gap={2.5}
+            data-slot="agent-row-skeleton"
+            className="min-h-row px-[14px] py-[10px] max-sm:min-h-[52px]">
+            <Skeleton
+              variant="block"
+              className="size-[28px] shrink-0 rounded-control"
+            />
+            <Skeleton variant="line" className="w-[64px]" />
+            <span className="flex-1" />
+            <Skeleton variant="line" className="w-[52px]" />
+          </Row>
+        ))}
+      </SettingsPanel>
+    );
+  }
+  return (
+    <SettingsPanel>
+      {CLI_KINDS.map((kind) => (
+        <AgentRowGroup key={kind} {...props} clis={clis} kind={kind} />
+      ))}
+    </SettingsPanel>
+  );
+}
+
+/** The leaving time of an expanded row's content: the Expand region's own. */
+const EXPAND_EXIT_MS = 180;
+
+/**
+ * One CLI's row and, under it, its expanded body. The body's content stays
+ * mounted only while the row is open or leaving, so a closed row holds none of
+ * its controls.
+ */
+function AgentRowGroup({
+  kind,
   clis,
   open,
   onToggle,
@@ -463,91 +466,258 @@ export function AgentConfigList({
   onSignIn,
   onSignOut,
   signingIn = null,
+  profileScopedKinds,
   onUpdate,
   updating,
   updateResults,
   onInstall,
   installing,
   installResults,
-  profileScopedKinds,
   login,
   agentSettings,
-}: AgentConfigListProps): React.JSX.Element {
+}: AgentConfigListProps & {
+  kind: CliKind;
+  clis: CliDetection[];
+}): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
+  const detection = clis.find((c) => c.kind === kind) ?? null;
+  const status = statusFor(clis, kind);
+  const isOpen = Boolean(open[kind]);
+  const present = usePresence(isOpen, EXPAND_EXIT_MS);
+  const pathId = `agent-path-${kind}`;
+  const detailId = `agent-detail-${kind}`;
+  const found = Boolean(detection?.found);
+  const name = agentShortName(identities, kind);
+  // Only one sign-in runs at a time, so at most one row shows a panel.
+  const cardLogin = login?.kind === kind ? login : null;
+  // The account controls wait for a sign-in in progress on this row to end.
+  const accountFree =
+    found && (cardLogin === null || isLoginOver(cardLogin.session));
+  // Offered once detection has ANSWERED: while it is still running a row has
+  // not been found yet either, and an Install button flashing on every row
+  // during the first second would be a lie on most of them.
+  const offerInstall = Boolean(onInstall) && !found;
+  const isInstalling = installing?.has(kind) === true;
+  const isUpdating = updating?.has(kind) === true;
+  const updateRow =
+    found && onUpdate !== undefined
+      ? cliUpdateRow(detection!.update, updateResults?.[kind])
+      : null;
+  const updateInRow = updateRow !== null && (isUpdating || updateRow.offer);
+  const rowSignsIn =
+    accountFree &&
+    !updateInRow &&
+    detection?.loggedIn === false &&
+    onSignIn !== undefined;
+  const attention = found && status.tone === 'warn';
+  const installFailed = installResults?.[kind]?.ok === false;
+
+  const installButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      busy={isInstalling}
+      disabled={isInstalling}
+      title="Downloads and runs this agent's own installer on this Mac, the one its maker publishes. Nothing else is installed."
+      onClick={() => onInstall?.(kind)}>
+      {isInstalling ? 'Installing…' : installFailed ? 'Retry' : 'Install'}
+    </Button>
+  );
+  const updateButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      busy={isUpdating}
+      disabled={isUpdating}
+      title="Runs this agent's own updater on this Mac and replaces the installed program with its newest version."
+      onClick={() => onUpdate?.(kind)}>
+      {isUpdating ? 'Updating…' : 'Update'}
+    </Button>
+  );
+  const signInButton = (
+    <AccountButton
+      loggedIn={false}
+      signingIn={signingIn === kind}
+      onSignIn={() => onSignIn?.(kind)}
+    />
+  );
+
+  // The row's own action: the one a user needs first, one per row. A phone
+  // draws the same action in the expanded row instead (see below).
+  const rowAction = !found
+    ? offerInstall
+      ? installButton
+      : null
+    : updateInRow
+      ? updateButton
+      : rowSignsIn
+        ? signInButton
+        : null;
+  const mark = !found
+    ? { tone: 'bad' as const, label: 'Not installed' }
+    : updateRow?.tone === 'news'
+      ? { tone: 'unknown' as const, label: updateRow.text }
+      : updateRow?.tone === 'bad'
+        ? { tone: 'bad' as const, label: 'Update failed' }
+        : { tone: status.tone, label: status.label };
+
+  const accountLine = (
+    <span className="flex min-w-0 items-center gap-[8px] text-[12.5px]">
+      <Tag>Default setup</Tag>
+      <RowText
+        className={cn(
+          'text-[12.5px]',
+          detection?.loggedIn === false
+            ? 'text-attention'
+            : 'text-muted-foreground',
+        )}>
+        {accountRowText({
+          kind,
+          loggedIn: detection?.loggedIn ?? null,
+          profileScoped: profileScopedKinds?.has(kind) === true,
+          canSignIn: onSignIn !== undefined,
+        })}
+      </RowText>
+      <HelpHint subject={`${name} status`} align="end" slot="agent-status-help">
+        <HelpHintPart title="Ready">
+          Geniro found the program and, where the program can say, you are
+          signed in.
+        </HelpHintPart>
+        <HelpHintPart title="Not signed in">
+          The program is installed, but you are not signed in to its own
+          account. Sign in beside this agent's name, or in its configurations
+          below.
+        </HelpHintPart>
+        <HelpHintPart title="Not installed">
+          Geniro could not find the program on this Mac. Install it here, or
+          point to a copy with the path field.
+        </HelpHintPart>
+        <HelpHintPart title="Update available">
+          A newer version exists. Update runs the program&apos;s own updater.
+        </HelpHintPart>
+      </HelpHint>
+    </span>
+  );
+
+  // The default account's own control, below the row: Sign out for a signed-in
+  // account, Sign in otherwise. A signed-out account whose row already offers
+  // Sign in keeps this copy for a phone, where the row has no room for it.
+  const accountButton =
+    accountFree && detection?.loggedIn === true ? (
+      onSignOut ? (
+        <AccountButton
+          loggedIn
+          signingIn={false}
+          onSignOut={() => onSignOut(kind)}
+        />
+      ) : null
+    ) : accountFree && onSignIn !== undefined ? (
+      <AccountButton
+        loggedIn={detection?.loggedIn ?? null}
+        signingIn={signingIn === kind}
+        onSignIn={() => onSignIn(kind)}
+      />
+    ) : null;
+
   return (
-    <div className="flex flex-col gap-3">
-      {CLI_KINDS.map((kind) => {
-        const detection = clis?.find((c) => c.kind === kind) ?? null;
-        const status = statusFor(clis, kind);
-        const isOpen = Boolean(open[kind]);
-        const pathId = `agent-path-${kind}`;
-        const found = Boolean(detection?.found);
-        // Only one sign-in runs at a time, so at most one card shows a panel.
-        const cardLogin = login?.kind === kind ? login : null;
-        // Offered once detection has ANSWERED: while it is still running a
-        // card has not been found yet either, and an Install button flashing
-        // on every card during the first second would be a lie on most of them.
-        const offerInstall = Boolean(onInstall) && clis !== null && !found;
-        return (
-          <CollapsibleCard
-            key={kind}
-            open={isOpen}
-            onToggle={() => onToggle(kind)}
-            header={
-              <>
-                {/* Named by the published identity; the body below keeps
-                    saying `kind` because those lines are about the binary. */}
-                <span
-                  data-slot="agent-name"
-                  className="flex min-w-0 items-center gap-3 font-medium">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
-                    <AgentGlyph icon={agentIconName(identities, kind)} />
-                  </span>
-                  {agentShortName(identities, kind)}
-                </span>
-                <span className="flex min-w-0 flex-1 items-center justify-end gap-3">
-                  {status.version ? (
-                    <span className="truncate text-xs text-muted-foreground">
-                      {status.version}
-                    </span>
-                  ) : null}
-                  {found &&
-                  onUpdate &&
-                  detection &&
-                  (updating?.has(kind) === true ||
-                    cliUpdateRow(detection.update, updateResults?.[kind])
-                      .tone === 'news') ? (
-                    <Tag
-                      data-slot="update-available"
-                      className="shrink-0 rounded-full border-transparent bg-update/10 text-update">
-                      {updating?.has(kind) === true
-                        ? 'Updating…'
-                        : 'Update available'}
-                    </Tag>
-                  ) : null}
-                  <Tag
-                    className={cn(
-                      'gap-1.5 rounded-full border-transparent',
-                      STATUS_BADGE[status.tone],
-                    )}>
-                    <StatusDot tone={status.tone} className="size-1.5" />
-                    {status.label}
-                  </Tag>
-                </span>
-              </>
-            }>
-            {offerInstall && onInstall ? (
+    <div data-slot="agent-row-group" className="relative flex flex-col">
+      <Row
+        data-slot="agent-row"
+        data-state={found ? 'found' : 'missing'}
+        gap={2.5}
+        className="relative min-h-row px-[14px] py-[10px] max-sm:min-h-[52px]">
+        {attention ? <AttentionBar /> : null}
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-controls={detailId}
+          onClick={() => onToggle(kind)}
+          className="flex min-w-0 flex-1 items-center gap-[10px] text-left">
+          <span
+            data-slot="agent-name"
+            className="flex min-w-0 shrink-0 items-center gap-[10px]">
+            <span className="flex size-[28px] shrink-0 items-center justify-center rounded-control bg-accent text-muted-foreground">
+              <AgentGlyph icon={agentIconName(identities, kind)} />
+            </span>
+            <span className="text-[13px] font-medium max-sm:text-[15px]">
+              {name}
+            </span>
+          </span>
+          {status.version ? (
+            <RowText className="type-mono text-hint">{status.version}</RowText>
+          ) : null}
+          <span className="flex-1" />
+          <span data-slot="agent-state" className="shrink-0">
+            <StatusDot tone={mark.tone} word={mark.label} />
+          </span>
+        </button>
+        <span className="max-sm:hidden">{rowAction}</span>
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-controls={detailId}
+          aria-label={`${isOpen ? 'Hide' : 'Show'} ${name}`}
+          onClick={() => onToggle(kind)}
+          className="flex size-[28px] shrink-0 items-center justify-center rounded-control text-hint is-hover:bg-accent is-hover:text-muted-foreground">
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              'size-4 transition-transform duration-base ease-standard',
+              isOpen && 'rotate-180',
+            )}
+          />
+        </button>
+      </Row>
+      <Expand open={isOpen} id={detailId}>
+        {present.mounted ? (
+          <div className="flex flex-col gap-[10px] pt-[2px] pr-[14px] pb-[12px] pl-[52px] max-sm:pl-[14px]">
+            {offerInstall ? (
               <CliInstallBand
                 kind={kind}
                 result={installResults?.[kind]}
-                installing={installing?.has(kind) === true}
-                onInstall={onInstall}
+                installing={isInstalling}
+                phoneAction={
+                  <span className="hidden max-sm:inline-flex">
+                    {installButton}
+                  </span>
+                }
               />
             ) : null}
+            {updateRow !== null ? (
+              <CliUpdateBand
+                update={detection!.update}
+                result={updateResults?.[kind]}
+                phoneAction={
+                  <span className="hidden max-sm:inline-flex">
+                    {updateButton}
+                  </span>
+                }
+              />
+            ) : null}
+            <div
+              data-slot="agent-account"
+              className="flex min-h-[34px] items-center justify-between gap-[12px]">
+              {accountLine}
+              <span
+                title={
+                  detection?.loggedIn === true
+                    ? `Signs ${name} out on this Mac. You will need to sign in again to use it.`
+                    : `Opens ${name}'s own sign-in in your browser; no terminal is needed. Geniro finishes on its own once you approve it there.`
+                }
+                className={cn(
+                  'shrink-0',
+                  rowSignsIn && 'hidden max-sm:inline-flex',
+                )}>
+                {accountButton}
+              </span>
+            </div>
+            {agentSettings?.[kind] ?? null}
             <Field
               label={offerInstall ? 'Binary path (optional)' : 'Binary path'}
               htmlFor={pathId}
-              help={`Leave this empty and Geniro looks for ${agentShortName(identities, kind)} by itself. Set a path when Geniro could not find it, or when you want it to use one specific copy of the program. Browse lets you pick the program file instead of typing its path.`}
+              help={`Leave this empty and Geniro looks for ${name} by itself. Set a path when Geniro could not find it, or when you want it to use one specific copy of the program. Browse lets you pick the program file instead of typing its path.`}
               hint={
                 found
                   ? 'Detected here — edit to pin a different binary.'
@@ -555,7 +725,7 @@ export function AgentConfigList({
                     ? `Already have ${kind} somewhere else? Point at it instead.`
                     : `Set the full path to the ${kind} binary.`
               }>
-              <div className="flex gap-2">
+              <div className="flex gap-[8px]">
                 <Input
                   id={pathId}
                   type="text"
@@ -574,124 +744,18 @@ export function AgentConfigList({
                 </Button>
               </div>
             </Field>
-
-            {found && onUpdate && detection ? (
-              <CliUpdateBand
-                kind={kind}
-                update={detection.update}
-                result={updateResults?.[kind]}
-                updating={updating?.has(kind) === true}
-                onUpdate={onUpdate}
+            {cardLogin !== null ? (
+              <CliLoginProgress
+                session={cardLogin.session}
+                error={cardLogin.error}
+                onSubmitCode={cardLogin.onSubmitCode}
+                onCancel={cardLogin.onCancel}
+                onDismiss={cardLogin.onDismiss}
               />
             ) : null}
-
-            {/* This agent's own settings, between what identifies the binary
-                and what says who is signed in — the card reads top-to-bottom
-                as which binary, how it behaves, whose account. */}
-            {agentSettings?.[kind] ?? null}
-
-            {/* A card FOOTER, not a tinted panel. This used to be a `NoteBox`
-                inside the card, which put a box in a box and set a bordered
-                button on a filled ground — grey on grey, with the control's own
-                fill fighting the panel's. The account state is a property of the
-                whole card, so it reads as a band across its foot: the card's own
-                background, one hairline rule, and the flat control weight this
-                screen already uses for `Re-check`.
-
-                `-mx-4 -mb-4` bleeds through the body's padding so the rule spans
-                the full card width; `px-4` puts the content back on the body's
-                own gutter. */}
-            <div
-              className={cn(
-                '-mx-4 flex items-center justify-between gap-3 border-t border-border px-4 py-2.5',
-                // The bottom bleed belongs to whichever band is LAST. With a
-                // login panel open, that is the panel — keeping it here would
-                // leave the panel outside the card's rounded corner.
-                cardLogin === null && '-mb-4',
-              )}>
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span
-                  className={cn(
-                    'text-sm',
-                    // Signed out is the one state that asks something of the user,
-                    // so it carries the same warn tone as the header's own dot
-                    // rather than sitting in muted text beside it.
-                    detection?.loggedIn === false
-                      ? 'text-warning'
-                      : 'text-muted-foreground',
-                  )}>
-                  {accountRowText({
-                    kind,
-                    loggedIn: detection?.loggedIn ?? null,
-                    profileScoped: profileScopedKinds?.has(kind) === true,
-                    canSignIn: onSignIn !== undefined,
-                  })}
-                </span>
-                <HelpHint
-                  subject={`${agentShortName(identities, kind)} status`}
-                  align="end"
-                  slot="agent-status-help">
-                  <HelpHintPart title="Ready">
-                    Geniro found the program and, where the program can say, you
-                    are signed in.
-                  </HelpHintPart>
-                  <HelpHintPart title="Not signed in">
-                    The program is installed, but you are not signed in to its
-                    own account. Sign in at the bottom of this card.
-                  </HelpHintPart>
-                  <HelpHintPart title="Not installed">
-                    Geniro could not find the program on this Mac. Install it
-                    here, or point to a copy with the path field.
-                  </HelpHintPart>
-                  <HelpHintPart title="Update available">
-                    A newer version exists. Update runs the program&apos;s own
-                    updater.
-                  </HelpHintPart>
-                </HelpHint>
-              </span>
-              {/* `found` matters as much as the handler: the daemon resolves an
-                  account target from the bare CLI name without checking it
-                  exists, so offering either of these on a card that already says
-                  "not installed" opens a terminal that answers `command not
-                  found`, where no in-app error can reach the user. */}
-              {/* Withheld while THIS card's sign-in is RUNNING: the panel below
-                  owns the flow, and a live Sign in button beside it would start a
-                  second browser challenge that invalidates the first. A panel
-                  left up after the flow ENDED owns nothing, so the button comes
-                  back — hiding it until Dismiss left the card with no account
-                  control after every sign-in. */}
-              {found &&
-              (cardLogin === null || isLoginOver(cardLogin.session)) ? (
-                <span
-                  className="shrink-0"
-                  title={
-                    detection?.loggedIn === true
-                      ? `Signs ${agentShortName(identities, kind)} out on this Mac. You will need to sign in again to use it.`
-                      : `Opens ${agentShortName(identities, kind)}'s own sign-in in your browser; no terminal is needed. Geniro finishes on its own once you approve it there.`
-                  }>
-                  <AccountButton
-                    loggedIn={detection?.loggedIn ?? null}
-                    signingIn={signingIn === kind}
-                    onSignIn={onSignIn ? () => onSignIn(kind) : undefined}
-                    onSignOut={onSignOut ? () => onSignOut(kind) : undefined}
-                  />
-                </span>
-              ) : null}
-            </div>
-            {cardLogin !== null ? (
-              <div className="-mb-4">
-                <CliLoginProgress
-                  session={cardLogin.session}
-                  error={cardLogin.error}
-                  onSubmitCode={cardLogin.onSubmitCode}
-                  onCancel={cardLogin.onCancel}
-                  onDismiss={cardLogin.onDismiss}
-                />
-              </div>
-            ) : null}
-          </CollapsibleCard>
-        );
-      })}
+          </div>
+        ) : null}
+      </Expand>
     </div>
   );
 }

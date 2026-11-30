@@ -1,84 +1,137 @@
 import { ChevronRight } from 'lucide-react';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 
-import { CARD_HOVER_CLASS } from '../components/card-hover';
+import { HelpHint } from '../components/help-hint';
+import { Button } from '../components/ui/button';
+import { Expand } from '../components/ui/expand';
+import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../components/ui/utils';
 
 /**
- * One line of the Storage page: its dot, name, actions and figure at rest, what
- * it is and holds behind a press anywhere on the line. The figures of a panel
- * share one right-aligned column, and the unfolded entries line up under it.
- *
- * The fold button's `::after` stretches over the line; the actions are the one
- * positioned thing above it. No `z-index` there, because a stacking context
- * would put a picker's open menu under the actions of the rows below.
+ * The grid every Storage row shares: the name over its description, one bar on
+ * the page's scale, the size, and an action slot that keeps its width when it
+ * is empty. Under 28rem of container width the name takes a line of its own and
+ * the rest wraps beneath it.
  */
+const ROW_CLASS =
+  'flex min-h-[46px] flex-wrap items-center gap-x-[14px] gap-y-[6px] px-[14px] py-[8px] @[28rem]:grid @[28rem]:grid-cols-[minmax(0,1fr)_110px_62px_116px]';
+
+export interface StorageRowProps {
+  name: string;
+  /** What the part is and holds, in one sentence; it wraps and is never cut. */
+  description: string;
+  /** The rest of its explanation, behind the "?" after the name. */
+  hint?: ReactNode;
+  size: string;
+  /** The bar's length in percent of the page's largest part, or null for no bar. */
+  share: number | null;
+  /** Holds nothing: the name reads as a muted line. */
+  quiet?: boolean;
+  action?: ReactNode;
+  /** Entries folded under the row, opened by a button in its action slot. */
+  fold?: { label: string; children: ReactNode };
+}
+
 export function StorageRow({
   name,
-  figure,
-  dot,
+  description,
+  hint,
+  size,
+  share,
   quiet = false,
-  details,
-  children,
-}: {
-  name: string;
-  figure: string;
-  /** The row's bar colour (`bg-*` token), or null for a row the bar has no part for. */
-  dot: string | null;
-  /** Holds nothing: the row reads as a muted line. */
-  quiet?: boolean;
-  details: React.ReactNode;
-  children?: React.ReactNode;
-}): React.JSX.Element {
+  action,
+  fold,
+}: StorageRowProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const detailsId = useId();
+  const foldId = useId();
   return (
-    <div data-slot="storage-row" className="group/row">
-      <div
-        className={cn(
-          'relative grid min-h-11 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-4 py-1.5 @[36rem]:grid-cols-[minmax(0,1fr)_auto_minmax(4.5rem,auto)_auto]',
-          CARD_HOVER_CLASS,
-          'group-first/row:rounded-t-lg group-last/row:rounded-b-lg has-[[data-slot=storage-row-actions]:hover]:bg-transparent',
-          quiet && 'text-muted-foreground',
-        )}>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={open ? detailsId : undefined}
-          aria-label={`${name}, ${figure}`}
-          onClick={() => setOpen((current) => !current)}
-          className="flex min-w-0 cursor-pointer items-center gap-2.5 text-left text-sm outline-none select-none after:absolute after:inset-0 group-first/row:after:rounded-t-lg group-last/row:after:rounded-b-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset">
-          <span
-            aria-hidden="true"
-            className={cn('size-2 shrink-0 rounded-full', dot)}
-          />
-          {name}
-        </button>
-        {children === undefined || children === null ? null : (
-          <div
-            data-slot="storage-row-actions"
-            className="relative order-last col-span-full flex min-w-0 flex-wrap items-center gap-1 pl-1.5 @[36rem]:order-none @[36rem]:col-auto @[36rem]:justify-end @[36rem]:pl-0">
-            {children}
-          </div>
-        )}
-        <span className="text-right text-sm tabular-nums @[36rem]:col-start-3">
-          {figure}
-        </span>
-        <ChevronRight
-          aria-hidden="true"
-          className={cn(
-            'size-3.5 shrink-0 text-muted-foreground transition-transform @[36rem]:col-start-4',
-            open && 'rotate-90',
-          )}
-        />
-      </div>
-      {open ? (
-        <div
-          id={detailsId}
-          className="flex flex-col gap-1.5 pt-0.5 pr-[2.625rem] pb-3 pl-[2.125rem] text-xs text-muted-foreground">
-          {details}
+    <div data-slot="storage-row" className="flex flex-col">
+      <div className={ROW_CLASS}>
+        <div className="flex min-w-0 basis-full flex-col gap-[1px] @[28rem]:basis-auto">
+          <span className="flex min-w-0 items-center gap-[6px]">
+            <span
+              data-slot="storage-name"
+              className={cn(
+                'min-w-0 text-[13px] leading-[1.4] font-medium max-sm:text-[15px]',
+                quiet && 'text-muted-foreground',
+              )}>
+              {name}
+            </span>
+            {hint === undefined ? null : (
+              <HelpHint subject={name}>{hint}</HelpHint>
+            )}
+          </span>
+          <span className="text-[12.5px] leading-[1.4] text-muted-foreground">
+            {description}
+          </span>
         </div>
-      ) : null}
+        <div className="flex min-w-0 flex-1 items-center @[28rem]:flex-none">
+          {share === null ? null : (
+            <span
+              data-slot="storage-bar"
+              aria-hidden="true"
+              className="block h-[6px] w-full overflow-hidden rounded-[3px] bg-accent">
+              <span
+                className="block h-full rounded-[3px] bg-muted-foreground"
+                style={{ width: share + '%' }}
+              />
+            </span>
+          )}
+        </div>
+        <span
+          data-slot="storage-size"
+          className="text-right text-[12.5px] whitespace-nowrap tabular-nums @[28rem]:w-[62px]">
+          {size}
+        </span>
+        <div
+          data-slot="storage-row-actions"
+          className="flex items-center justify-end gap-[4px] @[28rem]:w-[116px]">
+          {fold === undefined ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              aria-expanded={open}
+              aria-controls={foldId}
+              onClick={() => setOpen((current) => !current)}>
+              {fold.label}
+              <ChevronRight
+                aria-hidden="true"
+                className={cn(
+                  'size-[12px] transition-transform duration-fast ease-standard',
+                  open && 'rotate-90',
+                )}
+              />
+            </Button>
+          )}
+          {action}
+        </div>
+      </div>
+      {fold === undefined ? null : (
+        <Expand open={open} id={foldId}>
+          <div className="px-[14px] pb-[10px]">{fold.children}</div>
+        </Expand>
+      )}
+    </div>
+  );
+}
+
+/** A row while its figures are measured: the same height, static. */
+export function StorageRowSkeleton(): React.JSX.Element {
+  return (
+    <div data-slot="storage-row-skeleton" className={ROW_CLASS}>
+      <div className="flex min-w-0 basis-full flex-col gap-[6px] @[28rem]:basis-auto">
+        <Skeleton variant="line" className="w-[120px]" />
+        <Skeleton variant="line" className="h-[9px] w-[210px]" />
+      </div>
+      <div className="flex min-w-0 flex-1 items-center @[28rem]:flex-none">
+        <Skeleton variant="line" className="h-[6px] w-full rounded-[3px]" />
+      </div>
+      <div className="flex justify-end @[28rem]:w-[62px]">
+        <Skeleton variant="line" className="h-[10px] w-[44px]" />
+      </div>
+      <span className="@[28rem]:w-[116px]" />
     </div>
   );
 }

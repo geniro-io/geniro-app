@@ -1,5 +1,5 @@
 import { History } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 
 import {
   CHANGELOG_KIND_HEADING,
@@ -7,8 +7,9 @@ import {
   type ChangelogKind,
   type ChangelogRelease,
 } from '../../shared/changelog';
+import { compareVersions } from '../../shared/version';
 import {
-  ChangelogReleaseCard,
+  ChangelogVersion,
   releaseAnchorId,
 } from '../components/changelog-release';
 import { EmptyState } from '../components/empty-state';
@@ -55,7 +56,7 @@ export function filterReleases(
           needle === '' || versionMatches
             ? section.entries
             : section.entries.filter((entry) =>
-                `${entry.text} ${entry.description ?? ''}`
+                (entry.text + ' ' + (entry.description ?? ''))
                   .toLowerCase()
                   .includes(needle),
               ),
@@ -107,16 +108,52 @@ function countEntries(releases: readonly ChangelogRelease[]): number {
 }
 
 /**
+ * The index of the first release this profile has already seen, when newer
+ * releases come before it: the rule is drawn above that one. Nothing is drawn
+ * without a record, or when the releases shown are all new or all seen.
+ */
+export function seenBoundary(
+  releases: readonly ChangelogRelease[],
+  seenThrough: string | null,
+): number {
+  if (seenThrough === null) {
+    return -1;
+  }
+  const index = releases.findIndex(
+    (release) =>
+      release.version !== null &&
+      compareVersions(release.version, seenThrough) <= 0,
+  );
+  return index > 0 ? index : -1;
+}
+
+function SeenHairline(): React.JSX.Element {
+  return (
+    <div
+      data-slot="changelog-seen"
+      className="flex items-center gap-[10px] py-[2px] text-[12px] text-hint">
+      <span aria-hidden="true" className="h-px flex-1 bg-border" />
+      <span>You have seen everything below</span>
+      <span aria-hidden="true" className="h-px flex-1 bg-border" />
+    </div>
+  );
+}
+
+/**
  * Settings → What's new: the whole changelog compiled into this build, newest
  * first, searchable, narrowed by kind of change, with a jump to any version.
+ * The rule separates the versions this profile has seen from the new ones.
  */
 export function ChangelogPage({
   releases,
   current,
+  seenThrough = null,
 }: {
   releases: readonly ChangelogRelease[];
   /** The running app's version, marked on its release; null until known. */
   current: string | null;
+  /** The newest version this profile has seen; null when none is recorded. */
+  seenThrough?: string | null;
 }): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<ChangelogKind | null>(null);
@@ -127,6 +164,7 @@ export function ChangelogPage({
   );
   const { shown, expanded, setExpanded } = useShowAll(filtered, CHANGELOG_PAGE);
   const narrowed = query.trim() !== '' || kind !== null;
+  const boundary = seenBoundary(shown, seenThrough);
 
   useEffect(() => {
     if (jumpTo === null) {
@@ -160,8 +198,18 @@ export function ChangelogPage({
   }
 
   const releasedCount = releases.filter((r) => r.version !== null).length;
+  const entryCount = countEntries(filtered);
+  const summary = narrowed
+    ? entryCount.toLocaleString() +
+      ' matching ' +
+      (entryCount === 1 ? 'change' : 'changes') +
+      ' in ' +
+      filtered.length.toLocaleString() +
+      ' ' +
+      (filtered.length === 1 ? 'version' : 'versions')
+    : releasedCount.toLocaleString() + ' versions';
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-[14px]">
       <div
         data-slot="changelog-filters"
         className="flex flex-wrap items-center gap-2">
@@ -198,27 +246,28 @@ export function ChangelogPage({
           </div>
         </div>
       </div>
-      <p
-        className="text-xs text-muted-foreground"
-        data-slot="changelog-summary">
-        {narrowed
-          ? `${countEntries(filtered).toLocaleString()} matching ${countEntries(filtered) === 1 ? 'change' : 'changes'} in ${filtered.length.toLocaleString()} ${filtered.length === 1 ? 'version' : 'versions'}`
-          : `${releasedCount.toLocaleString()} versions`}
-        {current === null ? null : ` · this app is ${current}`}
+      <p className="text-[12px] text-hint" data-slot="changelog-summary">
+        {summary}
+        {current === null ? null : ' · this app is ' + current}
       </p>
       {filtered.length === 0 ? (
         <EmptyState icon={<History />}>No changes match.</EmptyState>
       ) : (
-        <div className="flex flex-col gap-3">
-          {shown.map((release) => (
-            <ChangelogReleaseCard
-              key={release.version ?? UNRELEASED}
-              release={release}
-              current={release.version !== null && release.version === current}
-            />
+        <div className="flex flex-col">
+          {shown.map((release, index) => (
+            <Fragment key={release.version ?? UNRELEASED}>
+              {index === boundary ? <SeenHairline /> : null}
+              <ChangelogVersion
+                release={release}
+                current={
+                  release.version !== null && release.version === current
+                }
+                ruled={index > 0 && index !== boundary}
+              />
+            </Fragment>
           ))}
           <ShowAllButton
-            className="self-center"
+            className="mt-[14px] self-center"
             total={filtered.length}
             limit={CHANGELOG_PAGE}
             expanded={expanded}

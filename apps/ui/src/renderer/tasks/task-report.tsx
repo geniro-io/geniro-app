@@ -29,7 +29,7 @@ export function PanelSection({
   return (
     <section className="flex flex-col gap-[6px]">
       <div className="flex min-h-[20px] items-baseline gap-[6px] text-[14px]">
-        <h3 className="font-semibold text-foreground">{name}</h3>
+        <h3 className="text-[14px] font-semibold text-foreground">{name}</h3>
         {hint === null ? null : <span className="text-hint">{hint}</span>}
         {aside === null ? null : (
           <span className="ml-auto flex shrink-0 items-center text-[12px] text-hint">

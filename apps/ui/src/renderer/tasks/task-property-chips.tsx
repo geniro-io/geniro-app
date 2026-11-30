@@ -9,6 +9,7 @@ import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { dueDateView } from './due-date';
 import { LabelEditor } from './label-editor';
+import { PriorityGlyph } from './priority-glyph';
 import type { TaskFieldsPatch, TaskFieldsValue } from './task-fields';
 import { PRIORITY_META, PRIORITY_ORDER, priorityMeta } from './task-priority';
 import { TASK_STATUS_META, taskStatusMeta } from './task-status';
@@ -32,7 +33,6 @@ export function TaskPropertyChips({
 }): React.JSX.Element {
   const status = taskStatusMeta(value.status);
   const priority = priorityMeta(value.priority);
-  const PriorityIcon = PRIORITY_META[value.priority]?.icon;
 
   return (
     <div
@@ -68,15 +68,8 @@ export function TaskPropertyChips({
         variant="ghost"
         value={value.priority}
         triggerLabel={
-          <span className="flex items-center gap-1.5">
-            {PriorityIcon === undefined ? null : (
-              <PriorityIcon
-                className={cn(
-                  'size-3.5',
-                  PRIORITY_META[value.priority]?.className,
-                )}
-              />
-            )}
+          <span className="flex items-center gap-[6px]">
+            <PriorityGlyph priority={value.priority} showNone />
             {value.priority === TaskPriority.None ? 'Priority' : priority.label}
           </span>
         }

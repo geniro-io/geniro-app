@@ -56,11 +56,16 @@ const byLabel = (el: HTMLElement, label: string): HTMLElement | null =>
  * and are written to disk) already worked.
  */
 describe('TaskAttachments', () => {
-  it('lists a file by name, with its size', () => {
+  it('lists a file by name, its size on the name’s tooltip', () => {
     const el = render({ files: [file()] });
 
     expect(el.textContent).toContain('bundle.zip');
-    expect(el.textContent).toContain('2.3 MB');
+    expect(el.textContent).not.toContain('2.3 MB');
+    expect(
+      el
+        .querySelector('[data-slot="task-attachment"] [title]')
+        ?.getAttribute('title'),
+    ).toBe('/u/downloads/bundle.zip · 2.3 MB');
   });
 
   it('keeps every file as a chip of its own and counts them', () => {
@@ -98,15 +103,23 @@ describe('TaskAttachments', () => {
   it('puts the PATH on the row, which is what explains a broken link', () => {
     // The name is already on screen; the path is the fact that diagnoses a
     // file the user has since moved — geniro references rather than copies.
-    const el = render({ files: [file()] });
-    const row = el.querySelector('[title]');
+    const el = render({ files: [file({ bytes: null })] });
 
-    expect(row?.getAttribute('title')).toBe('/u/downloads/bundle.zip');
+    expect(
+      el
+        .querySelector('[data-slot="task-attachment"] [title]')
+        ?.getAttribute('title'),
+    ).toBe('/u/downloads/bundle.zip');
   });
 
   it('says nothing about a size it could not read', () => {
+    const el = render({ files: [file({ bytes: null })] });
+
+    expect(el.textContent).not.toContain('B');
     expect(
-      render({ files: [file({ bytes: null })] }).textContent,
+      el
+        .querySelector('[data-slot="task-attachment"] [title]')
+        ?.getAttribute('title'),
     ).not.toContain('B');
   });
 

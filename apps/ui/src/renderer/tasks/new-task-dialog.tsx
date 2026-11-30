@@ -233,12 +233,14 @@ export function NewTaskDialog({
         )
       }
       className="max-w-[540px]">
-      <div data-slot="new-task" className="flex flex-col gap-[11px]">
+      <div
+        data-slot="new-task"
+        className="flex flex-col gap-[11px] max-sm:px-[16px]">
         <Input
           id="new-task-title"
           aria-label="Task title"
           placeholder="Task title"
-          className="border-transparent bg-transparent px-[4px] text-[17px] font-semibold leading-snug shadow-none focus:shadow-none is-hover:bg-accent/50"
+          className="border-transparent bg-transparent px-[4px] text-[17px] font-semibold leading-snug shadow-none focus:bg-transparent focus:shadow-none sm:is-hover:bg-accent/50"
           value={title}
           onChange={(event) => {
             setTitle(event.target.value);
@@ -437,7 +439,7 @@ function RunsAsLine({
         className="flex max-w-full min-w-0 items-center gap-[6px] self-start whitespace-nowrap rounded-md px-[4px] py-[2px] text-[11.5px] text-muted-foreground is-hover:bg-accent is-hover:text-foreground">
         <span className="shrink-0 text-hint">Runs as</span>
         {who === null ? null : <MemberAvatar name={who} size={20} />}
-        <span className="min-w-0 shrink truncate text-foreground">
+        <span className="min-w-0 shrink-[0.2] truncate text-foreground">
           {who ?? 'No agent'}
         </span>
         {where === null ? null : (

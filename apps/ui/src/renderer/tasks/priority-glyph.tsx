@@ -12,8 +12,11 @@ const PRIORITY_BAR_HEIGHT = ['h-[5px]', 'h-[8px]', 'h-[11px]'] as const;
  */
 export function PriorityGlyph({
   priority,
+  showNone = false,
 }: {
   priority: TaskPriority;
+  /** Draws a priority that is not set as unlit bars, as a picker's trigger does. */
+  showNone?: boolean;
 }): React.JSX.Element | null {
   const label = priorityMeta(priority).label;
   if (priority === TaskPriority.Urgent) {
@@ -23,7 +26,8 @@ export function PriorityGlyph({
       </span>
     );
   }
-  const lit = PRIORITY_BARS[priority];
+  const lit =
+    showNone && priority === TaskPriority.None ? 0 : PRIORITY_BARS[priority];
   if (lit === undefined) {
     return null;
   }

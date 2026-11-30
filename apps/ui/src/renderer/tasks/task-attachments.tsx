@@ -134,14 +134,15 @@ export function TaskAttachments({
           />
           {/* The PATH on the tooltip, not the name: the name is on screen, and
               the path is the thing that explains a file that has since moved. */}
-          <span className="min-w-0 truncate text-foreground" title={file.path}>
+          <span
+            className="min-w-0 truncate text-foreground"
+            title={
+              formatBytes(file.bytes) === null
+                ? file.path
+                : `${file.path} · ${formatBytes(file.bytes)}`
+            }>
             {file.name}
           </span>
-          {formatBytes(file.bytes) === null ? null : (
-            <span className="shrink-0 text-[11px] tabular-nums text-hint">
-              {formatBytes(file.bytes)}
-            </span>
-          )}
           {onDetach === undefined ? null : (
             <button
               type="button"

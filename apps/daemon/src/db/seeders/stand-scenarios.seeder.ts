@@ -1,4 +1,10 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
@@ -847,13 +853,147 @@ function writeLessonProposal(
   );
 }
 
+/** The stand's cursor-agent: a signed-out stub that answers the desktop's own probes, reached only through this profile's settings. */
+function writeSignedOutCursorStub(userDataDir: string): string {
+  const dir = join(userDataDir, 'stand-cli');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'cursor-agent');
+  writeFileSync(
+    path,
+    [
+      '#!/bin/sh',
+      'case "$1" in',
+      "  --version) echo '2026.11.22-stand' ;;",
+      '  status) echo \'{"isAuthenticated": false}\' ;;',
+      '  about) echo \'{"latestStatus": "up_to_date", "latestVersion": "2026.11.22-stand"}\' ;;',
+      '  update) exit 0 ;;',
+      '  *) exit 1 ;;',
+      'esac',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(path, 0o755);
+  return path;
+}
+
+/** Points one CLI at `path` in the profile's settings.json, keeping every other key. */
+function setStandCliPath(
+  userDataDir: string,
+  kind: string,
+  path: string,
+): void {
+  const file = join(userDataDir, 'settings.json');
+  const settings: Record<string, unknown> = existsSync(file)
+    ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)
+    : {};
+  const cliPaths = isRecord(settings.cliPaths) ? settings.cliPaths : {};
+  writeFileSync(
+    file,
+    `${JSON.stringify({ ...settings, cliPaths: { ...cliPaths, [kind]: path } }, null, 2)}\n`,
+  );
+}
+
+/** The stand's working-threads directory: `scripts/stand/lib.mjs` holds its release file, which ends every working thread. */
+const WORKING_THREADS_DIR = 'working-threads';
+
+/**
+ * claude as a stand stub: it answers the desktop's and the daemon's probes, and
+ * for a prompt it reports one running Bash call until the release file exists,
+ * then a finished turn. It never reaches a model or the network. Every spawn is
+ * logged with its argv, so a stand shows which binary a thread ran.
+ */
+const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
+'use strict';
+const { appendFileSync, existsSync } = require('node:fs');
+const { createInterface } = require('node:readline');
+const { randomUUID } = require('node:crypto');
+const STOP_FILE = __STOP_FILE__;
+const LOG_FILE = __LOG_FILE__;
+const SESSION_ID = randomUUID();
+const argv = process.argv.slice(2);
+appendFileSync(LOG_FILE, JSON.stringify({ argv0: process.argv0, script: process.argv[1], argv: argv, pid: process.pid }) + '\\n');
+const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
+const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+const finish = () => setTimeout(() => process.exit(0), 200);
+if (argv.includes('--version')) {
+  process.stdout.write('2.1.325 (Claude Code)\\n');
+  finish();
+} else if (argv[0] === 'auth') {
+  send({ loggedIn: true, authMethod: 'stand-stub' });
+  finish();
+} else if (!argv.includes('--input-format')) {
+  send({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: SESSION_ID });
+  finish();
+} else {
+  let turnStarted = false;
+  const runTurn = () => {
+    send({ type: 'system', subtype: 'init', session_id: SESSION_ID, cwd: process.cwd(), model: 'stand-stub', tools: ['Bash'], mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
+    send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_1', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'Waiting for the release file.' }, { type: 'tool_use', id: 'toolu_stand_1', name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Wait for the release file' } }], stop_reason: 'tool_use', stop_sequence: null, usage: usage } });
+    const timer = setInterval(() => {
+      if (!existsSync(STOP_FILE)) return;
+      clearInterval(timer);
+      send({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_stand_1', content: 'released', is_error: false }] } });
+      send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_2', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'done' }], stop_reason: 'end_turn', stop_sequence: null, usage: usage } });
+      send({ type: 'result', subtype: 'success', is_error: false, session_id: SESSION_ID, result: 'done', num_turns: 1, duration_ms: 0, total_cost_usd: 0, usage: usage, permission_denials: [] });
+      finish();
+    }, 500);
+  };
+  const reader = createInterface({ input: process.stdin });
+  reader.on('line', (line) => {
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (message.type === 'control_request') {
+      const subtype = message.request && message.request.subtype;
+      const response = subtype === 'mcp_status' ? { mcpServers: [] } : subtype === 'initialize' ? { models: [], commands: [] } : {};
+      send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: response } });
+      return;
+    }
+    if (message.type === 'user' && !turnStarted) {
+      turnStarted = true;
+      runTurn();
+    }
+  });
+  reader.on('close', () => {
+    if (!turnStarted) finish();
+  });
+}
+`;
+
+/** Writes the working-threads claude stub into the profile and returns its path. */
+function writeWorkingClaudeStub(userDataDir: string): string {
+  const dir = join(userDataDir, 'stand-cli');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'claude');
+  writeFileSync(
+    path,
+    WORKING_CLAUDE_STUB.replace(
+      '__STOP_FILE__',
+      JSON.stringify(join(userDataDir, WORKING_THREADS_DIR, 'release')),
+    ).replace('__LOG_FILE__', JSON.stringify(join(dir, 'invocations.log'))),
+  );
+  chmodSync(path, 0o755);
+  return path;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * The command center's board and its Needs you gallery, each card in the state
  * its own reading draws: two projects, a thread per state (a question, a tool
  * approval, a failure, a finish with long text, a cursor sign-in notice, lessons
  * waiting for review), and the threads without a project. Nothing is left running.
  */
-function writeCommandCenter(em: EntityManager, cwd: string): void {
+function writeCommandCenter(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
   const at = new Date();
   const atlasFolder = `${cwd}/stand-folders/command-atlas`;
   const appFolder = `${cwd}/stand-folders/command-geniro-app`;
@@ -883,6 +1023,12 @@ function writeCommandCenter(em: EntityManager, cwd: string): void {
   );
   const onAtlas: RunPatch = { projectId: atlas.id, projectSource: 'explicit' };
   const onApp: RunPatch = { projectId: app.id, projectSource: 'explicit' };
+  setStandCliPath(
+    userDataDir,
+    'cursor-agent',
+    writeSignedOutCursorStub(userDataDir),
+  );
+  setStandCliPath(userDataDir, 'claude', writeWorkingClaudeStub(userDataDir));
 
   const questionId = fixtureId('stand-cc-question-request');
   writeChat(em, {
@@ -1050,6 +1196,20 @@ function writeCommandCenter(em: EntityManager, cwd: string): void {
   patchSeededRun(em, 'stand-cc-seed-demo', onApp);
 
   writeChat(em, {
+    id: 'stand-cc-changelog-links',
+    title: 'Check the changelog links',
+    minutesAgo: 70,
+    cwd: appFolder,
+    agentKind: AgentKind.CursorAgent,
+    items: [
+      say('Check every link in the changelog fragments for this release.'),
+      reply('Two links point at a page that moved. The other links answer.'),
+      turnComplete(),
+    ],
+  });
+  patchSeededRun(em, 'stand-cc-changelog-links', onApp);
+
+  writeChat(em, {
     id: 'stand-cc-release-notes',
     title: 'Draft release notes 4.12',
     minutesAgo: 25,
@@ -1071,7 +1231,10 @@ function writeCommandCenter(em: EntityManager, cwd: string): void {
       reply(
         'Backoff with jitter wins on p99 latency. The fixed retry is simpler.',
       ),
-      turnComplete(),
+      {
+        kind: 'turn_cancelled',
+        payload: { usage: { costUsd: 0.18, durationMs: 540_000 } },
+      },
     ],
   });
   patchSeededRun(em, 'stand-cc-compare', { status: 'cancelled' });

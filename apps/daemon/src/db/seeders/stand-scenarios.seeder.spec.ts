@@ -1,4 +1,11 @@
-import { existsSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -900,6 +907,113 @@ describe('StandScenariosSeeder', () => {
         resolvedAt: null,
         dismissedAt: null,
       });
+    });
+
+    it('points the stand cursor-agent at a signed-out stub kept in the profile', async () => {
+      writeFileSync(
+        join(userDataRoot, 'settings.json'),
+        JSON.stringify({ onboardingComplete: true }),
+      );
+      await seed(['command-center']);
+      const settings = JSON.parse(
+        readFileSync(join(userDataRoot, 'settings.json'), 'utf8'),
+      ) as Record<string, unknown>;
+      const stub = join(userDataRoot, 'stand-cli', 'cursor-agent');
+      expect(settings).toMatchObject({
+        onboardingComplete: true,
+        cliPaths: { 'cursor-agent': stub },
+      });
+      expect(statSync(stub).mode & 0o111).not.toBe(0);
+      const status = JSON.parse(
+        execFileSync(stub, ['status', '--format', 'json'], {
+          encoding: 'utf8',
+        }),
+      ) as { isAuthenticated: boolean };
+      expect(status.isAuthenticated).toBe(false);
+    });
+
+    it('stops the compare thread with its stop row and no finished turn', async () => {
+      await seed(['command-center']);
+      const kinds = (await itemsOf(COMPARE)).map((row) => row.kind);
+      expect(kinds).toContain('turn_cancelled');
+      expect(kinds).not.toContain('turn_complete');
+    });
+
+    it('runs two threads on cursor, the ones the sign-in notice is about', async () => {
+      await seed(['command-center']);
+      const cursor = await db.em.fork().find(Run, {
+        id: { $like: `${PREFIX}cc-%` },
+        agentKind: 'cursor-agent',
+      });
+      expect(cursor.map((run) => run.id).sort()).toEqual([
+        `${PREFIX}cc-changelog-links`,
+        FLAKY,
+      ]);
+    });
+
+    it('answers a claude working thread with one running Bash call, and keeps it running until the release file exists', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const turnInput =
+        [
+          JSON.stringify({
+            type: 'control_request',
+            request_id: 'r1',
+            request: { subtype: 'initialize' },
+          }),
+          JSON.stringify({
+            type: 'user',
+            message: {
+              role: 'user',
+              content: [{ type: 'text', text: 'wait' }],
+            },
+          }),
+        ].join('\n') + '\n';
+      const argv = [
+        '-p',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--input-format',
+        'stream-json',
+      ];
+      const held = spawnSync(stub, argv, {
+        input: turnInput,
+        encoding: 'utf8',
+        timeout: 1_500,
+      });
+      const heldTypes = held.stdout
+        .trim()
+        .split('\n')
+        .map((line) => (JSON.parse(line) as { type: string }).type);
+      expect(heldTypes).toEqual(['control_response', 'system', 'assistant']);
+
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(join(userDataRoot, 'working-threads', 'release'), '');
+      const released = spawnSync(stub, argv, {
+        input: turnInput,
+        encoding: 'utf8',
+        timeout: 20_000,
+      });
+      expect(released.status).toBe(0);
+      const finishedTypes = released.stdout
+        .trim()
+        .split('\n')
+        .map((line) => (JSON.parse(line) as { type: string }).type);
+      expect(finishedTypes).toEqual([
+        'control_response',
+        'system',
+        'assistant',
+        'user',
+        'assistant',
+        'result',
+      ]);
+      expect(
+        readFileSync(
+          join(userDataRoot, 'stand-cli', 'invocations.log'),
+          'utf8',
+        ),
+      ).toContain('"-p"');
     });
 
     it('writes the manager chat with its short exchange', async () => {

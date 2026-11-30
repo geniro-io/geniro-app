@@ -7,7 +7,12 @@ import type {
 import { formatTokens } from '../chats/agent-activity';
 import { contextCategoryColor } from '../chats/chat-metrics';
 import { MemberAvatar } from '../components/member-avatar';
-import { SegmentBreakdown } from '../components/segment-breakdown';
+import {
+  type BreakdownSegment,
+  SegmentBar,
+  SegmentLegend,
+} from '../components/segment-breakdown';
+import { SettingsList } from '../components/settings-panel';
 import { Spinner } from '../components/ui/spinner';
 import { dayRangeTitle, formatPercent } from '../stats/stats-format';
 
@@ -47,7 +52,7 @@ export function TeamFreshSessionBases({
 }): React.JSX.Element {
   if (bases === null || bases.length === 0) {
     return (
-      <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+      <p className="m-0 flex items-center gap-[6px] text-[12.5px] text-muted-foreground">
         {loading ? (
           <>
             <Spinner /> Measuring…
@@ -66,31 +71,35 @@ export function TeamFreshSessionBases({
     <div
       data-slot="team-fresh-session-bases"
       aria-busy={loading}
-      className="flex flex-col gap-4">
+      className="flex flex-col gap-[16px]">
       {groupsOf(bases).map((group) => (
-        <div key={group.key} className="flex flex-col gap-2">
-          <h4 className="text-sm font-medium text-foreground">
+        <section key={group.key} className="flex flex-col gap-[8px]">
+          <h4 className="m-0 type-group-title text-foreground">
             In {group.name}
           </h4>
-          {group.entries.map((entry) => (
-            <MemberBase
-              key={`${entry.memberId}-${entry.poolMember ?? 1}`}
-              entry={entry}
-              label={labelOf(entry.memberId)}
-              avatar={avatarOf.get(entry.memberId)}
-            />
-          ))}
-        </div>
+          <SettingsList className="overflow-hidden">
+            {group.entries.map((entry) => (
+              <MemberBase
+                key={`${entry.memberId}-${entry.poolMember ?? 1}`}
+                entry={entry}
+                label={labelOf(entry.memberId)}
+                avatar={avatarOf.get(entry.memberId)}
+              />
+            ))}
+          </SettingsList>
+        </section>
       ))}
       {unstarted.length > 0 ? (
         <p
           data-slot="fresh-session-unstarted"
-          className="text-xs text-muted-foreground">
+          className="m-0 text-[12px] text-muted-foreground">
           No fresh session in the runs read, so not measured:{' '}
           {unstarted.map((entry) => labelOf(entry.memberId)).join(', ')}.
         </p>
       ) : null}
-      {error ? <p className="text-xs text-muted-foreground">{error}</p> : null}
+      {error ? (
+        <p className="m-0 text-[12px] text-muted-foreground">{error}</p>
+      ) : null}
     </div>
   );
 }
@@ -131,18 +140,35 @@ function MemberBase({
       unavailableReason: entry.cliRemainderUnavailableReason,
     },
   ];
+  const measured = parts.flatMap((part, index) =>
+    part.tokens === null
+      ? []
+      : [
+          {
+            key: part.key,
+            label: part.label,
+            value: Math.max(part.tokens, 0),
+            colorClass: contextCategoryColor(index),
+            figures: [
+              `~${formatTokens(part.tokens)}`,
+              part.share === null ? '' : formatPercent(part.share * 100),
+            ],
+          },
+        ],
+  );
+  const legend: BreakdownSegment[] = measured;
   return (
-    <div
+    <li
       data-slot="fresh-session-base"
-      className="flex flex-col gap-2 rounded-card bg-card p-5 text-xs ring-1 ring-border">
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+      className="flex flex-col gap-[8px] px-[12px] py-[10px] text-[12px]">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-[8px] gap-y-[4px]">
         <MemberAvatar
           name={label}
           avatar={avatar}
           colorKey={entry.memberId}
           size={20}
         />
-        <span className="font-medium text-foreground">{label}</span>
+        <span className="text-[13px] font-medium text-foreground">{label}</span>
         {entry.poolMember !== null && entry.poolMember > 1 ? (
           <span className="text-muted-foreground">
             · pool member {entry.poolMember}
@@ -153,30 +179,13 @@ function MemberBase({
         ) : null}
         <span
           data-slot="fresh-session-base-total"
-          className="ml-auto text-sm font-medium text-foreground tabular-nums">
+          className="ml-auto text-[13px] font-medium text-foreground tabular-nums">
           ≈{formatTokens(base)} tokens
         </span>
       </div>
-      <SegmentBreakdown
-        denominator={base}
-        segments={parts.flatMap((part, index) =>
-          part.tokens === null
-            ? []
-            : [
-                {
-                  key: part.key,
-                  label: part.label,
-                  value: Math.max(part.tokens, 0),
-                  colorClass: contextCategoryColor(index),
-                  figures: [
-                    `~${formatTokens(part.tokens)}`,
-                    part.share === null ? '' : formatPercent(part.share * 100),
-                  ],
-                },
-              ],
-        )}
-      />
-      <ul className="flex flex-col gap-0.5 text-muted-foreground">
+      <SegmentBar denominator={base} segments={legend} />
+      <SegmentLegend segments={legend} />
+      <ul className="m-0 flex flex-col gap-[2px] p-0 text-muted-foreground list-none">
         <li>
           Approximate: the median of {entry.starts}{' '}
           {entry.starts === 1 ? 'fresh session' : 'fresh sessions'}
@@ -223,7 +232,7 @@ function MemberBase({
       {entry.contextReading !== null ? (
         <ContextReadingBlock reading={entry.contextReading} />
       ) : null}
-    </div>
+    </li>
   );
 }
 
@@ -248,8 +257,8 @@ function ContextReadingBlock({
       <summary className="cursor-pointer text-muted-foreground">
         The CLI’s own breakdown
       </summary>
-      <div className="mt-2 flex flex-col gap-2 text-muted-foreground">
-        <p>
+      <div className="mt-[8px] flex flex-col gap-[8px] text-muted-foreground">
+        <p className="m-0">
           Measured {dayRangeTitle(reading.measuredAt, reading.measuredAt)} in
           the newest fresh session.
         </p>
@@ -329,7 +338,7 @@ function ContextReadingBlock({
             ))}
           </ReadingList>
         ) : null}
-        <ul className="flex flex-col gap-0.5">
+        <ul className="m-0 flex flex-col gap-[2px] p-0 list-none">
           {reading.firstRequestTokens !== null ? (
             <li data-slot="fresh-session-first-request">
               First request: {formatTokens(reading.firstRequestTokens)} tokens
@@ -378,9 +387,9 @@ function ReadingList({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div data-slot={slot} className="flex flex-col gap-0.5">
-      <h5 className="font-medium text-foreground">{title}</h5>
-      <ul className="flex flex-col gap-0.5">{children}</ul>
+    <div data-slot={slot} className="flex flex-col gap-[2px]">
+      <h5 className="m-0 font-medium text-foreground">{title}</h5>
+      <ul className="m-0 flex flex-col gap-[2px] p-0 list-none">{children}</ul>
     </div>
   );
 }
@@ -393,7 +402,7 @@ function ReadingRow({
   figure: string;
 }): React.JSX.Element {
   return (
-    <li className="flex justify-between gap-3">
+    <li className="flex justify-between gap-[12px]">
       <span className="min-w-0 break-words">{name}</span>
       <span className="shrink-0 tabular-nums">{figure}</span>
     </li>

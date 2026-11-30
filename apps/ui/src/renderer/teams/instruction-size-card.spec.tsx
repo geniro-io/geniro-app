@@ -64,10 +64,6 @@ function render(
   return container;
 }
 
-function rows(host: HTMLElement): string[] {
-  return [...host.querySelectorAll('li')].map((li) => li.textContent ?? '');
-}
-
 afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
@@ -84,12 +80,32 @@ describe('InstructionSizeCard', () => {
   });
 
   it('lists one row per part, a block under its own title', () => {
-    expect(rows(render())).toEqual([
+    const host = render();
+    expect(
+      [...host.querySelectorAll('[data-slot="instruction-size-parts"] li')].map(
+        (li) => li.textContent ?? '',
+      ),
+    ).toEqual([
       'Geniro display preamble2,400~600',
       'Your custom instructions324~81',
       'Team Settings45,000~11.3k',
       'Intent Review Standard3,500~875',
       'Instructions100,000~25k',
+    ]);
+  });
+
+  it('totals each kind of text once, in the fixed order, with the paragraph breaks last', () => {
+    const host = render();
+    expect(
+      [
+        ...host.querySelectorAll(
+          '[data-slot="instruction-size-categories"] li',
+        ),
+      ].map((li) => li.textContent ?? ''),
+    ).toEqual([
+      'Own100,000~25k',
+      'Team blocks48,500~12.1k',
+      'Geniro2,724~681',
       'Paragraph breaks10',
     ]);
   });

@@ -13,7 +13,7 @@ export function versionDiff(
   slug: string,
   previousYaml: string,
   nextYaml: string,
-): VersionChangesWire {
+): Omit<VersionChangesWire, 'teamDiff'> {
   const file = `${slug}.team.yaml`;
   const patch = structuredPatch(
     `a/${file}`,

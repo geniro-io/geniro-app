@@ -41,7 +41,24 @@ const graphs = [
   },
 ];
 
-const CHANGES: VersionChangesWire = { added: 3, removed: 0, diff: '+qa' };
+const CHANGES: VersionChangesWire = {
+  added: 3,
+  removed: 0,
+  diff: '+qa',
+  teamDiff: {
+    identical: false,
+    teamFields: [],
+    addedMembers: ['qa'],
+    removedMembers: [],
+    changedMembers: [],
+    addedBlocks: [],
+    removedBlocks: [],
+    changedBlocks: [],
+    addedStages: [],
+    removedStages: [],
+    changedStages: [],
+  },
+};
 
 function thread(
   runId: string,

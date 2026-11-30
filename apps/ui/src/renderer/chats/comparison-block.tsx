@@ -18,8 +18,9 @@ import type { ComparisonSpec } from './comparison-payload';
  * Rules are hairlines, the card carries no inner frame, and the header says
  * which option was picked.
  *
- * The table scrolls horizontally inside its own container, the repo rule for
- * wide content.
+ * The columns share the card's width and the cells wrap: a table that is
+ * drawn wider than its card would cut its last column off, which reads as
+ * missing data. The wrapper scrolls only for a single word wider than its column.
  */
 export function ComparisonCard({
   comparison,
@@ -37,7 +38,7 @@ export function ComparisonCard({
         }
       />
       <div className="overflow-x-auto border-t border-border text-[12.5px]">
-        <table className="w-full border-collapse">
+        <table className="w-full table-fixed border-collapse">
           <thead>
             <tr className="border-b border-border">
               <th className="w-[27%] px-[12px] py-[7px]" />
@@ -48,14 +49,14 @@ export function ComparisonCard({
                   data-recommended={index === recommendedIndex}
                   scope="col"
                   className={cn(
-                    'min-w-[7rem] px-[12px] py-[7px] text-left align-bottom font-medium',
+                    'px-[12px] py-[7px] text-left align-bottom font-medium',
                     index === recommendedIndex && 'text-success',
                   )}>
-                  <span className="block min-w-0 break-words">
+                  <span className="block min-w-0 [overflow-wrap:anywhere]">
                     {option.name}
                   </span>
                   {option.note === null ? null : (
-                    <span className="block text-[11px] leading-snug font-normal break-words text-hint">
+                    <span className="block text-[11px] leading-snug font-normal [overflow-wrap:anywhere] text-hint">
                       {option.note}
                     </span>
                   )}
@@ -68,7 +69,7 @@ export function ComparisonCard({
               <tr key={row} className="border-b border-border last:border-b-0">
                 <th
                   scope="row"
-                  className="px-[12px] py-[7px] text-left align-top font-normal break-words text-muted-foreground">
+                  className="px-[12px] py-[7px] text-left align-top font-normal [overflow-wrap:anywhere] text-muted-foreground">
                   {criterion.label}
                 </th>
                 {criterion.cells.map((cell, column) => (
@@ -77,7 +78,7 @@ export function ComparisonCard({
                     data-slot="comparison-cell"
                     data-verdict={cell.verdict}
                     className={cn(
-                      'px-[12px] py-[7px] align-top break-words',
+                      'px-[12px] py-[7px] align-top [overflow-wrap:anywhere]',
                       cell.verdict === 'bad' && 'text-destructive',
                     )}>
                     {cell.value === '' ? (

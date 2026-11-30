@@ -91,11 +91,22 @@ describe('placeOpenQuestions', () => {
     expect(
       placeOpenQuestions(NONE, ['q1'], new Set(), 0, true, false).get('q1'),
     ).toBe('feed');
-    const pinned = placeOpenQuestions(NONE, ['q1'], new Set(['q1']), LOW, false);
+    const pinned = placeOpenQuestions(
+      NONE,
+      ['q1'],
+      new Set(['q1']),
+      LOW,
+      false,
+    );
     expect(
-      placeOpenQuestions(pinned, ['q1'], new Set(['q1']), LOW, false, false).get(
-        'q1',
-      ),
+      placeOpenQuestions(
+        pinned,
+        ['q1'],
+        new Set(['q1']),
+        LOW,
+        false,
+        false,
+      ).get('q1'),
     ).toBe('feed');
   });
 

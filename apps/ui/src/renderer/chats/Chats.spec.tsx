@@ -23573,8 +23573,9 @@ describe('Chats — one hosted conversation', () => {
 
     expect(manager.querySelector('[data-slot="pinned-request"]')).toBeNull();
     expect(
-      manager.querySelector('[data-slot="transcript"] [data-slot="question-card"]')
-        ?.textContent,
+      manager.querySelector(
+        '[data-slot="transcript"] [data-slot="question-card"]',
+      )?.textContent,
     ).toContain('Which looks right?');
     expect(manager.textContent).not.toContain('waiting on your answer');
 

@@ -1157,6 +1157,13 @@ describe('the column surface', () => {
     await act(async () => {
       (
         document.body.querySelector(
+          '[aria-label="Runs as"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      (
+        document.body.querySelector(
           '[aria-label="Config directory for this task"]',
         ) as HTMLButtonElement
       ).click();
@@ -1230,6 +1237,13 @@ describe('the column surface', () => {
     ) as HTMLButtonElement;
     await act(async () => {
       add.click();
+    });
+    await act(async () => {
+      (
+        document.body.querySelector(
+          '[aria-label="Runs as"]',
+        ) as HTMLButtonElement
+      ).click();
     });
     await act(async () => {
       (

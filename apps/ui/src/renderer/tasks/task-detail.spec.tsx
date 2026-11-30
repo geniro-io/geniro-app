@@ -118,8 +118,12 @@ const DELETE_ICON = 'button[aria-label="Delete task"]';
 const deleteIcon = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector(DELETE_ICON) as HTMLButtonElement;
 /** The confirmation that icon opens, or null while it is shut. */
-const deletePopup = (el: HTMLElement): HTMLElement | null =>
-  el.querySelector('[role="dialog"][aria-label="Delete this task?"]');
+const deletePopup = (_el: HTMLElement): HTMLElement | null =>
+  Array.from(
+    document.body.querySelectorAll<HTMLElement>(
+      '[role="dialog"], [role="alertdialog"]',
+    ),
+  ).find((dialog) => dialog.textContent?.includes('Delete this task?')) ?? null;
 
 describe('TaskDetail', () => {
   // "No folder" is not a state a card can be in — an unset one runs in the
@@ -255,7 +259,7 @@ describe('TaskDetail', () => {
     expect(popup).not.toBeNull();
 
     await act(async () => {
-      buttonNamed(popup as HTMLElement, 'Delete').click();
+      buttonNamed(popup as HTMLElement, 'Delete task').click();
     });
     expect(onDelete).toHaveBeenCalledTimes(1);
   });

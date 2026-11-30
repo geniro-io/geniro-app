@@ -2568,7 +2568,8 @@ describe('Teams — the knowledge question of a delete', () => {
     );
     listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
     await paint(true);
-    await press('Delete Dev Team');
+    await press('Actions for Dev Team');
+    await press('Delete team');
 
     expect(deleteConfirm().disabled).toBe(true);
     await act(async () => {
@@ -2588,11 +2589,13 @@ describe('Teams — the knowledge question of a delete', () => {
       summary('other', 'Other'),
     ]);
     await paint(true);
-    await press('Delete Dev Team');
+    await press('Actions for Dev Team');
+    await press('Delete team');
     await press('Delete');
     expect(document.body.textContent).toContain('guide-2');
 
-    await press('Delete Other');
+    await press('Actions for Other');
+    await press('Delete team');
 
     const dialog = document.body.querySelector('[role="dialog"]');
     expect(dialog?.textContent).not.toContain('guide-2');
@@ -2674,7 +2677,8 @@ describe('Teams — the knowledge question of a delete from the library', () => 
   it('deletes from the library with the knowledge fate picked', async () => {
     knowledgeCounts.mockResolvedValue(countOfDev);
     await paint(true);
-    await press('Delete Dev Team');
+    await press('Actions for Dev Team');
+    await press('Delete team');
 
     expect(document.body.textContent).toContain('Its 2 knowledge documents:');
     await press('Delete them too');
@@ -2690,10 +2694,12 @@ describe('Teams — the knowledge question of a delete from the library', () => 
   it('takes the library choice back to Move them to Global when reopened', async () => {
     knowledgeCounts.mockResolvedValue(countOfDev);
     await paint(true);
-    await press('Delete Dev Team');
+    await press('Actions for Dev Team');
+    await press('Delete team');
     await press('Delete them too');
     await press('Cancel');
-    await press('Delete Dev Team');
+    await press('Actions for Dev Team');
+    await press('Delete team');
     await press('Delete');
 
     expect(deleteTeam).toHaveBeenCalledWith({

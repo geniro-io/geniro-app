@@ -7,7 +7,7 @@ import { Skeleton } from '../components/ui/skeleton';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { WarnPill } from '../components/warn-pill';
-import { TaskCard } from './task-card';
+import { type CardTeam, TaskCard } from './task-card';
 import { taskStatusMeta } from './task-status';
 
 /** The intake column's tag: what the autopilot is doing with the column it picks from. */
@@ -41,6 +41,8 @@ export function BoardColumn({
   onAddTask,
   autopilot,
   loadMore,
+  teamOf,
+  cannotStartOf,
 }: {
   status: string;
   tasks: TaskDto[];
@@ -86,6 +88,10 @@ export function BoardColumn({
   };
   /** Present only on the column the project's autopilot picks work up from. */
   autopilot?: IntakeAutopilot;
+  /** The team that runs a card, when it runs as one. */
+  teamOf?: (task: TaskDto) => CardTeam | null;
+  /** Why the autopilot cannot start a card now, when it cannot. */
+  cannotStartOf?: (task: TaskDto) => string | null;
 }): React.JSX.Element {
   const meta = taskStatusMeta(status);
   const total = loadMore?.total ?? tasks.length;
@@ -137,6 +143,8 @@ export function BoardColumn({
               projectName={projectNameOf?.(task) ?? null}
               active={activeByTask?.get(task.id)}
               wait={waitOf?.(task) ?? null}
+              team={teamOf?.(task) ?? null}
+              cannotStart={cannotStartOf?.(task) ?? null}
               selected={task.id === selectedTaskId}
               dragging={task.id === draggingTaskId}
               onOpen={onOpenTask}
@@ -302,6 +310,8 @@ function TaskCardRow({
   projectName,
   active,
   wait,
+  team,
+  cannotStart,
   selected,
   dragging,
   onOpen,
@@ -310,6 +320,8 @@ function TaskCardRow({
   onKeyDown,
 }: {
   task: TaskDto;
+  team: CardTeam | null;
+  cannotStart: string | null;
   taskKey: string | null | undefined;
   projectName: string | null;
   active: ActiveTask | undefined;
@@ -331,6 +343,8 @@ function TaskCardRow({
       projectName={projectName}
       {...(active === undefined ? {} : { active })}
       wait={wait}
+      team={team}
+      cannotStart={cannotStart}
       selected={selected}
       dragging={dragging}
       onOpen={() => {

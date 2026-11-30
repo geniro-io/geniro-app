@@ -133,16 +133,6 @@ export function Projects({
   );
   const queues = useProjectQueues(apis, client, queuedIds);
 
-  const configCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const config of sources.runConfigs) {
-      if (config.projectId) {
-        counts.set(config.projectId, (counts.get(config.projectId) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [sources.runConfigs]);
-
   const shown =
     openId === null
       ? null
@@ -222,7 +212,6 @@ export function Projects({
           banner={banner}
           failed={listed.error !== null}
           teams={sources.teams}
-          configCounts={configCounts}
           queues={queues}
           onOpen={setOpenId}
           onNew={() => setCreating(true)}

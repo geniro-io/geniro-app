@@ -359,7 +359,7 @@ function updates(): ProjectsApiUpdateProjectRequest[] {
 }
 
 describe('Projects page', () => {
-  it('shows the daemon’s projects as cards with their key, folder, configurations and queue', async () => {
+  it('shows the daemon’s projects as cards with their key, folder and queue', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({
         id: 'p1',
@@ -388,13 +388,16 @@ describe('Projects page', () => {
     expect(first!.textContent).toContain('GEN');
     expect(
       first!.querySelector('[title="/Users/me/code/geniro"]')?.textContent,
-    ).toBe('…/me/code/geniro');
-    expect(first!.textContent).toContain('2 configurations');
+    ).toBe('/Users/me/code/geniro');
+    expect(first!.textContent).not.toContain('configuration');
     expect(
       first!.querySelector('[data-slot="project-card-queue"]')?.textContent,
     ).toBe('1 running · 3 waiting');
     expect(second!.textContent).toContain('DOC');
-    expect(second!.textContent).toContain('1 configuration');
+    expect(
+      second!.querySelector('[data-slot="project-card-queue"]')?.textContent ??
+        '',
+    ).toBe('');
     expect(el.querySelector('header')?.textContent).toContain('Projects2');
   });
 

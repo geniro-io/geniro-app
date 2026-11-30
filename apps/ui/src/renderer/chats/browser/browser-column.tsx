@@ -1,4 +1,10 @@
-import { useContext, useEffect, useLayoutEffect, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import { holdOverlay } from '../../components/browser-occlusion';
 import {
@@ -19,6 +25,36 @@ const OVERLAY_BELOW_PX = 520;
 
 /** What the transcript keeps when the pane sits beside it. */
 const TRANSCRIPT_MIN_PX = 280;
+
+/** The width the docked pane takes now, 0 while it is closed or lies over the transcript. */
+let dockedWidth = 0;
+const dockedWidthListeners = new Set<() => void>();
+
+function setDockedWidth(next: number): void {
+  if (next === dockedWidth) {
+    return;
+  }
+  dockedWidth = next;
+  for (const listener of dockedWidthListeners) {
+    listener();
+  }
+}
+
+function subscribeDockedWidth(listener: () => void): () => void {
+  dockedWidthListeners.add(listener);
+  return () => {
+    dockedWidthListeners.delete(listener);
+  };
+}
+
+/** The docked browser pane's real width, so the chat list gives way to it by its measured size. */
+export function useDockedBrowserWidth(): number {
+  return useSyncExternalStore(
+    subscribeDockedWidth,
+    () => dockedWidth,
+    () => 0,
+  );
+}
 
 /**
  * The chat grid's browser column, between the transcript and the agents panel.
@@ -79,6 +115,24 @@ export function BrowserColumn({
     return () => observer.disconnect();
   }, [column, open, narrow]);
 
+  const overlay = open && area !== null && area < OVERLAY_BELOW_PX;
+  const shown =
+    area === null
+      ? width
+      : Math.min(width, Math.max(minWidth, area - TRANSCRIPT_MIN_PX));
+  const docked = open && !narrow && !overlay ? shown : 0;
+
+  useLayoutEffect(() => {
+    setDockedWidth(docked);
+  }, [docked]);
+
+  useLayoutEffect(
+    () => () => {
+      setDockedWidth(0);
+    },
+    [],
+  );
+
   if (runId === null) {
     return null;
   }
@@ -125,12 +179,6 @@ export function BrowserColumn({
       </>
     ) : null;
   }
-
-  const overlay = open && area !== null && area < OVERLAY_BELOW_PX;
-  const shown =
-    area === null
-      ? width
-      : Math.min(width, Math.max(minWidth, area - TRANSCRIPT_MIN_PX));
 
   const startPress = (event: React.MouseEvent): void => {
     const release = holdOverlay();

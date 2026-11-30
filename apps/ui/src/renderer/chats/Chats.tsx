@@ -150,7 +150,7 @@ import { ArchivedBar } from './archived-bar';
 import { arrivalMarks } from './arrival-marks';
 import { artifactsFrom } from './artifact-payload';
 import { useBeforeSendGuards } from './before-send-guards';
-import { BrowserColumn } from './browser/browser-column';
+import { BrowserColumn, useDockedBrowserWidth } from './browser/browser-column';
 import { BrowserGrid } from './browser/browser-grid';
 import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
 import { pairCallAnswers } from './call-answers';
@@ -595,7 +595,6 @@ const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
 
 const THREAD_MIN_PX = 560;
 const INSPECTOR_COLUMN_PX = 360;
-const BROWSER_COLUMN_MIN_PX = 320;
 
 function progressSummaryOf(goals: RunGoals | undefined): string | null {
   if (goals === undefined || goals.goals.length === 0) {
@@ -663,6 +662,7 @@ function PaneRoom({
   onInspectorFits: (fits: boolean) => void;
 }): React.JSX.Element {
   const [browserOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
+  const browser = useDockedBrowserWidth();
   const anchor = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
   const tick = useRef(0);
@@ -698,7 +698,6 @@ function PaneRoom({
       return;
     }
     const list = listCollapsed ? 0 : listWidth;
-    const browser = browserOpen ? BROWSER_COLUMN_MIN_PX : 0;
     const needed =
       list +
       THREAD_MIN_PX +
@@ -729,6 +728,7 @@ function PaneRoom({
     listPinned,
     onCollapseList,
     onInspectorFits,
+    browser,
   ]);
   return <span ref={anchor} hidden />;
 }
@@ -12417,6 +12417,7 @@ export function Chats({
                             tab={inspectorTab}
                             onTabChange={openInspector}
                             placement={inspectorPlacement}
+                            title={runLabel(activeRun, teamNames)}
                             onClose={() => toggleInspector(false)}
                             agents={{
                               agents,

@@ -77,6 +77,7 @@ import {
   isInstanceLive,
   visibleInstances,
 } from './agent-instances';
+import { AgentsApiContext } from './agents-api-context';
 import { ArtifactDialog } from './artifact-dialog';
 import type { RunArtifact } from './artifact-payload';
 import { ArtifactShareContext, hasLink } from './artifact-share';
@@ -121,6 +122,7 @@ import {
   openTurnWorkedMs,
 } from './turn-duration';
 import { type AgentMcpScope, mcpScopeKey } from './use-agent-mcp';
+import { useModelDisplayName } from './use-model-display-name';
 import { useModelPrice } from './use-model-price';
 import type { RunProcessesState } from './use-run-processes';
 import type { RunWaterfallState } from './use-run-waterfall';
@@ -1706,6 +1708,25 @@ function measured(value: number | null | undefined): number | null {
     : null;
 }
 
+/** The agent's CLI, model and slot, the model under the name the model menu gives it. */
+function AgentIdentityText({
+  agent,
+  members,
+  identities,
+}: {
+  agent: AgentDisplay;
+  members: readonly PoolMember[];
+  identities: React.ContextType<typeof AgentIdentityContext>;
+}): React.JSX.Element {
+  const agentsApi = useContext(AgentsApiContext);
+  const modelName = useModelDisplayName(agentsApi, agent.agent, agent.model);
+  return (
+    <span className="min-w-0 truncate">
+      {agentIdentityLine(agent, members, identities, modelName)}
+    </span>
+  );
+}
+
 /**
  * The list price of the model a card's agent is on, beside the model's name,
  * asked of the pool slot its own conversation runs on — the CLI and profile
@@ -1829,6 +1850,7 @@ function agentIdentityLine(
   agent: AgentDisplay,
   members: readonly PoolMember[],
   identities: React.ContextType<typeof AgentIdentityContext>,
+  modelName: string | null,
 ): string {
   const cli =
     agent.agent === null || agent.agent === agent.name
@@ -1836,7 +1858,7 @@ function agentIdentityLine(
       : agentShortName(identities, agent.agent);
   return [
     cli === agent.name ? null : cli,
-    agent.model ?? 'default model',
+    modelName ?? 'default model',
     members.length > 1 && agent.ownPool !== undefined
       ? `slot ${agent.ownPool.member} of ${members.length}`
       : null,
@@ -2826,9 +2848,11 @@ export function AgentsTab({
                             data-slot="agent-model"
                             title={memberDetail(members, agent, identities)}
                             className="flex min-w-0 items-baseline gap-[6px] text-[12px] text-muted-foreground">
-                            <span className="min-w-0 truncate">
-                              {agentIdentityLine(agent, members, identities)}
-                            </span>
+                            <AgentIdentityText
+                              agent={agent}
+                              members={members}
+                              identities={identities}
+                            />
                             <AgentModelPrice agent={agent} />
                           </span>
                         </div>

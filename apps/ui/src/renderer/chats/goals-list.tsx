@@ -85,19 +85,8 @@ const goalRow = cva(
   },
 );
 
-const evidenceBlock = cva(
-  'mt-2 rounded-md border-l-2 bg-muted/40 px-2.5 py-1.5 text-xs leading-relaxed break-words text-muted-foreground',
-  {
-    variants: {
-      status: {
-        open: 'border-l-border',
-        achieved: 'border-l-success/60',
-        not_achieved: 'border-l-destructive/60',
-        dropped: 'border-l-border',
-      },
-    },
-  },
-);
+const GOAL_EVIDENCE =
+  'mt-0.5 type-description break-words text-muted-foreground';
 
 const INSPECTOR_GOAL_ICON = {
   open: { Icon: Circle, tone: 'text-hint' },
@@ -359,9 +348,7 @@ export function GoalsList({
                       ) : null}
                     </span>
                     {goal.evidence === null ? null : (
-                      <p
-                        data-slot="goal-evidence"
-                        className={evidenceBlock({ status: goal.status })}>
+                      <p data-slot="goal-evidence" className={GOAL_EVIDENCE}>
                         {goal.evidence}
                       </p>
                     )}

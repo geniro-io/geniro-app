@@ -68,6 +68,8 @@ export interface ThreadInspectorProps {
   tab: InspectorTab;
   onTabChange: (tab: InspectorTab) => void;
   placement: InspectorPlacement;
+  /** The thread's title, drawn beside the page's back control on a phone. */
+  title: string;
   /** The column's ×, the overlay's ×, the page's back. */
   onClose: () => void;
   agents: ComponentProps<typeof AgentsTab>;
@@ -185,7 +187,7 @@ function InspectorBody({
   notes,
 }: Omit<
   ThreadInspectorProps,
-  'tab' | 'onTabChange' | 'placement' | 'onClose'
+  'tab' | 'onTabChange' | 'placement' | 'onClose' | 'title'
 > & {
   tab: InspectorTab;
 }): React.JSX.Element {
@@ -215,6 +217,7 @@ export function ThreadInspector({
   tab,
   onTabChange,
   placement,
+  title,
   onClose,
   agents,
   progress,
@@ -269,7 +272,7 @@ export function ThreadInspector({
         data-slot="thread-inspector"
         data-placement="page"
         className="flex h-full min-h-0 w-full flex-col bg-background">
-        <div className="flex shrink-0 items-center gap-1 px-2 pt-2">
+        <div className="flex min-w-0 shrink-0 items-center gap-1 px-2 pt-2">
           <Button
             type="button"
             variant="ghost"
@@ -278,6 +281,9 @@ export function ThreadInspector({
             onClick={onClose}>
             <ChevronLeft className="size-4" />
           </Button>
+          <span className="type-body min-w-0 flex-1 truncate font-semibold text-foreground">
+            {title}
+          </span>
         </div>
         <div className="shrink-0 px-3">{strip}</div>
         <div className="flex min-h-0 flex-1 flex-col">{body}</div>

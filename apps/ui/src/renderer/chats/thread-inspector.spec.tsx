@@ -30,6 +30,7 @@ function inspector(
     tab: 'agents',
     onTabChange: vi.fn(),
     placement: 'column',
+    title: 'Checkout: retry failed payments',
     onClose: vi.fn(),
     agents: { agents: [], onOpenThread: vi.fn() },
     progress: {
@@ -156,6 +157,16 @@ describe('ThreadInspector tabs', () => {
     click(el.querySelector('button[aria-label="Back to the thread"]'));
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws the thread title in the row beside the page’s back control', () => {
+    const el = render(inspector({ placement: 'page', title: 'Refund flow' }));
+
+    const row = el.querySelector(
+      'button[aria-label="Back to the thread"]',
+    )?.parentElement;
+
+    expect(row?.textContent).toContain('Refund flow');
   });
 });
 

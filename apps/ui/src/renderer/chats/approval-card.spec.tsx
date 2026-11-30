@@ -3407,7 +3407,7 @@ describe('ApprovalCard answer row and receipt', () => {
     );
   });
 
-  it('draws Deny as a secondary button, never the destructive one', () => {
+  it('draws Deny in crimson text on the desk and as a toned button on a phone', () => {
     const el = render(
       <ApprovalCard
         toolName="Bash"
@@ -3416,7 +3416,10 @@ describe('ApprovalCard answer row and receipt', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(buttonNamed(el, 'Deny').className).not.toContain('destructive');
+    const deny = buttonNamed(el, 'Deny').className;
+    expect(deny).toContain('text-destructive');
+    expect(deny).toContain('max-sm:bg-accent');
+    expect(deny).toContain('max-sm:text-foreground');
   });
 
   it('names the verb and the file in the receipt of a denied edit', () => {

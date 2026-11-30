@@ -95,8 +95,8 @@ export function VerdictFooter({
         {detailsButton}
         <Button
           type="button"
-          variant="secondary"
-          className={`${PHONE_BUTTON_CLASS} ml-auto max-sm:order-1`}
+          variant="destructive"
+          className={`${PHONE_BUTTON_CLASS} ml-auto max-sm:order-1 max-sm:bg-accent max-sm:text-foreground`}
           onClick={() => respond(false)}>
           Deny
         </Button>

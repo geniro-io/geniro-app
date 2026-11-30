@@ -688,7 +688,8 @@ describe('Settings updates section', () => {
     expect(maxMode).not.toBeNull();
     // In the CARD, not merely on the page: a section would satisfy a bare
     // presence check just as well, which is what was there before.
-    expect(maxMode?.closest('[data-slot="card"]')).not.toBeNull();
+    expect(maxMode?.closest('[data-slot="agent-row-group"]')).not.toBeNull();
+    expect(maxMode?.closest('#agent-detail-cursor-agent')).not.toBeNull();
     // And it is the cursor card — the claude one is still shut.
     expect(
       container.querySelector('#settings-agent-option-claude-browserTools'),

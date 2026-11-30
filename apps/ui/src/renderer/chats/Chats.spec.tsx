@@ -19718,6 +19718,23 @@ describe('Chats — the sidebar groups threads into folders', () => {
     expect(text.indexOf('Ungrouped')).toBeLessThan(text.indexOf('Second chat'));
   });
 
+  it('folds the Ungrouped section from its header, as a group folds', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, groupId: 'g1' }, run2]);
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    const container = await mount(makeClient().client);
+
+    const label = container.querySelector('[data-slot="ungrouped-label"]')!;
+    expect(label.getAttribute('aria-expanded')).toBe('true');
+    expect(container.textContent).toContain('Second chat');
+
+    await act(async () => {
+      (label as HTMLElement).click();
+    });
+    expect(label.getAttribute('aria-expanded')).toBe('false');
+    expect(container.textContent).not.toContain('Second chat');
+    expect(container.textContent).toContain('My chat');
+  });
+
   it('shows no group chrome at all for a user who has made none', async () => {
     // The whole feature must be invisible until it is used: no headers, and no
     // "Ungrouped" label restating the panel heading right above it.

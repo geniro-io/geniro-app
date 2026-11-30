@@ -84,16 +84,25 @@ function lookOf(pullRequest: PullRequestInfo): PullRequestLook {
  */
 export function PullRequestStateIcon({
   pullRequest,
+  neutral = false,
+  className,
 }: {
   pullRequest: PullRequestInfo;
+  /** A label colours only an open pull request; the rest read in muted ink. */
+  neutral?: boolean;
+  className?: string;
 }): React.JSX.Element {
   const look = lookOf(pullRequest);
   const Icon = look.icon;
+  const tone =
+    neutral && pullRequest.state !== 'open'
+      ? 'text-muted-foreground'
+      : look.className;
   return (
     <>
       <Icon
         aria-hidden="true"
-        className={cn('size-3.5 shrink-0', look.className)}
+        className={cn('size-3.5 shrink-0', tone, className)}
       />
       <span className="sr-only">{look.word}</span>
     </>
@@ -195,10 +204,16 @@ export function PullRequestBadge({
   return (
     <Tag
       data-slot="current-pull-request"
-
       title={`#${pullRequest.number} ${pullRequest.title} · ${look.word}`}
-      className={cn('gap-1 px-1.5 py-0 font-normal', className)}>
-      <PullRequestStateIcon pullRequest={pullRequest} />
+      className={cn(
+        'gap-1 bg-transparent px-0 text-[12px] font-normal',
+        className,
+      )}>
+      <PullRequestStateIcon
+        pullRequest={pullRequest}
+        neutral
+        className="size-3"
+      />
       <span className="tabular-nums">#{pullRequest.number}</span>
     </Tag>
   );

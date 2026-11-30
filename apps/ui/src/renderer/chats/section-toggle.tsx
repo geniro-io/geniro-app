@@ -1,0 +1,52 @@
+import { ChevronRight } from 'lucide-react';
+import type * as React from 'react';
+
+import { cn } from '../components/ui/utils';
+
+/**
+ * A list section's header that folds the rows under it: a chevron, an optional
+ * icon, the name and the count. The System section and the loose Ungrouped
+ * section both draw it, so the fold reads the same wherever it appears.
+ */
+export function SectionToggle({
+  slot,
+  open,
+  onToggle,
+  icon,
+  label,
+  count,
+  className,
+}: {
+  slot: string;
+  open: boolean;
+  onToggle: () => void;
+  icon?: React.ReactNode;
+  label: string;
+  count: number;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      data-slot={slot}
+      aria-expanded={open}
+      onClick={onToggle}
+      className={cn(
+        'flex w-full cursor-pointer items-center gap-[8px] text-left text-[12px] text-muted-foreground focus-outline',
+        className,
+      )}>
+      <ChevronRight
+        aria-hidden="true"
+        className={cn(
+          'size-[12px] shrink-0 text-hint transition-transform duration-fast ease-standard',
+          open && 'rotate-90',
+        )}
+      />
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="shrink-0 font-normal text-hint tabular-nums">
+        {count}
+      </span>
+    </button>
+  );
+}

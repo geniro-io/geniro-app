@@ -76,7 +76,7 @@ export function NewChatButton({
           setOpen(false);
           onNewChat();
         }}
-        className="flex h-full cursor-pointer items-center rounded-l-control pr-[1px] pl-[7px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary">
+        className="flex h-full cursor-pointer items-center rounded-l-control pr-[1px] pl-[7px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]">
         <SquarePen aria-hidden="true" className="size-[15px] shrink-0" />
       </button>
       <button
@@ -88,7 +88,7 @@ export function NewChatButton({
         aria-expanded={open}
         title="Saved configurations"
         onClick={() => setOpen((current) => !current)}
-        className="flex h-full cursor-pointer items-center rounded-r-control pr-[3px] pl-[1px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary">
+        className="flex h-full cursor-pointer items-center rounded-r-control pr-[3px] pl-[1px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]">
         <ChevronDown aria-hidden="true" className="size-[12px] shrink-0" />
       </button>
       <Menu

@@ -1,7 +1,6 @@
 import {
   ArchiveRestore,
   ArrowUp,
-  ChevronRight,
   ScanSearch,
   Search,
   Square,
@@ -348,6 +347,7 @@ import {
   shouldLoadOlder,
   TOUCH_SETTLE_MS,
 } from './scroll-follow';
+import { SectionToggle } from './section-toggle';
 import { SenderRow } from './sender-row';
 import { SessionPicker } from './session-picker';
 import type {
@@ -10145,6 +10145,7 @@ export function Chats({
   );
   const [listFilter, setListFilter] = useState<ChatListFilter>('all');
   const [systemOpen, setSystemOpen] = useState(false);
+  const [ungroupedOpen, setUngroupedOpen] = useState(true);
   const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean => {
     const status = sidebarRunStatus(run);
     return filter === 'needs-you'
@@ -10800,6 +10801,14 @@ export function Chats({
                                   });
                                   const showingAll =
                                     expandedSections.has(sectionKey);
+                                  const ungroupedLabel =
+                                    group === null &&
+                                    !system &&
+                                    groups.length > 0 &&
+                                    sectionRuns.length > 0;
+                                  const sectionCollapsed = system
+                                    ? !systemOpen
+                                    : ungroupedLabel && !ungroupedOpen;
                                   const rows = [
                                     ...pinned,
                                     ...(showingAll ? rest : folded.visible),
@@ -10997,53 +11006,42 @@ export function Chats({
                                           onDragEnd={handleDragEnd}
                                         />
                                       ) : system ? (
-                                        <button
-                                          type="button"
-                                          data-slot="system-label"
-                                          aria-expanded={systemOpen}
-                                          onClick={() =>
+                                        <SectionToggle
+                                          slot="system-label"
+                                          open={systemOpen}
+                                          onToggle={() =>
                                             setSystemOpen((open) => !open)
                                           }
-                                          className="flex h-[38px] w-full cursor-pointer items-center gap-[8px] px-[16px] text-left text-[12px] text-muted-foreground focus-outline">
-                                          <ChevronRight
-                                            aria-hidden="true"
-                                            className={cn(
-                                              'size-[12px] shrink-0 text-hint transition-transform duration-fast ease-standard',
-                                              systemOpen && 'rotate-90',
-                                            )}
-                                          />
-                                          <ScanSearch
-                                            aria-hidden="true"
-                                            className="size-[14px] shrink-0 text-hint"
-                                          />
-                                          <span className="min-w-0 flex-1 truncate">
-                                            System
-                                          </span>
-                                          <span className="shrink-0 text-hint tabular-nums">
-                                            {sectionRuns.length}
-                                          </span>
-                                        </button>
-                                      ) : groups.length > 0 &&
-                                        sectionRuns.length > 0 ? (
+                                          icon={
+                                            <ScanSearch
+                                              aria-hidden="true"
+                                              className="size-[14px] shrink-0 text-hint"
+                                            />
+                                          }
+                                          label="System"
+                                          count={sectionRuns.length}
+                                          className="h-[38px] px-[16px]"
+                                        />
+                                      ) : ungroupedLabel ? (
                                         // Only once a group exists: with none, this label
                                         // would restate the panel heading directly above
                                         // it. The loose runs need a name of their own the
                                         // moment anything sits above them.
-                                        <p
-                                          data-slot="ungrouped-label"
-                                          className="m-0 mt-[6px] flex h-[28px] items-center gap-[7px] pr-[10px] pl-[35px] text-[12px] font-semibold text-muted-foreground">
-                                          Ungrouped
-                                          <span className="font-normal text-hint tabular-nums">
-                                            {sectionRuns.length}
-                                          </span>
-                                        </p>
+                                        <SectionToggle
+                                          slot="ungrouped-label"
+                                          open={ungroupedOpen}
+                                          onToggle={() =>
+                                            setUngroupedOpen((open) => !open)
+                                          }
+                                          label="Ungrouped"
+                                          count={sectionRuns.length}
+                                          className="mt-[6px] h-[28px] gap-[7px] pr-[10px] pl-[16px] font-semibold"
+                                        />
                                       ) : null}
                                       {group === null ? (
                                         <ul className="m-0 flex list-none flex-col p-0">
-                                          {system && !systemOpen ? null : rows}
-                                          {system && !systemOpen
-                                            ? null
-                                            : foldRow}
+                                          {sectionCollapsed ? null : rows}
+                                          {sectionCollapsed ? null : foldRow}
                                         </ul>
                                       ) : // An EMPTY group draws no rail: the container
                                       // exists to enclose rows, and with none it rendered

@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -15,6 +15,51 @@ export interface BootedDaemon {
   output(): string;
 }
 
+/** How an entry point of the daemon is launched from source, as its package scripts do. */
+function sourceLaunch(
+  entry: string,
+  env: Record<string, string>,
+): { args: string[]; options: { cwd: string; env: NodeJS.ProcessEnv } } {
+  return {
+    args: ['-r', '@swc-node/register', '-r', 'tsconfig-paths/register', entry],
+    options: {
+      cwd: DAEMON_DIR,
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: '1',
+        NODE_ENV: 'development',
+        TS_NODE_PROJECT: join(DAEMON_DIR, '..', '..', 'tsconfig.json'),
+        ...env,
+      },
+    },
+  };
+}
+
+/**
+ * Seeds `userData` the way `pnpm --filter @geniro/daemon seed` does, with the
+ * stand scenarios named, filed under `cwd`.
+ */
+export function seedProfile(
+  userData: string,
+  scenarios: readonly string[],
+  cwd: string,
+): void {
+  const { args, options } = sourceLaunch('./src/db/seed.ts', {
+    GENIRO_USER_DATA: userData,
+    GENIRO_SEED_SCENARIOS: scenarios.join(','),
+    GENIRO_SEED_CWD: cwd,
+  });
+  const seeded = spawnSync(process.execPath, args, {
+    ...options,
+    encoding: 'utf8',
+  });
+  if (seeded.status !== 0) {
+    throw new Error(
+      `seed failed (${seeded.status}):\n${`${seeded.stdout}${seeded.stderr}`.slice(-OUTPUT_TAIL)}`,
+    );
+  }
+}
+
 /**
  * Spawns the REAL daemon from source, exactly as `pnpm daemon:dev` does, on
  * `userData`, and resolves once it prints `GENIRO_DAEMON_READY`. A child process
@@ -23,30 +68,16 @@ export interface BootedDaemon {
  */
 export async function bootDaemon(userData: string): Promise<BootedDaemon> {
   let output = '';
-  const child = spawn(
-    process.execPath,
-    [
-      '-r',
-      '@swc-node/register',
-      '-r',
-      'tsconfig-paths/register',
-      './src/main.ts',
-    ],
-    {
-      cwd: DAEMON_DIR,
-      env: {
-        ...process.env,
-        ELECTRON_RUN_AS_NODE: '1',
-        NODE_ENV: 'development',
-        TS_NODE_PROJECT: join(DAEMON_DIR, '..', '..', 'tsconfig.json'),
-        GENIRO_USER_DATA: userData,
-        GENIRO_PORT: '',
-        // An orphan left by a killed test worker shuts itself down.
-        GENIRO_IDLE_EXIT_MS: '60000',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
+  const { args, options } = sourceLaunch('./src/main.ts', {
+    GENIRO_USER_DATA: userData,
+    GENIRO_PORT: '',
+    // An orphan left by a killed test worker shuts itself down.
+    GENIRO_IDLE_EXIT_MS: '60000',
+  });
+  const child = spawn(process.execPath, args, {
+    ...options,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   child.stdout?.on('data', (chunk: Buffer) => (output += String(chunk)));
   child.stderr?.on('data', (chunk: Buffer) => (output += String(chunk)));
 

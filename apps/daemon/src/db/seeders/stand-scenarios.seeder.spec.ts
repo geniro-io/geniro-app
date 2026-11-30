@@ -498,6 +498,22 @@ describe('StandScenariosSeeder', () => {
     }, 120_000);
   });
 
+  it('leaves no run that a daemon boot would resume or continue', async () => {
+    await seed(standScenariosFrom('all'));
+    const em = db.em.fork();
+    const runs = new RunDao(em);
+    expect(await standRunIds()).not.toEqual([]);
+    expect(await runs.listRunningChats(em)).toEqual([]);
+    expect(await runs.listRunningTeamRuns(em)).toEqual([]);
+    expect(await runs.listRunsWithRestartContinuation(em)).toEqual([]);
+    expect(
+      await em.find(NodeState, {
+        runId: { $like: `${PREFIX}%` },
+        status: { $in: ['pending', 'running'] },
+      }),
+    ).toEqual([]);
+  });
+
   it('replaces its rows on a second seed rather than doubling them', async () => {
     const scenarios: StandScenarioName[] = [
       'waiting-question',

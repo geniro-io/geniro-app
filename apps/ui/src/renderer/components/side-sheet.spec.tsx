@@ -184,6 +184,58 @@ describe('SideSheet', () => {
     ).not.toBeNull();
   });
 
+  it('mounts the actions once, on the top bar, at a desktop width', () => {
+    const el = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Rate limit the webhook endpoint"
+        topBar={<span>ATL-7</span>}
+        phoneBar={{ title: 'ATL-7' }}
+        actions={<button type="button">More actions</button>}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const mounted = [...el.querySelectorAll('button')].filter(
+      (button) => button.textContent === 'More actions',
+    );
+    expect(mounted).toHaveLength(1);
+    expect(
+      mounted[0]!.closest('[data-slot="side-sheet-top-bar"]'),
+    ).not.toBeNull();
+  });
+
+  it('mounts the actions once, on the phone bar, when the sheet is a page on a phone', () => {
+    const matchMedia = vi.fn((query: string) => ({
+      matches: query.includes('max-width'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      const el = render(
+        <SideSheet
+          open
+          onClose={() => {}}
+          title="Rate limit the webhook endpoint"
+          topBar={<span>ATL-7</span>}
+          phoneBar={{ title: 'ATL-7' }}
+          actions={<button type="button">More actions</button>}>
+          <p>body</p>
+        </SideSheet>,
+      );
+      const mounted = [...el.querySelectorAll('button')].filter(
+        (button) => button.textContent === 'More actions',
+      );
+      expect(mounted).toHaveLength(1);
+      expect(
+        mounted[0]!.closest('[data-slot="side-sheet-phone-bar"]'),
+      ).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('draws the phone back bar only for a sheet that is a page on a phone', () => {
     const plain = render(
       <SideSheet open onClose={() => {}} title="Planner">

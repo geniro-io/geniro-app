@@ -494,12 +494,14 @@ describe('Projects page', () => {
     });
 
     expect(el.textContent).toContain('This project no longer exists');
-    expect(pageTitle(el)).toBeNull();
+    expect(pageTitle(el)).toBe('Not found');
     expect(handled).toHaveBeenCalledTimes(1);
     expect(shown).toHaveBeenLastCalledWith('gone');
 
     await act(async () => {
-      buttonNamed('Back to projects').click();
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="page-header-parent"]',
+      )!.click();
     });
     expect(rows(el)).toHaveLength(1);
   });

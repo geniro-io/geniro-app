@@ -6,6 +6,7 @@ import { pushEscapeLayer } from './ui/escape-layers';
 import { PANEL_EXIT_MS, usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
+import { useNarrowViewport } from './use-narrow-viewport';
 
 /**
  * The sheet at a page's right edge: the side columns' ground with a hairline
@@ -21,7 +22,9 @@ import { useLatestCallback } from './use-latest-callback';
  * `placement="beside"` stands in the page's row: the page narrows and its
  * columns keep their width. `resizeHandle` sits on its left edge. Below `sm`
  * a `phoneBar` makes it a full-screen page with a "‹ title" bar carrying the
- * actions. Escape closes it.
+ * actions. Escape closes it. `actions` is mounted once, in the row the
+ * width shows (phone bar, top bar or head), so a ref or a menu inside it has
+ * one owner.
  *
  * Over is placed against its nearest positioned ancestor, so the screen that
  * owns it decides the area it covers.
@@ -92,12 +95,15 @@ export function SideSheet({
     return pushEscapeLayer({ close });
   }, [open, close]);
 
+  const narrow = useNarrowViewport();
+
   if (!mounted) {
     return null;
   }
 
   const rich = lead !== undefined || sub !== undefined;
   const page = phoneBar !== undefined;
+  const asPage = page && narrow;
 
   return (
     <>
@@ -152,7 +158,7 @@ export function SideSheet({
                 </span>
               )}
             </div>
-            {actions}
+            {asPage ? actions : null}
           </div>
         ) : null}
         {topBar === undefined ? null : (
@@ -166,7 +172,7 @@ export function SideSheet({
               {topBar}
             </div>
             <div className="flex shrink-0 items-center gap-[4px]">
-              {actions}
+              {asPage ? null : actions}
               <Button
                 type="button"
                 variant="ghost"
@@ -206,7 +212,7 @@ export function SideSheet({
               page && 'max-sm:hidden',
               topBar !== undefined && 'hidden',
             )}>
-            {actions}
+            {topBar === undefined && !asPage ? actions : null}
             <Button
               type="button"
               variant="ghost"

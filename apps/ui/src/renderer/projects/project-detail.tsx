@@ -62,7 +62,8 @@ import type { RunConfigSources } from './use-run-config-sources';
 const NAME_MAX = 120;
 
 /** The page's column, the same one the gallery stands in. */
-const PAGE_COLUMN = 'mx-auto w-full max-w-[1120px] px-[16px] sm:px-[24px]';
+export const PROJECT_PAGE_COLUMN =
+  'mx-auto w-full max-w-[1120px] px-[16px] sm:px-[24px]';
 
 type ProjectTab = 'instructions' | 'running' | 'team';
 
@@ -398,7 +399,7 @@ export function ProjectDetail({
         }
         parents={['Projects']}
         onBack={onBack}
-        column={PAGE_COLUMN}
+        column={PROJECT_PAGE_COLUMN}
         saveState={
           <SaveState
             state={saveView}
@@ -478,7 +479,7 @@ export function ProjectDetail({
       <div data-slot="project-page" className={PAGE_BODY_SCROLL}>
         <div
           className={cn(
-            PAGE_COLUMN,
+            PROJECT_PAGE_COLUMN,
             'flex flex-col gap-[20px] pt-[12px] pb-[64px]',
           )}>
           {banner}

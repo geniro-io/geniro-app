@@ -1,3 +1,47 @@
 import { defineSettings } from '../settings-catalog';
 
-export const GENERAL_SETTINGS = defineSettings('general', {});
+export const GENERAL_SETTINGS = defineSettings('general', {
+  theme: {
+    label: 'Theme',
+    hint: 'Pick a colour theme for the whole app. System follows the light or dark appearance of macOS and switches with it, for example at sunset.',
+  },
+  notifications: {
+    label: 'Show system notifications',
+    hint: 'On, macOS shows a banner when an agent asks you a question or finishes its turn; clicking the banner opens that chat. You get none for the chat you are looking at, or for a turn you stopped yourself. Off, Geniro posts nothing and you see news only when you look at the app.',
+  },
+  resourceAlerts: {
+    label: 'Warn about memory and disk use',
+    hint: "Geniro watches how much memory each chat's processes (the agent, its tools, servers it started) take, how fast that grows, and how much memory and disk the Mac has left. Past a limit it shows a strip at the top of the window and posts a notification naming the chat, so you can stop it before the Mac slows down. Off, Geniro stops reading these figures at all.",
+    desktopOnly: true,
+  },
+  delivery: {
+    label: 'Delivery',
+    hint: "Send a test posts one banner right now, so you can see whether macOS lets Geniro show notifications. The first time, macOS may ask for permission instead of showing it.\n\nIf nothing appears, macOS settings opens the place where Geniro's notifications are allowed or silenced.",
+    desktopOnly: true,
+  },
+  collapseToolSteps: {
+    label: 'Keep intermediate steps collapsed',
+    hint: "While an agent works it runs many small steps: reading files, running commands, editing code. On, those steps start folded so you see the agent's words first; one press opens any group. Off, every step is shown open. Nothing is hidden or lost either way.",
+  },
+  historyPageSize: {
+    label: 'Items loaded at a time',
+    hint: 'A long chat is not loaded all at once. This is how many items open with the chat, and how many more arrive each time you scroll to the top. Bigger shows more history right away but opens long chats more slowly. Counts and badges always cover the whole chat, whatever you pick.',
+  },
+  archivedChats: {
+    label: 'Archived chats',
+    hint: 'Archived chats are kept until you delete them. Pick a period here and Geniro deletes each archived chat for good once it has been archived that long — its conversation, files and history. Keep for ever never deletes anything on its own. The clock starts when you archived the chat, not when you last used it.',
+  },
+  checkForUpdates: {
+    label: 'Check for updates automatically',
+    hint: 'On, Geniro asks its public release page whether a newer version exists when it starts and every few minutes after, and tells you when one does. It never installs or restarts by itself: you press Update now, then Restart now. Off, it checks only when you press Check now.',
+  },
+  updateStatus: {
+    label: 'Status',
+    hint: "Where Geniro's own update stands: up to date, a new version available, downloading, or ready to restart. Check now asks right away; Update now downloads and installs the new version; Restart now closes Geniro, with every running agent, and opens the new version.",
+  },
+  daemonInspect: {
+    label: 'Attach a debugger to the daemon',
+    hint: "For developers. Geniro's background service — the part that runs agents and stores chats — is started so Chrome DevTools can attach to it and step through its code. Switching it restarts that service. While it is on, any program on this Mac could run code inside Geniro, so leave it off unless you are debugging Geniro itself.",
+    desktopOnly: true,
+  },
+});

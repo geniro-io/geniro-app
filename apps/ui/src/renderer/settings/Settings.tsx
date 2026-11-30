@@ -76,7 +76,10 @@ import { useUpdateState } from '../updates/use-update-state';
 import { useSharedCapabilities } from '../use-capabilities';
 import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, useCliLogin } from '../use-cli-login';
+import { AGENTS_SETTINGS } from './catalog/agents';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
+import { GENERAL_SETTINGS } from './catalog/general';
+import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
 import { ChangelogPage } from './changelog';
 import { ConfigProfileList, newConfigProfile } from './config-profiles';
 import { type FastActionDraft, FastActionsPane } from './fast-actions';
@@ -94,7 +97,11 @@ import {
 import { PluginsSettings } from './plugins-settings';
 import { RemoteAccess } from './remote-access';
 import { SearchSettings } from './search';
-import { type CatalogEntry, searchSettings } from './settings-catalog';
+import {
+  type CatalogEntry,
+  searchSettings,
+  settingRow,
+} from './settings-catalog';
 import { SettingsNav } from './settings-nav';
 import { SettingsSaveContext, useSettingsSaveState } from './settings-save';
 import {
@@ -1598,8 +1605,7 @@ export function Settings({
                     for every CLI, and for a card's run as for a chat. */}
                     <SettingsPanel>
                       <SettingsPanelRow
-                        label="Keep an idle agent running for"
-                        hint="How long an agent's process, with its MCP servers, stays open after its last message. Within this time the next message starts at once and keeps its prompt cache; after it the process closes, and dev servers and similar processes its agents left running stop with it, so the next message starts them again, cold. Longer keeps chats quick but holds their memory longer; shorter frees it sooner.">
+                        {...settingRow(AGENTS_SETTINGS.keepIdleAgent)}>
                         <Stepper
                           value={keptSessionIdleMinutes}
                           min={MIN_KEPT_SESSION_IDLE_MINUTES}
@@ -1614,19 +1620,10 @@ export function Settings({
                       </SettingsPanelRow>
                       {remote ? null : (
                         <SettingsPanelRow
-                          label="Agents kept running at once"
+                          {...settingRow(AGENTS_SETTINGS.keptRunningAtOnce)}
                           hint={
                             <>
-                              Each chat, and each agent of a team, keeps its
-                              process open between messages so the next one
-                              starts at once. When a new one needs room past
-                              this number, an agent that was only called by
-                              another closes first, then the one idle the
-                              longest, and the next message there starts cold,
-                              about 10–15 s slower. A chat used recently, or an
-                              agent still working, is never closed for room:
-                              Geniro goes over the number instead. More keeps
-                              more chats quick and takes more memory.
+                              {AGENTS_SETTINGS.keptRunningAtOnce.hint}
                               {keptSessionFigures === null
                                 ? null
                                 : ` "Recently" is the last ${keptSessionFigures.recentlyUsedMinutes} minutes. Automatic picks ${keptSessionFigures.automaticLimit} for this Mac, from an eighth of its memory.`}
@@ -1635,9 +1632,7 @@ export function Settings({
                           description={
                             keptSessionFigures === null ||
                             shownKeptSessionLimit === null ? undefined : (
-                              <span
-                                className="font-medium text-foreground"
-                                data-testid="kept-session-memory-estimate">
+                              <span data-testid="kept-session-memory-estimate">
                                 {`Up to ≈ ${formatBytes(shownKeptSessionLimit * keptSessionFigures.sessionMemoryBytes)} of this Mac's ${formatBytes(keptSessionFigures.totalMemoryBytes)}, at about ${formatBytes(keptSessionFigures.sessionMemoryBytes)} per agent.`}
                               </span>
                             )
@@ -1668,9 +1663,8 @@ export function Settings({
                         </SettingsPanelRow>
                       )}
                       <SettingsPanelRow
-                        label="Keep the Mac awake while agents work"
-                        htmlFor="settings-prevent-sleep"
-                        hint="While an agent works the Mac does not go to idle sleep; while it only waits for you, it may. A command an agent left running counts as work for an hour after its last turn. The display still turns off, and closing the lid still sleeps the Mac. Off, the Mac sleeps on its usual schedule and a working agent stops until it wakes.">
+                        {...settingRow(AGENTS_SETTINGS.preventSleep)}
+                        htmlFor="settings-prevent-sleep">
                         <Switch
                           id="settings-prevent-sleep"
                           checked={preventSleepWhileWorking}
@@ -1715,9 +1709,9 @@ export function Settings({
                     }>
                     <SettingsPanel>
                       <SettingsPanelRow
-                        label="Reply language"
+                        {...settingRow(INSTRUCTIONS_SETTINGS.replyLanguage)}
                         htmlFor="settings-reply-language"
-                        hint="Agents usually answer in the language of your message. Write a language here, such as Russian, and every agent answers you in it even when the code, files and tools around it are in English. Leave it empty to let the agent choose."
+
                         description="Every agent answers you in this language, even when the task, files and tools around it are in English. Empty lets the agent choose.">
                         {/* One column, so an error wraps under the field instead
                         of widening the control and squeezing the label. */}
@@ -1861,8 +1855,8 @@ export function Settings({
                     <SettingsPanel>
                       <SettingsPanelRow
                         layout="block"
-                        label="Theme"
-                        hint="Pick a colour theme for the whole app. System follows the light or dark appearance of macOS and switches with it, for example at sunset."
+                        {...settingRow(GENERAL_SETTINGS.theme)}
+
                         description="System follows your macOS appearance and changes with it.">
                         <ThemePicker value={theme} onSelect={onThemeChange} />
                       </SettingsPanelRow>
@@ -1873,9 +1867,11 @@ export function Settings({
                     hint="Notifications are the macOS banners Geniro posts when an agent asks you something, finishes, or a chat starts using too much memory. They come through macOS, so Focus modes and System Settings can still hold them back — Send a test shows whether they get through.">
                     <SettingsPanel>
                       <SettingsPanelRow
-                        label="Show system notifications"
+                        {...settingRow(
+                          GENERAL_SETTINGS.notifications,
+                        )}
                         htmlFor="settings-notifications"
-                        hint="On, macOS shows a banner when an agent asks you a question or finishes its turn; clicking the banner opens that chat. You get none for the chat you are looking at, or for a turn you stopped yourself. Off, Geniro posts nothing and you see news only when you look at the app."
+
                         description="Banners when an agent asks something and when a turn ends; clicking one opens that chat. Never for the chat you are watching, or a turn you stopped.">
                         <Switch
                           id="settings-notifications"
@@ -1885,9 +1881,9 @@ export function Settings({
                       </SettingsPanelRow>
                       {remote ? null : (
                         <SettingsPanelRow
-                          label="Warn about memory and disk use"
+                          {...settingRow(GENERAL_SETTINGS.resourceAlerts)}
                           htmlFor="settings-resource-alerts"
-                          hint="Geniro watches how much memory each chat's processes (the agent, its tools, servers it started) take, how fast that grows, and how much memory and disk the Mac has left. Past a limit it shows a strip at the top of the window and posts a notification naming the chat, so you can stop it before the Mac slows down. Off, Geniro stops reading these figures at all."
+
                           description="The strip at the top of the window and a notification when a chat's processes use too much memory or keep growing, or the Mac runs low on memory or disk. Off stops Geniro reading those figures at all.">
                           <Switch
                             id="settings-resource-alerts"
@@ -1909,22 +1905,8 @@ export function Settings({
               checks whether the OS is honouring it, and the result line has
               somewhere to land that is not under an unrelated description. */}
                       <SettingsPanelRow
-                        label="Delivery"
-                        hint={
-                          <>
-                            <p>
-                              Send a test posts one banner right now, so you can
-                              see whether macOS lets Geniro show notifications.
-                              The first time, macOS may ask for permission
-                              instead of showing it.
-                            </p>
-                            <p>
-                              If nothing appears, macOS settings opens the place
-                              where Geniro's notifications are allowed or
-                              silenced.
-                            </p>
-                          </>
-                        }
+                        {...settingRow(GENERAL_SETTINGS.delivery)}
+
                         description={
                           notificationTestResult ? (
                             <span
@@ -1975,9 +1957,11 @@ export function Settings({
                     hint="The transcript is the conversation you see in a chat: your messages, the agent's replies and every step it took. These settings change only how it is displayed, never what the agent does.">
                     <SettingsPanel>
                       <SettingsPanelRow
-                        label="Keep intermediate steps collapsed"
+                        {...settingRow(
+                          GENERAL_SETTINGS.collapseToolSteps,
+                        )}
                         htmlFor="settings-collapse-tool-steps"
-                        hint="While an agent works it runs many small steps: reading files, running commands, editing code. On, those steps start folded so you see the agent's words first; one press opens any group. Off, every step is shown open. Nothing is hidden or lost either way."
+
                         description="A turn's tool calls start folded, file edits included. Every row is still there — one press opens it, and the group header still counts them.">
                         <Switch
                           id="settings-collapse-tool-steps"
@@ -1986,9 +1970,9 @@ export function Settings({
                         />
                       </SettingsPanelRow>
                       <SettingsPanelRow
-                        label="Items loaded at a time"
+                        {...settingRow(GENERAL_SETTINGS.historyPageSize)}
                         htmlFor="settings-history-page-size"
-                        hint="A long chat is not loaded all at once. This is how many items open with the chat, and how many more arrive each time you scroll to the top. Bigger shows more history right away but opens long chats more slowly. Counts and badges always cover the whole chat, whatever you pick."
+
                         description="How much of a long chat opens at once, and how much more each scroll up brings; a paired phone takes at most 250. Badges, chips and the agents panel always count the whole conversation.">
                         <Select
                           id="settings-history-page-size"
@@ -2010,9 +1994,9 @@ export function Settings({
                       than a tidier archive. */}
                       <SettingsPanelRow
                         layout="block"
-                        label="Archived chats"
+                        {...settingRow(GENERAL_SETTINGS.archivedChats)}
                         htmlFor="settings-archive-retention"
-                        hint="Archived chats are kept until you delete them. Pick a period here and Geniro deletes each archived chat for good once it has been archived that long — its conversation, files and history. Keep for ever never deletes anything on its own. The clock starts when you archived the chat, not when you last used it."
+
                         description="Deleting is permanent — the conversation, its files and its history go, exactly as Delete in the archive does. Counted from when you archived the chat, not from when you last used it.">
                         <Select
                           id="settings-archive-retention"
@@ -2034,9 +2018,11 @@ export function Settings({
                     hint="Geniro checks for its own new versions. Nothing is downloaded or installed without your press, and the app restarts only when you press Restart now. Agent programs are updated from their own cards under Agents.">
                     <SettingsPanel>
                       <SettingsPanelRow
-                        label="Check for updates automatically"
+                        {...settingRow(
+                          GENERAL_SETTINGS.checkForUpdates,
+                        )}
                         htmlFor="settings-check-updates"
-                        hint="On, Geniro asks its public release page whether a newer version exists when it starts and every few minutes after, and tells you when one does. It never installs or restarts by itself: you press Update now, then Restart now. Off, it checks only when you press Check now."
+
                         description="Checks GitHub Releases on launch and every few minutes. Nothing is installed until you press Update now, and nothing restarts until you press Restart now.">
                         <Switch
                           id="settings-check-updates"
@@ -2048,8 +2034,8 @@ export function Settings({
               under the section: it is what the buttons beside it are about, and
               as a loose line it read as a third note among the two above it. */}
                       <SettingsPanelRow
-                        label="Status"
-                        hint="Where Geniro's own update stands: up to date, a new version available, downloading, or ready to restart. Check now asks right away; Update now downloads and installs the new version; Restart now closes Geniro, with every running agent, and opens the new version."
+                        {...settingRow(GENERAL_SETTINGS.updateStatus)}
+
                         description={
                           update.state && updateLine ? (
                             <span
@@ -2096,9 +2082,9 @@ export function Settings({
                     hint="Developer tools for looking inside Geniro when something misbehaves. You do not need them for everyday use.">
                     <SettingsPanel>
                       <SettingsPanelRow
-                        label="Attach a debugger to the daemon"
+                        {...settingRow(GENERAL_SETTINGS.daemonInspect)}
                         htmlFor="settings-daemon-inspect"
-                        hint="For developers. Geniro's background service — the part that runs agents and stores chats — is started so Chrome DevTools can attach to it and step through its code. Switching it restarts that service. While it is on, any program on this Mac could run code inside Geniro, so leave it off unless you are debugging Geniro itself."
+
                         description={
                           <>
                             Runs the daemon with a Node inspector on{' '}

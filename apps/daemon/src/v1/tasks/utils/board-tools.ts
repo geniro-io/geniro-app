@@ -153,7 +153,8 @@ const MB = 1024 * 1024;
 const COPY_FOLDERS =
   'only from the folder this conversation works in, the system temp folders (/tmp and the OS temp directory, ' +
   "where scratch files go), the card's project folder (its .geniro/ included) and the card's own folder or " +
-  'worktree — a path anywhere else is refused, and the answer names the allowed folders';
+  'worktree as they were before this call (a `folder` set in the same call counts from the next call, so ' +
+  'attach the files from it then) — a path anywhere else is refused, and the answer names the allowed folders';
 
 /** `files` as both writers take it; `adds` is the update form's wording. */
 function filesArg(adds: boolean): Record<string, unknown> {
@@ -170,7 +171,8 @@ function filesArg(adds: boolean): Record<string, unknown> {
       'to a summary that points at it: the agent reads the file when it needs it. ' +
       `Copied ${COPY_FOLDERS}. Limits: ${TASK_FILES_MAX} files per card, ${TASK_UPLOAD_MAX_BYTES / MB} MB per file, ` +
       `${TASK_STORED_BYTES_MAX / MB} MB of copies per card. A path that cannot be attached is named in the answer ` +
-      'with its reason and the others still attach; a file already on the card is not copied twice.' +
+      `with its reason and the others still attach, but a list of more than ${TASK_FILES_MAX} paths refuses the ` +
+      'whole call and copies nothing; a file already on the card is not copied twice.' +
       (adds
         ? " ADDS to the card's files — it never removes one; omit to leave them as they are."
         : ' Optional.'),

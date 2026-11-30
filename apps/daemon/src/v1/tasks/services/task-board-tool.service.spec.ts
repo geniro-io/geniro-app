@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -47,6 +48,7 @@ import { TaskDao } from '../dao/task.dao';
 import { LabelInstruction } from '../entity/label-instruction.entity';
 import { Task } from '../entity/task.entity';
 import {
+  TASK_DESCRIPTION_MAX,
   TASK_FILES_MAX,
   TASK_REPORT_MAX,
   type TaskChangedEvent,
@@ -1083,6 +1085,28 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     }
   });
 
+  it('refuses a brief over the limit on either writer, saying to attach the long text as a Markdown file', async () => {
+    const task = await working();
+    const long = 'x'.repeat(TASK_DESCRIPTION_MAX + 1);
+    const hint = `over the ${TASK_DESCRIPTION_MAX} a brief may hold — write the long text to a Markdown file, attach it through \`files\``;
+
+    const created = await call('create_task', {
+      project: 'GEN',
+      title: 'Long',
+      description: long,
+    });
+    const updated = await call('update_task', { description: long }, 'run-1');
+
+    expect(created.isError).toBe(true);
+    expect(created.text).toContain(hint);
+    expect(updated.isError).toBe(true);
+    expect(updated.text).toContain(hint);
+    expect((await taskDao.listAll(orm.em.fork())).map((row) => row.id)).toEqual(
+      [task.id],
+    );
+    expect((await fresh(task.id))?.description ?? null).not.toBe(long);
+  });
+
   it('update_task ADDS files to the card it is working, and the same file sent twice is attached once', async () => {
     const task = await working();
     const scratch = mkdtempSync(join(tmpdir(), 'geniro-board-files-'));
@@ -1189,18 +1213,36 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       expect(report).toContain(`![stray](${stray})`);
     });
 
-    it('judges files by the folders the card had BEFORE the call — a folder sent beside them widens nothing', async () => {
+    it('judges files by the folders the card had BEFORE the call — a folder sent beside them widens nothing, and the refusal says so', async () => {
       const task = await working('run-1', 'auto');
       const secret = shotIn(outside, 'id_rsa.png');
+      const elsewhere = shotIn(cardDir, 'elsewhere.png');
 
       const answer = await call(
         'update_task',
-        { folder: outside, files: [secret] },
+        { folder: outside, files: [secret, elsewhere] },
         'run-1',
       );
 
-      expect(answer.text).toContain(`Not copied: ${secret} is outside`);
+      expect(answer.text).toContain(
+        `Not copied: ${secret} is outside the folders a card may draw files from — the card's own folder counts ` +
+          `as it was before this call, so ${outside}, set in this same call, applies from the next one: attach the file again with update_task`,
+      );
+      expect(answer.text).toContain(
+        `${elsewhere} is outside the folders a card may draw files from.`,
+      );
       expect((await tasks.get(task.id)).attachments).toEqual([]);
+
+      const again = await call(
+        'update_task',
+        { files: [realpathSync(secret)] },
+        'run-1',
+      );
+
+      expect(again.text).toContain('1 file copied onto the card.');
+      expect(
+        (await tasks.get(task.id)).attachments.map((file) => file.name),
+      ).toEqual(['id_rsa.png']);
     });
 
     it('create_task keeps the card when a file is refused, naming the reason', async () => {
@@ -1216,7 +1258,10 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
       expect(answer.isError).toBe(false);
       expect(answer.text).toContain('1 file copied onto the card.');
-      expect(answer.text).toContain(`Not copied: ${stray} is outside`);
+      expect(answer.text).toContain(
+        `Not copied: ${stray} is outside the folders a card may draw files from — the card's own folder counts ` +
+          `as it was before this call, so ${outside}, set in this same call, applies from the next one: attach the file again with update_task`,
+      );
       const created = jsonOf(answer.text) as { id: string };
       expect(
         (await tasks.get(created.id)).attachments.map((file) => file.name),

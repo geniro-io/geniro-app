@@ -248,6 +248,7 @@ describe('TaskFilesService (in-memory sqlite)', () => {
         {
           path: join(dir, 'missing.md'),
           reason: `no file at ${join(dir, 'missing.md')}`,
+          code: 'FILE_NOT_FOUND',
         },
       ]);
       expect(storedFiles()).toEqual(['kept.md']);
@@ -268,7 +269,7 @@ describe('TaskFilesService (in-memory sqlite)', () => {
 
       expect(outcome.copied.size).toBe(0);
       expect(outcome.refused).toEqual([
-        { path: one, reason: expect.stringContaining('ENOTDIR') },
+        { path: one, reason: expect.stringContaining('ENOTDIR'), code: null },
       ]);
     });
 

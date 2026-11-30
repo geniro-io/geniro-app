@@ -105,6 +105,8 @@ export const TASK_PROMPT_FILES_SHOWN = 50;
 export interface CardCopyRefusal {
   readonly path: string;
   readonly reason: string;
+  /** The refusal's error code, when it carries one. */
+  readonly code: string | null;
 }
 
 /** What became of the paths an agent asked to copy onto a card: each copied one's card path, and each refusal. */

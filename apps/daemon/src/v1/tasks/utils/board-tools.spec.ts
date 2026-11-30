@@ -5,6 +5,7 @@ import { AgentKind } from '../../runs/runs.types';
 import {
   BOARD_LIST_TASKS_MAX_LIMIT,
   TASK_DESCRIPTION_MAX,
+  TASK_FILES_MAX,
   TASK_PRIORITIES,
   TASK_RUN_CONFIG_FIELDS,
   TASK_STATUSES,
@@ -61,5 +62,25 @@ describe('BOARD_TOOLS — the listing is the whole manual', () => {
     expect(boardToolArgs('create_task')).not.toContain('runId');
     expect(boardToolArgs('delete_task')).toEqual(['task']);
     expect(tool('delete_task').inputSchema.required).toEqual(['task']);
+  });
+
+  it('says a folder set in the same call counts from the next, and that an over-long file list refuses the whole call', () => {
+    const argOf = (name: string, arg: string) =>
+      (
+        tool(name).inputSchema.properties as Record<
+          string,
+          { description: string }
+        >
+      )[arg]!.description;
+    const sameCall =
+      "the card's own folder or worktree as they were before this call (a `folder` set in the same call counts " +
+      'from the next call';
+    for (const name of ['create_task', 'update_task']) {
+      expect(argOf(name, 'files')).toContain(sameCall);
+      expect(argOf(name, 'files')).toContain(
+        `a list of more than ${TASK_FILES_MAX} paths refuses the whole call and copies nothing`,
+      );
+    }
+    expect(argOf('update_task', 'report')).toContain(sameCall);
   });
 });

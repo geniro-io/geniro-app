@@ -152,10 +152,10 @@ export function openArtifactFile(
       `${path} is not an absolute path, and ${kind.drawnBy ?? 'an artifact'} cannot resolve a relative ${kind.noun} path`,
     );
   }
-  const folders = allowedFolders(allowedRoots);
-  if (!folders.some((folder) => isWithinDirectory(resolve(path), folder))) {
+  if (!isWithinFolders(path, allowedRoots)) {
     throw outsideFolders(path, kind);
   }
+  const folders = allowedFolders(allowedRoots);
   const real = resolveOrRefuse(path, kind, () => realpathSync(path));
   if (!folders.some((folder) => isWithinDirectory(real, folder))) {
     throw outsideFolders(path, kind);
@@ -185,6 +185,23 @@ export function openArtifactFile(
     closeSync(fd);
     throw error;
   }
+}
+
+const OUTSIDE_ALLOWED_FOLDERS = 'OUTSIDE_ALLOWED_FOLDERS';
+
+/** Is `path`, as written, inside one of `roots` — each taken as written and in its canonical form? */
+export function isWithinFolders(
+  path: string,
+  roots: readonly string[],
+): boolean {
+  return allowedFolders(roots).some((folder) =>
+    isWithinDirectory(resolve(path), folder),
+  );
+}
+
+/** Whether a refusal's code says its path lies outside the allowed folders, for any kind of file. */
+export function isOutsideFoldersCode(code: string | null): boolean {
+  return code?.endsWith(`_${OUTSIDE_ALLOWED_FOLDERS}`) ?? false;
 }
 
 /** Each allowed root as written and in its canonical form, normalised. */
@@ -227,7 +244,7 @@ function outsideFolders(
   kind: ArtifactFileKind,
 ): BadRequestException {
   return new BadRequestException(
-    `${kind.code}_OUTSIDE_ALLOWED_FOLDERS`,
+    `${kind.code}_${OUTSIDE_ALLOWED_FOLDERS}`,
     `${path} is outside the folders ${kind.drawnBy ?? 'an artifact'} may draw ${kind.plural} from`,
   );
 }

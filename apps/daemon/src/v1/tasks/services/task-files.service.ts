@@ -118,7 +118,11 @@ export class TaskFilesService {
         if (!(error instanceof BaseException) && !isFileSystemError(error)) {
           throw error;
         }
-        refused.push({ path: source, reason: error.message });
+        refused.push({
+          path: source,
+          reason: error.message,
+          code: error instanceof BaseException ? error.errorCode : null,
+        });
       }
     }
     return { copied, refused };

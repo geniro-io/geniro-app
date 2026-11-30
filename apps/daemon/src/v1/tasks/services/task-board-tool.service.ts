@@ -14,6 +14,10 @@ import {
 } from '../../../utils/tool-arg-synonyms';
 import type { ChatApprovalMode } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
+import {
+  isOutsideFoldersCode,
+  isWithinFolders,
+} from '../../agents/utils/artifact-image-policy';
 import { isHostBoardTool } from '../../agents/utils/host-board';
 import { localMediaRoots } from '../../agents/utils/local-media-roots';
 import { writeModelParameters } from '../../agents/utils/model-parameters';
@@ -39,6 +43,7 @@ import {
   BOARD_LIST_TASKS_MAX_LIMIT,
   type CardCopyOutcome,
   TASK_AGENT_OWN_STATUSES,
+  TASK_DESCRIPTION_MAX,
   TASK_FILES_MAX,
   TASK_REPORT_MAX,
   TASK_RUN_CONFIG_FIELDS,
@@ -428,6 +433,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         em,
       );
     }
+    refuseLongBrief(fields.description);
     const parsed = createTaskSchema.safeParse({
       ...fields,
       projectId: project.id,
@@ -455,6 +461,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
             project,
             { id: created.id, folder: null, worktreePath: null },
             files,
+            parsed.data.folder ?? null,
           );
     const view = await this.cardView(created.id, em, false);
 
@@ -492,6 +499,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     }
     let patch: z.infer<typeof updateTaskSchema> | null = null;
     if (Object.keys(fields).length > 0) {
+      refuseLongBrief(fields.description);
       const parsed = updateTaskSchema.safeParse(fields);
       if (!parsed.success) {
         throw invalid(zodReason(parsed.error));
@@ -571,7 +579,14 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     if (files !== null) {
       notes.push(
         ...copyNotes(
-          await this.copyFiles(runId, em, project, trusted, files),
+          await this.copyFiles(
+            runId,
+            em,
+            project,
+            trusted,
+            files,
+            patch?.folder ?? null,
+          ),
           'file',
         ),
       );
@@ -584,6 +599,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         project,
         trusted,
         shown.slice(0, MAX_REPORT_IMAGES),
+        patch?.folder ?? null,
       );
       await this.tasks.update(task.id, {
         report: rewriteReportImages(report, copies.copied),
@@ -597,6 +613,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
               ...shown.slice(MAX_REPORT_IMAGES).map((path) => ({
                 path,
                 reason: `past the ${MAX_REPORT_IMAGES} images one report may copy onto the card`,
+                code: null,
               })),
             ],
           },
@@ -956,7 +973,9 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
    * Copy local files onto a card — a call's `files` or the screenshots its
    * report shows — from the folders a card's files may come from: those the
    * calling conversation works in and writes scratch files to, the card's
-   * project folder (`.geniro/` included) and the card's own folders.
+   * project folder (`.geniro/` included) and the card's own folders as they
+   * were before the call. A refusal for a path under `folderSetNow`, the folder
+   * this same call gives the card, says that folder counts from the next call.
    */
   private async copyFiles(
     runId: string,
@@ -964,6 +983,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     project: Project,
     card: Pick<Task, 'id' | 'folder' | 'worktreePath'>,
     sources: readonly string[],
+    folderSetNow: string | null,
   ): Promise<CardCopyOutcome & { roots: readonly string[] }> {
     const run = await this.runDao.getById(runId, em);
     const roots = [
@@ -976,8 +996,21 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         ].filter((root): root is string => root !== null),
       ),
     ];
+    const outcome = await this.files.copyOnto(card.id, sources, roots);
     return {
-      ...(await this.files.copyOnto(card.id, sources, roots)),
+      copied: outcome.copied,
+      refused: outcome.refused.map((refusal) =>
+        folderSetNow !== null &&
+        isOutsideFoldersCode(refusal.code) &&
+        isWithinFolders(refusal.path, [folderSetNow])
+          ? {
+              ...refusal,
+              reason:
+                `${refusal.reason} — the card's own folder counts as it was before this call, so ${folderSetNow}, ` +
+                'set in this same call, applies from the next one: attach the file again with update_task',
+            }
+          : refusal,
+      ),
       roots,
     };
   }
@@ -1103,6 +1136,17 @@ function readReport(value: unknown): string | null {
     );
   }
   return value;
+}
+
+/** A brief over the limit is refused with the way to send it instead: as a Markdown file in `files`. */
+function refuseLongBrief(value: unknown): void {
+  if (typeof value === 'string' && value.length > TASK_DESCRIPTION_MAX) {
+    throw invalid(
+      `'description' is ${value.length} characters, over the ${TASK_DESCRIPTION_MAX} a brief may hold — ` +
+        'write the long text to a Markdown file, attach it through `files` and keep `description` to a ' +
+        'summary that points at it',
+    );
+  }
 }
 
 function readFiles(value: unknown): string[] | null {

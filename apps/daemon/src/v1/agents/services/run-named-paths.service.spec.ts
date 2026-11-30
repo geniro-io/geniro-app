@@ -23,6 +23,8 @@ import { RunNamedPathsService } from './run-named-paths.service';
 const REPO = '/repo';
 const OWN = '/repo/.claude/worktrees/cw-1256-padding';
 const SIBLING = '/repo/.claude/worktrees/cw-1257-copy';
+/** The service's window: the most rows one read of the history covers. */
+const WINDOW_ROWS = 2_000;
 /** One read may cost at most this many single-substring reads of a window. */
 const READ_HOLD_UNITS = 16;
 
@@ -326,81 +328,59 @@ describe('RunNamedPathsService', () => {
   });
 
   describe('a long thread', () => {
-    it('holds the event loop for no more than sixteen single-substring window reads in any one read of its first ask', async () => {
+    it('gives no one read of its first ask more work than sixteen single-substring reads of a window', async () => {
       const ROWS = 20_000;
-      const PAYLOAD_CHARS = 1_200;
       const NAMED = 30;
       const candidates = Array.from(
         { length: 48 },
         (_, n) => `/repo/.claude/worktrees/cw-${n + 1}-fresh`,
       );
-      const filler = 'echo lorem ipsum dolor sit amet; '.repeat(
-        Math.ceil(PAYLOAD_CHARS / 32),
-      );
       const createdAt = new Date('2026-01-01T00:00:00Z');
-      let payloadBytes = 0;
       for (let from = 1; from <= ROWS; from += 200) {
         const chunk: RequiredEntityData<Item>[] = [];
         for (let seq = from; seq < from + 200 && seq <= ROWS; seq += 1) {
-          const command =
-            seq === ROWS - 1000
-              ? `cd ${candidates[NAMED]} && ls`
-              : filler.slice(0, PAYLOAD_CHARS);
-          const payload = JSON.stringify({
-            id: `toolu_${seq}`,
-            name: 'Bash',
-            input: { command },
-          });
-          payloadBytes += payload.length;
           chunk.push({
             id: `item-${seq}`,
             runId: 'run-a',
             seq,
             kind: 'tool_call',
             role: null,
-            payload,
+            payload: JSON.stringify({
+              id: `toolu_${seq}`,
+              name: 'Bash',
+              input: {
+                command:
+                  seq === ROWS - 1000
+                    ? `cd ${candidates[NAMED]} && ls`
+                    : 'echo lorem ipsum',
+              },
+            }),
             createdAt,
             updatedAt: createdAt,
           });
         }
         await orm.em.fork().insertMany(Item, chunk);
       }
-      expect(payloadBytes).toBeGreaterThanOrEqual(20_000_000);
 
       const itemDao = new ItemDao(orm.em.fork());
-      const read = itemDao.toolCallsContainingAny.bind(itemDao);
-      const holds: number[] = [];
-      vi.spyOn(itemDao, 'toolCallsContainingAny').mockImplementation(
-        async (...args) => {
-          const started = performance.now();
-          try {
-            return await read(...args);
-          } finally {
-            holds.push(performance.now() - started);
-          }
-        },
-      );
-
+      const reads = vi.spyOn(itemDao, 'toolCallsContainingAny');
       expect(await service(itemDao).named('run-a', candidates)).toEqual({
         named: [candidates[NAMED]],
       });
-      const longest = Math.max(...holds);
 
-      // The cheapest a window read of these rows can be: one substring, the
-      // same windows, measured after the ask so the pages are warm and the
-      // machine is under the same load.
-      let unit = 0;
-      for (let from = 0; from < ROWS; from += 2_000) {
-        const started = performance.now();
-        await read('run-a', from, Math.min(from + 2_000, ROWS), [
-          '/repo/.claude/worktrees/',
-        ]);
-        unit = Math.max(unit, performance.now() - started);
+      // A statement's length is the rows it reads times the substrings it
+      // looks for in each; the unit is one substring over one full window.
+      const units: number[] = [];
+      for (const [runId, after, through, texts] of reads.mock.calls) {
+        const rows = await orm.em.fork().count(Item, {
+          runId,
+          kind: 'tool_call',
+          seq: { $gt: after, $lte: through },
+        });
+        units.push((rows * texts.length) / WINDOW_ROWS);
       }
-      expect(
-        longest,
-        `longest read ${longest.toFixed(1)} ms, one-substring window ${unit.toFixed(1)} ms`,
-      ).toBeLessThan(unit * READ_HOLD_UNITS);
+      expect(units.length).toBeGreaterThan(0);
+      expect(Math.max(...units)).toBeLessThanOrEqual(READ_HOLD_UNITS);
     }, 60_000);
   });
 

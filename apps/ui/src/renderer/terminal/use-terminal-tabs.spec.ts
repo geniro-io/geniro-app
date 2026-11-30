@@ -196,3 +196,89 @@ describe('naming and colouring a tab', () => {
     expect(cleared.tabs.map((tab) => tab.color)).toEqual([null, null]);
   });
 });
+
+describe('open-agent', () => {
+  it("opens an agent's tab with its label, folder and colour, and selects it", () => {
+    const state = run({
+      type: 'open-agent',
+      key: 'a',
+      cwd: '/proj/web',
+      label: 'Tess · cursor',
+      color: 'green',
+    });
+
+    expect(state).toEqual({
+      tabs: [
+        {
+          key: 'a',
+          cwd: '/proj/web',
+          name: 'Tess · cursor',
+          color: 'green',
+          exitCode: null,
+        },
+      ],
+      activeKey: 'a',
+      open: true,
+    });
+  });
+
+  it("shows the agent's running tab instead of opening a second one", () => {
+    const state = run(
+      {
+        type: 'open-agent',
+        key: 'a',
+        cwd: '/proj/web',
+        label: 'Tess',
+        color: null,
+      },
+      {
+        type: 'open-agent',
+        key: 'b',
+        cwd: '/proj/web',
+        label: 'Tess',
+        color: null,
+      },
+    );
+
+    expect(state.tabs.map((tab) => tab.key)).toEqual(['a']);
+    expect(state.activeKey).toBe('a');
+  });
+
+  it("opens a new tab once the agent's earlier shell has ended", () => {
+    const state = run(
+      {
+        type: 'open-agent',
+        key: 'a',
+        cwd: '/proj/web',
+        label: 'Tess',
+        color: null,
+      },
+      { type: 'exited', key: 'a', exitCode: 0 },
+      {
+        type: 'open-agent',
+        key: 'b',
+        cwd: '/proj/web',
+        label: 'Tess',
+        color: null,
+      },
+    );
+
+    expect(state.tabs.map((tab) => tab.key)).toEqual(['a', 'b']);
+    expect(state.activeKey).toBe('b');
+  });
+
+  it("keeps the agent's folder apart from the thread's own tab of the same name", () => {
+    const state = run(
+      { type: 'open-tab', key: 'a', cwd: '/proj/web' },
+      {
+        type: 'open-agent',
+        key: 'b',
+        cwd: '/proj/web',
+        label: 'web',
+        color: null,
+      },
+    );
+
+    expect(state.tabs.map((tab) => tab.key)).toEqual(['a', 'b']);
+  });
+});

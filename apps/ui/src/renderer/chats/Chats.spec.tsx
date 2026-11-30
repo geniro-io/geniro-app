@@ -43,19 +43,25 @@ import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
 } from './before-send-guards';
+import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
 import type * as chatHeaderModule from './chat-header';
 import { Chats } from './Chats';
 import { COMPOSER_MAX_LINES } from './composer-card';
 import { PARKED_SEND_TITLE } from './follow-up-delivery';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
+import { AGENTS_PANEL_COLLAPSED_FLAG } from './panel-flags';
 import {
   COLUMN_SETTLE_MS,
   PIN_QUESTION_MIN_COLUMN_PX,
 } from './question-placement';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { FRAME_GESTURE_EVENT, TOUCH_SETTLE_MS } from './scroll-follow';
-import { forgetThread } from './thread-ui-memory';
+import {
+  forgetThread,
+  readThreadFlag,
+  writeThreadFlag,
+} from './thread-ui-memory';
 import type * as turnBlockModule from './turn-block';
 import { HISTORY_PAGE } from './use-chat-run';
 import { PROCESS_POLL_MS } from './use-run-processes';
@@ -88,6 +94,7 @@ const api = vi.hoisted(() => ({
   setRunGroup: vi.fn(),
   setRunColor: vi.fn(),
   readChatMetrics: vi.fn(),
+  listReviewComments: vi.fn(),
   readChatTotals: vi.fn(),
   sweepArchivedChats: vi.fn(),
   searchChat: vi.fn(),
@@ -1032,6 +1039,7 @@ beforeEach(() => {
   forgetThread('r1');
   forgetThread('r2');
   api.listCallMessages.mockResolvedValue({ messages: [], hasOlder: false });
+  api.listReviewComments.mockResolvedValue({ comments: [] });
   // jsdom implements no element scrolling at all; the transcript auto-scroll
   // effect calls `scrollTo` on the scroll box itself — never `scrollIntoView`,
   // which would take every scrollable ancestor, the window included, with it.
@@ -1513,6 +1521,146 @@ describe('Chats — the chat browser column', () => {
   });
 });
 
+describe('Chats — room for the inspector', () => {
+  const noopObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+  const globals = globalThis as { ResizeObserver?: unknown };
+  let previousObserver: unknown;
+
+  const stubGridWidth = (width: number): void => {
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => width,
+    });
+  };
+
+  beforeEach(() => {
+    previousObserver = globals.ResizeObserver;
+    globals.ResizeObserver = noopObserver;
+    runtimeOverride.remote = false;
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+  });
+
+  afterEach(() => {
+    globals.ResizeObserver = previousObserver;
+    delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    runtimeOverride.remote = null;
+  });
+
+  const opened = async (): Promise<HTMLElement> => {
+    const { client } = makeClient();
+    Object.assign(client, {
+      onUsageRecorded: () => () => undefined,
+      onSharesChanged: () => () => undefined,
+    });
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    return container;
+  };
+
+  it('places the inspector as a column in a wide window', async () => {
+    stubGridWidth(3000);
+    const container = await opened();
+
+    expect(
+      container.querySelector(
+        '[data-slot="thread-inspector"][data-placement="column"]',
+      ),
+    ).not.toBeNull();
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
+  });
+
+  it('lays a lone inspector over the thread when its column does not fit, without shutting it', async () => {
+    stubGridWidth(700);
+    const container = await opened();
+
+    expect(
+      container.querySelector('aside[aria-label="Thread inspector"]'),
+    ).toBeNull();
+    expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).not.toBe(true);
+
+    await clickEl(
+      container.querySelector<HTMLElement>('[data-slot="progress-chip"]')!,
+    );
+    expect(
+      document.querySelector(
+        '[data-slot="side-sheet"] [data-slot="thread-inspector-tab"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="thread-inspector"][data-placement]'),
+    ).toBeNull();
+    expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
+  });
+
+  it('shuts the older of the inspector and the browser pane when both cannot fit', async () => {
+    stubGridWidth(1000);
+    writeThreadFlag('r1', BROWSER_PANE_OPEN_KEY, true);
+    await opened();
+
+    expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(true);
+    expect(readThreadFlag('r1', BROWSER_PANE_OPEN_KEY)).toBe(true);
+  });
+});
+
+describe('Chats — the inspector Changes tab counts unsent review comments', () => {
+  const comment = (id: string, status: 'draft' | 'sent') => ({
+    id,
+    number: 1,
+    folder: '/proj',
+    path: 'src/a.ts',
+    side: 'new' as const,
+    startLine: 1,
+    endLine: 1,
+    quote: 'const a = 1;',
+    body: 'Extract this.',
+    status,
+    sentSeq: status === 'sent' ? 7 : null,
+    sentAt: status === 'sent' ? '2026-11-24T10:01:00.000Z' : null,
+    agentStatus: null,
+    agentReply: null,
+    agentRepliedAt: null,
+    agentMemberId: null,
+    createdAt: '2026-11-24T10:00:00.000Z',
+    updatedAt: '2026-11-24T10:00:00.000Z',
+  });
+
+  const changesText = async (
+    comments: ReturnType<typeof comment>[],
+  ): Promise<string> => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    api.listReviewComments.mockResolvedValue({ comments });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const tab = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="thread-inspector"] button',
+      ),
+    ].find((button) => button.textContent?.startsWith('Changes'))!;
+    await clickEl(tab);
+    return (
+      document.querySelector('[data-slot="thread-inspector"]')?.textContent ??
+      ''
+    );
+  };
+
+  it('says one comment is not sent for one draft', async () => {
+    expect(await changesText([comment('c1', 'draft')])).toContain(
+      '1 comment not sent',
+    );
+  });
+
+  it('does not count a comment that was sent', async () => {
+    expect(await changesText([comment('c1', 'sent')])).not.toContain(
+      'not sent',
+    );
+  });
+});
+
 describe('Chats — searching one conversation', () => {
   async function search(
     container: HTMLElement,
@@ -1766,7 +1914,7 @@ describe('Chats — searching one conversation', () => {
     expect(marked()).toHaveLength(0);
   });
 
-  it('reads the timeline only once the Progress window shows it, and jumps the transcript from a row', async () => {
+  it('reads the timeline only once the inspector Progress tab shows it, and jumps the transcript from a row', async () => {
     // The timeline's drawing is pinned in `thread-timeline.spec.tsx`. What only
     // this spec reaches is the wiring: the read is gated on the window, the
     // panel's icon opens it on Timeline, and a row's press closes the window
@@ -7802,7 +7950,7 @@ describe('Chats — the whole-run reads a thread’s own rows move', () => {
     createdAt: 'now',
   };
 
-  /** Opens the Progress window on its Timeline tab, from the agents panel's icon. */
+  /** Opens the inspector's Progress tab, from the agents panel's icon. */
   async function openTimeline(container: HTMLElement): Promise<void> {
     await pickHeaderAction(container, 'Thread timeline');
     await flushChats();

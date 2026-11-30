@@ -593,11 +593,6 @@ const NO_NOTIFIED_RUNS: ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
 const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
 
-/**
- * What a new run is told about its project: nothing for the folder's own (the
- * daemon resolves it the same way), else the choice — an explicit none for a
- * cleared chip, and an id the daemon passes over once its project is gone.
- */
 const THREAD_MIN_PX = 560;
 const INSPECTOR_COLUMN_PX = 360;
 const BROWSER_COLUMN_MIN_PX = 320;
@@ -647,22 +642,25 @@ function BrowserAwareHeader({
 /**
  * Keeps the thread at least `THREAD_MIN_PX` wide: the chat list collapses
  * first, then the older of the inspector and the browser pane gives way to the
- * newer one. Draws nothing.
+ * newer one, and a lone inspector with no room for its column lies over the
+ * thread instead. Draws nothing.
  */
 function PaneRoom({
   runId,
-  inspectorColumn,
+  inspectorOpen,
   listWidth,
   listCollapsed,
   listPinned,
   onCollapseList,
+  onInspectorFits,
 }: {
   runId: string;
-  inspectorColumn: boolean;
+  inspectorOpen: boolean;
   listWidth: number;
   listCollapsed: boolean;
   listPinned: boolean;
   onCollapseList: () => void;
+  onInspectorFits: (fits: boolean) => void;
 }): React.JSX.Element {
   const [browserOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
   const anchor = useRef<HTMLSpanElement>(null);
@@ -684,11 +682,11 @@ function PaneRoom({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (inspectorColumn) {
+    if (inspectorOpen) {
       tick.current += 1;
       stamp.current.inspector = tick.current;
     }
-  }, [inspectorColumn]);
+  }, [inspectorOpen]);
   useEffect(() => {
     if (browserOpen) {
       tick.current += 1;
@@ -699,34 +697,38 @@ function PaneRoom({
     if (width === 0) {
       return;
     }
+    const list = listCollapsed ? 0 : listWidth;
+    const browser = browserOpen ? BROWSER_COLUMN_MIN_PX : 0;
     const needed =
-      (listCollapsed ? 0 : listWidth) +
+      list +
       THREAD_MIN_PX +
-      (inspectorColumn ? INSPECTOR_COLUMN_PX : 0) +
-      (browserOpen ? BROWSER_COLUMN_MIN_PX : 0);
-    if (width >= needed) {
-      return;
-    }
-    if (!listCollapsed && !listPinned) {
+      (inspectorOpen ? INSPECTOR_COLUMN_PX : 0) +
+      browser;
+    if (width < needed && !listCollapsed && !listPinned) {
       onCollapseList();
       return;
     }
-    if (inspectorColumn && browserOpen) {
+    if (width < needed && inspectorOpen && browserOpen) {
       if (stamp.current.inspector < stamp.current.browser) {
         setInspectorOpen(runId, false);
       } else {
         writeThreadFlag(runId, BROWSER_PANE_OPEN_KEY, false);
       }
+      return;
     }
+    onInspectorFits(
+      width >= list + THREAD_MIN_PX + INSPECTOR_COLUMN_PX + browser,
+    );
   }, [
     width,
     runId,
-    inspectorColumn,
+    inspectorOpen,
     browserOpen,
     listWidth,
     listCollapsed,
     listPinned,
     onCollapseList,
+    onInspectorFits,
   ]);
   return <span ref={anchor} hidden />;
 }
@@ -790,6 +792,11 @@ function groupColorOfFolder(
   return best?.color ?? undefined;
 }
 
+/**
+ * What a new run is told about its project: nothing for the folder's own (the
+ * daemon resolves it the same way), else the choice — an explicit none for a
+ * cleared chip, and an id the daemon passes over once its project is gone.
+ */
 function projectFieldOf(project: ComposerProject): {
   projectId?: string | null;
 } {
@@ -1194,6 +1201,7 @@ export function Chats({
   const narrowViewport = useNarrowViewport() && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
+  const [inspectorFits, setInspectorFits] = useState(true);
   const [listAutoHidden, setListAutoHidden] = useState(false);
   const [listPinned, setListPinned] = useState(false);
   const [listRenameRequest, setListRenameRequest] = useState(0);
@@ -7684,7 +7692,7 @@ export function Chats({
       : '',
   );
   /**
-   * The Progress window and the tab it shows. Kept here rather than in the
+   * The inspector and the tab it shows. Kept here rather than in the
    * shelf, which renders under two parents and would reset it on a remount.
    */
   const [, bumpInspector] = useReducer((count: number) => count + 1, 0);
@@ -7696,7 +7704,7 @@ export function Chats({
         ) ?? 'agents');
   const inspectorPlacement: InspectorPlacement = narrowViewport
     ? 'page'
-    : tabletViewport
+    : tabletViewport || !inspectorFits
       ? 'overlay'
       : 'column';
   const inspectorShut =
@@ -7780,7 +7788,7 @@ export function Chats({
   /**
    * Every user message and key event in the thread, whatever the loaded window
    * holds — the daemon's own fold (see `use-chat-timeline.ts`), read only while
-   * the Progress window shows its Timeline tab, and re-read when a turn's end,
+   * the inspector shows its Progress tab, and re-read when a turn's end,
    * a user message, an agent's paragraph or an event row arrives.
    */
   const timeline = useChatTimeline(
@@ -10623,11 +10631,12 @@ export function Chats({
                     {activeRunId !== null && !isHosted && !narrowViewport ? (
                       <PaneRoom
                         runId={activeRunId}
-                        inspectorColumn={showAgentsPanel}
+                        inspectorOpen={inspectorOpen && !tabletViewport}
                         listWidth={listWidth}
                         listCollapsed={listCollapsed}
                         listPinned={listPinned}
                         onCollapseList={collapseList}
+                        onInspectorFits={setInspectorFits}
                       />
                     ) : null}
                     {/* On a phone the list is a PAGE of its own: hidden (and its
@@ -12539,9 +12548,10 @@ export function Chats({
                               truncated: chatChanges.truncated,
                               files: chatChanges.changes,
                               onReview: openChatChanges,
-                              unsentComments: 0,
+                              unsentComments: review.comments.filter(
+                                (comment) => comment.status === 'draft',
+                              ).length,
                               folder: activeRun.cwd,
-                              branch: null,
                               pullRequests: openedByActiveThread,
                               pullRequestOutcomes,
                             }}

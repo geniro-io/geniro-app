@@ -4,7 +4,6 @@ import {
   FilePen,
   FilePlus,
   Folder,
-  GitBranch,
   type LucideIcon,
   X,
 } from 'lucide-react';
@@ -61,7 +60,6 @@ export interface ChangesTabProps {
   unsentComments: number;
   /** The thread's working folder, or null when the thread has none. */
   folder: string | null;
-  branch: string | null;
   pullRequests: readonly PullRequestRefResult[];
   pullRequestOutcomes: readonly RunPullRequestOutcomes[];
 }
@@ -105,7 +103,6 @@ export function ChangesTab({
   onReview,
   unsentComments,
   folder,
-  branch,
   pullRequests,
   pullRequestOutcomes,
 }: ChangesTabProps): React.JSX.Element {
@@ -169,21 +166,7 @@ export function ChangesTab({
       {folder === null ? null : (
         <InspectorSection label="Work folder">
           <InspectorList label="Work folder">
-            <InspectorRow
-              icon={Folder}
-              mono
-              title={folder}
-              trailing={
-                branch === null ? undefined : (
-                  <>
-                    <GitBranch
-                      aria-hidden="true"
-                      className="size-[13px] shrink-0"
-                    />
-                    {branch}
-                  </>
-                )
-              }>
+            <InspectorRow icon={Folder} mono title={folder}>
               {folder}
             </InspectorRow>
           </InspectorList>
@@ -226,8 +209,7 @@ function InspectorBody({
 
 /**
  * The thread's one side panel: five tabs over the thread's agents, progress,
- * changes, context and notes. Each tab draws the content the old agents
- * panel, progress window and notes popup drew, from the same props.
+ * changes, context and notes.
  */
 export function ThreadInspector({
   tab,

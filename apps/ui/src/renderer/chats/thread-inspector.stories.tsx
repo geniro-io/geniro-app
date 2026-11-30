@@ -698,7 +698,6 @@ export const ChangesDark: Story = {
         onReview={() => {}}
         unsentComments={2}
         folder="~/code/atlas-web"
-        branch="fix/retry-keys"
         pullRequests={PULL_REQUESTS}
         pullRequestOutcomes={[]}
       />
@@ -780,7 +779,6 @@ function DeskInspector({
           onReview: () => {},
           unsentComments: 2,
           folder: '~/code/atlas-web',
-          branch: 'fix/retry-keys',
           pullRequests: PULL_REQUESTS,
           pullRequestOutcomes: [],
         }}

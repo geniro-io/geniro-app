@@ -44,7 +44,6 @@ function inspector(
       onReview: vi.fn(),
       unsentComments: 0,
       folder: null,
-      branch: null,
       pullRequests: [],
       pullRequestOutcomes: [],
     },
@@ -172,7 +171,6 @@ describe('ThreadInspector Changes tab', () => {
           onReview,
           unsentComments: 2,
           folder: null,
-          branch: null,
           pullRequests: [],
           pullRequestOutcomes: [],
         },
@@ -196,7 +194,6 @@ describe('ThreadInspector — Changes tab', () => {
     ...inspector().changes,
     summary: { files: 2, added: 60, removed: 5 },
     folder: '~/code/atlas-web',
-    branch: 'fix/retry-keys',
     ...over,
   });
 
@@ -259,11 +256,21 @@ describe('ThreadInspector — Changes tab', () => {
     expect(onReview).toHaveBeenCalledOnce();
   });
 
-  it('names the work folder with its branch', () => {
+  it('names the work folder', () => {
     const el = render(inspector({ tab: 'changes', changes: changes() }));
     const section = el.querySelector('section[aria-label="Work folder"]')!;
     expect(section.textContent).toContain('~/code/atlas-web');
-    expect(section.textContent).toContain('fix/retry-keys');
+  });
+
+  it('says one unsent comment in the singular and nothing for none', () => {
+    const one = render(
+      inspector({ tab: 'changes', changes: changes({ unsentComments: 1 }) }),
+    );
+    expect(one.textContent).toContain('1 comment not sent');
+    const none = render(
+      inspector({ tab: 'changes', changes: changes({ unsentComments: 0 }) }),
+    );
+    expect(none.textContent).not.toContain('not sent');
   });
 });
 

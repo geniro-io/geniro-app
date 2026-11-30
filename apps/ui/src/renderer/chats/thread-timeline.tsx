@@ -74,7 +74,7 @@ function newestFirst(a: TimelineEntry, b: TimelineEntry): number {
 }
 
 /**
- * The Progress window's Timeline: the user's messages and what happened on
+ * The inspector Progress tab's Timeline: the user's messages and what happened on
  * the thread, newest first, by day. Key steps by default; Everything adds the
  * calls, notes, pages, goals and plain approvals, remembered per thread.
  */

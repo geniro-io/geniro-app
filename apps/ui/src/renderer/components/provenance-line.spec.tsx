@@ -152,13 +152,21 @@ describe('ProvenanceLine', () => {
     expect(items()[2]?.textContent).toBe('saved by an analysis (Codex)');
   });
 
-  it('says a reflection filed it and which agent ran it', () => {
+  it('says a reflection filed it, which agent ran it, and keeps its model in the title', () => {
     render(
       memoryEntry({
-        source: source({ actor: 'lesson', agentKind: 'claude' }),
+        source: source({
+          actor: 'lesson',
+          agentKind: 'claude',
+          model: 'claude-haiku',
+        }),
       }),
     );
     expect(items()[2]?.textContent).toBe('filed by a reflection (Claude)');
+    expect(
+      items()[2]?.querySelector('[title]')?.getAttribute('title') ??
+        items()[2]?.getAttribute('title'),
+    ).toBe('claude-haiku');
   });
 
   it('shows only the file name of an import and keeps the full path in the title', () => {

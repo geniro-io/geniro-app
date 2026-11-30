@@ -53,9 +53,13 @@ function Who({ entry }: { entry: MemoryEntry }): React.ReactNode {
         ? 'saved by an analysis'
         : `saved by an analysis (${agent})`;
     case 'lesson':
-      return agent === null
-        ? 'filed by a reflection'
-        : `filed by a reflection (${agent})`;
+      return (
+        <span title={model === null ? undefined : model}>
+          {agent === null
+            ? 'filed by a reflection'
+            : `filed by a reflection (${agent})`}
+        </span>
+      );
     case 'import':
       return importedFrom === null ? (
         'imported'

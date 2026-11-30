@@ -6225,12 +6225,6 @@ export const ThreadMessageSendSchema = z.object({
   message: z
     .string()
     .describe('The text the other agent reads, up to 16,000 characters.'),
-  wake: z
-    .boolean()
-    .default(true)
-    .describe(
-      "Open a turn for it when that thread is idle. False leaves it for the thread's next turn.",
-    ),
 });
 export type ThreadMessageSend = z.infer<typeof ThreadMessageSendSchema>;
 

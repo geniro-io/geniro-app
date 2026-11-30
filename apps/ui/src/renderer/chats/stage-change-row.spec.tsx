@@ -379,12 +379,13 @@ describe('StageChangeRow', () => {
   it('keeps the whole row and its text at full strength when superseded', () => {
     const stale = render({ text: 'two rounds' }, { superseded: true });
     expect(stale.className).not.toContain('opacity');
-    const summary = stale.querySelector('[data-slot="stage-summary"] p')!;
+    const summary = stale.parentElement!.querySelector(
+      '[data-slot="stage-summary"] p',
+    )!;
     expect(summary.className).toContain('text-muted-foreground');
     expect(summary.className).not.toContain('opacity');
     expect(
-      stale.querySelector('[data-slot="stage-headline"] .text-foreground')!
-        .className,
+      stale.querySelector('[data-slot="stage-headline"]')!.className,
     ).not.toContain('opacity');
   });
 

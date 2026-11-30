@@ -98,16 +98,12 @@ describe('RunOutcomeRow', () => {
     expect(row?.textContent).toContain('accepted');
   });
 
-  it("shows the agent's summary under the verdict, and the figures when it gave none", () => {
+  it("keeps the agent's summary out of the line and names the figures on it", () => {
     render({ outcome: { ...OUTCOME, summary: 'Retry moved behind a flag.' } });
-    expect(
-      container.querySelector('[data-slot="run-outcome-preview"]')?.textContent,
-    ).toBe('Retry moved behind a flag.');
-
-    render({});
-    expect(
-      container.querySelector('[data-slot="run-outcome-preview"]')?.textContent,
-    ).toBe('draft · 2 review rounds · 3 questions');
+    expect(container.textContent).not.toContain('Retry moved behind a flag.');
+    expect(container.textContent).toContain(
+      'draft · 2 review rounds · 3 questions',
+    );
   });
 
   it('opens into the summary and every figure, with when it was recorded', () => {

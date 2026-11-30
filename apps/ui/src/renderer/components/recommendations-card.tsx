@@ -19,6 +19,11 @@ import {
   workedShare,
 } from './recommendations-figures';
 import { SplitButton } from './split-button';
+import {
+  TranscriptCard,
+  TranscriptCardBody,
+  TranscriptCardHeader,
+} from './transcript-card';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import type { MenuGroup } from './ui/menu';
@@ -1043,184 +1048,191 @@ export function RecommendationsCard({
   };
 
   return (
-    <div
+    <TranscriptCard
       data-slot="recommendations-card"
       data-state={
         applied === null ? 'selecting' : pending ? 'applying' : 'applied'
       }
-      className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-3">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <p className="m-0 flex items-center gap-1.5 text-sm font-medium">
-          <Sparkles className="size-4 text-muted-foreground" aria-hidden />
-          {teamStats !== null
+      className="min-w-0">
+      <TranscriptCardHeader
+        icon={<Sparkles aria-hidden="true" />}
+        title={
+          teamStats !== null
             ? `Team analysis · ${teamStats.runs} run${teamStats.runs === 1 ? '' : 's'}`
             : hotspots.length > 0
               ? team
                 ? 'Team analysis'
                 : 'Thread analysis'
-              : 'Recommendations'}
-        </p>
+              : 'Recommendations'
+        }
+      />
+      <TranscriptCardBody className="flex min-w-0 flex-col gap-4">
         {summary === null ? null : (
-          <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+          <p className="m-0 text-[12.5px] leading-relaxed text-muted-foreground">
             {summary}
           </p>
         )}
-      </div>
-      {timing === null ? null : <TimingStrip timing={timing} look={look} />}
-      {teamStats === null ? null : (
-        <TeamFigures
-          stats={teamStats}
-          look={look}
-          folds={foldsInUse}
-          hotNodes={hotNodes}
-        />
-      )}
-      {hotspots.length === 0 ? null : (
-        <Hotspots
-          hotspots={hotspots}
-          stats={teamStats}
-          items={items}
-          selected={selected}
-          locked={locked}
-          look={look}
-          onToggle={toggle}
-        />
-      )}
-      {members.length === 0 ? null : (
-        <MemberAssessments
-          members={members}
-          stats={teamStats}
-          items={items}
-          selected={selected}
-          locked={locked}
-          look={look}
-          folds={foldsInUse}
-          onToggle={toggle}
-        />
-      )}
-      {items.length === 0 ? (
-        <p className="m-0 text-xs text-muted-foreground">
-          {hotspots.length === 0
-            ? 'No recommendations — nothing was found worth changing.'
-            : 'No recommendations on this card.'}
-        </p>
-      ) : (
-        <div className="flex min-w-0 flex-col gap-2">
-          {teamStats === null && hotspots.length === 0 ? null : (
-            <SectionTitle>Recommendations</SectionTitle>
-          )}
-          {groups.map((group) => (
-            <section
-              key={group.label}
-              className="flex min-w-0 flex-col gap-0.5">
-              <h4 className="m-0 px-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                {group.label}
-              </h4>
-              <ul className="m-0 flex list-none flex-col p-0">
-                {group.items.map((item) => (
-                  <ItemRow
-                    key={item.id}
-                    item={item}
-                    moveWith={movePartnerOf(items, item.id)}
-                    selected={selected.includes(item.id)}
-                    locked={locked}
-                    outcome={outcomes[item.id] ?? null}
-                    queued={applied?.includes(item.id) === true}
-                    folds={foldsInUse}
-                    look={look}
-                    unit={unit}
-                    onToggle={() => toggle(item.id)}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-      {items.length === 0 ? null : (
-        <RecommendationsProjection
-          baseline={{
-            wallMs: teamStats?.perRun.wallMs ?? timing?.wallMs ?? null,
-            costUsd: teamStats?.perRun.costUsd ?? null,
-          }}
-          minutesSaved={minutesSaved}
-          costSavedUsd={costSavedUsd}
-          scope={projectionScope(kept, picked, items.length)}
-          unit={unit}
-          population={projectionPopulation}
-          look={look}
-        />
-      )}
-      {error === null ? null : (
-        <ErrorBanner
-          message={error}
-          onDismiss={onDismissError ?? (() => undefined)}
-        />
-      )}
-      {items.length === 0 || applied !== null || !canAct ? null : (
-        <div
-          data-slot="recommendations-footer"
-          className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
-          <span className="mr-auto text-xs text-muted-foreground">
-            {selected.length} of {items.length} selected
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={sending}
-            onClick={() => setPicked(items.map((item) => item.id))}>
-            Select all
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={sending || selected.length === 0}
-            onClick={() => setPicked([])}>
-            Clear
-          </Button>
-          {actions === undefined ? (
+        {timing === null ? null : <TimingStrip timing={timing} look={look} />}
+        {teamStats === null ? null : (
+          <TeamFigures
+            stats={teamStats}
+            look={look}
+            folds={foldsInUse}
+            hotNodes={hotNodes}
+          />
+        )}
+        {hotspots.length === 0 ? null : (
+          <Hotspots
+            hotspots={hotspots}
+            stats={teamStats}
+            items={items}
+            selected={selected}
+            locked={locked}
+            look={look}
+            onToggle={toggle}
+          />
+        )}
+        {members.length === 0 ? null : (
+          <MemberAssessments
+            members={members}
+            stats={teamStats}
+            items={items}
+            selected={selected}
+            locked={locked}
+            look={look}
+            folds={foldsInUse}
+            onToggle={toggle}
+          />
+        )}
+        {items.length === 0 ? (
+          <p className="m-0 text-xs text-muted-foreground">
+            {hotspots.length === 0
+              ? 'No recommendations — nothing was found worth changing.'
+              : 'No recommendations on this card.'}
+          </p>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-2">
+            {teamStats === null && hotspots.length === 0 ? null : (
+              <SectionTitle>Recommendations</SectionTitle>
+            )}
+            {groups.map((group) => (
+              <section
+                key={group.label}
+                className="flex min-w-0 flex-col gap-0.5">
+                <h4 className="m-0 px-1 text-[12px] font-medium text-muted-foreground">
+                  {group.label}
+                </h4>
+                <ul className="m-0 flex list-none flex-col p-0">
+                  {group.items.map((item) => (
+                    <ItemRow
+                      key={item.id}
+                      item={item}
+                      moveWith={movePartnerOf(items, item.id)}
+                      selected={selected.includes(item.id)}
+                      locked={locked}
+                      outcome={outcomes[item.id] ?? null}
+                      queued={applied?.includes(item.id) === true}
+                      folds={foldsInUse}
+                      look={look}
+                      unit={unit}
+                      onToggle={() => toggle(item.id)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+        {items.length === 0 ? null : (
+          <RecommendationsProjection
+            baseline={{
+              wallMs: teamStats?.perRun.wallMs ?? timing?.wallMs ?? null,
+              costUsd: teamStats?.perRun.costUsd ?? null,
+            }}
+            minutesSaved={minutesSaved}
+            costSavedUsd={costSavedUsd}
+            scope={projectionScope(kept, picked, items.length)}
+            unit={unit}
+            population={projectionPopulation}
+            look={look}
+          />
+        )}
+        {error === null ? null : (
+          <ErrorBanner
+            message={error}
+            onDismiss={onDismissError ?? (() => undefined)}
+          />
+        )}
+        {items.length === 0 || applied !== null || !canAct ? null : (
+          <div
+            data-slot="recommendations-footer"
+            className="flex flex-wrap items-center gap-2">
+            <span className="mr-auto text-xs text-muted-foreground">
+              {selected.length} of {items.length} selected
+            </span>
             <Button
               type="button"
+              variant="ghost"
               size="sm"
-              className="max-[420px]:w-full"
-              disabled={sending || selected.length === 0}
-              onClick={() => onApply?.([...selected])}>
-              {sending ? 'Applying…' : 'Apply selected'}
+              disabled={sending}
+              onClick={() => setPicked(items.map((item) => item.id))}>
+              Select all
             </Button>
-          ) : (
-            <SplitButton
-              className="max-[420px]:w-full"
-              groups={SYSTEM_ACTION_GROUPS}
-              value={systemAction}
-              menuLabel="Report actions"
-              disabled={
-                sending || (systemAction !== 'report' && selected.length === 0)
-              }
-              menuDisabled={sending}
-              onClick={() => pressSystemAction(systemAction)}
-              onSelect={(value) => {
-                if (isRecommendationAction(value)) {
-                  setSystemAction(value);
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={sending || selected.length === 0}
+              onClick={() => setPicked([])}>
+              Clear
+            </Button>
+            {actions === undefined ? (
+              <Button
+                type="button"
+                size="sm"
+                className="max-[420px]:w-full"
+                disabled={sending || selected.length === 0}
+                onClick={() => onApply?.([...selected])}>
+                {sending
+                  ? 'Applying…'
+                  : selected.length === 0
+                    ? 'Apply selected'
+                    : `Apply ${selected.length} selected`}
+              </Button>
+            ) : (
+              <SplitButton
+                className="max-[420px]:w-full"
+                groups={SYSTEM_ACTION_GROUPS}
+                value={systemAction}
+                menuLabel="Report actions"
+                disabled={
+                  sending ||
+                  (systemAction !== 'report' && selected.length === 0)
                 }
-              }}>
-              {SYSTEM_ACTION_LABEL[systemAction]}
-            </SplitButton>
-          )}
-        </div>
-      )}
-      {actions === undefined || choosing === null ? null : (
-        <ChooseProjectDialog
-          action={choosing}
-          projects={actions.projects}
-          onClose={() => setChoosing(null)}
-          onConfirm={(projectId) => {
-            actions.onAction(choosing, [...selected], projectId);
-            setChoosing(null);
-          }}
-        />
-      )}
-    </div>
+                menuDisabled={sending}
+                onClick={() => pressSystemAction(systemAction)}
+                onSelect={(value) => {
+                  if (isRecommendationAction(value)) {
+                    setSystemAction(value);
+                  }
+                }}>
+                {SYSTEM_ACTION_LABEL[systemAction]}
+              </SplitButton>
+            )}
+          </div>
+        )}
+        {actions === undefined || choosing === null ? null : (
+          <ChooseProjectDialog
+            action={choosing}
+            projects={actions.projects}
+            onClose={() => setChoosing(null)}
+            onConfirm={(projectId) => {
+              actions.onAction(choosing, [...selected], projectId);
+              setChoosing(null);
+            }}
+          />
+        )}
+      </TranscriptCardBody>
+    </TranscriptCard>
   );
 }

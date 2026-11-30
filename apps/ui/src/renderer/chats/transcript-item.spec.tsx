@@ -1578,26 +1578,23 @@ describe('TranscriptItem — team notes', () => {
     seq: 42,
   });
 
-  it('opens the notes popup on the note from a press on the row or its heading, never from its link', () => {
+  it('opens the notes popup from a press on the row, and once from its button', () => {
     const openNote = vi.fn();
     render(
       <TeamNoteOpenContext.Provider value={openNote}>
         <TranscriptItem item={teamNoteItem()} />
       </TeamNoteOpenContext.Provider>,
     );
-    const bubble = container.querySelector<HTMLElement>('[data-role="tool"]')!;
+    const row = container.querySelector<HTMLElement>(
+      '[data-role="team-note"]',
+    )!;
     act(() => {
-      bubble.querySelector<HTMLAnchorElement>('a')?.click();
-    });
-    expect(openNote).not.toHaveBeenCalled();
-
-    act(() => {
-      bubble.querySelector<HTMLElement>('[class*="break-words"]')!.click();
+      row.click();
     });
     expect(openNote).toHaveBeenCalledExactlyOnceWith(42);
 
     act(() => {
-      bubble
+      row
         .querySelector<HTMLButtonElement>(
           'button[aria-label="pitfall team note by orch — open it in notes"]',
         )!
@@ -1609,7 +1606,9 @@ describe('TranscriptItem — team notes', () => {
 
   it('draws the row as plain text where no notes popup is mounted', () => {
     render(<TranscriptItem item={teamNoteItem()} />);
-    expect(container.querySelector('[data-role="tool"] button')).toBeNull();
+    expect(
+      container.querySelector('[data-role="team-note"] button'),
+    ).toBeNull();
   });
 
   it('draws nothing for a team_note row whose payload is not a note', () => {
@@ -1696,7 +1695,7 @@ describe('TranscriptItem — run outcomes', () => {
       />,
     );
     const text = container.textContent ?? '';
-    expect(text).toContain('Manager · outcome');
+    expect(text).toContain('Manager · pull request');
     // The pull request's number, as the row names it.
     expect(text).toContain(`#${outcome.prNumber}`);
     expect(text).toContain('draft');

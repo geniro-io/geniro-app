@@ -66,11 +66,14 @@ async function render(
   return container;
 }
 
-function button(el: HTMLElement, name: string): HTMLButtonElement {
-  return [...el.querySelectorAll('button')].find(
-    (b) =>
-      b.textContent?.includes(name) ||
-      b.getAttribute('aria-label')?.startsWith(name),
+const APPLY = /^Apply( \d+)? selected$/;
+
+function button(el: HTMLElement, name: string | RegExp): HTMLButtonElement {
+  return [...el.querySelectorAll('button')].find((b) =>
+    name instanceof RegExp
+      ? name.test(b.textContent ?? '')
+      : b.textContent?.includes(name) ||
+        b.getAttribute('aria-label')?.startsWith(name),
   ) as HTMLButtonElement;
 }
 
@@ -86,7 +89,7 @@ describe('RecommendationsBlock', () => {
     const el = await render(apply);
 
     await click(button(el, 'W-1'));
-    await click(button(el, 'Apply selected'));
+    await click(button(el, APPLY));
 
     expect(apply).toHaveBeenCalledWith('analysis', 5, ['W-1']);
     expect(
@@ -108,7 +111,7 @@ describe('RecommendationsBlock', () => {
     const el = await render(apply);
 
     await click(button(el, 'W-1'));
-    await click(button(el, 'Apply selected'));
+    await click(button(el, APPLY));
 
     expect(el.querySelector('[role="alert"]')?.textContent).toContain(
       'the analysis is still working',
@@ -118,7 +121,7 @@ describe('RecommendationsBlock', () => {
         .querySelector('[data-slot="recommendations-card"]')!
         .getAttribute('data-state'),
     ).toBe('selecting');
-    expect(button(el, 'Apply selected').disabled).toBe(false);
+    expect(button(el, APPLY).disabled).toBe(false);
   });
 
   it('keeps the ticked items through a redraw of the row, within the thread', async () => {
@@ -178,7 +181,7 @@ describe('RecommendationsBlock', () => {
     });
     const el = container;
 
-    expect(button(el, 'Apply selected')).toBeUndefined();
+    expect(button(el, APPLY)).toBeUndefined();
     await click(
       el.querySelector<HTMLElement>(
         '[data-slot="split-button"] [data-menu-trigger]',

@@ -1,10 +1,7 @@
 import { NotebookPen } from 'lucide-react';
 import { createContext, useContext } from 'react';
 
-import { cn } from '../components/ui/utils';
-import { MarkdownContent } from './markdown-content';
-import { MessageBubble } from './message-bubble';
-import { TeamNoteKindBadge } from './team-note-kind';
+import { EventRow } from '../components/transcript-card';
 import type { TeamNotePayload } from './team-note-payload';
 
 /**
@@ -15,45 +12,48 @@ export const TeamNoteOpenContext = createContext<
   ((seq: number) => void) | null
 >(null);
 
+/** A note's first line as plain words, for the one line a note takes in the transcript. */
+function firstLineOf(text: string): string {
+  const line = text.split('\n').find((part) => part.trim() !== '') ?? '';
+  return line.replace(/[*_`#>[\]]/g, '').trim();
+}
+
 /**
- * A note an agent wrote to the run's team notes (`team_note`), as its row in
- * the author's flow or its call's card. Compact on purpose: the note is for
- * the other agents, and a press opens the notes popup on it, where a
- * person reads them together.
+ * A note an agent wrote to the run's team notes (`team_note`), as one quiet
+ * event line in the author's flow or its call's card: who wrote it, its kind,
+ * its first line, the time. A press opens the notes popup on it, where a person
+ * reads them together.
  */
 export function TeamNoteRow({
   seq,
   note,
   author,
+  time = null,
 }: {
   seq: number;
   note: TeamNotePayload;
   /** The writing agent's name, or null when the row is drawn under it already. */
   author: string | null;
+  /** The row's clock time, `HH:MM`. */
+  time?: string | null;
 }): React.JSX.Element {
   const openNote = useContext(TeamNoteOpenContext);
-  const heading = (
+  const words = (
     <>
-      <NotebookPen className="size-3.5 shrink-0" aria-hidden />
-      <span className="font-medium">
-        {author === null ? 'Team note' : `${author} · team note`}
-      </span>
-      <TeamNoteKindBadge kind={note.kind} />
-      {note.supersedes === null ? null : (
-        <span className="whitespace-nowrap">replaces an earlier note</span>
-      )}
+      <b>{author === null ? 'Team note' : `${author} · team note`}</b>
+      {' — '}
+      {note.kind}: {firstLineOf(note.text)}
+      {note.supersedes === null ? null : <>{' · '}replaces an earlier note</>}
     </>
   );
-  const headingClass =
-    'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground';
   return (
-    <MessageBubble
-      variant="tool"
-      className={cn(
-        'gap-1.5 text-foreground',
-        openNote !== null &&
-          'cursor-pointer hover:bg-accent motion-safe:transition-colors',
-      )}
+    <EventRow
+      data-role="team-note"
+      icon={<NotebookPen aria-hidden="true" />}
+      time={time}
+      className={
+        openNote === null ? undefined : 'cursor-pointer hover:text-foreground'
+      }
       onClick={
         openNote === null
           ? undefined
@@ -68,20 +68,16 @@ export function TeamNoteRow({
             }
       }>
       {openNote === null ? (
-        <div className={headingClass}>{heading}</div>
+        words
       ) : (
         <button
           type="button"
           onClick={() => openNote(seq)}
           aria-label={`${note.kind} team note${author === null ? '' : ` by ${author}`} — open it in notes`}
-          className={cn(
-            headingClass,
-            '-mx-1 rounded px-1 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-          )}>
-          {heading}
+          className="min-w-0 truncate text-left hover:text-foreground focus-outline">
+          {words}
         </button>
       )}
-      <MarkdownContent content={note.text} />
-    </MessageBubble>
+    </EventRow>
   );
 }

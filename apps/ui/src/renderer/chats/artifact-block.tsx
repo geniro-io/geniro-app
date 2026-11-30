@@ -1,4 +1,10 @@
-import { ChevronRight, Ellipsis, Maximize2, PanelTop } from 'lucide-react';
+import {
+  ChevronRight,
+  Ellipsis,
+  Link2,
+  Maximize2,
+  PanelTop,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { ErrorText } from '../components/error-text';
@@ -17,6 +23,7 @@ import { ArtifactSaveButton, useArtifactSaver } from './artifact-save';
 import { ArtifactShareButton, ArtifactShareStrip } from './artifact-share';
 import { SectionLabel } from './block-shell';
 import type { PublishedArtifact } from './published-artifact';
+import { formatClockTime } from './relative-time';
 import { useThreadOverride } from './thread-ui-memory';
 
 /**
@@ -31,6 +38,14 @@ export function ArtifactCard({
   artifact: PublishedArtifact;
   latest?: boolean;
   memoryKey?: string;
+  /** When the page last changed, as the row says; drawn as "Updated HH:MM". */
+  updatedAt?: string | null;
+  /** How many answers the page has saved for this reader; drawn when above zero. */
+  answersSaved?: number | null;
+  /** The page is shared: its card says so and carries the link mark. */
+  shared?: boolean;
+  /** The header alone, without the preview: the shared list's variant. */
+  compact?: boolean;
   /**
    * Frames the live page inline instead of drawing the thumbnail. A question
    * card passes it, since the reader answers from the page itself.
@@ -55,8 +70,16 @@ function PreviewArtifactCard({
   artifact,
   latest = true,
   memoryKey,
+  updatedAt = null,
+  answersSaved = null,
+  shared = false,
+  compact = false,
 }: {
   artifact: PublishedArtifact;
+  updatedAt?: string | null;
+  answersSaved?: number | null;
+  shared?: boolean;
+  compact?: boolean;
   /**
    * Whether this is the newest card for this artifact. A superseded one starts
    * with its preview folded; the reader's own press outranks it.
@@ -73,7 +96,17 @@ function PreviewArtifactCard({
   // act on the same document, so they share a busy flag and a failure line.
   const saver = useArtifactSaver();
   // The reader's own press outranks the derived default.
-  const open = override ?? latest;
+  const open = (override ?? latest) && !compact;
+  const facts = [
+    updatedAt === null || updatedAt === ''
+      ? null
+      : `Updated ${formatClockTime(updatedAt)}`,
+    answersSaved === null || answersSaved <= 0
+      ? null
+      : `${answersSaved} ${answersSaved === 1 ? 'answer' : 'answers'} saved on the page`,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
 
   return (
     <TranscriptCard
@@ -87,7 +120,11 @@ function PreviewArtifactCard({
             {artifact.title}
           </span>
         }
-        meta={`page · v${artifact.version}`}
+        meta={
+          shared
+            ? `page · v${artifact.version} · shared`
+            : `page · v${artifact.version}`
+        }
         aside={
           <>
             {open ? null : (
@@ -96,6 +133,9 @@ function PreviewArtifactCard({
                 <ArtifactShareButton artifact={artifact} />
               </>
             )}
+            {shared ? (
+              <Link2 aria-hidden="true" className="size-[14px] text-hint" />
+            ) : null}
             <Button
               type="button"
               variant="secondary"
@@ -172,6 +212,11 @@ function PreviewArtifactCard({
           <div className="flex min-w-0 flex-1 flex-col gap-[6px] text-[12.5px] text-muted-foreground">
             {artifact.summary === null ? null : (
               <p className="m-0 break-words">{artifact.summary}</p>
+            )}
+            {facts === '' ? null : (
+              <p data-slot="artifact-facts" className="m-0 text-hint">
+                {facts}
+              </p>
             )}
             {saver.error === null ? null : (
               <ErrorText className="text-xs">{saver.error}</ErrorText>

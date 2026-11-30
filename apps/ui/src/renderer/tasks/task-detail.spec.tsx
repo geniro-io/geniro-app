@@ -409,6 +409,13 @@ describe('the header row', () => {
   });
 });
 
+/** The Due row's trigger opens its picker, where the date field lives. */
+const openDuePicker = (el: HTMLElement): void => {
+  act(() => {
+    (el.querySelector('button[aria-label="Due"]') as HTMLButtonElement).click();
+  });
+};
+
 describe('priority and due date', () => {
   it('offers the priorities most-urgent first, with no-priority last', () => {
     // Untriaged is not the top of the scale — it is off it, so it sits at the
@@ -449,26 +456,27 @@ describe('priority and due date', () => {
     expect(onSave).toHaveBeenCalledWith({ priority: 'urgent' });
   });
 
-  it('shows the stored due date in the field', () => {
+  it('shows the stored due date once the picker opens', () => {
     const el = detail({ dueDate: '2026-09-30' });
+    openDuePicker(el);
 
-    expect((el.querySelector('#task-due-date') as HTMLInputElement).value).toBe(
-      '2026-09-30',
-    );
+    expect(
+      (document.querySelector('#task-due-date') as HTMLInputElement).value,
+    ).toBe('2026-09-30');
   });
 
-  it('says "No due date" over an empty field', () => {
-    // iOS Safari draws an empty date input as nothing at all, so on a phone the
-    // row was a label beside a blank gap.
+  it('says "No due date" on the row over an empty field', () => {
+    // A date input draws nothing at all while it is empty on iOS, so the row
+    // states the date in words and the field waits behind the press.
     const el = detail({ dueDate: null });
     expect(
-      el.querySelector('[data-slot="task-due-placeholder"]')?.textContent,
+      el.querySelector('button[aria-label="Due"]')?.textContent?.trim(),
     ).toBe('No due date');
   });
 
-  it('draws no placeholder over a date that is set', () => {
+  it('never draws a raw date input on the row', () => {
     const el = detail({ dueDate: '2026-09-30' });
-    expect(el.querySelector('[data-slot="task-due-placeholder"]')).toBeNull();
+    expect(el.querySelector('input[type="date"]')).toBeNull();
   });
 
   it('clears the due date to null rather than an empty string', () => {
@@ -476,8 +484,9 @@ describe('priority and due date', () => {
     // An empty string would fail its `z.iso.date()` and land a red banner.
     const onSave = saveSpy();
     const el = detailWith({ onSave, task: { dueDate: '2026-09-30' } });
+    openDuePicker(el);
 
-    const field = el.querySelector('#task-due-date') as HTMLInputElement;
+    const field = document.querySelector('#task-due-date') as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       'value',
@@ -489,7 +498,7 @@ describe('priority and due date', () => {
       setter?.call(field, '');
       field.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    // The row saves a typed date when the field is LEFT (`DueDateField`).
+    // The picker saves a typed date when the field is LEFT (`DueDateEditor`).
     act(() => {
       field.blur();
     });
@@ -652,11 +661,20 @@ describe('priority and due date', () => {
   it('says so even when the failed run left no report behind', () => {
     // The commonest failure: the agent died before it could call the tool.
     // With the notice withheld the status chip was the only word on it.
-    const el = detail({ status: 'failed', report: null });
+    const el = detail({ status: 'failed', report: null, runId: 'run-1' });
 
     expect(
       el.querySelector('[data-slot="task-failed"]')?.textContent,
     ).toContain('left no report');
+  });
+
+  it('says the run never started when a failed card has no thread', () => {
+    const el = detail({ status: 'failed', report: null, runId: null });
+
+    expect(
+      el.querySelector('[data-slot="task-failed"]')?.textContent,
+    ).toContain('never started');
+    expect(el.textContent).not.toContain('left no report');
   });
 
   it('draws NO failure section for a card that merely has no report', () => {

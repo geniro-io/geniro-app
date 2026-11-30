@@ -8,8 +8,9 @@ import { MemberAvatar } from '../components/member-avatar';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
+import { runTargetOf } from './task-fields';
 import { taskIdentifier } from './task-identifier';
-import { targetLabel, targetOf } from './task-target';
+import { targetLabel } from './task-target';
 
 /**
  * The press of Run, with room for the one thing the card cannot say.
@@ -32,6 +33,7 @@ export function RunTaskDialog({
   open,
   task,
   taskKey = null,
+  projectTarget = null,
   starting = false,
   onClose,
   onRun,
@@ -42,6 +44,8 @@ export function RunTaskDialog({
   task: TaskDto | null;
   /** The board's prefix, for the card's identifier — `GEN` of `GEN-12`. */
   taskKey?: string | null;
+  /** The project's own agent or team: what the card runs as while it names none. */
+  projectTarget?: string | null;
   /** This card's run is being started right now. */
   starting?: boolean;
   onClose: () => void;
@@ -71,7 +75,8 @@ export function RunTaskDialog({
    * enough that stating the ordinary case is worth more than saying nothing.
    */
   const continues = task?.runId !== null && task?.runId !== undefined;
-  const who = task === null ? null : targetLabel(targetOf(task), teams);
+  const who =
+    task === null ? null : targetLabel(runTargetOf(task, projectTarget), teams);
   const where = task?.folder ?? null;
 
   return (

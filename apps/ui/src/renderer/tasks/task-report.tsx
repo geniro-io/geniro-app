@@ -67,6 +67,9 @@ export function FailedNotice({
 const NO_REPORT_WORDS =
   'The agent stopped before it finished, and left no report. Open its thread to see where it stopped.';
 
+const NO_RUN_WORDS =
+  'The run never started, so there is no report and no thread to open.';
+
 /**
  * The agent's report on a task — the markdown it sent with `update_task`.
  *
@@ -80,6 +83,7 @@ export function TaskReport({
   report,
   reportedAt,
   failed = false,
+  hasThread = true,
   running = false,
 }: {
   /** The agent's report, or null when it never sent one. */
@@ -88,13 +92,19 @@ export function TaskReport({
   reportedAt: string | null;
   /** The card is FAILED: its run died, was refused, or the agent gave up. */
   failed?: boolean;
+  /** The card has a thread, i.e. a run it started. A card that never ran has none. */
+  hasThread?: boolean;
   /** An agent is working the card now, so a report is still to come. */
   running?: boolean;
 }): React.JSX.Element {
   return (
     <>
       {failed ? (
-        <FailedNotice message={report === null ? NO_REPORT_WORDS : null} />
+        <FailedNotice
+          message={
+            report !== null ? null : hasThread ? NO_REPORT_WORDS : NO_RUN_WORDS
+          }
+        />
       ) : null}
       {report !== null ? (
         <PanelSection

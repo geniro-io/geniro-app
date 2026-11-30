@@ -25,13 +25,20 @@ import { InheritedTag } from '../components/inherited-tag';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { LoadingChip } from '../components/ui/loading-chip';
+import { Popover } from '../components/ui/popover';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
+import { dueDateView } from './due-date';
 import { LabelEditor } from './label-editor';
 import { PRIORITY_META, PRIORITY_ORDER, priorityMeta } from './task-priority';
 import { TASK_STATUS_META, taskStatusMeta } from './task-status';
-import { inheritsProjectRunConfig, targetOf, targetPatch } from './task-target';
+import {
+  inheritsProjectRunConfig,
+  type RunTargetFields,
+  targetOf,
+  targetPatch,
+} from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
 
 /**
@@ -76,19 +83,23 @@ export function PropertyRow({
   name,
   wrap = false,
   align = 'center',
+  dense = false,
   children,
 }: {
   name: string;
   wrap?: boolean;
   align?: 'center' | 'top';
+  /** The 32px row of a compact block (the project page's autopilot rows). */
+  dense?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   const stacked = align === 'top';
+  const rowHeight = dense ? 'min-h-[32px]' : 'min-h-[34px]';
   return (
     <div
       className={cn(
         'flex gap-[10px] py-[6px]',
-        stacked ? 'items-start' : 'min-h-[34px] items-center',
+        stacked ? 'items-start' : cn('items-center', rowHeight),
       )}>
       <span
         className={cn(
@@ -247,8 +258,71 @@ export interface TaskFieldsContext {
 }
 
 /**
- * The Due row's own field, which edits a DRAFT and saves it when it is LEFT —
- * on blur, on Enter, or when the row goes away mid-edit.
+ * What a card runs as: its own agent or team, else the project's. Null from
+ * both is the state every start is refused in. The Agent row and the Run task
+ * dialog both read it, so the rule lives here once.
+ */
+export function runTargetOf(
+  task: RunTargetFields,
+  projectTarget: string | null,
+): string | null {
+  return targetOf(task) ?? projectTarget;
+}
+
+/**
+ * The Due row's value: the date in words ("Today", "Nov 28"), which opens the
+ * date field on a press. Clear sits inside that picker.
+ */
+function DueDatePicker({
+  value,
+  onCommit,
+}: {
+  value: string | null;
+  onCommit: (next: string | null) => void;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const view = value === null ? null : dueDateView(value);
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label="Due"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((current) => !current);
+        }}
+        className={cn(
+          'inline-flex min-w-0 items-center rounded-md px-[6px] py-[2px] text-foreground is-hover:bg-accent focus-outline',
+          value === null && 'text-muted-foreground',
+          view?.overdue && 'text-destructive',
+        )}>
+        <span className="truncate">
+          {value === null ? 'No due date' : (view?.label ?? value)}
+        </span>
+      </button>
+      <Popover
+        open={open}
+        onClose={() => {
+          setOpen(false);
+        }}
+        triggerRef={triggerRef}
+        anchor="viewport"
+        side="bottom"
+        align="start"
+        label="Due"
+        className="w-72 p-3">
+        <DueDateEditor value={value} onCommit={onCommit} />
+      </Popover>
+    </>
+  );
+}
+
+/**
+ * The picker's field, which edits a DRAFT and saves it when it is LEFT — on
+ * blur, on Enter, or when the picker closes mid-edit.
  *
  * It saved on every `change`, and Chromium fires one on a date input as each
  * part of the date becomes valid: typing a year passes through 0002, 0020 and
@@ -260,7 +334,7 @@ export interface TaskFieldsContext {
  * The draft is null whenever the field is not being edited, so what it shows
  * then is the saved value, and a date saved from elsewhere appears at once.
  */
-function DueDateField({
+function DueDateEditor({
   value,
   onCommit,
 }: {
@@ -294,8 +368,8 @@ function DueDateField({
     }
   };
 
-  // A panel closed or a card switched mid-edit unmounts this row, and a
-  // removed element is not reliably blurred first — so what was typed is
+  // The picker closes or the card switches mid-edit and unmounts this field,
+  // and a removed element is not reliably blurred first — so what was typed is
   // saved on the way out rather than silently dropped.
   useEffect(
     () => () => {
@@ -312,15 +386,12 @@ function DueDateField({
   );
 
   return (
-    <span className="relative inline-flex">
+    <div className="flex items-center gap-2">
       <Input
         id="task-due-date"
-        aria-label="Due"
+        aria-label="Due date"
         type="date"
-        className={cn(
-          'peer w-auto min-w-32 border-transparent bg-transparent px-2 text-xs is-hover:bg-accent',
-          shown === '' && 'text-transparent focus:text-foreground',
-        )}
+        className="w-auto flex-1"
         value={shown}
         onChange={(event) => {
           edit(event.target.value);
@@ -333,15 +404,20 @@ function DueDateField({
           }
         }}
       />
-      {shown === '' ? (
-        <span
-          aria-hidden="true"
-          data-slot="task-due-placeholder"
-          className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-xs text-muted-foreground peer-focus:hidden">
-          No due date
-        </span>
-      ) : null}
-    </span>
+      {value === null ? null : (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="shrink-0 px-1.5 text-[11px]"
+          onClick={() => {
+            latest.current.draft = null;
+            setDraft(null);
+            onCommit(null);
+          }}>
+          Clear
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -457,41 +533,12 @@ export function TaskBasicRows({
       </PropertyRow>
 
       <PropertyRow name="Due">
-        {/* A native date input, which is the ONE place this app's
-            no-native-control rule does not reach: `select.tsx` replaces the
-            OS dropdown because its menu ignores every token and cannot be
-            asserted on, while a date field has no such menu — and
-            hand-rolling a calendar to avoid it would be a far larger surface
-            than the rule is protecting. */}
-        {/* A PLACEHOLDER of our own over an empty field. iOS Safari draws an
-            empty date input as nothing at all — no `dd/mm/yyyy`, no icon — so
-            on a phone the row would be a label beside a blank,
-            untappable-looking gap with no visible field. The input still
-            fills the box underneath (`min-w`), so a tap anywhere on the
-            words opens the OS picker; on the desktop the field's own
-            segments are hidden while empty and come back the moment it has
-            focus. */}
-        <DueDateField
+        <DueDatePicker
           value={value.dueDate}
           onCommit={(dueDate) => {
             onChange({ dueDate });
           }}
         />
-        {/* A native date input has no clear control of its own, so a due date
-            set by mistake had no way back through the pointer — the one
-            overridable property here with no undo. Mirrors the Folder row's
-            own "Use project folder" ghost Button. */}
-        {value.dueDate === null ? null : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="shrink-0 px-1.5 text-[11px]"
-            onClick={() => {
-              onChange({ dueDate: null });
-            }}>
-            Clear
-          </Button>
-        )}
       </PropertyRow>
 
       <PropertyRow name="Labels" wrap>
@@ -538,7 +585,7 @@ export function TaskRunConfigRows({
   // What this card runs as: its own answer, else the project's. Null from both
   // is the state that makes every start fail, and the row says so.
   const ownTarget = targetOf(value);
-  const effectiveTarget = ownTarget ?? project.target;
+  const effectiveTarget = runTargetOf(value, project.target);
   const inherited = inheritsProjectRunConfig(ownTarget, project.target)
     ? project.runConfig
     : null;

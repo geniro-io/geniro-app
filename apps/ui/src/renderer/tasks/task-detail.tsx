@@ -651,6 +651,7 @@ export function TaskDetail({
         report={task.report}
         reportedAt={task.reportedAt}
         failed={task.status === 'failed'}
+        hasThread={hasThread}
         running={running}
       />
     </>

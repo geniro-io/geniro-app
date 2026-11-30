@@ -162,7 +162,12 @@ export const TaskCard = memo(function TaskCard({
       )}>
       {owed === 'asking' ? <AttentionBar /> : null}
 
-      <span className="flex h-[16px] min-w-0 items-center gap-[7px]">
+      <span className="flex min-w-0 items-center gap-[7px]">
+        {identifier === null ? null : (
+          <span className="shrink-0 font-mono text-[11px] leading-none text-hint">
+            {identifier}
+          </span>
+        )}
         {projectName === null ? null : (
           <span
             title={`Project: ${projectName}`}
@@ -172,11 +177,6 @@ export const TaskCard = memo(function TaskCard({
               className="size-[6px] shrink-0 rounded-full bg-hint"
             />
             <span className="min-w-0 truncate">{projectName}</span>
-          </span>
-        )}
-        {identifier === null ? null : (
-          <span className="shrink-0 font-mono text-[11px] leading-none text-hint">
-            {identifier}
           </span>
         )}
         <span className="min-w-0 flex-1" />

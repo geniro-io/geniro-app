@@ -73,7 +73,6 @@ interface Routed {
 
 /** What is owed about a message on its way: the row and the ids it carries. */
 type Routable = ThreadMessageRowEntry & {
-  wake: boolean;
   wokeAt: Date | null;
   wakes: number;
 };
@@ -251,7 +250,6 @@ export class ThreadDeliveryService implements OnModuleInit {
     from: HostWakeOwner;
     toRunId: string;
     text: string;
-    wake: boolean;
     replyCreditUntil?: Date | null;
   }): Promise<ThreadMessageAnswer> {
     const fromMember =
@@ -301,7 +299,7 @@ export class ThreadDeliveryService implements OnModuleInit {
     messageId: string,
   ): Promise<DeliveredWaitingMessageWire> {
     return this.routing.run(runId, async () => {
-      const message = await this.inbox.requestWake(runId, messageId);
+      const message = await this.inbox.waitingMessage(runId, messageId);
       return this.route(runId, [message], {
         mayJoin: true,
         resending: false,
@@ -593,11 +591,6 @@ export class ThreadDeliveryService implements OnModuleInit {
     }
     if (run.status === 'pending') {
       return 'not_started';
-    }
-    // Before a question: a message that asked not to wake anyone goes out with
-    // the next turn, and answering the question opens none on its own.
-    if (messages.every((message) => !message.wake)) {
-      return 'sender_opted_out';
     }
     if (this.awaitsAnswer(run)) {
       return 'question';

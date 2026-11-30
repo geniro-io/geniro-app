@@ -8,8 +8,12 @@ import type { ThreadContact, ThreadMessageReason } from '../chat.types';
 /** What a turn still owes and a wake may open one for. */
 const OWED = {
   status: 'waiting',
-  wake: true,
-  $or: [{ reason: null }, { reason: 'running_turn' }, { reason: 'question' }],
+  $or: [
+    { reason: null },
+    { reason: 'running_turn' },
+    { reason: 'question' },
+    { reason: 'sender_opted_out' },
+  ],
 } satisfies FilterQuery<ThreadMessage>;
 
 /** `thread_messages` — the mailbox between threads. */
@@ -129,14 +133,6 @@ export class ThreadMessageDao extends BaseDao<ThreadMessage> {
       ThreadMessage,
       { id: { $in: [...ids] }, status: 'waiting' },
       { reason },
-    );
-  }
-
-  async markWake(id: string, txEm?: EntityManager): Promise<void> {
-    await (txEm ?? this.em.fork()).nativeUpdate(
-      ThreadMessage,
-      { id, status: 'waiting' },
-      { wake: true },
     );
   }
 

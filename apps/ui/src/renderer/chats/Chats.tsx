@@ -234,7 +234,7 @@ import type { GoalsActions } from './goals-list';
 import type { RunGoals } from './goals-section';
 import { type GroupCommand, GroupHeader } from './group-header';
 import { isCallRow, mergeAnchorRows, withAnchors } from './history-anchors';
-import type { FinishedThreadLine, HostedThread } from './hosted-thread';
+import type { HostedThread } from './hosted-thread';
 import { openChangeChat } from './improvement-chat-setup';
 import { foldsHolding } from './jump-folds';
 import { jumpAnchorProps } from './jump-target';
@@ -583,7 +583,7 @@ const FOLDER_PROJECT: ComposerProject = { projectId: null, source: 'folder' };
 const NO_PROJECTS: ProjectTargetRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
-const NO_FINISHED: readonly FinishedThreadLine[] = [];
+const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
 
 /**
  * What a new run is told about its project: nothing for the folder's own (the
@@ -5594,8 +5594,6 @@ export function Chats({
     () => requestRows.filter((item) => openRequestId(item) !== null),
     [requestRows, openRequestId],
   );
-  const finishedThreads =
-    (managerChat ? hosted?.finishedThreads : null) ?? NO_FINISHED;
   /**
    * ONE card builder for both placements — the pinned slot and the settled
    * transcript row. The two differ only in WHERE they hang, and a second copy
@@ -7327,6 +7325,7 @@ export function Chats({
       threadOpening ? null : drawn,
       chatColumnHeight,
       touchDevice,
+      !managerChat,
     );
     questionPlacementsRef.current = placed;
     return placed;
@@ -7336,16 +7335,21 @@ export function Chats({
     threadOpening,
     chatColumnHeight,
     touchDevice,
+    managerChat,
   ]);
   const pinnedRequests = useMemo(
     () =>
-      openRequests.filter((request) => {
-        const placement = questionPlacements.get(request.id);
-        // On a touch screen an undecided question waits for its place rather
-        // than being pinned first and moved.
-        return placement === undefined ? !touchDevice : placement === 'pinned';
-      }),
-    [openRequests, questionPlacements, touchDevice],
+      managerChat
+        ? NO_OPEN_REQUESTS
+        : openRequests.filter((request) => {
+            const placement = questionPlacements.get(request.id);
+            // On a touch screen an undecided question waits for its place rather
+            // than being pinned first and moved.
+            return placement === undefined
+              ? !touchDevice
+              : placement === 'pinned';
+          }),
+    [openRequests, questionPlacements, touchDevice, managerChat],
   );
   /**
    * The one shown: the NEWEST, which is what the turn is actually blocked on.
@@ -11778,13 +11782,11 @@ export function Chats({
                   It sits ABOVE the composer because that is where the answer
                   gets typed — the question and the reply belong on the same
                   edge of the screen. */}
-                          {pinnedRequest !== null ||
-                          finishedThreads.length > 0 ? (
+                          {pinnedRequest ? (
                             <PinnedRequests
                               requests={pinnedRequests}
-                              pinnedId={pinnedRequest?.id ?? null}
+                              pinnedId={pinnedRequest.id}
                               renderCard={approvalCardFor}
-                              finished={finishedThreads}
                             />
                           ) : null}
                         </SettingsNoticesScope>

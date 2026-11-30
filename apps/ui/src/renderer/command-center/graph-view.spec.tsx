@@ -1574,6 +1574,8 @@ describe('GraphView', () => {
 
   it('moves an open card’s slot with its head, and on a drop outside its block places it relative to the manager', async () => {
     Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => true);
     const onPlaceNode = vi.fn();
     const onUnplaceNode = vi.fn();
     await draw({
@@ -1592,6 +1594,7 @@ describe('GraphView', () => {
           new MouseEvent(type, {
             bubbles: true,
             button: 0,
+            buttons: type === 'pointerup' ? 0 : 1,
             clientX: x,
             clientY: y,
           }),
@@ -1617,6 +1620,8 @@ describe('GraphView', () => {
 
   it('moves a dragged card’s wire with it at once, while every other block wire keeps gliding', async () => {
     Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => true);
     await draw({
       threads: graphThreadsOf(3),
       openCards: [openCard('thread-2')],
@@ -1634,6 +1639,7 @@ describe('GraphView', () => {
           new MouseEvent(type, {
             bubbles: true,
             button: 0,
+            buttons: type === 'pointerup' ? 0 : 1,
             clientX: x,
             clientY: y,
           }),

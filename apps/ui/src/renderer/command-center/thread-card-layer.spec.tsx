@@ -101,6 +101,8 @@ let container: HTMLDivElement;
 
 beforeEach(() => {
   Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn(() => true);
   usePhoneBackEntryMock.mockImplementation(
     (_owner: string, _open: boolean, onBack: () => void) => () => onBack(),
   );
@@ -195,8 +197,31 @@ function flashOf(runId: string): Element | null {
   );
 }
 
-function pointer(type: string, clientX: number, clientY: number): MouseEvent {
-  return new MouseEvent(type, { bubbles: true, button: 0, clientX, clientY });
+function pointer(
+  type: string,
+  clientX: number,
+  clientY: number,
+  buttons = type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+): MouseEvent {
+  return new MouseEvent(type, {
+    bubbles: true,
+    button: 0,
+    buttons,
+    clientX,
+    clientY,
+  });
+}
+
+function lostCapture(target: Element): void {
+  act(() => {
+    target.dispatchEvent(new Event('lostpointercapture', { bubbles: true }));
+  });
+}
+
+function windowBlurs(): void {
+  act(() => {
+    window.dispatchEvent(new Event('blur'));
+  });
 }
 
 function handleOf(edge: 's' | 'e' | 'se'): HTMLElement {
@@ -212,17 +237,18 @@ function headOf(runId: string): HTMLElement {
 }
 
 describe('ThreadCardLayer — the cards over the canvas', () => {
-  it('stands a card under the manager’s window until the cards are put in front, then over it', () => {
+  it('stands a card under the manager’s window until it is pressed, and never over it', () => {
     drawLayer();
     expect(placedOf('a').style.zIndex).toBe('20');
     expect(placedOf('a').dataset.overWindow).toBeUndefined();
 
-    drawLayer({ inFront: true });
-    expect(placedOf('a').style.zIndex).toBe('35');
-    expect(placedOf('a').dataset.overWindow).toBe('true');
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointerdown', 10, 10));
+    });
+    expect(placedOf('a').style.zIndex).toBe('21');
+    expect(placedOf('a').dataset.overWindow).toBeUndefined();
   });
-
-  it('stands a card opened from the manager’s window over it whether the other cards are in front or not', () => {
+  it('stands a card opened from the manager’s window over it, and a card opened elsewhere under it, however either is pressed', () => {
     const cards = [
       { ...card('a', 400, 300), aboveWindow: true },
       card('b', 400, 300),
@@ -235,47 +261,24 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
     expect(placedOf('a').style.zIndex).toBe('35');
     expect(placedOf('b').style.zIndex).toBe('20');
 
-    drawLayer({ cards, slots, inFront: true });
+    act(() => {
+      headOf('b').dispatchEvent(pointer('pointerdown', 610, 10));
+      headOf('b').dispatchEvent(pointer('pointerup', 610, 10));
+    });
     expect(placedOf('a').style.zIndex).toBe('35');
-    expect(placedOf('b').style.zIndex).toBe('35');
-  });
-
-  it('reports a press inside a card, but not inside one opened from the manager’s window', () => {
-    const onActivate = vi.fn();
-    drawLayer({
-      cards: [
-        { ...card('a', 400, 300), aboveWindow: true },
-        card('b', 400, 300),
-      ],
-      slots: new Map([
-        ['a', box(0, 0)],
-        ['b', box(600, 0)],
-      ]),
-      onActivate,
-    });
-    const chatOf = (runId: string): Element =>
-      placedOf(runId).querySelector('[data-slot="card-chat"]')!;
-    act(() => {
-      chatOf('a').dispatchEvent(pointer('pointerdown', 10, 10));
-    });
-    expect(onActivate).not.toHaveBeenCalled();
-    act(() => {
-      chatOf('b').dispatchEvent(pointer('pointerdown', 610, 10));
-    });
-    expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(placedOf('b').style.zIndex).toBe('21');
   });
 
   it('raises the card pressed last above the others on its side of the window', () => {
     drawLayer({
       cards: [
         { ...card('a', 400, 300), aboveWindow: true },
-        card('b', 400, 300),
+        { ...card('b', 400, 300), aboveWindow: true },
       ],
       slots: new Map([
         ['a', box(0, 0)],
         ['b', box(600, 0)],
       ]),
-      inFront: true,
     });
     act(() => {
       headOf('b').dispatchEvent(pointer('pointerdown', 610, 10));
@@ -284,7 +287,6 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
     expect(placedOf('b').style.zIndex).toBe('36');
     expect(placedOf('a').style.zIndex).toBe('35');
   });
-
   it('draws one card per open thread that has a slot, each with its chat, and none for one without', () => {
     drawLayer({
       cards: [card('a', 400, 300), card('b', 400, 300)],
@@ -828,5 +830,186 @@ describe('ThreadCardLayer — dragging a card by its head', () => {
     });
 
     expect(onMove).toHaveBeenLastCalledWith('a', { x: 150, y: 70 }, true);
+  });
+});
+
+describe('ThreadCardLayer — a resize or drag ends when its release is lost', () => {
+  it('ends a corner resize on a move with no button held, committing the last size followed once', () => {
+    const onResize = vi.fn();
+    drawLayer({ onResize });
+
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerdown', 100, 100));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 160, 140));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 400, 400, 0));
+    });
+    expect(onResize).toHaveBeenCalledTimes(1);
+    expect(onResize).toHaveBeenCalledWith('a', { width: 460, height: 340 });
+
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 500, 500));
+    });
+    expect(onResize).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a corner resize when its pointer capture is lost, committing the last size followed once', () => {
+    const onResize = vi.fn();
+    drawLayer({ onResize });
+
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerdown', 100, 100));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 160, 140));
+    });
+    lostCapture(handleOf('se'));
+    expect(onResize).toHaveBeenCalledTimes(1);
+    expect(onResize).toHaveBeenCalledWith('a', { width: 460, height: 340 });
+
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 500, 500));
+    });
+    expect(onResize).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a corner resize when the window loses focus, committing the last size followed once', () => {
+    const onResize = vi.fn();
+    drawLayer({ onResize });
+
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerdown', 100, 100));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 160, 140));
+    });
+    windowBlurs();
+    expect(onResize).toHaveBeenCalledTimes(1);
+    expect(onResize).toHaveBeenCalledWith('a', { width: 460, height: 340 });
+
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 500, 500));
+    });
+    expect(onResize).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands a resize up once: a release that arrives after the gesture ended changes nothing', () => {
+    const onResize = vi.fn();
+    drawLayer({ onResize });
+
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerdown', 100, 100));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 160, 140));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerup', 160, 140));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerup', 300, 300));
+    });
+    lostCapture(handleOf('se'));
+    expect(onResize).toHaveBeenCalledTimes(1);
+    expect(onResize).toHaveBeenCalledWith('a', { width: 460, height: 340 });
+  });
+
+  it('starts a new press from the size last committed after a lost release', () => {
+    const onResize = vi.fn();
+    drawLayer({ onResize });
+
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerdown', 100, 100));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 160, 140));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 400, 400, 0));
+    });
+    expect(onResize).toHaveBeenCalledTimes(1);
+    drawLayer({ onResize, cards: [card('a', 460, 340)] });
+
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerdown', 160, 140));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointermove', 170, 140));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerup', 170, 140));
+    });
+    expect(onResize).toHaveBeenCalledTimes(2);
+    expect(onResize).toHaveBeenLastCalledWith('a', { width: 470, height: 340 });
+  });
+
+  it('ends a head drag on a move with no button held, committing the last place followed once', () => {
+    const onMove = vi.fn();
+    drawLayer({ onMove, slots: new Map([['a', box(100, 40)]]) });
+    act(() => {
+      flowStore!.setState({ transform: [0, 0, 1] });
+    });
+
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointerdown', 100, 100));
+    });
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointermove', 150, 130));
+    });
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointermove', 300, 300, 0));
+    });
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointermove', 320, 320));
+    });
+
+    expect(onMove).toHaveBeenCalledTimes(2);
+    expect(onMove).toHaveBeenLastCalledWith('a', { x: 150, y: 70 }, true);
+  });
+
+  it('ends a head drag when its pointer capture is lost, committing the last place followed once', () => {
+    const onMove = vi.fn();
+    drawLayer({ onMove, slots: new Map([['a', box(100, 40)]]) });
+    act(() => {
+      flowStore!.setState({ transform: [0, 0, 1] });
+    });
+
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointerdown', 100, 100));
+    });
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointermove', 150, 130));
+    });
+    lostCapture(headOf('a'));
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointermove', 320, 320));
+    });
+
+    expect(onMove).toHaveBeenCalledTimes(2);
+    expect(onMove).toHaveBeenLastCalledWith('a', { x: 150, y: 70 }, true);
+  });
+
+  it('keeps a card not opened from the manager’s window under it through a press, a drag and a resize', () => {
+    drawLayer({ slots: new Map([['a', box(100, 40)]]) });
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointerdown', 100, 100));
+    });
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointermove', 150, 130));
+    });
+    act(() => {
+      headOf('a').dispatchEvent(pointer('pointerup', 150, 130));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerdown', 100, 100));
+    });
+    act(() => {
+      handleOf('se').dispatchEvent(pointer('pointerup', 120, 120));
+    });
+
+    expect(placedOf('a').style.zIndex).toBe('21');
   });
 });

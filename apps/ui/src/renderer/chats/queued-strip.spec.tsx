@@ -794,6 +794,25 @@ describe('QueuedStrip — the editor is a block, with its own controls', () => {
     expect(editor(1)).toBeNull();
   });
 
+  it('Escape discards it, and takes the key so an overlay or window behind it stays open', () => {
+    const onEdit = vi.fn();
+    open(onEdit);
+
+    type(editor(1)!, 'rewritten');
+    const escape = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      editor(1)!.dispatchEvent(escape);
+    });
+
+    expect(escape.defaultPrevented).toBe(true);
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(editor(1)).toBeNull();
+  });
+
   it('does NOT commit on blur, which is what makes Cancel possible', () => {
     // Blur-to-commit and a visible Cancel cannot coexist: clicking Cancel
     // blurs the field first, so the draft being discarded would be saved on

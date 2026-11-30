@@ -10,13 +10,13 @@ import { ErrorBanner } from '../components/error-banner';
 import { ExpandableTextarea } from '../components/expandable-textarea';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Menu } from '../components/ui/menu';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
-import { LabelEditor } from './label-editor';
 import { labelDotClass } from './task-labels';
 
 /** The scope row standing for "every project" — `projectId: null` on the wire. */
@@ -104,9 +104,9 @@ export function LabelInstructionsDialog({
       ? 'All projects'
       : (projects.find((row) => row.id === projectId)?.name ?? 'A project');
 
-  const save = async (): Promise<void> => {
+  const save = async (): Promise<boolean> => {
     if (api === null || draft === null) {
-      return;
+      return false;
     }
     setSaving(true);
     try {
@@ -127,10 +127,39 @@ export function LabelInstructionsDialog({
       setError(null);
       onChanged?.();
       await load();
+      return true;
     } catch (err: unknown) {
       setError(describeDaemonError(err));
+      return false;
     } finally {
       setSaving(false);
+    }
+  };
+
+  const isChanged = (current: Draft): boolean => {
+    if (current.id === null) {
+      return current.label.trim() !== '' || current.instructions.trim() !== '';
+    }
+    const stored = rows.find((row) => row.id === current.id);
+    return (
+      stored === undefined ||
+      stored.label !== current.label ||
+      stored.projectId !== current.projectId ||
+      stored.instructions !== current.instructions
+    );
+  };
+
+  const done = async (): Promise<void> => {
+    if (draft === null || !isChanged(draft)) {
+      onClose();
+      return;
+    }
+    if (draft.label.trim() === '' || draft.instructions.trim() === '') {
+      setError('A label and its instructions are both needed to save.');
+      return;
+    }
+    if (await save()) {
+      onClose();
     }
   };
 
@@ -152,12 +181,6 @@ export function LabelInstructionsDialog({
   const suggestions = [
     ...new Set([...knownLabels, ...rows.map((row) => row.label)]),
   ].sort((a, b) => a.localeCompare(b));
-  const canSave =
-    draft !== null &&
-    draft.label.trim() !== '' &&
-    draft.instructions.trim() !== '' &&
-    !saving;
-
   return (
     <Dialog
       open={open}
@@ -227,17 +250,23 @@ export function LabelInstructionsDialog({
           <div
             data-slot="label-instruction-editor"
             className="flex flex-col gap-[11px] rounded-card bg-card p-[11px]">
-            <div className="flex flex-col gap-1.5">
-              <Label>Label</Label>
-              <LabelEditor
-                labels={draft.label === '' ? [] : [draft.label]}
-                suggestions={suggestions}
-                onChange={(next) => {
-                  setDraft({ ...draft, label: next.at(-1) ?? '' });
-                }}
-              />
-            </div>
             <div className="flex gap-[11px]">
+              <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
+                <Label htmlFor="label-instructions-label">Label</Label>
+                <Input
+                  id="label-instructions-label"
+                  list="label-instructions-suggestions"
+                  value={draft.label}
+                  onChange={(event) => {
+                    setDraft({ ...draft, label: event.target.value });
+                  }}
+                />
+                <datalist id="label-instructions-suggestions">
+                  {suggestions.map((label) => (
+                    <option key={label} value={label} />
+                  ))}
+                </datalist>
+              </div>
               <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
                 <Label>Applies to</Label>
                 <Select
@@ -263,11 +292,13 @@ export function LabelInstructionsDialog({
                 />
               </div>
             </div>
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-[6px]">
               <Label htmlFor="label-instructions-text">Instructions</Label>
               <ExpandableTextarea
                 id="label-instructions-text"
                 title="Label instructions"
+                rows={2}
+                maxRows={8}
                 value={draft.instructions}
                 onChange={(next) => {
                   setDraft({ ...draft, instructions: next });
@@ -275,52 +306,34 @@ export function LabelInstructionsDialog({
                 placeholder="What an agent should do differently on a task with this label"
               />
             </div>
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setDraft(null);
-                }}>
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                disabled={!canSave}
-                onClick={() => {
-                  void save();
-                }}>
-                Save
-              </Button>
-            </div>
           </div>
         )}
 
         <div className="flex items-center gap-[8px] border-t border-border pt-[11px]">
-          {draft === null ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-[4px] px-[8px] text-muted-foreground"
-              disabled={api === null}
-              onClick={() => {
-                setDraft({
-                  id: null,
-                  label: '',
-                  projectId: selectedProjectId,
-                  instructions: '',
-                });
-              }}>
-              <Plus className="size-[13px]" aria-hidden />
-              Add instructions
-            </Button>
-          ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="gap-[4px] px-[8px] text-muted-foreground"
+            disabled={api === null}
+            onClick={() => {
+              setDraft({
+                id: null,
+                label: '',
+                projectId: selectedProjectId,
+                instructions: '',
+              });
+            }}>
+            <Plus className="size-[13px]" aria-hidden />
+            Add instructions
+          </Button>
           <span className="flex-1" />
-          {draft === null ? (
-            <Button size="sm" onClick={onClose}>
-              Done
-            </Button>
-          ) : null}
+          <Button
+            disabled={saving}
+            onClick={() => {
+              void done();
+            }}>
+            Done
+          </Button>
         </div>
       </div>
     </Dialog>

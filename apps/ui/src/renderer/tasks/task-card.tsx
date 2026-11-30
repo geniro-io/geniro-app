@@ -6,7 +6,6 @@ import {
   GitBranch,
   GitPullRequest,
   MessageCircleQuestion,
-  TriangleAlert,
   Users,
 } from 'lucide-react';
 import { memo, useContext } from 'react';
@@ -29,6 +28,7 @@ import { StateMark } from '../components/state-mark';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { dueDateView, shortAge } from './due-date';
+import { PriorityGlyph } from './priority-glyph';
 import {
   blockerName,
   TaskBlockersChip,
@@ -36,13 +36,11 @@ import {
 } from './task-blockers';
 import { TaskMetaItem, TaskMetaLabel } from './task-chip';
 import { taskIdentifier } from './task-identifier';
-import { PRIORITY_BARS, priorityMeta } from './task-priority';
+import { priorityMeta } from './task-priority';
 import { taskStatusMeta } from './task-status';
 
 /** How many label chips a card shows before folding the rest into a +N. */
 export const VISIBLE_LABELS = 3;
-
-const PRIORITY_BAR_HEIGHT = ['h-[5px]', 'h-[8px]', 'h-[11px]'] as const;
 
 /** The team that runs a card: its name, and the faces its footer stacks. */
 export interface CardTeam {
@@ -344,42 +342,6 @@ function OwedTag({ state }: { state: WaitState }): React.JSX.Element | null {
     case 'working':
       return null;
   }
-}
-
-function PriorityGlyph({
-  priority,
-}: {
-  priority: TaskPriority;
-}): React.JSX.Element | null {
-  const label = priorityMeta(priority).label;
-  if (priority === TaskPriority.Urgent) {
-    return (
-      <span title={`${label} priority`} className="inline-flex shrink-0">
-        <TriangleAlert className="size-[12px] text-destructive" aria-hidden />
-      </span>
-    );
-  }
-  const lit = PRIORITY_BARS[priority];
-  if (lit === undefined) {
-    return null;
-  }
-  return (
-    <span
-      title={`${label} priority`}
-      className="inline-flex h-[11px] shrink-0 items-end gap-[1.5px]">
-      {PRIORITY_BAR_HEIGHT.map((height, index) => (
-        <span
-          key={height}
-          aria-hidden
-          className={cn(
-            'w-[3px] rounded-[1px]',
-            height,
-            index < lit ? 'bg-muted-foreground' : 'bg-accent',
-          )}
-        />
-      ))}
-    </span>
-  );
 }
 
 function RunnerLabel({ runner }: { runner: Runner }): React.JSX.Element {

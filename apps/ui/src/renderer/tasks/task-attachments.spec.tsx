@@ -63,16 +63,15 @@ describe('TaskAttachments', () => {
     expect(el.textContent).toContain('2.3 MB');
   });
 
-  it('keeps a long list in a scroll box of its own and counts it', () => {
+  it('keeps every file as a chip of its own and counts them', () => {
     const files = Array.from({ length: 300 }, (_, index) =>
       file({ id: `f${index}`, name: `file-${index}.md` }),
     );
     const el = render({ files, onAttach: vi.fn() });
-    const list = el.querySelector('[data-slot="task-attachments-list"]');
 
-    expect(list?.children).toHaveLength(300);
-    expect(list?.className).toContain('max-h-56');
-    expect(list?.className).toContain('overflow-y-auto');
+    expect(el.querySelectorAll('[data-slot="task-attachment"]')).toHaveLength(
+      300,
+    );
     expect(
       el.querySelector('[data-slot="task-attachments-count"]')?.textContent,
     ).toBe('300 files');
@@ -188,7 +187,7 @@ describe('TaskAttachments — on a phone', () => {
 
     act(() => {
       [...el.querySelectorAll('button')]
-        .find((b) => b.textContent?.includes('Attach files'))!
+        .find((b) => b.textContent === 'Attach')!
         .click();
     });
     expect(clicked).toHaveBeenCalled();
@@ -245,8 +244,8 @@ describe('TaskAttachments — on a phone', () => {
 
     expect(pending()).toEqual([]);
     expect(
-      [...el.querySelectorAll('button')].some((b) =>
-        b.textContent?.includes('Attach files'),
+      [...el.querySelectorAll('button')].some(
+        (b) => b.textContent === 'Attach',
       ),
     ).toBe(true);
   });

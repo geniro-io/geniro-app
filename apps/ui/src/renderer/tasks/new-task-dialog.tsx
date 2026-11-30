@@ -218,12 +218,14 @@ export function NewTaskDialog({
       title={
         phone ? (
           <span className="flex min-w-0 flex-1 items-center gap-[8px]">
-            <span>New task</span>
-            {projectName === null ? null : (
-              <span className="truncate text-[11.5px] font-normal text-muted-foreground">
-                {projectName}
-              </span>
-            )}
+            <span className="flex min-w-0 flex-col">
+              <span>New task</span>
+              {projectName === null ? null : (
+                <span className="truncate text-[12px] font-normal text-hint">
+                  {projectName}
+                </span>
+              )}
+            </span>
             <span className="ml-auto shrink-0">{submitButton}</span>
           </span>
         ) : (
@@ -236,7 +238,7 @@ export function NewTaskDialog({
           id="new-task-title"
           aria-label="Task title"
           placeholder="Task title"
-          className="border-transparent bg-transparent px-[4px] text-[17px] font-semibold leading-snug is-hover:bg-accent/50"
+          className="border-transparent bg-transparent px-[4px] text-[17px] font-semibold leading-snug shadow-none focus:shadow-none is-hover:bg-accent/50"
           value={title}
           onChange={(event) => {
             setTitle(event.target.value);
@@ -254,6 +256,7 @@ export function NewTaskDialog({
             rows={5}
             maxRows={16}
             placeholder="What should the agent do? Paste a screenshot or a file to reference it."
+            className="border-transparent bg-transparent shadow-none"
             onPaste={paste.onPaste}
             onChange={setDescription}
           />

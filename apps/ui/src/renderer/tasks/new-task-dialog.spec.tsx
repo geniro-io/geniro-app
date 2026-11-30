@@ -155,17 +155,17 @@ describe('the properties a draft carries', () => {
     expect(trigger.textContent).toContain('In review');
   });
 
-  it('shows the project’s agent as inherited, and sends none of its own', () => {
+  it('shows the project’s agent, and sends none of its own', () => {
     // A draft that names nothing inherits, exactly as a saved card does — so
-    // the row states the project's answer with the `project` tag, and create
-    // is sent no `agentKind`, which is what makes the project the default.
+    // the row states the project's answer, and create is sent no `agentKind`,
+    // which is what makes the project the default. The group's own hint says
+    // "from the project", so the row carries no tag of its own.
     const { onCreate } = open();
 
-    // The ROW, not the page: `project` also tags the inherited folder a few
-    // rows down, so a body-wide search would pass with the Agent row blank.
+    // The ROW, not the page: the composer's own chips say more elsewhere.
     openChip('Runs as');
     expect(row('Agent').textContent).toContain('claude');
-    expect(row('Agent').textContent).toContain('project');
+    expect(row('Agent').textContent).not.toContain('project');
 
     typeTitle('Inherits everything');
     submit();
@@ -433,16 +433,17 @@ describe('what a draft stages for the card it becomes', () => {
     const { onCreate } = open();
 
     openChip('Attach');
-    const attach = [...document.body.querySelectorAll('button')].find(
-      (node) => node.textContent === 'Attach files',
-    ) as HTMLButtonElement;
+    const attach = [
+      ...document.body.querySelectorAll(
+        '[data-slot="task-attachments"] button',
+      ),
+    ].find((node) => node.textContent === 'Attach') as HTMLButtonElement;
     await act(async () => {
       attach.click();
     });
 
     expect(
-      document.body.querySelector('[data-slot="task-attachments-list"]')
-        ?.textContent,
+      document.body.querySelector('[data-slot="task-attachment"]')?.textContent,
     ).toContain('spec.pdf');
 
     typeTitle('With a file');

@@ -406,7 +406,8 @@ describe('AutopilotControl', () => {
         control({ autopilotEnabled: true }, { waiting: 3, blocked: stuck(2) }),
       );
 
-      expect(panelText()).toContain('1 waiting · 2 tasks cannot start');
+      expect(panelText()).toContain('1 waiting');
+      expect(panelText().split('2 tasks cannot start')).toHaveLength(2);
     });
 
     it('spells the singular rather than deriving it', () => {
@@ -506,13 +507,13 @@ describe('AutopilotControl', () => {
       expect(onUpdate).toHaveBeenCalledWith({ autopilotEnabled: false });
     });
 
-    it('draws the held-cards heading in the attention tone', () => {
+    it('draws the held-cards heading in the hint tone', () => {
       openPanel(control({ autopilotEnabled: true }, { blocked: stuck(1) }));
       const heading = [...document.body.querySelectorAll('span')].find(
         (node) => node.textContent === '1 task cannot start',
       );
 
-      expect(heading?.className).toContain('text-attention');
+      expect(heading?.className).toContain('text-hint');
     });
   });
 });

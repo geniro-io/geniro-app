@@ -98,6 +98,21 @@ const button = (text: string): HTMLButtonElement =>
       node.getAttribute('aria-label') === text,
   ) as HTMLButtonElement;
 
+/** Opens a row's ⋯ menu and presses one of its actions. */
+async function menuAction(label: string, action: string): Promise<void> {
+  await act(async () => {
+    button(`Actions for ${label}`).click();
+  });
+  const item = [
+    ...document.body.querySelectorAll<HTMLElement>(
+      '[role="option"], [role="menuitem"]',
+    ),
+  ].find((node) => node.textContent?.trim() === action);
+  await act(async () => {
+    item!.click();
+  });
+}
+
 describe('LabelInstructionsDialog', () => {
   it('lists the board’s rows, naming each one’s scope', async () => {
     const { api, list } = stubApi([
@@ -155,9 +170,7 @@ describe('LabelInstructionsDialog', () => {
     const { api, create, update } = stubApi([row()]);
     await render(api);
 
-    await act(async () => {
-      button('Edit instructions for bug').click();
-    });
+    await menuAction('bug', 'Edit instructions');
     const text = document.body.querySelector(
       '#label-instructions-text',
     ) as HTMLTextAreaElement;
@@ -215,9 +228,7 @@ describe('LabelInstructionsDialog', () => {
     const onChanged = vi.fn();
     await render(api, null, onChanged);
 
-    await act(async () => {
-      button('Delete instructions for bug').click();
-    });
+    await menuAction('bug', 'Delete instructions');
 
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
@@ -226,9 +237,7 @@ describe('LabelInstructionsDialog', () => {
     const { api, remove } = stubApi([row()]);
     await render(api);
 
-    await act(async () => {
-      button('Delete instructions for bug').click();
-    });
+    await menuAction('bug', 'Delete instructions');
 
     expect(remove).toHaveBeenCalledWith({ instructionId: 'li1' });
     expect(

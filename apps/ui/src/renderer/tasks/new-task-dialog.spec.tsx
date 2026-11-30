@@ -106,6 +106,16 @@ const row = (name: string): HTMLElement => {
   return label?.parentElement as HTMLElement;
 };
 
+/** Opens a chip's own panel: the chip is the trigger, found by its name. */
+const openChip = (name: string): void => {
+  const chip = document.body.querySelector(
+    `[aria-label="${name}"]`,
+  ) as HTMLButtonElement;
+  act(() => {
+    chip.click();
+  });
+};
+
 const submit = (): void => {
   const button = [...document.body.querySelectorAll('button')].find(
     (node) => node.textContent === 'Add task',
@@ -116,26 +126,24 @@ const submit = (): void => {
 };
 
 describe('the properties a draft carries', () => {
-  it('draws the panel’s own property rows', () => {
+  it('draws the card’s properties as one row of chips', () => {
     // The report in one assertion: the dialog was a title, a description and a
     // folder path, so a card could not be given a status, a priority, a due
     // date, labels or an agent until it existed. Named rows, because the names
     // ARE the form — `PropertyRow` renders each one beside its control.
     open();
 
-    const names = [
-      ...document.body.querySelectorAll('[data-slot="new-task"] span'),
-    ].map((node) => node.textContent);
-    expect(names).toEqual(
-      expect.arrayContaining([
-        'Status',
-        'Priority',
-        'Due',
-        'Labels',
-        'Agent',
-        'Folder',
-      ]),
-    );
+    const chips = document.body.querySelector(
+      '[data-slot="task-property-chips"]',
+    ) as HTMLElement;
+    expect(
+      [...chips.querySelectorAll('[aria-label]')].map((node) =>
+        node.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Status', 'Priority', 'Due', 'Labels', 'Attach']);
+    expect(
+      document.body.querySelector('button[aria-label="Runs as"]'),
+    ).not.toBeNull();
   });
 
   it('starts in the column whose + was pressed', () => {
@@ -155,6 +163,7 @@ describe('the properties a draft carries', () => {
 
     // The ROW, not the page: `project` also tags the inherited folder a few
     // rows down, so a body-wide search would pass with the Agent row blank.
+    openChip('Runs as');
     expect(row('Agent').textContent).toContain('claude');
     expect(row('Agent').textContent).toContain('project');
 
@@ -195,6 +204,11 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
     });
 
+    openChip('Runs as');
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     const trigger = document.body.querySelector(
       '[aria-label="Config directory for this task"]',
     ) as HTMLButtonElement;
@@ -298,6 +312,7 @@ describe('the properties a draft carries', () => {
     open({ onClose });
     typeTitle('Half a thought');
 
+    openChip('Labels');
     const addLabel = [...document.body.querySelectorAll('button')].find(
       (node) => node.textContent?.trim() === 'Label',
     ) as HTMLButtonElement;
@@ -417,6 +432,7 @@ describe('what a draft stages for the card it becomes', () => {
     });
     const { onCreate } = open();
 
+    openChip('Attach');
     const attach = [...document.body.querySelectorAll('button')].find(
       (node) => node.textContent === 'Attach files',
     ) as HTMLButtonElement;
@@ -424,7 +440,10 @@ describe('what a draft stages for the card it becomes', () => {
       attach.click();
     });
 
-    expect(row('Files').textContent).toContain('spec.pdf');
+    expect(
+      document.body.querySelector('[data-slot="task-attachments-list"]')
+        ?.textContent,
+    ).toContain('spec.pdf');
 
     typeTitle('With a file');
     submit();
@@ -459,6 +478,7 @@ describe('what a draft stages for the card it becomes', () => {
     root = createRoot(container);
     render(true);
 
+    openChip('Attach');
     const upload = document.body.querySelector(
       '[data-slot="task-attachments-upload"]',
     ) as HTMLInputElement;
@@ -476,7 +496,10 @@ describe('what a draft stages for the card it becomes', () => {
 
     render(false);
     render(true);
-    expect(row('Files').textContent).not.toContain('phone.png');
+    openChip('Attach');
+    expect(
+      document.body.querySelector('[data-slot="task-attachments-list"]'),
+    ).toBeNull();
     typeTitle('Second');
     submit();
 

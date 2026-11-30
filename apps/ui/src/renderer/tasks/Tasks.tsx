@@ -921,6 +921,8 @@ export function Tasks({
         projectTarget={
           runTaskProject === null ? null : targetOf(runTaskProject)
         }
+        projectFolder={runTaskProject?.folder ?? null}
+        teams={teams}
         starting={board.startingTaskId === runTaskId}
         onClose={() => {
           setRunTaskId(null);

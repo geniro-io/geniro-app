@@ -110,6 +110,12 @@ const TABLET_WIDTH = 404;
 const DELETE_WHILE_WORKING =
   'An agent is working this task. The card can be deleted once it has stopped.';
 
+/** A card's age in words: "5h ago", or "just now" within the minute. */
+function ageWords(iso: string): string {
+  const words = formatRelativeTime(iso);
+  return words === '' || words === 'just now' ? words : `${words} ago`;
+}
+
 type PanelTab = 'task' | 'result';
 
 /**
@@ -357,11 +363,11 @@ export function TaskDetail({
     <>
       Created{' '}
       <time dateTime={task.createdAt} title={task.createdAt}>
-        {formatRelativeTime(task.createdAt)}
+        {ageWords(task.createdAt)}
       </time>{' '}
       · updated{' '}
       <time dateTime={task.updatedAt} title={task.updatedAt}>
-        {formatRelativeTime(task.updatedAt)}
+        {ageWords(task.updatedAt)}
       </time>
     </>
   );
@@ -557,25 +563,29 @@ export function TaskDetail({
 
   const taskTab = (
     <>
-      <PanelSection
-        name="Description"
-        aside={
-          editingBody || !task.description ? null : (
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Edit description"
-              className="shrink-0 px-[6px] text-[12px] text-hint"
-              onClick={() => {
-                setEditingBody(true);
-              }}>
-              <Pencil className="size-[14px]" aria-hidden />
-              Edit
-            </Button>
-          )
-        }>
-        {description}
-      </PanelSection>
+      {phone ? (
+        description
+      ) : (
+        <PanelSection
+          name="Description"
+          aside={
+            editingBody || !task.description ? null : (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Edit description"
+                className="shrink-0 px-[6px] text-[12px] text-hint"
+                onClick={() => {
+                  setEditingBody(true);
+                }}>
+                <Pencil className="size-[14px]" aria-hidden />
+                Edit
+              </Button>
+            )
+          }>
+          {description}
+        </PanelSection>
+      )}
 
       <PropertyGroup>
         <TaskBasicRows

@@ -14,6 +14,7 @@ import {
 import { Button } from '../components/ui/button';
 import { Chip, ChipChevron } from '../components/ui/chip';
 import { Popover } from '../components/ui/popover';
+import { Row } from '../components/ui/row';
 import { Select } from '../components/ui/select';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
@@ -57,8 +58,8 @@ export function autopilotIsPaused(project: ProjectDto): boolean {
  *
  * The count comes from the daemon's own queue, not from the column on screen:
  * a card's column is written optimistically the moment it is dragged. A
- * blocked card is subtracted from the waiting count rather than listed beside
- * it, so `2 waiting · 2 cannot start` reads as four cards.
+ * blocked card is subtracted from the waiting count and named once, in the
+ * cannot-start list, so `2 waiting` beside `2 cannot start` reads as four cards.
  *
  * Null while nothing has been read.
  */
@@ -70,16 +71,7 @@ function queueLine(waiting: number | null, blocked: number): string | null {
   if (queued === 0 && blocked === 0) {
     return 'Nothing waiting in the intake column.';
   }
-  const parts: string[] = [];
-  if (queued > 0) {
-    parts.push(`${queued} waiting`);
-  }
-  if (blocked > 0) {
-    parts.push(
-      blocked === 1 ? '1 task cannot start' : `${blocked} tasks cannot start`,
-    );
-  }
-  return parts.join(' · ');
+  return queued > 0 ? `${queued} waiting` : null;
 }
 
 /**
@@ -136,9 +128,8 @@ export function AutopilotControl({
   const settingsLabel = named
     ? `Autopilot settings for ${project.name}`
     : 'Autopilot settings';
-  const fixable =
-    onFixBlocked !== undefined &&
-    blocked.some((task) => FIXED_IN_RUN_SETTINGS.has(task.kind));
+  const fixable = (task: BlockedTask): boolean =>
+    onFixBlocked !== undefined && FIXED_IN_RUN_SETTINGS.has(task.kind);
   const queue = armed ? queueLine(waiting, blocked.length) : null;
 
   return (
@@ -297,45 +288,47 @@ export function AutopilotControl({
               such a card out of `eligible` and names it here, which is what
               lets `waiting` be read honestly. */}
           {blocked.length > 0 ? (
-            <div className="flex flex-col gap-[6px] border-t border-border pt-3">
-              <span className="text-[12px] font-medium text-attention">
+            <div className="flex flex-col gap-[6px]">
+              <span className="text-[12px] text-hint">
                 {blocked.length === 1
                   ? '1 task cannot start'
                   : `${blocked.length} tasks cannot start`}
               </span>
               <ul className="flex max-h-[240px] flex-col gap-[4px] overflow-y-auto">
                 {blocked.map((task) => (
-                  <li key={task.id} className="flex min-w-0 flex-col">
-                    {onOpenTask === undefined ? (
-                      <div className="flex min-w-0 flex-col px-[6px] py-[4px]">
-                        <BlockedRow task={task} />
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpen(false);
-                          onOpenTask(task.id);
-                        }}
-                        className="flex min-w-0 flex-1 flex-col rounded-md px-[6px] py-[4px] text-left is-hover:bg-accent focus-outline">
-                        <BlockedRow task={task} />
-                      </button>
-                    )}
+                  <li key={task.id} className="min-w-0">
+                    <Row>
+                      {onOpenTask === undefined ? (
+                        <div className="flex min-w-0 flex-1 flex-col px-[6px] py-[4px]">
+                          <BlockedRow task={task} />
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpen(false);
+                            onOpenTask(task.id);
+                          }}
+                          className="flex min-w-0 flex-1 flex-col rounded-md px-[6px] py-[4px] text-left is-hover:bg-accent focus-outline">
+                          <BlockedRow task={task} />
+                        </button>
+                      )}
+                      {fixable(task) ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="shrink-0"
+                          onClick={() => {
+                            setOpen(false);
+                            onFixBlocked?.();
+                          }}>
+                          Choose
+                        </Button>
+                      ) : null}
+                    </Row>
                   </li>
                 ))}
               </ul>
-              {fixable ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="self-start"
-                  onClick={() => {
-                    setOpen(false);
-                    onFixBlocked?.();
-                  }}>
-                  Choose
-                </Button>
-              ) : null}
             </div>
           ) : null}
         </div>

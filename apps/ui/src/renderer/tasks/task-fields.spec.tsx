@@ -273,7 +273,8 @@ describe('TaskRunConfigRows', () => {
       await flush();
 
       expect(button('Fast mode').textContent).toContain('On');
-      expect(document.body.textContent).toContain('project');
+      // The group's own hint says "from the project", so no row carries a tag.
+      expect(document.querySelector('[data-slot="inherited-tag"]')).toBeNull();
     });
 
     it('leaves the project’s value behind once the card picks its own model', async () => {

@@ -60,6 +60,7 @@ async function render(
   api: LabelInstructionsApi,
   selectedProjectId: string | null = null,
   onChanged?: () => void,
+  onClose: () => void = vi.fn(),
 ): Promise<void> {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -68,7 +69,7 @@ async function render(
     root!.render(
       <LabelInstructionsDialog
         open
-        onClose={vi.fn()}
+        onClose={onClose}
         api={api}
         projects={[aProject({ id: 'p1', name: 'Geniro' })]}
         selectedProjectId={selectedProjectId}
@@ -131,7 +132,7 @@ describe('LabelInstructionsDialog', () => {
     ]);
   });
 
-  it('creates instructions for a picked label, defaulting to the open project', async () => {
+  it('creates instructions for a typed label, defaulting to the open project', async () => {
     const { api, create } = stubApi([]);
     const onChanged = vi.fn();
     await render(api, 'p1', onChanged);
@@ -139,11 +140,11 @@ describe('LabelInstructionsDialog', () => {
     await act(async () => {
       button('Add instructions').click();
     });
+    const label = document.body.querySelector(
+      '#label-instructions-label',
+    ) as HTMLInputElement;
     await act(async () => {
-      button('Label').click();
-    });
-    await act(async () => {
-      button('Add label frontend').click();
+      setValue(label, 'frontend');
     });
     const text = document.body.querySelector(
       '#label-instructions-text',
@@ -152,7 +153,7 @@ describe('LabelInstructionsDialog', () => {
       setValue(text, 'Check it in a narrow window.');
     });
     await act(async () => {
-      button('Save').click();
+      button('Done').click();
     });
 
     expect(create).toHaveBeenCalledWith({
@@ -178,7 +179,7 @@ describe('LabelInstructionsDialog', () => {
       setValue(text, 'Reproduce it first.');
     });
     await act(async () => {
-      button('Save').click();
+      button('Done').click();
     });
 
     expect(update).toHaveBeenCalledWith({
@@ -212,35 +213,55 @@ describe('LabelInstructionsDialog', () => {
     expect(document.body.querySelector('#label-instructions-text')).toBeNull();
   });
 
-  it('saves only once both a label and instructions are given', async () => {
-    const { api } = stubApi([]);
-    await render(api);
+  it('saves on Done only once both a label and instructions are given', async () => {
+    const { api, create } = stubApi([]);
+    const onClose = vi.fn();
+    await render(api, null, undefined, onClose);
 
     await act(async () => {
       button('Add instructions').click();
     });
+    const label = document.body.querySelector(
+      '#label-instructions-label',
+    ) as HTMLInputElement;
     const text = document.body.querySelector(
       '#label-instructions-text',
     ) as HTMLTextAreaElement;
     await act(async () => {
       setValue(text, 'Check it in a narrow window.');
     });
-    // Instructions alone are not enough…
-    expect(button('Save').disabled).toBe(true);
+    // Instructions alone are not enough: Done keeps the dialog open and says why.
+    await act(async () => {
+      button('Done').click();
+    });
+    expect(create).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      'A label and its instructions are both needed to save.',
+    );
 
     await act(async () => {
-      button('Label').click();
+      setValue(label, 'frontend');
     });
     await act(async () => {
-      button('Add label frontend').click();
+      button('Done').click();
     });
-    expect(button('Save').disabled).toBe(false);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 
-    // …and neither is a label once the instructions are only whitespace.
+  it('closes on Done without a write when the open draft is unchanged', async () => {
+    const { api, update } = stubApi([row()]);
+    const onClose = vi.fn();
+    await render(api, null, undefined, onClose);
+
+    await menuAction('bug', 'Edit instructions');
     await act(async () => {
-      setValue(text, '   ');
+      button('Done').click();
     });
-    expect(button('Save').disabled).toBe(true);
+
+    expect(update).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('tells the board after a delete so its label suggestions refresh', async () => {

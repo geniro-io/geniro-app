@@ -177,6 +177,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
         label={`Open ${identity.title}`}
         title="Open this thread's chat"
         icon={<MessageSquare aria-hidden="true" />}
+        emphasis="secondary"
         onClick={() => open(runId)}>
         Open chat
       </ThreadActionButton>
@@ -188,6 +189,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
         label={`Dismiss ${identity.title}`}
         title="Remove this card on every device; the thread's next finish brings a new one"
         icon={<X aria-hidden="true" />}
+        emphasis="quiet"
         onClick={() => dismissals.dismiss(runId, seq)}>
         Dismiss
       </ThreadActionButton>
@@ -197,6 +199,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       <ArchiveThreadButton
         slot="thread-event-archive"
         title={identity.title}
+        emphasis="primary"
         onArchive={archive}
       />
     );

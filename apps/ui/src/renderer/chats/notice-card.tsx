@@ -168,6 +168,7 @@ function GalleryNoticeCard({
               label={`Dismiss ${heading}`}
               title="Put this card away on every device until something new appears"
               icon={<X aria-hidden="true" />}
+              emphasis="quiet"
               onClick={onDismiss}>
               Dismiss
             </ThreadActionButton>

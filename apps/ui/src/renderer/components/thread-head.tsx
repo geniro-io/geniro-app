@@ -6,6 +6,7 @@ import {
   type ThreadLabelsView,
   type ThreadPullRequest,
 } from './thread-labels';
+import { GALLERY_ACTION_CLASS, useCardLayout } from './transcript-card';
 import { Button } from './ui/button';
 import { cn } from './ui/utils';
 
@@ -264,6 +265,12 @@ export function ThreadHeadIcon({
 }
 
 /** A quiet worded action on a thread: a borderless ghost button, its icon before the word. */
+const GALLERY_VARIANT = {
+  primary: 'default',
+  secondary: 'secondary',
+  quiet: 'ghost',
+} as const;
+
 export function ThreadActionButton({
   slot,
   label,
@@ -271,6 +278,7 @@ export function ThreadActionButton({
   icon,
   children,
   onClick,
+  emphasis,
 }: {
   slot: string;
   label: string;
@@ -278,18 +286,26 @@ export function ThreadActionButton({
   icon: React.ReactNode;
   children: React.ReactNode;
   onClick: (anchor: HTMLButtonElement) => void;
+  /** How it stands among a Needs you gallery card's large footer buttons; without it, or outside the gallery, it is the small quiet press. */
+  emphasis?: keyof typeof GALLERY_VARIANT;
 }): React.JSX.Element {
+  const large = useCardLayout() === 'gallery' && emphasis !== undefined;
   return (
     <Button
       type="button"
       size="sm"
-      variant="ghost"
+      variant={large ? GALLERY_VARIANT[emphasis] : 'ghost'}
       data-slot={slot}
+      data-emphasis={large ? emphasis : undefined}
       aria-label={label}
       title={title}
-      className="shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+      className={
+        large
+          ? cn(GALLERY_ACTION_CLASS, 'shrink-0 px-[14px] text-[13px]')
+          : 'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5'
+      }
       onClick={(event) => onClick(event.currentTarget)}>
-      {icon}
+      {large ? null : icon}
       {children}
     </Button>
   );

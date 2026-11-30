@@ -147,6 +147,7 @@ function FailedBody({
             label={`Open ${identity.title}`}
             title="Open this thread's chat"
             icon={<MessageSquare aria-hidden="true" />}
+            emphasis={retry === null ? 'primary' : 'secondary'}
             onClick={() => open(runId)}>
             Open chat
           </ThreadActionButton>
@@ -155,6 +156,7 @@ function FailedBody({
           <ArchiveThreadButton
             slot="attention-failed-archive"
             title={identity.title}
+            emphasis="quiet"
             onArchive={archive}
           />
         )}

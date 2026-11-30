@@ -1,5 +1,5 @@
 import { Archive, ArchiveRestore } from 'lucide-react';
-import { createContext, useContext } from 'react';
+import { type ComponentProps, createContext, useContext } from 'react';
 
 import { ThreadActionButton, ThreadHeadIcon } from './thread-head';
 import { Tag } from './ui/tag';
@@ -67,14 +67,17 @@ export function ArchiveThreadButton({
   slot,
   title,
   onArchive,
+  emphasis,
 }: {
   slot: string;
   title: string;
   onArchive: () => void;
+  emphasis?: ComponentProps<typeof ThreadActionButton>['emphasis'];
 }): React.JSX.Element {
   return (
     <ThreadActionButton
       slot={slot}
+      emphasis={emphasis}
       label={`Archive ${title}`}
       title="Archive this finished thread"
       icon={<Archive aria-hidden="true" />}

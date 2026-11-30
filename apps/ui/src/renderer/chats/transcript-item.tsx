@@ -1136,6 +1136,8 @@ export interface RecordedVerdict {
    * option the CLI was actually sent.
    */
   optionLabel: string | null;
+  /** When the verdict row was written. */
+  at: string;
 }
 
 /** The picked option's label off an `approval_verdict` payload, or null. */
@@ -1166,6 +1168,7 @@ export function collectVerdicts(
           answer: payloadString(item.payload, 'answer'),
           outcome: outcome ?? null,
           optionLabel: verdictOptionLabel(item.payload),
+          at: item.createdAt,
         });
       }
     }

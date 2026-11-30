@@ -5643,6 +5643,14 @@ export function Chats({
    * of this JSX is how the pinned card would come to accept an answer the
    * transcript row could not show.
    */
+  /** Who a card asks for: the team member that raised it, else the chat's agent. */
+  const requesterOf = (item: ChatItem): string | null => {
+    const member =
+      typeof item.memberId === 'string'
+        ? nodeMeta.get(item.memberId)?.name
+        : undefined;
+    return member ?? activeRun?.agentKind ?? null;
+  };
   const approvalCardFor = useLatestCallback(
     (item: ChatItem): React.JSX.Element => {
       const requestId = payloadString(item.payload, 'id');
@@ -5660,6 +5668,8 @@ export function Chats({
           threadText={payloadString(item.payload, 'threadText')}
           verdict={settled?.allow ?? null}
           verdictOption={settled?.optionLabel ?? null}
+          verdictTime={settled === null ? null : formatClockTime(settled.at)}
+          requester={requesterOf(item)}
           // The user's own words, read back from the SAME item that settled the
           // card — so a card can never show an answer the transcript does not
           // hold, and a replayed transcript reads exactly like the live one.

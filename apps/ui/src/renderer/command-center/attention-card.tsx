@@ -27,6 +27,7 @@ import {
 import { ThreadLabelsRow } from '../components/thread-labels';
 import {
   CardAge,
+  GALLERY_ACTION_CLASS,
   TranscriptCard,
   TranscriptCardBody,
   TranscriptCardFooter,
@@ -137,6 +138,7 @@ function FailedBody({
           <Button
             type="button"
             data-slot="attention-failed-retry"
+            className={GALLERY_ACTION_CLASS}
             title="Run the thread's last turn again"
             busy={retrying}
             onClick={retry}>

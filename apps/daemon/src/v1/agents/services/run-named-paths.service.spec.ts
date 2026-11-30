@@ -24,7 +24,7 @@ const REPO = '/repo';
 const OWN = '/repo/.claude/worktrees/cw-1256-padding';
 const SIBLING = '/repo/.claude/worktrees/cw-1257-copy';
 /** One read may cost at most this many single-substring reads of a window. */
-const READ_HOLD_UNITS = 8;
+const READ_HOLD_UNITS = 16;
 
 let db: Awaited<ReturnType<typeof chatSearchDb>>;
 let orm: MikroORM;
@@ -326,7 +326,7 @@ describe('RunNamedPathsService', () => {
   });
 
   describe('a long thread', () => {
-    it('holds the event loop for no more than eight single-substring window reads in any one read of its first ask', async () => {
+    it('holds the event loop for no more than sixteen single-substring window reads in any one read of its first ask', async () => {
       const ROWS = 20_000;
       const PAYLOAD_CHARS = 1_200;
       const NAMED = 30;

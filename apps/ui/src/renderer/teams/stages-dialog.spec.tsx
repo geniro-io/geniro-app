@@ -124,6 +124,13 @@ function pickRowMenuItem(rowIndex: number, label: string): void {
   click(option ?? null);
 }
 
+function previewState(): string | null | undefined {
+  return document
+    .querySelector('[data-slot="stage-preview"]')
+    ?.closest('[data-slot="expand"]')
+    ?.getAttribute('data-state');
+}
+
 function lastSaved(): TeamStage[] {
   return onSave.mock.calls.at(-1)![0] as TeamStage[];
 }
@@ -498,6 +505,8 @@ describe('StagesDialog', () => {
       { id: 'c', title: '  ', goal: 'c', next: ['d'] },
       { id: 'd', title: 'Review', goal: 'd' },
     ]);
+    click(button('Preview graph'));
+    expect(previewState()).toBe('open');
     expect(
       ['a', 'b', 'c', 'd'].map((id) => card(id).getAttribute('aria-label')),
     ).toEqual([
@@ -647,6 +656,20 @@ describe('StagesDialog', () => {
     );
     render(LINE);
     expect(rows().length).toBe(2);
+  });
+
+  it('keeps the preview shut until Preview graph opens it, and shuts it again', () => {
+    stubResizeObserver();
+    render(LINE);
+    expect(previewState()).toBe('closed');
+    click(button('Preview graph'));
+    expect(previewState()).toBe('open');
+    expect(button('Preview graph')?.getAttribute('aria-expanded')).toBe('true');
+    click(button('Preview graph'));
+    expect(previewState()).toBe('closed');
+    expect(button('Preview graph')?.getAttribute('aria-expanded')).toBe(
+      'false',
+    );
   });
 
   it('closes without saving on Cancel', () => {

@@ -265,7 +265,7 @@ export function AudiencePick({
 
 /** The move arrows keep their place at rest and show on the chip's hover or focus. */
 const MOVE_REVEAL_CLASS =
-  'opacity-0 group-hover/chip:opacity-100 group-focus-within/chip:opacity-100';
+  'invisible group-hover/chip:visible group-focus-within/chip:visible';
 
 /**
  * The members responsible for a stage, in order: the first one leads it. Each

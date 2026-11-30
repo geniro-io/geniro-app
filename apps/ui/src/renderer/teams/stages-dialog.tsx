@@ -469,7 +469,7 @@ export function StagesDialog({
                 ref={listRef}
                 aria-label="Stages"
                 data-slot="stage-list"
-                className="flex flex-col">
+                className="flex flex-col gap-[2px]">
                 {draft.map((stage, index) => (
                   <StageRow
                     key={stage.id}
@@ -495,7 +495,7 @@ export function StagesDialog({
                   No stages yet. Add the first one.
                 </p>
               ) : null}
-              <div className="mt-auto flex items-center justify-between gap-[8px] border-t border-border pt-[8px]">
+              <div className="flex items-center justify-between gap-[8px] pt-[8px]">
                 <Button
                   type="button"
                   variant="ghost"
@@ -1037,13 +1037,15 @@ function StageForm({
         <FieldIssues {...at('howToWork')} />
       </StageField>
       <StageField label="Goal" htmlFor={`${idPrefix}-goal`}>
-        <Input
+        <ExpandableTextarea
           id={`${idPrefix}-goal`}
-          value={stage.goal}
-          aria-invalid={invalid('goal')}
+          title="Goal"
+          invalid={invalid('goal')}
           placeholder="The cause is written down"
-          onChange={(event) => {
-            onChange({ goal: event.target.value });
+          value={stage.goal}
+          rows={1}
+          onChange={(next) => {
+            onChange({ goal: next });
             onTouch('goal');
           }}
           onBlur={() => onTouch('goal')}
@@ -1052,6 +1054,7 @@ function StageForm({
         <label className="flex items-center gap-[8px] text-[12.5px] text-muted-foreground">
           <Switch
             size="sm"
+            className="max-sm:order-last max-sm:ml-auto"
             checked={stage.requireGoals === true}
             aria-label="Require the run's goals before this stage is done"
             onCheckedChange={(on) =>
@@ -1066,38 +1069,40 @@ function StageForm({
           </span>
         </label>
       </StageField>
-      <StageField
-        label="Responsible"
-        htmlFor={`${idPrefix}-responsible`}
-        aside="the first one leads">
-        <ResponsiblePick
-          id={`${idPrefix}-responsible`}
-          members={members}
-          responsible={stage.responsible ?? []}
-          onChange={(responsible) => {
-            onChange({
-              responsible: responsible.length > 0 ? responsible : undefined,
-            });
-            onTouch('responsible');
-          }}
-        />
-        <FieldIssues {...at('responsible')} />
-      </StageField>
-      <StageField label="Next stages">
-        {others.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">
-            Add another stage to choose what follows this one.
-          </p>
-        ) : (
-          <NextStageChips
-            stages={stages}
-            others={others}
-            next={next}
-            onToggle={onToggleNext}
+      <div className="grid gap-[12px] sm:grid-cols-2 sm:gap-x-[16px]">
+        <StageField
+          label="Responsible"
+          htmlFor={`${idPrefix}-responsible`}
+          aside="the first one leads">
+          <ResponsiblePick
+            id={`${idPrefix}-responsible`}
+            members={members}
+            responsible={stage.responsible ?? []}
+            onChange={(responsible) => {
+              onChange({
+                responsible: responsible.length > 0 ? responsible : undefined,
+              });
+              onTouch('responsible');
+            }}
           />
-        )}
-        <FieldIssues {...at('next')} />
-      </StageField>
+          <FieldIssues {...at('responsible')} />
+        </StageField>
+        <StageField label="Next stages">
+          {others.length === 0 ? (
+            <p className="text-[13px] text-muted-foreground">
+              Add another stage to choose what follows this one.
+            </p>
+          ) : (
+            <NextStageChips
+              stages={stages}
+              others={others}
+              next={next}
+              onToggle={onToggleNext}
+            />
+          )}
+          <FieldIssues {...at('next')} />
+        </StageField>
+      </div>
       <div className="flex items-center justify-between gap-[8px]">
         <ConfirmActionButton
           variant="ghost"

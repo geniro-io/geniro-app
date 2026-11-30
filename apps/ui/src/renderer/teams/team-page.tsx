@@ -84,6 +84,7 @@ export function TeamPage({
           actions={headerActions}
           column={TEAM_COLUMN}
           onBack={onBack}
+          phoneSub=""
         />
         <div data-slot="team-page-scroll" className={PAGE_BODY_SCROLL}>
           <div

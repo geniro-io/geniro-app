@@ -72,15 +72,24 @@ afterEach(() => {
 });
 
 describe('InstructionSizeCard', () => {
-  it('leads with the daemon’s total, in tokens and exact characters', () => {
-    const text = render().textContent ?? '';
+  it('leads with the daemon’s total in tokens, the exact characters on its title', () => {
+    const host = render();
 
-    expect(text).toContain('~37.8k tokens');
-    expect(text).toContain('151,234 characters');
+    expect(host.textContent).toContain('~37.8k tokens');
+    expect(host.textContent).toContain('every turn');
+    expect(host.querySelector('[title="151,234 characters"]')).not.toBeNull();
   });
 
-  it('lists one row per part, a block under its own title', () => {
+  it('keeps the parts behind Details, one row per part with a block under its own title', () => {
     const host = render();
+    expect(
+      host.querySelector('[data-slot="instruction-size-parts"]'),
+    ).toBeNull();
+
+    act(() =>
+      host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click(),
+    );
+
     expect(
       [...host.querySelectorAll('[data-slot="instruction-size-parts"] li')].map(
         (li) => li.textContent ?? '',
@@ -91,23 +100,24 @@ describe('InstructionSizeCard', () => {
       'Team Settings45,000~11.3k',
       'Intent Review Standard3,500~875',
       'Instructions100,000~25k',
+      'Paragraph breaks10',
     ]);
   });
 
-  it('totals each kind of text once, in the fixed order, with the paragraph breaks last', () => {
+  it('totals each kind of text once, in the fixed order, on one row', () => {
     const host = render();
+
     expect(
       [
         ...host.querySelectorAll(
           '[data-slot="instruction-size-categories"] li',
         ),
       ].map((li) => li.textContent ?? ''),
-    ).toEqual([
-      'Own100,000~25k',
-      'Team blocks48,500~12.1k',
-      'Geniro2,724~681',
-      'Paragraph breaks10',
-    ]);
+    ).toEqual(['Own~25k', 'Team blocks~12.1k', 'Geniro~681']);
+    expect(
+      host.querySelector('[data-slot="instruction-size-categories"]')
+        ?.className,
+    ).toContain('[&>ul]:flex-row');
   });
 
   it('says when the measured turn is one answering a call', () => {

@@ -1676,6 +1676,7 @@ export function Teams({
                       {hasProblem ? (
                         <WarnPill
                           tone={blocking ? 'destructive' : 'attention'}
+                          className="h-[18px] text-[11px]/[16px]"
                           icon={
                             <TriangleAlert
                               aria-hidden="true"

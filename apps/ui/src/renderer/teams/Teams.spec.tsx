@@ -2041,7 +2041,11 @@ describe('Teams — a member’s always-on instruction size', () => {
     ).toEqual(['lead', 'manager']);
     const card = container.querySelector('[data-slot="instruction-size"]');
     expect(card?.textContent).toContain('~603 tokens');
-    expect(card?.textContent).toContain('2,412 characters');
+    expect(card?.textContent).toContain('every turn');
+    expect(card?.querySelector('[title="2,412 characters"]')).not.toBeNull();
+    await act(async () => {
+      card?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+    });
     // A block's row is named by the block's own title.
     expect(card?.textContent).toContain('Team Settings4~1');
   });
@@ -2144,6 +2148,21 @@ describe('Teams — a member’s always-on instruction size', () => {
     expect(totals?.textContent).toContain('Manager');
     expect(totals?.textContent).toContain('~603');
     expect(totals?.textContent).toContain('~1.2k');
+  });
+
+  it('says how many members carry a block once the block is open', async () => {
+    await openBuilder();
+    await wait(700);
+
+    const block = () =>
+      container.querySelector<HTMLElement>('[data-block-id="settings"]');
+    expect(block()?.textContent).not.toContain('carried by');
+    await act(async () => {
+      block()
+        ?.querySelector<HTMLButtonElement>('button[aria-expanded]')
+        ?.click();
+    });
+    expect(block()?.textContent).toContain('carried by 1 member');
   });
 
   it('asks nothing on another tab while no member is selected', async () => {

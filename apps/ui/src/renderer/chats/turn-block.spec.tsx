@@ -430,8 +430,10 @@ describe('standalone transcript rows', () => {
       );
     });
 
-    expect(container.querySelector('[data-slot="sender-row"]')).not.toBeNull();
-    expect(container.textContent).toContain('You');
+    const frame = container.querySelector('[data-slot="user-message"]');
+    expect(frame).not.toBeNull();
+    expect(frame?.className).toContain('items-end');
+    expect(container.textContent).not.toContain('You');
   });
 
   it.each([true, false])(

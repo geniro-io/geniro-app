@@ -6827,8 +6827,12 @@ describe('Chats team runs', () => {
     expect(sidebarRow()).toContain('failed');
     expect(sidebarRow()).not.toContain('completed');
     // The transcript's run-level note tells the same story.
-    expect(container.textContent).toContain('✗ failed');
-    expect(container.textContent).not.toContain('✓ done');
+    expect(
+      container.querySelector('[data-slot="turn-end"][data-tone="failed"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-slot="turn-end"][data-tone="done"]'),
+    ).toBeNull();
   });
 
   it('starts a NEW team run from the + composer even while a chat run is open (never routes into the chat)', async () => {
@@ -20494,7 +20498,8 @@ describe('Chats — a compaction ends on its own row', () => {
   });
 
   const endings = (container: HTMLElement): number =>
-    (container.textContent?.match(/✓ done/g) ?? []).length;
+    container.querySelectorAll('[data-slot="turn-end"][data-tone="done"]')
+      .length;
 
   it('prints no “done” under the compaction it already announced', async () => {
     // Reported: "AFter conversation compacted we dont need to duplicate done

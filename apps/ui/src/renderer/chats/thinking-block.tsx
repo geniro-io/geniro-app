@@ -199,6 +199,7 @@ export function ThinkingScroller({
 export function ThinkingDisclosure({
   text,
   label,
+  lead = null,
   memoryKey,
   children,
 }: {
@@ -206,6 +207,8 @@ export function ThinkingDisclosure({
   text: string;
   /** A fixed line drawn folded and open alike; with it the body always folds. */
   label?: string;
+  /** What the header opens with, before the summary: the stretch's length. */
+  lead?: React.ReactNode;
   /** Where the fold is remembered within the thread — the reasoning row's id. */
   memoryKey?: string;
   /** The full body, drawn by the caller in its own idiom. */
@@ -213,7 +216,17 @@ export function ThinkingDisclosure({
 }): React.JSX.Element {
   const [open, setOpen] = useThreadFlag(memoryKey, false);
   if (label === undefined && text.length <= THINKING_FOLD_CHARS) {
-    return <>{children}</>;
+    if (lead === null) {
+      return <>{children}</>;
+    }
+    return (
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 items-center gap-[7px] text-[12.5px]">
+          {lead}
+        </div>
+        {children}
+      </div>
+    );
   }
   // The first line with anything ON it. A chain of thought routinely opens
   // with a blank line or a bare heading marker, and previewing that shows the
@@ -233,30 +246,31 @@ export function ThinkingDisclosure({
         onClick={() => setOpen((value) => !value)}
         title={open ? 'Hide the reasoning' : 'Show the full reasoning'}
         className={cn(
-          'flex w-full min-w-0 items-center gap-1.5 text-left',
-          // `text-xs font-normal` is NOT redundant with anything inherited:
-          // `global.css` gives every `button` the base size and medium weight,
-          // and a rule on the element beats what it would inherit — the same
-          // trap `DisclosureRow` documents, and the one the header counters
-          // were rendering 15px/500 through.
-          'text-muted-foreground text-xs font-normal italic hover:text-foreground',
+          'flex w-full min-w-0 items-center gap-[7px] text-left text-[12.5px] font-normal hover:text-foreground',
         )}>
         <ChevronRight
           aria-hidden="true"
           className={cn(
-            'size-3.5 shrink-0 transition-transform',
+            'size-3.5 shrink-0 text-hint transition-transform duration-fast',
             open && 'rotate-90',
           )}
         />
+        {lead}
         {/* Collapsed the line hints at the content; expanded it would repeat
             the first line of the body directly beneath it, so it goes. */}
         {open && label === undefined ? (
           <span className="min-w-0 flex-1" />
         ) : (
-          <span className="min-w-0 flex-1 truncate">{preview}</span>
+          <span className="min-w-0 flex-1 truncate text-hint">
+            {lead === null ? preview : `— ${preview}`}
+          </span>
         )}
       </button>
-      {open ? <div className="mt-1.5 min-w-0">{children}</div> : null}
+      {open ? (
+        <div className="mt-1.5 min-w-0 border-l-2 border-border pl-3 text-[13px] leading-[1.55] text-muted-foreground">
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 }

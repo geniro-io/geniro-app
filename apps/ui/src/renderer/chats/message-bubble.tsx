@@ -43,13 +43,15 @@ const bubbleVariants = cva('flex min-w-0 flex-col gap-1 rounded-xl text-sm', {
     variant: {
       // The user/assistant pair mirrors geniro web's ChatBubble classes
       // (bg-primary/10 human, bg-muted/40 agent, px-4 py-3 leading-relaxed).
-      user: 'self-end max-w-full bg-primary/10 border border-primary/20 px-4 py-3 leading-relaxed',
+      user: 'self-end max-w-[520px] rounded-[12px_12px_4px_12px] bg-accent px-[13px] py-[9px] text-[14px] leading-[1.5] text-foreground',
+      unsent:
+        'self-end max-w-[520px] rounded-[12px_12px_4px_12px] bg-transparent px-[13px] py-[9px] text-[14px] leading-[1.5] text-muted-foreground shadow-[inset_0_0_0_1px_var(--border)]',
       assistant:
-        'self-start max-w-full bg-muted/40 border border-border px-4 py-3 leading-relaxed',
+        'self-start max-w-full text-[14px] leading-[1.6] text-foreground',
       incoming:
         'self-start max-w-full bg-muted/40 border-l-2 border-l-primary px-3 py-2 leading-relaxed',
       reasoning:
-        'self-start max-w-full bg-muted/50 text-muted-foreground px-3.5 py-2.5',
+        'self-start max-w-full gap-1.5 text-[13px] leading-[1.55] text-muted-foreground',
       tool: 'self-start w-full bg-muted text-muted-foreground px-3.5 py-2.5',
       // Agent-to-agent call rows share the call features' amber language
       // (the dashed call edge, the amber ports) via the warning token.
@@ -85,7 +87,7 @@ const bubbleVariants = cva('flex min-w-0 flex-col gap-1 rounded-xl text-sm', {
       // `max-w-full` rather than `note`'s fraction, and for the reason the
       // MESSAGE bubbles above take the whole column: the fraction exists to
       // make CENTRING visible, which is nothing this row needs.
-      live: 'self-start max-w-full text-xs text-muted-foreground py-1',
+      live: 'self-start max-w-full text-[12.5px] text-foreground py-1',
     },
   },
   defaultVariants: { variant: 'assistant' },

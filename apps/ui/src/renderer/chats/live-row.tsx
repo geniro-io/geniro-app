@@ -151,11 +151,11 @@ export function ThoughtFor({
     return null;
   }
   return (
-    <div
+    <span
       data-slot="thought-for"
-      className="text-muted-foreground mt-1.5 text-xs not-italic">
+      className="shrink-0 text-[12.5px] text-muted-foreground not-italic">
       Thought for {formatElapsed(ms)}
-    </div>
+    </span>
   );
 }
 
@@ -218,24 +218,27 @@ export function ThinkingRow({
     );
   }
   return (
-    <MessageBubble variant="reasoning" role="thinking">
+    <MessageBubble variant="reasoning">
+      {/* The state line the durable row does not need: this text is still
+          being written, and without the spinner and the clock a stretch that
+          goes quiet is indistinguishable from one that finished. */}
+      <div className="flex min-w-0 items-center gap-[7px] text-[12.5px] text-foreground">
+        <Spinner className="text-info" />
+        <span>
+          <span key={word} className="live-word">
+            {word}
+          </span>{' '}
+          <span className="text-hint">{elapsed}</span>
+        </span>
+      </div>
       {/* BOUNDED and following its own tail — see `ThinkingScroller`. A cursor
           stretch runs to thousands of words, and unbounded it pushed the
           answer, the tool rows and the composer off the screen while it was
           still being written. */}
-      <ThinkingScroller text={text} />
-      {/* The state line the durable row does not need: this text is still
-          being written, and without the spinner and the clock a stretch that
-          goes quiet is indistinguishable from one that finished. */}
-      <div className="text-muted-foreground mt-1.5 flex items-center gap-1.5 text-xs not-italic">
-        <Spinner />
-        <span>
-          <span key={word} className="live-word">
-            {word}…
-          </span>{' '}
-          · {elapsed}
-        </span>
-      </div>
+      <ThinkingScroller
+        text={text}
+        className="mt-1 border-l-2 border-border pl-3"
+      />
     </MessageBubble>
   );
 }
@@ -434,11 +437,11 @@ function LiveRow({
     // bubble is otherwise shrink-to-fit, against which a percentage max-width
     // resolves to nothing at all.
     <MessageBubble variant="live" className="live-row-in w-full">
-      {/* No italic: the row it must look like is the plain note beside it
-          ("✓ done · $1.3306"), and an italic of its own made it a different
+      {/* No italic: the row it must look like is the plain turn ending beside
+          it ("Done · $1.3306"), and an italic of its own made it a different
           kind of thing. The spinner is the only difference the state earns. */}
-      <div className="flex min-w-0 items-center justify-start gap-1.5">
-        <Spinner />
+      <div className="flex min-w-0 items-center justify-start gap-[7px]">
+        <Spinner className="text-info" />
         <span
           // Half the row was the cap while the row was CENTRED, where the
           // phrase had the clock and the spend crowding it from both sides.
@@ -458,7 +461,7 @@ function LiveRow({
             · {progress}
           </span>
         )}
-        <span className="shrink-0">· {elapsed}</span>
+        <span className="shrink-0 text-hint">{elapsed}</span>
         {/* AFTER the clock, and `shrink-0` like it: the phrase is the only
             part of this row allowed to give way, so a long activity name
             truncates rather than pushing the figures off. */}

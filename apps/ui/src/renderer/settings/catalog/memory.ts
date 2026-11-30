@@ -22,7 +22,7 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
     hint: 'Some agent programs keep a notebook of their own. On: new chats ignore those and use only this shared memory, so an agent never has two notebooks that disagree. Import the old notes first so you do not lose them; a successful import turns this on for you.',
   },
   cleanUp: {
-    label: 'Clean up',
+    label: 'Rarely used entries',
     tab: 'settings',
     hint: 'Review… opens a list with four tabs: entries agents have not used for a while, pairs that repeat or contradict each other, entries you chose to keep, and forgotten ones. Nothing is forgotten until you tick entries and confirm.',
   },
@@ -62,12 +62,7 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
   checkFoundLessons: {
     label: 'Check found lessons with',
     tab: 'lessons',
-    hint: 'Turn it on to have a second model double-check each lesson before it is saved. It catches weak or wrong lessons but adds a small cost per lesson. Leave it off if you review lessons yourself anyway.',
-  },
-  checkedWith: {
-    label: 'Checked with',
-    tab: 'lessons',
-    hint: "The agent and model that do the double-check. A cheaper one costs less but judges less well. Its cost is counted apart from the reflection's.",
+    hint: "Off, or the agent and model that double-check each lesson before it is saved. It catches weak or wrong lessons but adds a small cost per lesson, counted apart from the reflection's. Leave it off if you review lessons yourself anyway.",
   },
   forgetColdEntries: {
     label: 'Forget cold entries automatically',

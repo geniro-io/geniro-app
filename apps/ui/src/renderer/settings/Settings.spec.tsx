@@ -22,7 +22,6 @@ import type * as daemonApiModule from '../daemon-api';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CapabilitiesContext } from '../use-capabilities';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
-import { blankTriageChoice } from './memory-triage-settings';
 import { Settings, type SettingsSection } from './Settings';
 import { MEMORY_TAB_LABEL, type MemoryTab } from './settings-sections';
 
@@ -2776,14 +2775,7 @@ describe('Settings — every catalog row is drawn on its screen', () => {
   };
 
   /** The Settings values a row is drawn from only once they hold a value. */
-  const NEEDS_VALUE: Readonly<Record<string, Partial<SettingsShape>>> = {
-    'memory.checkedWith': {
-      lessons: {
-        ...DEFAULT_SETTINGS.lessons,
-        checker: blankTriageChoice('claude'),
-      },
-    },
-  };
+  const NEEDS_VALUE: Readonly<Record<string, Partial<SettingsShape>>> = {};
 
   const LISTENING_REMOTE: RemoteAccessState = {
     enabled: true,

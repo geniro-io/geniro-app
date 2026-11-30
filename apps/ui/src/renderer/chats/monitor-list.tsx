@@ -42,7 +42,7 @@ function MonitorRow({
         </span>
       }
       detail={
-        <span className="flex min-w-0 items-center gap-[6px]">
+        <span className="flex w-full min-w-0 items-center gap-[6px]">
           {agentName === null ? null : (
             <span
               data-slot="monitor-agent"
@@ -56,18 +56,17 @@ function MonitorRow({
             title={monitor.command}>
             {monitor.command}
           </span>
-          {Number.isNaN(ends) ? null : (
-            <span
-              className="shrink-0 tabular-nums"
-              title="When its timeout stops it">
-              stops in {formatElapsed(ends - now)}
-            </span>
-          )}
         </span>
       }
       state={
         Number.isNaN(started) ? undefined : (
-          <span className="tabular-nums text-muted-foreground">
+          <span
+            className="tabular-nums text-muted-foreground"
+            title={
+              Number.isNaN(ends)
+                ? undefined
+                : `Stops in ${formatElapsed(ends - now)}`
+            }>
             {formatElapsed(now - started)}
           </span>
         )

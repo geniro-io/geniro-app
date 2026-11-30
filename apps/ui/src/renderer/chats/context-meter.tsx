@@ -720,7 +720,7 @@ export function ContextMeter({
           {withFigures ? (
             <span
               className={cn(
-                'tabular-nums',
+                'tabular-nums whitespace-nowrap',
                 fraction >= NEAR_LIMIT_AT ? 'text-attention' : 'text-hint',
               )}>
               {markContextEstimate(

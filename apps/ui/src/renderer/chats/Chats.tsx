@@ -198,7 +198,10 @@ import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
 import { compactionFacts } from './compaction-payload';
 import { isComposerSendKey } from './composer-keys';
-import { followUpPlaceholder } from './composer-placeholder';
+import {
+  followUpPlaceholder,
+  questionWaitingPlaceholder,
+} from './composer-placeholder';
 import {
   ActiveWorkflowChips,
   ComposerShelf,
@@ -226,6 +229,7 @@ import type { ContextMembers, ContextPanel } from './context-panel';
 import { useContextReadings } from './context-reading';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { FastActionBar } from './fast-action-bar';
+import { FastActionsButton } from './fast-actions-button';
 import {
   followUpButton,
   followUpDelivery,
@@ -348,6 +352,7 @@ import {
   TOUCH_SETTLE_MS,
 } from './scroll-follow';
 import { SectionToggle } from './section-toggle';
+import { SendButton } from './send-button';
 import { SenderRow } from './sender-row';
 import { SessionPicker } from './session-picker';
 import type {
@@ -12140,6 +12145,19 @@ export function Chats({
                                   ) : null
                                 }
 
+                                fastActions={
+                                  hosted === null && !streaming ? (
+                                    <FastActionsButton
+                                      actions={fastActions}
+                                      onPress={insertFastAction}
+                                      onManage={
+                                        onOpenSettings
+                                          ? () => onOpenSettings('fast-actions')
+                                          : undefined
+                                      }
+                                    />
+                                  ) : null
+                                }
                                 text={composerText}
                                 textareaProps={{
                                   rows: pinnedRequest !== null ? 1 : 2,
@@ -12148,7 +12166,9 @@ export function Chats({
                                     'Message the agent',
                                   placeholder:
                                     pinnedRequest !== null
-                                      ? 'Or write to move on…'
+                                      ? questionWaitingPlaceholder(
+                                          narrowViewport,
+                                        )
                                       : hosted !== null && !streaming
                                         ? hosted.composerPlaceholder
                                         : followUpPlaceholder({
@@ -12198,30 +12218,20 @@ export function Chats({
                                           Queue
                                         </SplitButton>
                                       ) : (
-                                        <Button
-                                          type="button"
-                                          size="icon"
-                                          className={cn(
-                                            'size-[30px] shrink-0 rounded-[9px] p-0 disabled:bg-accent disabled:text-hint disabled:opacity-100',
-                                          )}
-                                          aria-label={
+                                        <SendButton
+                                          label={
                                             composerButton?.label ?? 'Send'
                                           }
-                                          aria-disabled={attachBusy}
-                                          disabled={!hasContent && !attachBusy}
                                           title={
                                             attachBusy
                                               ? attachBusyTitle
                                               : (composerButton?.title ??
                                                 'Send')
                                           }
-                                          onClick={() => void sendFollowUp()}>
-                                          {attachBusy ? (
-                                            <Spinner className="size-4 text-primary-foreground" />
-                                          ) : (
-                                            <ArrowUp className="size-4 shrink-0" />
-                                          )}
-                                        </Button>
+                                          disabled={!hasContent && !attachBusy}
+                                          busy={attachBusy}
+                                          onClick={() => void sendFollowUp()}
+                                        />
                                       )
                                     ) : null}
                                     {streaming ? (

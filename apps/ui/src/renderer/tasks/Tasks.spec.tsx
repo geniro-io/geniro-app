@@ -55,7 +55,25 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       reconcileTasks: mocks.reconcileTasks,
       reorderTasks: mocks.reorderTasks,
     },
-    chats: withHistoryPages({ listRunItems: mocks.listRunItems }),
+    chats: {
+      ...withHistoryPages({ listRunItems: mocks.listRunItems }),
+      readChatTotals: async () => ({
+        totals: {
+          turns: 0,
+          costedTurns: 0,
+          costUsd: null,
+          estimatedCostUsd: null,
+          inputTokens: null,
+          outputTokens: null,
+          cacheReadTokens: null,
+          cacheCreationTokens: null,
+          thinkingTokens: null,
+          workedMs: null,
+        },
+        activeSpans: [],
+        pausedSpans: [],
+      }),
+    },
     // The board reads the team library for its two target pickers. The
     // real `createDaemonApis` returns every API class, so a double that omits
     // one is the double drifting rather than a case worth guarding for.
@@ -902,7 +920,9 @@ describe('Tasks board', () => {
     await open('b');
 
     const aside = el.querySelector('aside');
-    expect(aside?.getAttribute('aria-label')).toContain('Bravo');
+    expect(
+      aside?.querySelector('[aria-label="Edit title"]')?.textContent,
+    ).toContain('Bravo');
     // No stray input holding Alpha's title.
     const input = aside?.querySelector('input');
     expect(input?.value ?? '').not.toContain('Alpha');

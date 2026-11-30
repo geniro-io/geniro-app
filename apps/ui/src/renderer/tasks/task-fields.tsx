@@ -65,19 +65,12 @@ import { useRunConfigVocabulary } from './use-run-config-vocabulary';
 export const VALUE_INSET = 'px-2';
 
 /**
- * One property of the card: a muted name on the left, its control on the right.
+ * One property of the card: a name on the left, its control on the right.
  *
- * A fixed name column rather than `justify-between`, so every control on the
- * panel starts at the same x — with `justify-between` each row's control is
- * pushed by the width of its own label and the column reads as ragged.
- *
- * `wrap` is off by default, and that is a correction: every row wrapped, so a
- * row whose value is one long string — the Folder path, and now the Agent —
- * broke onto a second line with its marker beneath it instead of truncating
- * beside it, and the panel read as two ragged columns. A wrapping flex item
- * does not shrink, so `truncate` on the value could never take effect. Only
- * the Labels row, which is genuinely a SET of chips and has to reflow, asks
- * for it back.
+ * Rows sit in a `PropertyGroup` block; the name column is fixed so every
+ * control starts at one x. `wrap` is for a value that is a SET of chips
+ * (Labels), and `align="top"` for a value that stacks (Files, Blocked by): its
+ * name then sits level with the first line rather than the middle of the stack.
  */
 export function PropertyRow({
   name,
@@ -87,20 +80,6 @@ export function PropertyRow({
 }: {
   name: string;
   wrap?: boolean;
-  /**
-   * Where the NAME sits against a value taller than one row.
-   *
-   * `center` is right for every row whose value is one line — and for the
-   * Labels row, whose chips reflow within a line box the name is centred in
-   * the same 32px as.
-   *
-   * `top` is for a value that is a genuine STACK: the Files row draws a row
-   * per file and then its own control, so centring put `Files` in the gap
-   * between the file and the button, level with neither — REPORTED as "it's
-   * not on same line". The name then takes a row box of its own height, and
-   * the stack's first row takes the same, so the two line up by construction
-   * rather than by an offset that has to be re-tuned whenever either changes.
-   */
   align?: 'center' | 'top';
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -108,19 +87,19 @@ export function PropertyRow({
   return (
     <div
       className={cn(
-        'flex gap-2',
-        stacked ? 'items-start' : 'min-h-8 items-center',
+        'flex gap-[10px] py-[6px]',
+        stacked ? 'items-start' : 'min-h-[34px] items-center',
       )}>
       <span
         className={cn(
-          'w-20 shrink-0 text-xs text-muted-foreground',
-          stacked && 'flex min-h-8 items-center',
+          'w-[112px] shrink-0 text-[12.5px] text-muted-foreground',
+          stacked && 'flex min-h-[22px] items-center',
         )}>
         {name}
       </span>
       <div
         className={cn(
-          'flex min-w-0 flex-1 gap-1.5',
+          'flex min-w-0 flex-1 gap-[6px] text-[12.5px]',
           stacked ? 'flex-col' : 'items-center',
           wrap && 'flex-wrap',
         )}>
@@ -131,27 +110,31 @@ export function PropertyRow({
 }
 
 /**
- * A group of properties under its own small caption.
+ * A block of property rows, hairline between them.
  *
- * Linear's issue panel is the reference here, and the grouping is the half of
- * it worth copying at this width: eleven rows in one undifferentiated column
- * read as a form to fill in, where `Properties` / `Run configuration` /
- * `Description` says which question each stretch answers — and the second of
- * those is the one a reader is looking for when a card will not start.
+ * `name` captions the block when given (the Runs as section); `hint` is the
+ * quiet words beside the caption ("from the project").
  */
 export function PropertyGroup({
   name,
+  hint = null,
   children,
 }: {
-  name: string;
+  name?: string;
+  hint?: string | null;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <section className="flex flex-col gap-0.5 border-t border-border pt-3">
-      <h3 className="mb-1 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
-        {name}
-      </h3>
-      {children}
+    <section className="flex flex-col gap-[6px]">
+      {name === undefined ? null : (
+        <div className="flex min-h-[20px] items-baseline gap-[6px] text-[12.5px]">
+          <h3 className="font-semibold text-foreground">{name}</h3>
+          {hint === null ? null : <span className="text-hint">{hint}</span>}
+        </div>
+      )}
+      <div className="flex flex-col divide-y divide-border rounded-card bg-card px-[12px]">
+        {children}
+      </div>
     </section>
   );
 }
@@ -362,6 +345,70 @@ function DueDateField({
   );
 }
 
+function PriorityTrigger({
+  value,
+}: {
+  value: TaskDto['priority'];
+}): React.JSX.Element {
+  const meta = priorityMeta(value);
+  const Icon = meta.icon;
+  return (
+    <span className="flex items-center gap-[6px]">
+      <Icon className={cn('size-[14px]', meta.className)} aria-hidden />
+      {meta.label}
+    </span>
+  );
+}
+
+/**
+ * The card's status as a picker. The panel draws it in its head, where the
+ * status reads first; `onChange` is absent where the board cannot move the card.
+ */
+export function TaskStatusPicker({
+  value,
+  onChange,
+}: {
+  value: TaskDto['status'];
+  onChange?: (to: string) => void;
+}): React.JSX.Element {
+  const status = taskStatusMeta(value);
+  const StatusIcon = status.icon;
+  return (
+    <Select
+      aria-label="Status"
+      variant="ghost"
+      value={value}
+      disabled={onChange === undefined}
+      triggerLabel={
+        <span className="flex items-center gap-[6px]">
+          <StatusIcon
+            className={cn('size-[14px]', status.className)}
+            aria-hidden
+          />
+          {status.label}
+        </span>
+      }
+      groups={[
+        {
+          items: Object.values(TaskStatus).map((item) => {
+            const meta = TASK_STATUS_META[item];
+            return {
+              value: item,
+              label: meta.label,
+              icon: <meta.icon className={cn('size-4', meta.className)} />,
+            };
+          }),
+        },
+      ]}
+      onValueChange={(next) => {
+        if (next !== value) {
+          onChange?.(next);
+        }
+      }}
+    />
+  );
+}
+
 /**
  * Status, priority, due date and labels — what the card IS.
  *
@@ -372,12 +419,10 @@ function DueDateField({
 export function TaskBasicRows({
   value,
   onChange,
-  onStatusChange,
   knownLabels = [],
 }: {
   value: TaskFieldsValue;
   onChange: (patch: TaskFieldsPatch) => void;
-  onStatusChange?: (to: string) => void;
   /**
    * Every label already in use on this board, offered while adding one so a
    * second card can be given a label by pressing it rather than by remembering
@@ -385,49 +430,14 @@ export function TaskBasicRows({
    */
   knownLabels?: readonly string[];
 }): React.JSX.Element {
-  const status = taskStatusMeta(value.status);
   return (
     <>
-      {/* The status is a property of the card like every other, and it is the
-          one most often changed. It stays a PICKER — moving a card was
-          reachable only by dragging it across the board before this existed. */}
-      <PropertyRow name="Status">
-        <Select
-          aria-label="Status"
-          variant="ghost"
-          value={value.status}
-          disabled={onStatusChange === undefined}
-          // The word alone. The glyph stays on the MENU rows, where it
-          // helps a reader pick, and leaves the TRIGGER, where it was one of
-          // the three left edges this column had: `Status` is already the
-          // name beside it, so the mark says nothing the word does not.
-          triggerLabel={status.label}
-          groups={[
-            {
-              items: Object.values(TaskStatus).map((item) => {
-                const meta = TASK_STATUS_META[item];
-                return {
-                  value: item,
-                  label: meta.label,
-                  icon: <meta.icon className={cn('size-4', meta.className)} />,
-                };
-              }),
-            },
-          ]}
-          onValueChange={(next) => {
-            if (next !== value.status) {
-              onStatusChange?.(next);
-            }
-          }}
-        />
-      </PropertyRow>
-
       <PropertyRow name="Priority">
         <Select
           aria-label="Priority"
           variant="ghost"
           value={value.priority}
-          triggerLabel={priorityMeta(value.priority).label}
+          triggerLabel={<PriorityTrigger value={value.priority} />}
           groups={[
             {
               items: PRIORITY_ORDER.map((item) => {

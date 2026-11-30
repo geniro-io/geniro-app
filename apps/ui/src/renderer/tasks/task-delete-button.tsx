@@ -1,35 +1,55 @@
-import { Trash2 } from 'lucide-react';
+import { useState } from 'react';
 
-import { ConfirmActionButton } from '../components/confirm-action-button';
+import { ConfirmDialog } from '../components/confirm-dialog';
 
 /**
- * Delete a card: a destructive text button that asks first in the shared
- * confirmation dialog. The thread the card was worked in stays in Chats.
+ * Asks before a card is deleted — the confirmation the panel's ⋯ menu opens for
+ * Delete task. The thread the card was worked in stays in Chats.
+ *
+ * A failure stays in the dialog with its reason; a success is the caller's to
+ * close, since it is the caller that removes the card.
  */
-export function TaskDeleteButton({
-  disabled = false,
+export function TaskDeleteConfirm({
+  open,
+  onCancel,
   onConfirm,
 }: {
-  /** The card cannot be deleted right now; the caller says why elsewhere. */
-  disabled?: boolean;
+  open: boolean;
+  onCancel: () => void;
   onConfirm: () => void | Promise<void>;
 }): React.JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const confirm = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <ConfirmActionButton
-      variant="ghost"
-      size="sm"
-      className="text-destructive hover:text-destructive"
-      aria-label="Delete task"
-      title="Delete this task"
-      disabled={disabled}
-      question="Delete this task?"
-      description="The card and its files’ links go. A thread it was worked in stays in Chats."
+    <ConfirmDialog
+      open={open}
+      busy={busy}
+      error={error}
+      title="Delete this task?"
       confirmLabel="Delete task"
       busyLabel="Deleting…"
-      confirmVariant="destructive"
-      onConfirm={onConfirm}>
-      <Trash2 className="size-3.5" aria-hidden />
-      Delete task
-    </ConfirmActionButton>
+      onCancel={() => {
+        setError(null);
+        onCancel();
+      }}
+      onConfirm={() => {
+        void confirm();
+      }}>
+      The card and its files’ links go. A thread it was worked in stays in
+      Chats.
+    </ConfirmDialog>
   );
 }

@@ -271,7 +271,13 @@ const fanOut: RunWaterfallDto = {
 const meta = {
   title: 'Chats/RunWaterfallDialog',
   component: RunWaterfallDialog,
-  args: { open: true, onClose: () => {}, data: fanOut, onJump: () => {} },
+  args: {
+    open: true,
+    onClose: () => {},
+    data: fanOut,
+    onJump: () => {},
+    subtitle: 'Checkout: retry failed payments',
+  },
   decorators: [(story) => <div className="h-[900px]">{story()}</div>],
 } satisfies Meta<typeof RunWaterfallDialog>;
 

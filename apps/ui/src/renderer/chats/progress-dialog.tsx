@@ -501,22 +501,52 @@ export function ProgressOverview({
   timeline: Omit<ThreadTimelineProps, 'nameOf' | 'onShowGoals' | 'leading'>;
 }): React.JSX.Element {
   const goalsRef = useRef<HTMLElement | null>(null);
+  const outcome = goals.outcome;
   return (
     <div data-slot="progress-overview" className="flex flex-col gap-4">
-      <ProgressSummary goals={goals} stages={stages?.progress ?? null} />
+      {outcome === null ? null : (
+        <div
+          data-slot="progress-summary"
+          className="flex flex-col gap-1 px-[2px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Tag
+              data-slot="thread-outcome"
+              title={
+                outcome.source === 'goals'
+                  ? 'How the thread ended, from its goals'
+                  : 'How the thread ended, as its agent recorded it'
+              }
+              className={outcomeTone({ kind: outcome.kind })}>
+              {OUTCOME_LABEL[outcome.kind]}
+              {outcome.source === 'goals' ? ' · from the goals' : ''}
+            </Tag>
+            {outcome.divergesFromGoals === true ? (
+              <Tag
+                data-slot="thread-outcome-diverges"
+                title="The agent recorded success, but some goals are open or not achieved"
+                className="bg-warning/10 text-warning">
+                <TriangleAlert />
+                Diverges from goals
+              </Tag>
+            ) : null}
+          </div>
+          {outcome.summary === null ? null : (
+            <p
+              data-slot="thread-outcome-summary"
+              className="m-0 text-[12.5px] leading-relaxed text-muted-foreground">
+              {outcome.summary}
+            </p>
+          )}
+        </div>
+      )}
       {goals.goals.length === 0 && goals.actions === undefined ? null : (
         <section
           ref={goalsRef}
           aria-label="Goals"
           data-slot="progress-goals"
-          className="flex flex-col gap-2">
-          {goals.goals.length === 0 ? null : (
-            <ProgressHeading
-              title="Goals"
-              aside={<span data-slot="goals-count">{goals.goals.length}</span>}
-            />
-          )}
+          className="flex flex-col">
           <GoalsList
+            variant="inspector"
             goals={goals.goals}
             actions={goals.actions}
             nameOf={agentName}
@@ -524,10 +554,15 @@ export function ProgressOverview({
         </section>
       )}
       {stages === undefined ? null : (
-        <StagesSection stages={stages} agentName={agentName} />
+        <StagesSection
+          variant="inspector"
+          stages={stages}
+          agentName={agentName}
+        />
       )}
       <ThreadTimeline
         {...timeline}
+        variant="inspector"
         nameOf={agentName}
         onShowGoals={() =>
           goalsRef.current?.scrollIntoView?.({ block: 'start' })

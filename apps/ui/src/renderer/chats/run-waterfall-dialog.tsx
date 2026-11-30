@@ -221,10 +221,13 @@ export function RunWaterfallDialog({
   onClose,
   data,
   onJump,
+  subtitle,
 }: {
   open: boolean;
   onClose: () => void;
   data: RunWaterfallDto;
+  /** The chat's title, beside the dialog's own. */
+  subtitle?: string;
   /**
    * Open a transcript row by seq — the detail panel's "Open in chat". The
    * dialog closes first, so the row lands in front of the reader.
@@ -327,11 +330,65 @@ export function RunWaterfallDialog({
     setSelected(sameMark(selected, insight.target) ? null : insight.target);
   };
 
+  const headerControls = (
+    <div className="flex min-w-0 flex-1 items-center gap-[12px]">
+      <span className="shrink-0">Where the run went</span>
+      {subtitle === undefined ? null : (
+        <span
+          data-slot="waterfall-subtitle"
+          className="min-w-0 truncate text-[12.5px] font-normal text-hint">
+          {subtitle}
+        </span>
+      )}
+      <div className="ml-auto flex shrink-0 items-center gap-[12px]">
+        <SegmentedControl
+          ariaLabel="Draw the run as"
+          size="sm"
+          options={[
+            { id: 'calls', label: 'Calls' },
+            { id: 'lanes', label: 'Lanes' },
+          ]}
+          value={asLanes ? 'lanes' : 'calls'}
+          onSelect={(id) => setAsLanes(id === 'lanes')}
+        />
+
+        <span aria-hidden="true" className="h-[16px] w-px bg-border" />
+        <div data-slot="waterfall-scale" className="flex items-center gap-0.5">
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Zoom out"
+            title="Zoom out (⌘ or Ctrl + scroll)"
+            disabled={scale <= GANTT_SCALES[0]}
+            onClick={() => setScale(stepScale(scale, -1))}>
+            <ZoomOut aria-hidden="true" className="size-3.5" />
+          </Button>
+          <button
+            type="button"
+            className="min-w-10 rounded-control px-1 text-xs tabular-nums text-muted-foreground hover:text-foreground"
+            title="Fit the lanes to the card"
+            onClick={() => setScale(1)}>
+            {scale}×
+          </button>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Zoom in"
+            title="Zoom in (⌘ or Ctrl + scroll)"
+            disabled={scale >= Math.max(...GANTT_SCALES)}
+            onClick={() => setScale(stepScale(scale, 1))}>
+            <ZoomIn aria-hidden="true" className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="Where the run went"
+      title={headerControls}
       viewer
       initialFocus={startRef}
       className="h-[92vh] w-[min(96vw,84rem)] max-w-none">
@@ -367,16 +424,6 @@ export function RunWaterfallDialog({
                   onClick={() => setZoom(null)}>
                   Show the whole run
                 </Button>
-                <SegmentedControl
-                  ariaLabel="Draw the run as"
-                  size="sm"
-                  options={[
-                    { id: 'calls', label: 'Calls' },
-                    { id: 'lanes', label: 'Lanes' },
-                  ]}
-                  value={asLanes ? 'lanes' : 'calls'}
-                  onSelect={(id) => setAsLanes(id === 'lanes')}
-                />
                 {asLanes ? (
                   <Button
                     size="sm"
@@ -396,35 +443,6 @@ export function RunWaterfallDialog({
                     Every agent
                   </Button>
                 )}
-                <div
-                  data-slot="waterfall-scale"
-                  className="ml-auto flex items-center gap-0.5 rounded-control border border-border p-0.5">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Zoom out"
-                    title="Zoom out (⌘ or Ctrl + scroll)"
-                    disabled={scale <= GANTT_SCALES[0]}
-                    onClick={() => setScale(stepScale(scale, -1))}>
-                    <ZoomOut aria-hidden="true" className="size-3.5" />
-                  </Button>
-                  <button
-                    type="button"
-                    className="min-w-10 rounded-control px-1 text-xs tabular-nums text-muted-foreground hover:text-foreground"
-                    title="Fit the lanes to the card"
-                    onClick={() => setScale(1)}>
-                    {scale}×
-                  </button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Zoom in"
-                    title="Zoom in (⌘ or Ctrl + scroll)"
-                    disabled={scale >= Math.max(...GANTT_SCALES)}
-                    onClick={() => setScale(stepScale(scale, 1))}>
-                    <ZoomIn aria-hidden="true" className="size-3.5" />
-                  </Button>
-                </div>
                 <span className="text-xs tabular-nums text-muted-foreground">
                   {zoomed
                     ? `${formatDuration(view.from - full.from)} – ${formatDuration(view.to - full.from)} of ${formatDuration(span)}`
@@ -519,7 +537,7 @@ export function RunWaterfallDialog({
             )}
           </div>
 
-          <aside className="min-w-0 rounded-xl border border-border bg-card p-4 lg:sticky lg:top-0 lg:self-start">
+          <aside className="min-w-0 rounded-card bg-card p-4 lg:sticky lg:top-0 lg:self-start">
             <WaterfallDetail
               data={data}
               runFrom={full.from}
@@ -550,9 +568,7 @@ function Section({
 }): React.JSX.Element {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {title}
-      </h3>
+      <h3 className="m-0 text-[12px] font-normal text-hint">{title}</h3>
       {children}
     </section>
   );
@@ -729,7 +745,7 @@ function Insights({
     <ul
       aria-label="What stands out"
       data-slot="waterfall-insights"
-      className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3">
+      className="m-0 grid list-none gap-[10px] p-0 sm:grid-cols-2">
       {insights.map((insight) => {
         const active =
           insight.target === null
@@ -742,25 +758,19 @@ function Insights({
               aria-pressed={active}
               onClick={() => onPick(insight)}
               className={cn(
-                'flex h-full w-full cursor-pointer items-start gap-2 rounded-lg border border-border bg-card px-3 py-2 text-left transition-colors hover:border-ring focus-visible:outline-2 focus-visible:outline-ring',
-                active && 'border-ring bg-muted/40',
+                'flex h-full w-full cursor-pointer flex-col gap-[2px] rounded-lg px-[14px] py-[10px] text-left transition-colors duration-fast focus-outline',
+                insight.tone === 'danger' &&
+                  'bg-destructive-soft hover:bg-[color-mix(in_srgb,var(--destructive)_20%,transparent)]',
+                insight.tone === 'warning' &&
+                  'bg-attention-soft hover:bg-[color-mix(in_srgb,var(--attention)_20%,transparent)]',
+                insight.tone === 'neutral' && 'bg-card hover:bg-accent',
+                active && 'ring-1 ring-inset ring-border',
               )}>
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'mt-1 size-2 shrink-0 rounded-[2px]',
-                  insight.tone === 'danger' && 'bg-destructive',
-                  insight.tone === 'warning' && 'bg-warning',
-                  insight.tone === 'neutral' && 'bg-muted-foreground',
-                )}
-              />
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-xs font-medium text-foreground">
-                  {insight.title}
-                </span>
-                <span className="text-[11px] leading-snug text-muted-foreground">
-                  {insight.detail}
-                </span>
+              <span className="text-[13px] font-medium text-foreground">
+                {insight.title}
+              </span>
+              <span className="text-[12.5px] leading-snug text-muted-foreground">
+                {insight.detail}
               </span>
             </button>
           </li>
@@ -1039,8 +1049,8 @@ function FoldTable({
     );
   }
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full min-w-[40rem] table-fixed border-collapse text-xs">
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[40rem] table-fixed border-collapse text-[13px]">
         <colgroup>
           <col className="w-[22%]" />
           <col className="w-[8%]" />
@@ -1052,7 +1062,7 @@ function FoldTable({
           <col className="w-[8%]" />
         </colgroup>
         <thead>
-          <tr className="border-b border-border bg-muted/30 text-[10px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+          <tr className="border-b border-border text-[12px] whitespace-nowrap text-hint first-letter:uppercase [&>th]:first-letter:uppercase">
             <th className="h-8 px-3 text-left font-medium">{by}</th>
             <th className="h-8 px-3 text-right font-medium">turns</th>
             <th className="h-8 px-3 text-right font-medium">in turns</th>

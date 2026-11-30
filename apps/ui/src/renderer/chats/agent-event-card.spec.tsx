@@ -789,7 +789,7 @@ describe('ThreadEventCard', () => {
 });
 
 describe('compact event cards', () => {
-  it('pads a card with a head at py-2 with gap-1.5, and keeps the one-line monitor card at py-1.5', () => {
+  it('pads a card with a head at 10px with a 6px gap, and keeps the one-line monitor card at 6px', () => {
     const headed = render(
       <MemberEventCard
         kind="finished"
@@ -798,8 +798,8 @@ describe('compact event cards', () => {
         callId="call-7"
       />,
     );
-    expect(card(headed).classList.contains('py-2')).toBe(true);
-    expect(card(headed).classList.contains('gap-1.5')).toBe(true);
+    expect(card(headed).classList.contains('py-[10px]')).toBe(true);
+    expect(card(headed).classList.contains('gap-[6px]')).toBe(true);
 
     const folded = render(
       <MonitorEventCard
@@ -809,7 +809,7 @@ describe('compact event cards', () => {
         memoryKey="monitor-compact"
       />,
     );
-    expect(card(folded, 'monitor-event').classList.contains('py-1.5')).toBe(
+    expect(card(folded, 'monitor-event').classList.contains('py-[6px]')).toBe(
       true,
     );
   });

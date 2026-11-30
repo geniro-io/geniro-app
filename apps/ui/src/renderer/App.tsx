@@ -993,6 +993,10 @@ export function App(): React.JSX.Element {
                           onActiveRunChange={setOpenRunId}
                           heldRunIds={heldRuns.runIds}
                           onOpenTerminal={openTerminal}
+                          onOpenAgentTerminal={(agent) =>
+                            terminals.openAgentTab(agent)
+                          }
+                          terminalOpen={terminals.open}
                           onFolderChange={setChatFolder}
                           // Chats has no route of its own to Settings — the nav rail is
                           // this component's. Handing it one callback is what lets the

@@ -85,7 +85,7 @@ function disclosure(): HTMLButtonElement {
 describe('TaskListCard', () => {
   it('draws its heading as the disclosure of the block header', () => {
     render(<TaskListCard entry={card()} />);
-    const header = container.querySelector('[data-slot="block-header"]')!;
+    const header = container.querySelector('[data-slot="work-fold-toggle"]')!;
 
     expect(header.contains(disclosure())).toBe(true);
     expect(header.textContent).toContain('Tasks');
@@ -100,7 +100,7 @@ describe('TaskListCard', () => {
       'Editing the file',
       'Run the tests',
     ]);
-    expect(container.textContent).toContain('1/3');
+    expect(container.textContent).toContain('1 of 3');
   });
 
   it('names a task by its id when no announcement carried its text', () => {
@@ -134,10 +134,8 @@ describe('one list, not one copy of it per step', () => {
     expect(taskTexts()).toEqual([]);
     // It still says what the list was doing at that point — the whole reason
     // the row stays in the flow rather than being dropped.
-    expect(container.textContent).toContain('1/3');
-    expect(
-      container.querySelector('[data-slot="task-list-current"]')?.textContent,
-    ).toContain('Editing the file');
+    expect(container.textContent).toContain('1 of 3');
+    expect(disclosure().getAttribute('title')).toContain('Editing the file');
     expect(disclosure().getAttribute('aria-expanded')).toBe('false');
   });
 

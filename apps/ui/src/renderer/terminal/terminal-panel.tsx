@@ -205,7 +205,7 @@ function TerminalTabButton({
           title={`${tab.cwd ?? 'Home folder'} — double-click to rename`}
           onClick={onSelect}
           onDoubleClick={() => setEditing(true)}
-          className="flex h-full min-w-0 items-center outline-none focus-outline">
+          className="flex h-full min-w-0 items-center text-[12px] font-normal outline-none focus-outline">
           <span
             className={cn(
               'max-w-[160px] truncate',
@@ -221,7 +221,7 @@ function TerminalTabButton({
         title="Close — ends this shell"
         onClick={onClose}
         className={cn(
-          'flex size-[16px] shrink-0 items-center justify-center rounded-sm text-muted-foreground is-hover:bg-accent is-hover:text-foreground',
+          'flex size-[16px] shrink-0 items-center justify-center rounded-sm text-[12px] font-normal text-muted-foreground is-hover:bg-accent is-hover:text-foreground',
           !active &&
             'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
         )}>

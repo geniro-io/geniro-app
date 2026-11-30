@@ -384,11 +384,6 @@ describe('type-setting wrapper convention (the `[&_button]` escape hatch)', () =
       join(RENDERER_ROOT, 'chats', 'block-shell.tsx'),
       'utf8',
     );
-    const taskListSrc = readFileSync(
-      join(RENDERER_ROOT, 'chats', 'task-list.tsx'),
-      'utf8',
-    );
-
     const sectionLabelClass = blockShellSrc.match(
       /<p className="([^"]*\[&_button\]:text-\[\d+px\][^"]*)">\s*\{children\}\s*<\/p>/,
     )?.[1];
@@ -399,20 +394,11 @@ describe('type-setting wrapper convention (the `[&_button]` escape hatch)', () =
       );
     }
 
-    // The ONE real consumer that relies on the wrapper (rather than sizing
-    // itself): the task list's disclosure button, rendered inside a bare
-    // `<SectionLabel>` with no className of its own.
-    const buttonStart = taskListSrc.indexOf('<SectionLabel>');
-    if (buttonStart === -1) {
-      throw new Error(
-        'task-list.tsx no longer wraps its disclosure button in ' +
-          '<SectionLabel> — update this test to point at the real consumer.',
-      );
-    }
-    const buttonOpenStart = taskListSrc.indexOf('<button', buttonStart);
-    const buttonEnd =
-      taskListSrc.indexOf('</button>', buttonOpenStart) + '</button>'.length;
-    const buttonSnippet = taskListSrc.slice(buttonOpenStart, buttonEnd);
+    // The disclosure button the task list draws inside a bare <SectionLabel>
+    // sizes itself now, so the unsized consumer is written out here: a native
+    // button with nothing of its own, which is what the wrapper's override is
+    // there to cover.
+    const buttonSnippet = '<button type="button">Task list</button>';
 
     const compose = (pClass: string): ts.SourceFile =>
       parse(

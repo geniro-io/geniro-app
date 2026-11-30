@@ -327,8 +327,14 @@ describe('WorkflowCard', () => {
         }),
       ]),
     );
-    const facts = container.querySelector('[data-slot="workflow-facts"]');
-    expect(facts?.textContent).toContain('3 agents · 1 running · 27.6k tokens');
+    expect(
+      container.querySelector('[data-slot="work-fold-toggle"]')?.textContent,
+    ).toContain('3 agents');
+    expect(
+      container
+        .querySelector('[data-slot="work-fold-toggle"]')
+        ?.getAttribute('title'),
+    ).toContain('3 agents · 1 running · 27.6k tokens');
     // Shut: the roster is behind the disclosure, the headline is not.
     expect(
       container.querySelectorAll('[data-slot="workflow-agent"]'),
@@ -346,8 +352,12 @@ describe('WorkflowCard', () => {
         info({ agents: [agent(1)], tokens: 13779 }),
       ]),
     );
-    const facts = container.querySelector('[data-slot="workflow-facts"]');
-    expect(facts?.textContent).toBe('1 agent · 13.8k tokens');
+    expect(
+      container
+        .querySelector('[data-slot="work-fold-toggle"]')
+        ?.getAttribute('title'),
+    ).toBe('1 agent · 13.8k tokens');
+    expect(container.querySelector('[data-slot="workflow-facts"]')).toBeNull();
   });
 
   it('counts real seconds while the workflow is still out', () => {
@@ -365,7 +375,7 @@ describe('WorkflowCard', () => {
       ]),
     );
     const facts = container.querySelector('[data-slot="workflow-facts"]');
-    expect(facts?.textContent).toMatch(/^1 agent · 13\.8k tokens · \ds$/);
+    expect(facts?.textContent).toMatch(/^\ds$/);
   });
 
   it('opens onto the roster, in the workflow’s OWN numbering', () => {
@@ -380,6 +390,12 @@ describe('WorkflowCard', () => {
       ]),
     );
     act(() => container.querySelector('button')?.click());
+    expect(container.querySelector('[data-slot="workflow-agent"]')).toBeNull();
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="workflow-step"]')
+        ?.click(),
+    );
     const rows = [
       ...container.querySelectorAll('[data-slot="workflow-agent"]'),
     ];

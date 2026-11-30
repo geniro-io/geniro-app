@@ -1,4 +1,4 @@
-import { MessageSquare, Reply, X } from 'lucide-react';
+import { Mail, MessageSquare, Reply, X } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import {
@@ -15,6 +15,7 @@ import {
   ThreadFoot,
   type ThreadIdentity,
 } from '../components/thread-head';
+import { EventRow } from '../components/transcript-card';
 import {
   AgentEventCard,
   AgentEventStack,
@@ -22,6 +23,7 @@ import {
 } from './agent-event-card';
 import { plainPreview } from './brief-text';
 import { ChatLink } from './browser/chat-link';
+import { formatClockTime } from './relative-time';
 import {
   isDoneDismissed,
   isNewestDone,
@@ -240,6 +242,60 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   );
 });
 
+/**
+ * A message another thread sent, as one quiet line: the thread's name in ink,
+ * what it said, the time. The whole text and what it answers ride the tooltip,
+ * and a press on the name opens that thread.
+ */
+function ThreadMessageLine({
+  runId,
+  title,
+  member,
+  inReplyTo,
+  text,
+  at,
+}: {
+  runId: string;
+  title: string;
+  member: string | null;
+  inReplyTo: string | null;
+  text: string;
+  at: string | null;
+}): React.JSX.Element {
+  const known = useThreadIdentity(runId);
+  const open = useContext(ThreadOpenContext);
+  const name = known?.title ?? title;
+  const preview = plainPreview(text);
+  const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
+  const time = at === null ? '' : formatClockTime(at);
+  const from = `From “${name}”`;
+  return (
+    <EventRow
+      data-slot="thread-event-line"
+      data-run={runId}
+      icon={<Mail aria-hidden="true" />}
+      title={[reply === '' ? null : `In reply to your message: ${reply}`, text]
+        .filter((part) => part !== null)
+        .join('\n\n')}
+      time={time === '' ? null : <time>{time}</time>}>
+      {open === null ? (
+        <b>{from}</b>
+      ) : (
+        <button
+          type="button"
+          data-slot="thread-event-open"
+          aria-label={`Open ${name}`}
+          onClick={() => open(runId)}
+          className="rounded-sm text-[12.5px] font-medium text-foreground transition-colors duration-fast hover:text-muted-foreground focus-outline">
+          {from}
+        </button>
+      )}
+      {member === null ? null : <> · {member}</>}
+      {preview === '' ? null : <> — {preview}</>}
+    </EventRow>
+  );
+}
+
 /** A transcript row about another thread, drawn as its event cards. */
 export function ThreadEventRow({
   row,
@@ -257,20 +313,19 @@ export function ThreadEventRow({
   switch (row.kind) {
     case 'received':
       return (
-        <ThreadEventStack>
+        <div data-slot="thread-event-lines" className="flex flex-col">
           {row.messages.map((message) => (
-            <ThreadEventCard
+            <ThreadMessageLine
               key={message.id}
-              kind="received"
               runId={message.fromRunId}
               title={message.fromTitle}
               member={message.fromMember}
               inReplyTo={message.inReplyTo?.text ?? null}
               text={message.text}
-              memoryKey={`thread-event:${message.id}`}
+              at={at}
             />
           ))}
-        </ThreadEventStack>
+        </div>
       );
     case 'woken':
       return (

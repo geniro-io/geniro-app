@@ -1,11 +1,11 @@
-import type { ComponentProps, ReactNode } from 'react';
+import { Paperclip } from 'lucide-react';
+import { type ComponentProps, type ReactNode, useRef, useState } from 'react';
 
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { AttachFilesButton } from './attach-files-button';
 import { AttachmentStrip } from './attachment-strip';
-import { COMPOSER_TEXTAREA_GROWTH, ComposerCard } from './composer-card';
-import { ComposerBottomRow } from './composer-rows';
+import { COMPOSER_TEXTAREA_GROWTH } from './composer-card';
 import { type ComposerText, useComposerTextValue } from './composer-text';
 import { insertPastedFilePaths } from './paste-file-paths';
 import type { StagedAttachment } from './use-attachments';
@@ -13,6 +13,32 @@ import type { StagedAttachment } from './use-attachments';
 type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
 
 /** The same message input, attachments and control row on every chat surface. */
+/**
+ * The composer's four shapes: the new-chat box and a thread's box share one
+ * look, the phone's new-chat page docks a rounder one at the bottom, and a
+ * thread with a question pinned above it keeps one line.
+ */
+export type ComposerLook = 'start' | 'thread' | 'dock' | 'line';
+
+const CARD_CLASS: Record<ComposerLook, string> = {
+  start:
+    'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
+  thread:
+    'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
+  dock: 'rounded-[20px] bg-card pt-[12px] pr-[8px] pb-[8px] pl-[14px] shadow-[0_0_0_1px_var(--border)]',
+  line: 'flex items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[12px] shadow-[0_0_0_1px_var(--border)]',
+};
+
+const FIELD_CLASS: Record<ComposerLook, string> = {
+  start: 'min-h-[52px] text-[14px]/[21px]',
+  thread: 'min-h-[44px] text-[14px]/[21px]',
+  dock: 'min-h-[30px] text-[16px]/[24px]',
+  line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px]',
+};
+
+const isFileDrag = (event: React.DragEvent): boolean =>
+  [...event.dataTransfer.types].includes('Files');
+
 export function MessageComposer({
   attachments,
   onRemoveAttachment,
@@ -22,33 +48,28 @@ export function MessageComposer({
   textareaProps,
   actions,
   notice,
+  look = 'thread',
   children,
 }: {
   attachments: StagedAttachment[];
   onRemoveAttachment: (key: string) => void;
   onAttachFiles: (files: File[]) => void;
   onPasteImages: (data: DataTransfer | null) => boolean;
-  /**
-   * Where the text lives when it is not the caller's state: the field reads
-   * and writes it itself, so a keystroke re-renders the field alone. Without
-   * it, `textareaProps` carries `value` and `onChange`.
-   */
   text?: ComposerText;
   textareaProps: TextareaProps;
   actions: ReactNode;
-  /**
-   * A line at the bottom of the message box, under the text and above the
-   * controls — something the user should know before pressing Send (the
-   * prompt cache having lapsed). It renders nothing when it has nothing to say.
-   */
   notice?: ReactNode;
+  look?: ComposerLook;
   children: ReactNode;
 }): React.JSX.Element {
+  const [dragging, setDragging] = useState(false);
+  const depth = useRef(0);
   const fieldProps: TextareaProps = {
     ...textareaProps,
     className: cn(
       COMPOSER_TEXTAREA_GROWTH,
-      'min-h-16 rounded-2xl border-0 bg-transparent px-4 pt-3.5 shadow-none focus-visible:border-0 focus-visible:ring-0',
+      'rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:border-0 focus-visible:ring-0',
+      FIELD_CLASS[look],
       textareaProps.className,
     ),
   };
@@ -59,29 +80,110 @@ export function MessageComposer({
       event.preventDefault();
     }
   };
-  return (
-    <ComposerCard>
-      <AttachmentStrip
-        attachments={attachments}
-        onRemove={onRemoveAttachment}
+  const droppable = textareaProps.disabled !== true;
+  const field =
+    text === undefined ? (
+      <Textarea {...fieldProps} onPaste={onPaste} />
+    ) : (
+      <StoredTextarea {...fieldProps} text={text} onPaste={onPaste} />
+    );
+  const bar = (
+    <>
+      <AttachFilesButton
+        onFiles={onAttachFiles}
+        disabled={textareaProps.disabled}
       />
-      {text === undefined ? (
-        <Textarea {...fieldProps} onPaste={onPaste} />
-      ) : (
-        <StoredTextarea {...fieldProps} text={text} onPaste={onPaste} />
-      )}
-      {notice}
-      <ComposerBottomRow
-        leading={
-          <AttachFilesButton
-            onFiles={onAttachFiles}
-            disabled={textareaProps.disabled}
-          />
+      {children}
+    </>
+  );
+  return (
+    <div
+      data-slot="composer-drop"
+      onDragEnter={(event) => {
+        if (droppable && isFileDrag(event)) {
+          depth.current += 1;
+          setDragging(true);
         }
-        actions={actions}>
-        {children}
-      </ComposerBottomRow>
-    </ComposerCard>
+      }}
+      onDragOver={(event) => {
+        if (droppable && isFileDrag(event)) {
+          event.preventDefault();
+        }
+      }}
+      onDragLeave={(event) => {
+        if (droppable && isFileDrag(event)) {
+          depth.current = Math.max(0, depth.current - 1);
+          if (depth.current === 0) {
+            setDragging(false);
+          }
+        }
+      }}
+      onDrop={(event) => {
+        if (!droppable || !isFileDrag(event)) {
+          return;
+        }
+        event.preventDefault();
+        depth.current = 0;
+        setDragging(false);
+        const dropped = [...event.dataTransfer.files];
+        if (dropped.length > 0) {
+          onAttachFiles(dropped);
+        }
+      }}>
+      {dragging ? (
+        <div
+          data-slot="composer-drop-zone"
+          className="grid min-h-[92px] place-items-center rounded-[14px] border-[1.5px] border-dashed border-hint bg-card text-[13px] text-muted-foreground">
+          <span className="flex items-center gap-[8px]">
+            <Paperclip aria-hidden="true" className="size-[14px]" />
+            Drop files to attach
+          </span>
+        </div>
+      ) : null}
+      {look === 'line' ? (
+        <AttachmentStrip
+          attachments={attachments}
+          onRemove={onRemoveAttachment}
+          className="px-0 pt-0 pb-[8px]"
+        />
+      ) : null}
+      <div
+        data-slot="composer-card"
+        data-look={look}
+        className={cn(
+          'transition-shadow duration-fast ease-standard has-[textarea:focus]:shadow-[0_0_0_1px_var(--ring)]',
+          CARD_CLASS[look],
+          dragging && 'hidden',
+        )}>
+        {look === 'line' ? (
+          <>
+            {field}
+            <div className="flex shrink-0 items-center gap-[2px]">{bar}</div>
+            <span className="flex shrink-0 items-center gap-[6px]">
+              {actions}
+            </span>
+          </>
+        ) : (
+          <>
+            <AttachmentStrip
+              attachments={attachments}
+              onRemove={onRemoveAttachment}
+              className="px-0 pt-0 pb-[12px]"
+            />
+            {field}
+            {notice}
+            <div className="mt-[4px] flex items-center gap-[2px]">
+              <div className="-ml-[8px] flex min-w-0 flex-1 items-center gap-[2px] [&>*]:min-w-0">
+                {bar}
+              </div>
+              <span className="flex shrink-0 items-center gap-[6px]">
+                {actions}
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

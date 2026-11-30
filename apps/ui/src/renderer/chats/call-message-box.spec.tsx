@@ -131,15 +131,12 @@ function toggleCard(): void {
   );
 }
 
-function openButton(): HTMLButtonElement | null {
-  return container.querySelector<HTMLButtonElement>(
-    '[data-slot="call-message-open"]',
-  );
+function box(): HTMLElement | null {
+  return container.querySelector<HTMLElement>('[data-slot="call-message-box"]');
 }
 
 function openBox(): void {
   toggleCard();
-  act(() => openButton()!.click());
 }
 
 function type(value: string): HTMLTextAreaElement {
@@ -180,22 +177,21 @@ function refusal(code: string, message: string): Error {
 }
 
 describe('messaging a call’s callee directly', () => {
-  it('offers the button in the card’s FOOTER, and nothing without a channel', () => {
+  it('draws the message box in the opened row, and nothing without a channel', () => {
     render(<Harness block={blockOf()} send={vi.fn()} />);
+    expect(box()).toBeNull();
     toggleCard();
-    expect(openButton()?.closest('[data-slot="block-footer"]')).not.toBeNull();
+    expect(box()?.closest('[data-slot="call-expanded"]')).not.toBeNull();
 
     render(<CallBlock block={blockOf()} nodes={NODES} />);
-    expect(openButton()).toBeNull();
+    expect(box()).toBeNull();
   });
 
-  it('sends the text to THIS call on Enter, then closes the box', async () => {
+  it('sends the text to THIS call on Enter, then empties the box', async () => {
     const send = vi.fn(() => Promise.resolve());
     render(<Harness block={blockOf()} send={send} />);
     openBox();
-    expect(container.textContent).toContain(
-      'its answer still goes to Orchestrator',
-    );
+    expect(box()?.title).toContain('its answer still goes to Orchestrator');
     await pressEnter(type('  use the rain metaphor  '));
     await flush();
 
@@ -205,7 +201,7 @@ describe('messaging a call’s callee directly', () => {
       [],
       expect.any(String),
     );
-    expect(container.querySelector('textarea')).toBeNull();
+    expect(container.querySelector('textarea')?.value).toBe('');
     expect(container.querySelector('[data-slot="queued-message"]')).toBeNull();
   });
 
@@ -252,7 +248,6 @@ describe('messaging a call’s callee directly', () => {
     render(<Harness block={blockOf()} send={send} />);
     openBox();
     await pressEnter(type('first'));
-    act(() => openButton()!.click());
     await pressEnter(type('second'));
     await flush();
 
@@ -322,7 +317,6 @@ describe('messaging a call’s callee directly', () => {
     render(<Harness block={blockOf()} send={send} />);
     openBox();
     await pressEnter(type('first'));
-    act(() => openButton()!.click());
     await pressEnter(type('second'));
     await flush();
 
@@ -368,9 +362,7 @@ describe('messaging a call’s callee directly', () => {
     render(<Harness block={blockOf()} send={send} />);
     openBox();
     await pressEnter(type('zero'));
-    act(() => openButton()!.click());
     await pressEnter(type('first'));
-    act(() => openButton()!.click());
     await pressEnter(type('second'));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -476,8 +468,8 @@ describe('messaging a call’s callee directly', () => {
       />,
     );
     openBox();
-    expect(container.textContent).toContain('Interrupts Poet’s current step');
-    expect(container.textContent).not.toContain('Joins');
+    expect(box()?.title).toContain('Interrupts Poet’s current step');
+    expect(box()?.title).not.toContain('Joins');
   });
 
   it('is disabled, saying why, when the CLI takes nothing mid-turn — or before that is known', () => {
@@ -487,15 +479,15 @@ describe('messaging a call’s callee directly', () => {
     };
     render(<Harness block={blockOf()} send={vi.fn()} followUp={noChannel} />);
     toggleCard();
-    expect(openButton()!.disabled).toBe(true);
-    expect(openButton()!.title).toBe('no mid-turn channel');
+    expect(container.querySelector('textarea')!.disabled).toBe(true);
+    expect(box()!.title).toBe('no mid-turn channel');
 
     render(<Harness block={blockOf()} send={vi.fn()} followUp={null} />);
-    if (openButton() === null) {
+    if (box() === null) {
       toggleCard();
     }
-    expect(openButton()!.disabled).toBe(true);
-    expect(openButton()!.title).toContain('Checking whether Poet');
+    expect(container.querySelector('textarea')!.disabled).toBe(true);
+    expect(box()!.title).toContain('Checking whether Poet');
   });
 
   it('drops the draft on Escape', () => {
@@ -507,8 +499,6 @@ describe('messaging a call’s callee directly', () => {
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       );
     });
-    expect(container.querySelector('textarea')).toBeNull();
-    act(() => openButton()!.click());
     expect(container.querySelector('textarea')?.value).toBe('');
   });
 
@@ -517,7 +507,7 @@ describe('messaging a call’s callee directly', () => {
     expect(queued.status).toBe('pending');
     render(<Harness block={queued} send={vi.fn()} />);
     toggleCard();
-    expect(openButton()).toBeNull();
+    expect(box()).toBeNull();
   });
 
   it('keeps an open draft when the call ends under it, and will not send it', () => {

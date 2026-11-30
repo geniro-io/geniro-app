@@ -209,7 +209,7 @@ interface PendingRefresh {
 }
 
 /** What {@link useChatMetrics} hands the panel: the reading, and a way to retake it. */
-interface ChatMetricsHandle extends MetricsState {
+export interface ChatMetricsHandle extends MetricsState {
   /** The user's press: ask the agent again, past any reading the daemon would otherwise serve. */
   refresh: () => void;
 }
@@ -232,7 +232,7 @@ interface ChatMetricsHandle extends MetricsState {
  * meter with no run — so the caller keeps its summary and shows no panel at
  * all, rather than an empty one under a heading.
  */
-function useChatMetrics(
+export function useChatMetrics(
   runId: string | null,
   memberId: string | null,
   callId: string | null,

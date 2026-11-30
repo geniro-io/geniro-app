@@ -153,6 +153,7 @@ export const ChatListItem = memo(function ChatListItem({
   active,
   unseen = false,
   naming = false,
+  renameRequest = 0,
   onActivate,
   onRename,
   onDelete,
@@ -266,6 +267,8 @@ export const ChatListItem = memo(function ChatListItem({
    * that once the wait was measured.
    */
   naming?: boolean;
+  /** A counter the screen bumps to open this row's rename field from outside (the thread header's Rename). */
+  renameRequest?: number;
   onActivate: (runId: string) => void;
   /** Commit a new title. Rejects to report the failure back into the row. */
   onRename: (runId: string, title: string) => Promise<void>;
@@ -376,6 +379,16 @@ export const ChatListItem = memo(function ChatListItem({
         }
       });
   };
+
+  const seenRename = useRef(renameRequest);
+  useEffect(() => {
+    if (renameRequest !== seenRename.current) {
+      seenRename.current = renameRequest;
+      setDraft(label);
+      setError(null);
+      setEditing(true);
+    }
+  }, [renameRequest, label]);
 
   useEffect(() => {
     if (editing) {
@@ -637,8 +650,9 @@ export const ChatListItem = memo(function ChatListItem({
       <Row gap={2} className="min-h-[18px]">
         <span
           data-slot="chat-row-glyph"
+          data-status={status}
           className="flex w-[14px] shrink-0 items-center justify-center">
-          {unseen && !isWorkingRunStatus(status) && status !== 'needs-input' ? (
+          {unseen && status !== 'needs-input' ? (
             <span
               data-slot="unseen-dot"
               title="Not opened since it last reported"
@@ -701,6 +715,14 @@ export const ChatListItem = memo(function ChatListItem({
             className="size-[12px] shrink-0 text-hint"
           />
         ) : null}
+        {archived ? (
+          <span role="img" aria-label="archived" title="Archived">
+            <Archive
+              aria-hidden="true"
+              className="size-[12px] shrink-0 text-hint"
+            />
+          </span>
+        ) : null}
         {pinned ? (
           <span role="img" aria-label="pinned" title="Pinned">
             <Pin
@@ -732,12 +754,16 @@ export const ChatListItem = memo(function ChatListItem({
         ) : null}
         {editing ? null : (
           <span className="relative flex shrink-0 items-center justify-end">
-            <time
-              dateTime={lastActivityAt}
-              title={runDatesTitle({ lastActivityAt, createdAt, archivedAt })}
-              className="text-[11.5px] whitespace-nowrap text-hint tabular-nums transition-opacity duration-fast ease-standard group-hover:opacity-0 group-focus-within:opacity-0 max-sm:group-hover:opacity-100 pointer-coarse:group-hover:opacity-100">
-              {formatRelativeTime(lastActivityAt)}
-            </time>
+            {isWorkingRunStatus(status) ? (
+              <span aria-hidden="true" className="min-w-[24px]" />
+            ) : (
+              <time
+                dateTime={lastActivityAt}
+                title={runDatesTitle({ lastActivityAt, createdAt, archivedAt })}
+                className="text-[11.5px] whitespace-nowrap text-hint tabular-nums transition-opacity duration-fast ease-standard group-hover:opacity-0 group-focus-within:opacity-0 max-sm:group-hover:opacity-100 pointer-coarse:group-hover:opacity-100">
+                {formatRelativeTime(lastActivityAt)}
+              </time>
+            )}
             <span
               data-slot="chat-row-actions"
               className="absolute right-0 flex items-center gap-[2px] opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 max-sm:static max-sm:ml-[4px] max-sm:opacity-100 pointer-coarse:static pointer-coarse:ml-[4px] pointer-coarse:opacity-100">

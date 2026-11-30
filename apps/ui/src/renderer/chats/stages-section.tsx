@@ -11,6 +11,8 @@ import type {
 import { PanelSection } from '../components/panel-section';
 import { StageGraph } from '../components/stage-graph';
 import { Button } from '../components/ui/button';
+import { cn } from '../components/ui/utils';
+import { INSPECTOR_LINK_CLASS, InspectorSection } from './inspector-parts';
 import {
   StageActionDialog,
   type StageActionRequest,
@@ -28,9 +30,12 @@ export interface RunStages {
 export function StagesSection({
   stages,
   agentName,
+  variant = 'default',
 }: {
   stages: RunStages;
   agentName: (memberId: string) => string;
+  /** The thread inspector draws the current stage, a segmented bar and the next. */
+  variant?: 'default' | 'inspector';
 }): React.JSX.Element {
   const { definitions, archived, onMove } = stages;
   // The run_status announce after a move carries the same rev; the newer one wins.
@@ -39,6 +44,7 @@ export function StagesSection({
     moved !== null && moved.rev > stages.progress.rev ? moved : stages.progress;
   const [request, setRequest] = useState<StageActionRequest | null>(null);
   const [told, setTold] = useState<StageMoveResultDto | null>(null);
+  const [allOpen, setAllOpen] = useState(false);
   const canAct = !archived && onMove !== undefined;
   const { index, total } = progress.position;
 
@@ -64,6 +70,135 @@ export function StagesSection({
       </Button>
     );
   };
+
+  const entries = (
+    <ol
+      aria-label="Stages"
+      data-slot="stage-entries"
+      className="m-0 flex list-none flex-col divide-y divide-border border-y border-border p-0 text-xs">
+      {progress.stages.map((stage) => (
+        <StageEntry
+          key={stage.id}
+          stage={stage}
+          progress={progress}
+          agentName={agentName}
+          action={actionOf(stage)}>
+          {stage.status === 'current' ? (
+            <CurrentStageDetails
+              definition={
+                definitions?.find((entry) => entry.id === stage.id) ?? null
+              }
+              agentName={agentName}
+              onComplete={canAct ? () => open('complete', stage.id) : undefined}
+              onSkip={canAct ? () => open('skip', stage.id) : undefined}
+            />
+          ) : null}
+        </StageEntry>
+      ))}
+    </ol>
+  );
+  const followUp = (
+    <>
+      {told === null ? null : (
+        <p role="status" className="m-0 text-[11px] text-muted-foreground">
+          {toldLine(told)}
+        </p>
+      )}
+      {onMove === undefined ? null : (
+        <StageActionDialog
+          request={canAct ? request : null}
+          progress={progress}
+          onMove={onMove}
+          onClose={() => setRequest(null)}
+          onMoved={(result) => {
+            setMoved(result.progress);
+            setTold(result);
+            setRequest(null);
+          }}
+        />
+      )}
+    </>
+  );
+
+  if (variant === 'inspector') {
+    const currentIndex = progress.stages.findIndex(
+      (stage) => stage.status === 'current',
+    );
+    const current = currentIndex < 0 ? null : progress.stages[currentIndex]!;
+    const next =
+      progress.stages
+        .slice(currentIndex + 1)
+        .find((stage) => stage.status === 'pending') ?? null;
+    const responsibleOf = (stageId: string): string =>
+      (definitions?.find((entry) => entry.id === stageId)?.responsible ?? [])
+        .map(agentName)
+        .join(', ');
+    const currentWho = current === null ? '' : responsibleOf(current.id);
+    const nextWho = next === null ? '' : responsibleOf(next.id);
+    return (
+      <InspectorSection
+        label="Stage"
+        count={
+          progress.current === null
+            ? `All ${total} done`
+            : `${index} of ${total}`
+        }
+        action={
+          <button
+            type="button"
+            aria-expanded={allOpen}
+            className={INSPECTOR_LINK_CLASS}
+            onClick={() => setAllOpen((open) => !open)}>
+            All stages
+          </button>
+        }>
+        <div data-slot="stage-position" className="sr-only">
+          {progress.current === null
+            ? `All ${total} done`
+            : `${index} of ${total}`}
+        </div>
+        <div className="flex flex-col px-[2px]">
+          {current === null ? null : (
+            <span className="truncate text-[13px]">
+              <span className="font-medium">{current.title}</span>
+              {currentWho === '' ? null : (
+                <span className="text-hint"> · {currentWho}</span>
+              )}
+            </span>
+          )}
+          <div
+            data-slot="stage-bar"
+            role="img"
+            aria-label={`Stage ${index} of ${total}`}
+            className="mt-[8px] mb-[6px] flex gap-[3px]">
+            {progress.stages.map((stage) => (
+              <i
+                key={stage.id}
+                data-status={stage.status}
+                title={stage.title}
+                className={cn(
+                  'block h-[4px] flex-1 rounded-[2px]',
+                  stage.status === 'done' || stage.status === 'skipped'
+                    ? 'bg-success'
+                    : stage.status === 'current'
+                      ? 'bg-primary'
+                      : 'bg-accent',
+                )}
+              />
+            ))}
+          </div>
+          {next === null ? null : (
+            <span className="truncate text-[12px] text-hint">
+              Next: {next.title}
+              {nextWho === '' ? '' : ` · ${nextWho}`}
+            </span>
+          )}
+        </div>
+        {allOpen ? <div className="mt-2">{entries}</div> : null}
+        {followUp}
+      </InspectorSection>
+    );
+  }
 
   return (
     <PanelSection

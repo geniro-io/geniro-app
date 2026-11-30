@@ -1,14 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { ThinkingRow } from './live-row';
-
-const THINKING =
-  'The retry worker builds a key from the attempt id, so each retry looks like a new charge to the gateway. If the key came from the order instead…';
+import { WorkingRow } from './live-row';
 
 const meta = {
-  title: 'Chats/ThinkingRow',
-  component: ThinkingRow,
-  args: { since: Date.now() - 8_000, tokens: 250 },
+  title: 'Chats/WorkingRow',
+  component: WorkingRow,
+  args: { since: Date.now() - 8_000 },
   decorators: [
     (story) => (
       <div className="w-[720px] bg-background p-5">
@@ -16,13 +13,17 @@ const meta = {
       </div>
     ),
   ],
-} satisfies Meta<typeof ThinkingRow>;
+} satisfies Meta<typeof WorkingRow>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Clock: Story = {};
+export const Working: Story = {};
 
-export const Streaming: Story = {
-  args: { text: THINKING },
+export const WritingACall: Story = {
+  args: { writing: { tool: 'Edit', bytes: 86_200 } },
+};
+
+export const HeldOnBackgroundWork: Story = {
+  args: { held: 2, since: Date.now() - 212_000 },
 };

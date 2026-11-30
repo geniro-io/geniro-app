@@ -10,7 +10,7 @@ import { useContext, useEffect, useRef } from 'react';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { revealWithinBox } from '../scroll-to-bottom';
-import { BlockShell, SectionLabel } from './block-shell';
+import { SectionLabel } from './block-shell';
 import { RunSettledContext } from './live-row';
 import {
   type AgentTaskRow,
@@ -18,6 +18,7 @@ import {
   type TaskStatus,
 } from './task-payload';
 import { taskCardIsLive, type TaskListEntry } from './transcript-groups';
+import { WorkFoldCard } from './work-fold-card';
 
 /**
  * The agent's own task list, rendered.
@@ -87,7 +88,7 @@ function TaskRow({
         className={cn(
           'min-w-0 break-words',
           task.status === 'completed' && 'text-hint line-through',
-          task.status === 'in_progress' && 'font-medium text-foreground',
+          task.status === 'in_progress' && 'font-semibold text-foreground',
         )}>
         {/* The present-continuous label when the CLI sends one and the task is
             the one running — which is what the agent's own UI shows there. Only
@@ -119,7 +120,7 @@ export function TaskRows({
   className?: string;
 }): React.JSX.Element {
   return (
-    <ul className={cn('m-0 flex list-none flex-col gap-1 p-0', className)}>
+    <ul className={cn('m-0 flex list-none flex-col gap-0 p-0', className)}>
       {tasks.map((task) => (
         <TaskRow key={task.id} task={task} live={live} />
       ))}
@@ -356,32 +357,19 @@ export function TaskListCard({
   const currentLabel =
     current === null ? null : (current.activeForm ?? current.title);
   return (
-    <div
+    <WorkFoldCard
       data-slot="task-list-card"
-      // Stated on the element because it is not derivable from the outside: the
-      // rule reads a context value and the card's own place in the thread.
       data-live={live}
-      className="min-w-0">
-      <BlockShell
-        eyebrow="Task list"
-        eyebrowIcon={<TaskIcon />}
-        title="Tasks"
-        meta={<TaskCount done={done} total={total} />}
-        collapsible
-        defaultOpen={entry.latest}
-        memoryKey={`tasks:${entry.id}`}
-        toggleLabel="Show the task list"
-        summary={
-          currentLabel === null ? undefined : (
-            <span data-slot="task-list-current" className="min-w-0 truncate">
-              {currentLabel}
-            </span>
-          )
-        }>
-        <div className="px-[12px] pb-[10px]">
-          <TaskRows tasks={entry.tasks} live={live} />
-        </div>
-      </BlockShell>
-    </div>
+      icon={<TaskIcon className="size-[14px]" />}
+      title="Tasks"
+      meta={`${done} of ${total}`}
+      toggleLabel="Show the task list"
+      toggleTitle={currentLabel ?? undefined}
+      memoryKey={`tasks:${entry.id}`}
+      defaultOpen={entry.latest}>
+      <div className="px-[12px] pb-[12px]">
+        <TaskRows tasks={entry.tasks} live={live} />
+      </div>
+    </WorkFoldCard>
   );
 }

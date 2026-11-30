@@ -239,7 +239,8 @@ export interface WorkRowFold {
   open: boolean;
   onToggle: () => void;
   onCollapse: () => void;
-  onJumpToEnd: () => void;
+  /** Without it the open row draws no Jump to end. */
+  onJumpToEnd?: () => void;
   rootRef: React.RefObject<HTMLDivElement | null>;
   /** Drawn beside the header, outside the disclosure, while open. */
   headerAction?: React.ReactNode;
@@ -331,12 +332,12 @@ export function WorkRow({
           aria-expanded={open}
           aria-label={fold.toggleLabel}
           onClick={fold.onToggle}
-          className="flex min-w-0 flex-1 items-center gap-[12px] rounded-md text-left focus-outline">
+          className="flex min-w-0 flex-1 items-center gap-[12px] rounded-md text-left text-[13px] font-normal focus-outline">
           {content}
         </button>
-        {fold.headerAction || open ? (
+        {fold.headerAction || (open && fold.onJumpToEnd !== undefined) ? (
           <span className="flex shrink-0 items-center gap-[6px]">
-            {open ? (
+            {open && fold.onJumpToEnd !== undefined ? (
               <button
                 type="button"
                 data-slot="work-row-jump-to-end"
@@ -800,7 +801,7 @@ export function BlockShell({
             aria-expanded={open}
             aria-label={toggleLabel}
             onClick={fold.toggle}
-            className="flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-md text-left focus-outline">
+            className="flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-md text-left text-[13px] font-normal focus-outline">
             {identity}
           </button>
         ) : (

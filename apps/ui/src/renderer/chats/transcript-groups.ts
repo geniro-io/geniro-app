@@ -5127,6 +5127,8 @@ export function withLiveText(
    */
   daemonOpenCalls: ReadonlyMap<string, string> = new Map(),
   memberWaits: ReadonlyMap<string, MemberCallWait> = new Map(),
+  /** The run's `holdingFor`: background work its turn is held on. */
+  holdingFor: number | null = null,
 ): TranscriptEntry[] {
   if (liveText.size === 0 && workingAgents.size === 0) {
     return blocks as TranscriptEntry[];
@@ -5317,6 +5319,9 @@ export function withLiveText(
         payload: {
           live: 'working',
           ...(since === null ? {} : { workingSince: since }),
+          ...(holdingFor === null || holdingFor <= 0
+            ? {}
+            : { heldFor: holdingFor }),
           // This turn's running token bill, formatted at the FOLD because that
           // is where the live state is in hand — the row's own renderer holds a
           // payload and no live plane. Omitted entirely when nothing reported,

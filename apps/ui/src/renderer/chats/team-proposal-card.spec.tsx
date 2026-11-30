@@ -660,9 +660,9 @@ describe('TeamProposalCard', () => {
       (row) => row.textContent,
     );
     expect(rows).toEqual([
-      '+stage review addedtitle: Reviewgoal: The reviewer approved the change.responsible: ["reviewer"]',
-      '~stage build · next: ["ship"] → ["review"]',
-      '−stage ship removedtitle: Shipgoal: The change is merged.',
+      'addedstage review addedtitle: Reviewgoal: The reviewer approved the change.responsible: ["reviewer"]',
+      'changedstage build · next: ["ship"] → ["review"]',
+      'removedstage ship removedtitle: Shipgoal: The change is merged.',
     ]);
   });
 

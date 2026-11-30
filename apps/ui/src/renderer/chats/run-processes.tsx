@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Cpu, SquareTerminal } from 'lucide-react';
 import { useContext, useState } from 'react';
 
 import {
@@ -26,6 +26,12 @@ import {
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
+import {
+  INSPECTOR_LINK_CLASS,
+  InspectorList,
+  InspectorRow,
+  InspectorSection,
+} from './inspector-parts';
 import {
   groupDetached,
   groupMonitors,
@@ -489,28 +495,12 @@ function stopTitle(all: boolean, processes: number, monitors: number): string {
     : 'Stop all detached processes and monitors?';
 }
 
-/**
- * Every process this thread has running — each agent CLI geniro started for
- * it, and what that CLI runs: its servers and tools, and the commands it
- * started; then what its agents left running detached — with CPU and resident
- * memory, and ONE bar showing how the thread's memory divides between them.
- *
- * A LIVE reading, not a history: a process that has ended is simply gone from
- * the next poll.
- */
-export function RunProcesses({
-  data,
-  loading,
-  error,
-  onStopDetached,
-}: {
-  data: RunProcessesDto | null;
-  loading: boolean;
-  error: string | null;
-  /** Stops these detached pids and these monitors, by the id the agent knows them by. */
-  onStopDetached?: (pids: number[], monitorIds: string[]) => Promise<void>;
-}): React.JSX.Element | null {
-  const identities = useContext(AgentIdentityContext);
+function useDetachedStop(
+  onStopDetached?: (pids: number[], monitorIds: string[]) => Promise<void>,
+): {
+  ask: (groups: readonly ProcessGroup[], all: boolean) => void;
+  dialog: React.JSX.Element;
+} {
   const [selection, setSelection] = useState<{
     groups: readonly ProcessGroup[];
     all: boolean;
@@ -544,6 +534,79 @@ export function RunProcesses({
   const picked = selection?.groups ?? [];
   const monitors = picked.filter((group) => group.monitor !== null);
   const plain = picked.filter((group) => group.monitor === null);
+  const dialog = (
+    <ConfirmDialog
+      open={selection !== null}
+      busy={stopping}
+      error={stopError}
+      title={stopTitle(selection?.all ?? false, plain.length, monitors.length)}
+      confirmLabel={
+        selection?.all
+          ? 'Stop all'
+          : monitors.length > 0
+            ? 'Stop monitor'
+            : 'Stop group'
+      }
+      busyLabel="Stopping…"
+      onCancel={() => setSelection(null)}
+      onConfirm={() => void confirmStop()}>
+      {plain.length > 0 ? (
+        <p>
+          This stops{' '}
+          {plain.reduce((sum, group) => sum + group.processes.length, 0)}{' '}
+          detached processes. Any dev server or preview they serve will become
+          unavailable. You can ask the agent to start them again.
+        </p>
+      ) : null}
+      {monitors.length === 1 ? (
+        <p>This stops the monitor. The agent will be told it was stopped.</p>
+      ) : monitors.length > 1 ? (
+        <p>
+          This stops {monitors.length} monitors. The agent will be told they
+          were stopped.
+        </p>
+      ) : null}
+      <ul className="mt-2 list-disc pl-4">
+        {selection?.groups.map((group) => (
+          <li key={group.key} className="break-all font-mono text-xs">
+            {group.label}
+          </li>
+        ))}
+      </ul>
+    </ConfirmDialog>
+  );
+  return {
+    ask: (groups, all) => {
+      setStopError(null);
+      setSelection({ groups, all });
+    },
+    dialog,
+  };
+}
+
+/**
+ * Every process this thread has running — each agent CLI geniro started for
+ * it, and what that CLI runs: its servers and tools, and the commands it
+ * started; then what its agents left running detached — with CPU and resident
+ * memory, and ONE bar showing how the thread's memory divides between them.
+ *
+ * A LIVE reading, not a history: a process that has ended is simply gone from
+ * the next poll.
+ */
+export function RunProcesses({
+  data,
+  loading,
+  error,
+  onStopDetached,
+}: {
+  data: RunProcessesDto | null;
+  loading: boolean;
+  error: string | null;
+  /** Stops these detached pids and these monitors, by the id the agent knows them by. */
+  onStopDetached?: (pids: number[], monitorIds: string[]) => Promise<void>;
+}): React.JSX.Element | null {
+  const identities = useContext(AgentIdentityContext);
+  const stop = useDetachedStop(onStopDetached);
   if (data === null) {
     if (error !== null) {
       return <p className="text-xs text-muted-foreground">{error}</p>;
@@ -668,62 +731,97 @@ export function RunProcesses({
           groups={detachedGroups}
           colorOf={colorOf}
           columns={data.trees.length === 0}
-          onStop={
-            onStopDetached === undefined
-              ? undefined
-              : (groups, all) => {
-                  setStopError(null);
-                  setSelection({ groups, all });
-                }
-          }
+          onStop={onStopDetached === undefined ? undefined : stop.ask}
         />
       ) : null}
       {error === null ? null : (
         <p className="text-[11px] text-muted-foreground">{error}</p>
       )}
-      <ConfirmDialog
-        open={selection !== null}
-        busy={stopping}
-        error={stopError}
-        title={stopTitle(
-          selection?.all ?? false,
-          plain.length,
-          monitors.length,
-        )}
-        confirmLabel={
-          selection?.all
-            ? 'Stop all'
-            : monitors.length > 0
-              ? 'Stop monitor'
-              : 'Stop group'
-        }
-        busyLabel="Stopping…"
-        onCancel={() => setSelection(null)}
-        onConfirm={() => void confirmStop()}>
-        {plain.length > 0 ? (
-          <p>
-            This stops{' '}
-            {plain.reduce((sum, group) => sum + group.processes.length, 0)}{' '}
-            detached processes. Any dev server or preview they serve will become
-            unavailable. You can ask the agent to start them again.
-          </p>
-        ) : null}
-        {monitors.length === 1 ? (
-          <p>This stops the monitor. The agent will be told it was stopped.</p>
-        ) : monitors.length > 1 ? (
-          <p>
-            This stops {monitors.length} monitors. The agent will be told they
-            were stopped.
-          </p>
-        ) : null}
-        <ul className="mt-2 list-disc pl-4">
-          {selection?.groups.map((group) => (
-            <li key={group.key} className="break-all font-mono text-xs">
-              {group.label}
-            </li>
-          ))}
-        </ul>
-      </ConfirmDialog>
+      {stop.dialog}
     </div>
+  );
+}
+
+const SECTION_ROWS = 4;
+
+function sectionMemory(bytes: number): string {
+  return formatMemory(bytes)
+    .replace(/\.0+ /, ' ')
+    .replace(/(\.\d)0 /, '$1 ');
+}
+
+/**
+ * The inspector's Processes block: what the thread's agents have running, one
+ * row per process group with its memory, and Stop all over what they left
+ * detached. Drawn from the same reading the full readout is.
+ */
+export function ProcessesSection({
+  data,
+  onStopDetached,
+}: {
+  data: RunProcessesDto | null;
+  onStopDetached?: (pids: number[], monitorIds: string[]) => Promise<void>;
+}): React.JSX.Element | null {
+  const stop = useDetachedStop(onStopDetached);
+  const [showAll, setShowAll] = useState(false);
+  if (data === null) {
+    return null;
+  }
+  const detachedGroups = [
+    ...groupDetached(data.detached),
+    ...groupMonitors(data.monitors, data.sampledAt),
+  ];
+  const groups = [...data.trees.flatMap(groupProcesses), ...detachedGroups];
+  if (groups.length === 0) {
+    return null;
+  }
+  const shown = showAll ? groups : groups.slice(0, SECTION_ROWS);
+  return (
+    <InspectorSection
+      label="Processes"
+      count={`${data.processes} · ${sectionMemory(data.rssBytes)}`}
+      action={
+        detachedGroups.length === 0 ||
+        onStopDetached === undefined ? undefined : (
+          <button
+            type="button"
+            className={INSPECTOR_LINK_CLASS}
+            title="Stop what this thread's agents left running"
+            onClick={() => stop.ask(detachedGroups, true)}>
+            Stop all
+          </button>
+        )
+      }>
+      <div data-slot="inspector-processes">
+        <InspectorList label="Processes">
+          {shown.map((group) => (
+            <InspectorRow
+              key={group.key}
+              icon={group.role === 'cli' ? Cpu : SquareTerminal}
+              mono
+              title={group.processes.map((process) => process.args).join('\n')}
+              trailing={
+                group.role === 'cli'
+                  ? `pid ${group.processes[0]?.pid ?? '?'} · ${sectionMemory(group.rssBytes)}`
+                  : sectionMemory(group.rssBytes)
+              }>
+              {group.label}
+            </InspectorRow>
+          ))}
+        </InspectorList>
+        {groups.length > SECTION_ROWS ? (
+          <button
+            type="button"
+            aria-expanded={showAll}
+            className={cn(INSPECTOR_LINK_CLASS, 'mt-1 ml-[2px]')}
+            onClick={() => setShowAll((value) => !value)}>
+            {showAll
+              ? 'Show fewer'
+              : `Show ${groups.length - SECTION_ROWS} more`}
+          </button>
+        ) : null}
+      </div>
+      {stop.dialog}
+    </InspectorSection>
   );
 }

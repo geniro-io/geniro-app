@@ -317,6 +317,7 @@ export const TranscriptItem = memo(function TranscriptItem({
             since={payloadNumber(item.payload, 'workingSince')}
             spend={payloadString(item.payload, 'spend')}
             writing={writingOf(item.payload)}
+            held={payloadNumber(item.payload, 'heldFor')}
             waiting={
               waitCallId === null
                 ? null

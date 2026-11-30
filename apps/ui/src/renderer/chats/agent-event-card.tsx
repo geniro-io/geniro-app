@@ -20,6 +20,7 @@ import {
 import { memo, useContext } from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
+import { AttentionBar } from '../components/attention-bar';
 import {
   bareThreadIdentity,
   ThreadActionButton,
@@ -33,6 +34,7 @@ import {
 import { AnsiText } from '../components/ui/ansi-text';
 import { OptionList } from '../components/ui/option-list';
 import { cn } from '../components/ui/utils';
+import { WarnPill } from '../components/warn-pill';
 import { formatDuration } from '../stats/stats-format';
 import { RevealCallContext } from './call-block';
 import { ClampedMarkdown } from './clamped-markdown';
@@ -71,93 +73,73 @@ const ICON_TONE: Record<EventTone, string> = {
   primary: 'text-primary',
 };
 
-const RAIL_TONE: Record<EventTone, string> = {
-  muted: 'border-border',
-  success: 'border-success/50',
-  destructive: 'border-destructive/50',
-  warning: 'border-warning/50',
-  primary: 'border-primary/40',
-};
-
 const KIND_META: Record<
   AgentEventKind,
-  { icon: LucideIcon; label: string; tone: EventTone; rail: EventTone }
+  { icon: LucideIcon; label: string; tone: EventTone }
 > = {
-  sent: { icon: Send, label: 'Message to', tone: 'muted', rail: 'primary' },
+  sent: { icon: Send, label: 'Message to', tone: 'muted' },
   received: {
     icon: Inbox,
     label: 'Message from',
     tone: 'muted',
-    rail: 'muted',
   },
   woken: {
     icon: RotateCw,
     label: 'Woken by a message from',
     tone: 'muted',
-    rail: 'muted',
   },
-  done: { icon: CircleCheck, label: 'Done', tone: 'success', rail: 'success' },
+  done: { icon: CircleCheck, label: 'Done', tone: 'success' },
   finished: {
     icon: CircleCheck,
     label: 'Done',
     tone: 'success',
-    rail: 'success',
   },
   failed: {
     icon: CircleX,
     label: 'Failed',
     tone: 'destructive',
-    rail: 'destructive',
   },
   cancelled: {
     icon: CircleSlash,
     label: 'Cancelled',
     tone: 'muted',
-    rail: 'muted',
   },
   skipped: {
     icon: CircleMinus,
     label: 'Skipped',
     tone: 'muted',
-    rail: 'muted',
   },
   asked: {
     icon: MessageCircleQuestion,
     label: 'Question from',
     tone: 'warning',
-    rail: 'warning',
   },
   answered: {
     icon: MessageCircleQuestion,
     label: 'Answered question from',
     tone: 'success',
-    rail: 'muted',
   },
   'no-answer': {
     icon: Ban,
     label: 'Question from',
     tone: 'destructive',
-    rail: 'muted',
   },
-  message: { icon: Send, label: 'Message to', tone: 'muted', rail: 'primary' },
-  answer: { icon: Reply, label: 'Answer to', tone: 'muted', rail: 'primary' },
+  message: { icon: Send, label: 'Message to', tone: 'muted' },
+  answer: { icon: Reply, label: 'Answer to', tone: 'muted' },
   'monitor-reported': {
     icon: Activity,
     label: 'Monitor reported',
     tone: 'muted',
-    rail: 'muted',
   },
   'monitor-stopped': {
     icon: CircleStop,
     label: 'Monitor stopped',
     tone: 'muted',
-    rail: 'muted',
   },
   'monitor-ended': {
     icon: CircleStop,
     label: 'Monitor ended',
     tone: 'destructive',
-    rail: 'muted',
   },
 };
 
@@ -199,7 +181,7 @@ export function EventLine({
   return (
     <p
       className={cn(
-        'flex min-w-0 items-center text-[11px] leading-4 text-muted-foreground',
+        'flex min-w-0 items-center text-[12px] leading-4 text-muted-foreground',
         headingGivesWay ? 'flex-wrap gap-x-1.5 gap-y-0.5' : 'gap-1.5',
       )}>
       <Icon
@@ -237,12 +219,8 @@ export function EventLine({
       {waiting ? (
         <span
           data-slot={`${slot}-waiting`}
-          className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">
-          <span aria-hidden="true" className="relative flex size-1.5">
-            <span className="absolute inset-0 animate-ping rounded-full bg-warning/60 motion-reduce:animate-none" />
-            <span className="relative size-1.5 rounded-full bg-warning" />
-          </span>
-          Waiting on you
+          className="ml-auto inline-flex shrink-0">
+          <WarnPill>Waiting on you</WarnPill>
         </span>
       ) : null}
     </p>
@@ -335,10 +313,12 @@ export function AgentEventCard({
       data-slot={`${slot}-card`}
       data-kind={kind}
       {...data}
+      data-needs-you={waiting ? '' : undefined}
       className={cn(
-        'flex w-full min-w-0 flex-col gap-1.5 rounded-lg border border-border/70 bg-card px-3 text-sm',
-        line === undefined ? 'py-2' : 'py-1.5',
+        'relative flex w-full min-w-0 flex-col gap-[6px] overflow-hidden rounded-card bg-card px-[12px] text-[13px]',
+        line === undefined ? 'py-[10px]' : 'py-[6px]',
       )}>
+      {waiting ? <AttentionBar inset="card" /> : null}
       {actions === undefined || actions === null ? (
         top
       ) : (
@@ -366,13 +346,13 @@ export function AgentEventCard({
       ) : null}
       {lead}
       {text === null || text === '' ? null : (
-        <div className={cn('border-l-2 pl-3', RAIL_TONE[meta.rail])}>
+        <div className="border-l-2 border-border py-px pl-[10px]">
           <ClampedMarkdown
             text={text}
             lines={8}
             slot={`${slot}-text`}
-            className="text-sm text-foreground"
-            toggleClassName="text-xs"
+            className="text-[13px] text-foreground"
+            toggleClassName="text-[12px]"
             memoryKey={memoryKey}
           />
         </div>
@@ -700,7 +680,7 @@ function MonitorDetails({ entry }: { entry: MonitorEntry }): React.JSX.Element {
       ) : (
         <pre
           data-slot="monitor-output"
-          className="max-h-80 w-full overflow-auto rounded-md border border-border/60 bg-muted/60 px-2.5 py-2 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-foreground">
+          className="max-h-80 w-full overflow-auto rounded-md bg-background px-2.5 py-2 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-foreground">
           <AnsiText text={entry.lines.join('\n')} />
           {entry.omitted > 0 ? (
             <span className="block text-muted-foreground">

@@ -62,6 +62,8 @@ import {
 } from './agent-activity';
 import { folderName } from './directory-select';
 import { formatRelativeTime } from './relative-time';
+import type { ThreadAnalysisMark } from './use-thread-analysis';
+import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 import { accountConfigDir } from './run-profile';
 import {
   awaitingPhrase,
@@ -703,6 +705,8 @@ interface HeaderAction {
   run: (() => void) | undefined;
   shortcut?: string;
   hint?: string;
+  disabled?: boolean;
+  title?: string;
 }
 
 /** One row of the phone's actions sheet: a label, its value at the right, a chevron. */
@@ -798,7 +802,9 @@ export function ChatHeader({
   notesCount = null,
   onExport,
   onAnalyze,
+  analysisMark = 'none',
   onReflect,
+  lessonsMark = 'unknown',
   onRename,
   onArchive,
   onOpenProgress,
@@ -883,7 +889,11 @@ export function ChatHeader({
   notesCount?: number | null;
   onExport?: () => void;
   onAnalyze?: () => void;
+  /** What the thread's analysis stands at: the Analyze row opens it once it exists. */
+  analysisMark?: ThreadAnalysisMark;
   onReflect?: () => void;
+  /** Whether Reflect now has anything to reflect on, or a reflection is working. */
+  lessonsMark?: ThreadLessonsMark;
   onRename?: () => void;
   onArchive?: () => void;
   /** The phone sheet's Progress row. */
@@ -975,11 +985,24 @@ export function ChatHeader({
     },
     {
       value: 'analyze',
-      label: 'Analyze thread…',
+      label: analysisMark === 'none' ? 'Analyze thread…' : 'Open the analysis',
       icon: ScanSearch,
       run: onAnalyze,
+      hint:
+        analysisMark === 'working'
+          ? 'working'
+          : analysisMark === 'waiting'
+            ? 'waiting on you'
+            : undefined,
     },
-    { value: 'reflect', label: 'Reflect now', icon: Lightbulb, run: onReflect },
+    {
+      value: 'reflect',
+      label: LESSONS_BUTTON[lessonsMark].label,
+      icon: Lightbulb,
+      run: onReflect,
+      disabled: LESSONS_BUTTON[lessonsMark].disabled,
+      title: LESSONS_BUTTON[lessonsMark].title,
+    },
     { value: 'rename', label: 'Rename', icon: Pencil, run: onRename },
     { value: 'archive', label: 'Archive', icon: Archive, run: onArchive },
   ];
@@ -997,6 +1020,8 @@ export function ChatHeader({
         icon: <action.icon aria-hidden="true" className="size-[14px]" />,
         shortcut: action.shortcut,
         hint: action.hint,
+        disabled: action.disabled,
+        title: action.title,
       }));
     if (items.length > 0) {
       actionGroups.push({ items });
@@ -1128,7 +1153,11 @@ export function ChatHeader({
         />
       ) : null}
       {phone && onBack !== undefined ? (
-        <HeaderIconButton icon={ChevronLeft} label="Back" onPress={onBack} />
+        <HeaderIconButton
+          icon={ChevronLeft}
+          label="Back to chats"
+          onPress={onBack}
+        />
       ) : null}
 
       {phone ? (

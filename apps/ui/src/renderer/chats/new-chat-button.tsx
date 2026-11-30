@@ -1,18 +1,10 @@
-import {
-  Bookmark,
-  ChevronDown,
-  Plus,
-  SlidersHorizontal,
-  SquarePen,
-} from 'lucide-react';
+import { ChevronDown, Plus, SlidersHorizontal, SquarePen } from 'lucide-react';
 import * as React from 'react';
 
 import type { RunConfig } from '../../shared/contracts';
 import { Menu } from '../components/ui/menu';
 import type { ProjectRef } from '../projects/use-projects';
-import { teamSlugOf } from './composer-values';
-import { shortenPath } from './directory-select';
-import { groupRunConfigsByProject } from './run-config';
+import { runConfigMenuGroups } from './run-config-picker';
 
 /**
  * The two rows that are commands rather than configurations. Prefixed so they
@@ -69,19 +61,7 @@ export function NewChatButton({
     if (configs.length === 0) {
       return [commands];
     }
-    return [
-      ...groupRunConfigsByProject(configs, projects).map((group) => ({
-        label: group.project?.name ?? 'No project',
-        items: group.configs.map((config) => ({
-          value: config.id,
-          label: config.name,
-          icon: <Bookmark />,
-          hint: teamSlugOf(config.target) ?? config.target,
-          title: `${config.name} · ${shortenPath(config.cwd)}`,
-        })),
-      })),
-      commands,
-    ];
+    return [...runConfigMenuGroups(configs, projects), commands];
   }, [configs, projects]);
 
   return (

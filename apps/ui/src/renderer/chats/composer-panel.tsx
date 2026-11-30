@@ -371,6 +371,7 @@ export function ComposerPanel({
       triggerRef={triggerRef}
       side={side}
       align={align}
+      anchor="viewport"
       label={label}
       className="flex items-stretch">
       <div ref={body} onKeyDown={onKeyDown} className="flex">

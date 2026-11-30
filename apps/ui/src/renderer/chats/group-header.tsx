@@ -257,7 +257,7 @@ export const GroupHeader = memo(function GroupHeader({
             aria-expanded={colorMenuOpen}
             aria-label={`Colour of ${group.name}`}
             title="Group colour"
-            className="flex size-[14px] cursor-pointer items-center justify-center rounded-full focus-outline"
+            className="flex size-[14px] cursor-pointer items-center justify-center rounded-full text-[12px] font-normal focus-outline"
             onClick={() => setColorMenuOpen((open) => !open)}>
             <span
               data-slot="group-dot"

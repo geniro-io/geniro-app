@@ -263,8 +263,13 @@ export function WhoChip({
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="Who answers and the model settings"
+        title={
+          settings?.nextTurnOnly === true
+            ? "A change applies from the agent's next message"
+            : undefined
+        }
         className={cn(
-          chipVariants({ interactive: true, look: 'h', tone: 'active' }),
+          chipVariants({ interactive: true, look: 'flat', tone: 'active' }),
         )}
         onClick={() => setOpen((current) => !current)}>
         {glyph}

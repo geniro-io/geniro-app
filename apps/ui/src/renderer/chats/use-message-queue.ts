@@ -208,7 +208,7 @@ export function useMessageQueue({
   );
   // Minted HERE so no caller can enqueue a message without an id.
   const enqueue = useLatestCallback(
-    (runId: string, message: Omit<QueuedMessage, 'id'>): void => {
+    (runId: string, message: Omit<QueuedMessage, 'id'>): string => {
       const entry = { ...message, id: randomId() };
       // The REF is written here too, not left to the effect that mirrors the
       // state — a caller may kick the drain in the same tick, and the drain reads
@@ -222,6 +222,7 @@ export function useMessageQueue({
         ...prev,
         [runId]: [...(prev[runId] ?? []), entry],
       }));
+      return entry.id;
     },
     [],
   );

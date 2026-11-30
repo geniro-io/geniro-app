@@ -47,7 +47,6 @@ import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { SegmentedControl } from '../components/ui/segmented-control';
-import { Select } from '../components/ui/select';
 import { Tag } from '../components/ui/tag';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -71,14 +70,14 @@ import { currentRunSettings } from '../run-settings';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
 import { AgentPoolEditor } from './agent-pool-editor';
-import { type HeldProblem, HeldProblems } from './held-problems';
+import { HeldProblems } from './held-problems';
 import { InstructionSizeCard } from './instruction-size-card';
 import { InstructionsCard } from './instructions-card';
 import { MemberMcpRow } from './member-mcp-row';
 import { MemberModelGroup } from './member-model-group';
 import { MemberPerformance } from './member-performance';
 import { memberLabels } from './member-pick';
-import { memberProblemsOf, memberStatusOf } from './member-problems';
+import { memberProblemsOf } from './member-problems';
 import { MemberSheet } from './member-sheet';
 import {
   type MemberField,
@@ -90,7 +89,7 @@ import {
   nextMcpDisabled,
   nodeMcpHint,
 } from './node-mcp-switches';
-import { EntryCard, StageJourney } from './stage-journey';
+import { StageJourney } from './stage-journey';
 import { stageTitle, validateStageFields } from './stage-validate';
 import { StagesDialog } from './stages-dialog';
 import {
@@ -140,33 +139,14 @@ import {
 } from './warning-pill';
 
 const NO_MEMBERS: readonly TeamMember[] = [];
-/** How long a one-off outcome (an export path) stays in the status bar. */
+/** How long a one-off outcome (an export path) stays on the page. */
 const NOTICE_TTL_MS = 6_000;
-const HELD_FOR_PROBLEMS = 'fix the problems listed first';
 
 /** The member the sheet shows. */
 type Selection = { kind: 'member'; id: string } | null;
 
 /** An inspector edit to a member: any field but its id. */
 type MemberPatch = Partial<Omit<TeamMember, 'id'>>;
-
-const MODE_ITEMS: MenuGroup[] = [
-  {
-    items: [
-      {
-        value: 'lead',
-        label: 'One lead',
-        subLabel: 'The member that takes the first message runs the job',
-      },
-      {
-        value: 'relay',
-        label: 'Relay',
-        subLabel:
-          "Each stage's first responsible member leads it, then hands the run on",
-      },
-    ],
-  },
-];
 
 /**
  * The Teams page: compose a team of members — who takes the first message,

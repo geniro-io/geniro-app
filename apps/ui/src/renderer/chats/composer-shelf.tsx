@@ -726,7 +726,7 @@ export function ThreadProjectChip({
     <span
       data-slot="project-chip"
       title={`Project: ${project.name} (fixed for this thread)`}
-      className={cn(SHELF_CHIP_CLASS, 'max-w-[14rem] gap-1 text-xs')}>
+      className={cn(SHELF_CHIP_CLASS, 'max-w-[14rem]')}>
       <FolderGit2
         aria-hidden="true"
         className="size-3 shrink-0 text-muted-foreground"
@@ -752,7 +752,7 @@ export function LeadChip({
     <span
       data-slot="lead-chip"
       title={`Your messages go to ${name}, who leads the current stage`}
-      className={cn(SHELF_CHIP_CLASS, 'max-w-[14rem] gap-1 text-xs')}>
+      className={cn(SHELF_CHIP_CLASS, 'max-w-[14rem]')}>
       <UserRoundCheck
         aria-hidden="true"
         className="size-3 shrink-0 text-primary"

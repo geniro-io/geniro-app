@@ -282,7 +282,7 @@ describe('QueuedStrip', () => {
     expect(editor(1)).not.toBeNull();
   });
 
-  it('says “sends next” on the head alone', () => {
+  it('says “sends when the turn ends” on the head alone', () => {
     // An earlier strip told every row it was next, which on a three-deep queue
     // was true of exactly one of them.
     const el = render(
@@ -301,7 +301,7 @@ describe('QueuedStrip', () => {
         onSteer={noop}
       />,
     );
-    expect(el.textContent?.match(/sends next/g)).toHaveLength(1);
+    expect(el.textContent?.match(/sends when the turn ends/g)).toHaveLength(1);
   });
 
   it('reorders by DRAGGING one row over another, reporting both by id', () => {
@@ -677,7 +677,7 @@ describe('QueuedStrip', () => {
       />,
     );
     const rows = el.querySelectorAll('[data-slot="queued-message"]');
-    expect(rows[0]!.textContent).toContain('sends next');
+    expect(rows[0]!.textContent).toContain('sends when the turn ends');
     expect(rows[0]!.textContent).not.toContain('still queued');
     expect(rows[1]!.textContent).toContain('still queued');
   });
@@ -922,7 +922,7 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
 
   it('says the queue is PAUSED, and stops promising the head will send itself', () => {
     // `waiting` and `held` are the same row, so the mode has to be said in
-    // words — and `sends next` is a promise a paused queue does not make.
+    // words — and `sends when the turn ends` is a promise a paused queue does not make.
     const container = render(
       <QueuedStrip
         {...base}
@@ -939,14 +939,12 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
 
     expect(container.textContent).toContain('Queue paused — 2 messages held');
     const rows = container.querySelectorAll('[data-slot="queued-message"]');
-    expect(rows[0]!.textContent).not.toContain('sends next');
+    expect(rows[0]!.textContent).not.toContain('sends when the turn ends');
   });
 
-  it('promotes the HEAD’s Send to a labelled action, and only the head’s', () => {
-    // The mode's release. It is the row's own Send control, weighted up rather
-    // than a second control elsewhere — so it stays one press, one handler, and
-    // the rows below keep the plain glyph, whose job (an out-of-order release)
-    // is not what the mode is about.
+  it('offers Send now as a labelled action on every row, the head included', () => {
+    // The mock draws the same labelled Send on each row: the press says what it
+    // does wherever the row stands, and every row keeps the one handler.
     const onSteer = vi.fn();
     const messages = [message('a', 'first'), message('b', 'second')];
     const props = {
@@ -962,27 +960,21 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
     render(<QueuedStrip {...props} paused />);
 
     const head = byLabel('Send queued message 1 now')!;
-    expect(head.textContent).toContain('Send');
-    // Filled, like the composer's own Send — not a third ghost glyph beside
-    // Edit and Remove. This fails the moment it goes back to `variant="ghost"`.
-    expect(head.className).toContain('bg-primary');
-    expect(byLabel('Send queued message 2 now')!.textContent).toBe('');
+    expect(head.textContent).toBe('Send now');
+    expect(byLabel('Send queued message 2 now')!.textContent).toBe('Send now');
 
     click(head);
     expect(onSteer).toHaveBeenCalledWith('a');
 
-    // Running normally the queue releases itself, so the head is a glyph again.
+    // Running normally the queue releases itself, and the row keeps its own Send.
     rerender(<QueuedStrip {...props} paused={false} />);
-    const auto = byLabel('Send queued message 1 now')!;
-    expect(auto.textContent).toBe('');
-    expect(auto.className).not.toContain('bg-primary');
+    expect(byLabel('Send queued message 1 now')!.textContent).toBe('Send now');
     expect(container!.textContent).toContain('2 messages queued');
   });
-
   it('with NOTHING running, says the queue waits for the user — and makes no promise about the next', () => {
     // After a Stop the queue stands and no drain will fire: the live path and
     // the replay both refuse a cancelled turn. The strip went on saying "the
-    // next goes out when this turn ends" over the head's "sends next", about a
+    // next goes out when this turn ends" over the head's "sends when the turn ends", about a
     // turn that had already ended and a send that was never coming.
     const onSteer = vi.fn();
     const el = render(
@@ -1005,12 +997,11 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
     );
     expect(el.textContent).not.toContain('when this turn ends');
     const rows = el.querySelectorAll('[data-slot="queued-message"]');
-    expect(rows[0]!.textContent).not.toContain('sends next');
+    expect(rows[0]!.textContent).not.toContain('sends when the turn ends');
     // The release is the head's own Send, promoted as a paused queue's is —
     // the one press that gets the queue moving again.
     const head = byLabel('Send queued message 1 now')!;
-    expect(head.textContent).toContain('Send');
-    expect(head.className).toContain('bg-primary');
+    expect(head.textContent).toBe('Send now');
     click(head);
     expect(onSteer).toHaveBeenCalledWith('a');
   });
@@ -1047,7 +1038,7 @@ describe('QueuedStrip — a row whose send is IN FLIGHT', () => {
   it('says it is sending, and withholds Edit, Remove and Send-now until it lands', () => {
     // The drain's POST already carries the row's text, so an edit or a removal
     // made while it is in the air cannot change what arrives — and the strip,
-    // unable to tell, offered both with `sends next` beside them: the edit was
+    // unable to tell, offered both with `sends when the turn ends` beside them: the edit was
     // silently dropped and the "removed" message landed anyway.
     const onEdit = vi.fn();
     const onRemove = vi.fn();
@@ -1068,7 +1059,7 @@ describe('QueuedStrip — a row whose send is IN FLIGHT', () => {
 
     const rows = el.querySelectorAll('[data-slot="queued-message"]');
     expect(rows[0]!.textContent).toContain('sending…');
-    expect(rows[0]!.textContent).not.toContain('sends next');
+    expect(rows[0]!.textContent).not.toContain('sends when the turn ends');
 
     // `aria-disabled` rather than `disabled`, so the sentence saying why is
     // still reachable on hover — and the press does nothing.

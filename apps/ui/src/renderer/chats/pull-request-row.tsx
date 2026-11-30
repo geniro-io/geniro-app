@@ -158,6 +158,9 @@ function PullRequestMeta({
         </span>
       )}
       <DiffFigures added={pullRequest.added} removed={pullRequest.removed} />
+      {pullRequest.state === 'open' ? (
+        <PullRequestChecksMark checks={pullRequest.checks} />
+      ) : null}
     </span>
   );
 }

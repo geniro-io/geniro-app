@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import type { PullRequestRefResult } from '../../shared/contracts';
+import type {
+  PullRequestChecks,
+  PullRequestRefResult,
+} from '../../shared/contracts';
 import type {
   OpenMonitor,
   StageProgress,
@@ -255,7 +258,7 @@ export const OnAPhone: Story = {
 
 export const OnTheShelf: Story = {
   render: (args) => (
-    <div className="w-[720px]">
+    <div className="w-[760px] bg-background p-5">
       <ComposerShelf
         status={
           <>
@@ -284,7 +287,7 @@ export const OnTheShelf: Story = {
 
 export const ChangesCutShort: Story = {
   render: () => (
-    <div className="w-[720px]">
+    <div className="w-[760px] bg-background p-5">
       <ComposerShelf>
         <FolderChangesChip
           summary={{ files: 500, added: 41_547, removed: 12_146 }}
@@ -298,7 +301,7 @@ export const ChangesCutShort: Story = {
 
 export const RelayLeadOnTheShelf: Story = {
   render: (args) => (
-    <div className="w-[720px]">
+    <div className="w-[760px] bg-background p-5">
       <ComposerShelf
         status={
           <>
@@ -337,7 +340,7 @@ const WAITING: WaitingMessageDto[] = [
 /** The waiting-messages chip beside the team notes counter, which is where it sits. */
 export const WaitingMessagesChipStory: Story = {
   render: () => (
-    <div className="w-[720px]">
+    <div className="w-[760px] bg-background p-5">
       <ComposerShelf
         status={
           <WaitingMessagesChip messages={WAITING} onRemove={async () => {}} />
@@ -350,7 +353,7 @@ export const WaitingMessagesChipStory: Story = {
 
 export const ProjectOnTheShelf: Story = {
   render: (args) => (
-    <div className="w-[720px]">
+    <div className="w-[760px] bg-background p-5">
       <ComposerShelf
         status={
           <>
@@ -359,6 +362,104 @@ export const ProjectOnTheShelf: Story = {
         }>
         <ThreadProjectChip project={{ id: 'p-billing', name: 'Billing' }} />
         <ThreadPullRequestChips results={[pullRequest]} />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+/** A pull request of the reference shots: its number, title, state and checks. */
+const referencePr = (
+  number: number,
+  title: string,
+  state: 'open' | 'merged',
+  checks: PullRequestChecks | null,
+): PullRequestRefResult => {
+  const url = `https://github.com/geniro-io/geniro-app/pull/${number}`;
+  return {
+    ref: { owner: 'geniro-io', repo: 'geniro-app', number, url },
+    pullRequest: {
+      number,
+      title,
+      state,
+      isDraft: false,
+      headRefName: `feat/pr-${number}`,
+      isCrossRepository: false,
+      headRepositoryOwner: 'geniro-io',
+      author: 'sergey',
+      url,
+      updatedAt: '2026-11-30T10:00:00Z',
+      added: 124,
+      removed: 18,
+      changedFiles: 3,
+      checks,
+    },
+  };
+};
+
+export const ReferenceSolo: Story = {
+  render: () => (
+    <div className="w-[760px] bg-background p-5">
+      <ComposerShelf
+        status={
+          <>
+            <TaskListChip done={2} total={6} tasks={tasks} live={false} />
+            <ProgressChip
+              goals={{ ...goals, goals: [] }}
+              stages={null}
+              onOpen={() => {}}
+            />
+          </>
+        }>
+        <ThreadPullRequestChips
+          results={[
+            referencePr(482, 'Fix the idempotency key', 'open', 'passing'),
+            referencePr(483, 'Draft: retry budget', 'open', 'running'),
+            referencePr(479, 'Refactor the crawler queue', 'merged', 'passing'),
+          ]}
+        />
+        <FolderChangesChip
+          summary={{ files: 3, added: 124, removed: 18 }}
+          onOpen={() => {}}
+        />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+export const ReferenceTeam: Story = {
+  render: (args) => (
+    <div className="w-[760px] bg-background p-5">
+      <ComposerShelf
+        status={
+          <>
+            <TaskListChip done={2} total={6} tasks={tasks} live={false} />
+            <ProgressChip goals={goals} stages={stages} onOpen={() => {}} />
+            <TeamNotesChip {...args} />
+          </>
+        }>
+        <LeadChip name="Mira" />
+        <ThreadPullRequestChips
+          results={[
+            referencePr(482, 'Fix the idempotency key', 'open', 'passing'),
+          ]}
+        />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+export const EmptyShelf: Story = {
+  render: () => (
+    <div className="w-[760px] bg-background p-5">
+      <ComposerShelf
+        status={
+          <ProgressChip
+            goals={{ ...goals, goals: [] }}
+            stages={null}
+            onOpen={() => {}}
+          />
+        }>
+        {null}
       </ComposerShelf>
     </div>
   ),

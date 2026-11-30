@@ -34,7 +34,7 @@ function waiting(
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-async function render(
+async function mount(
   messages: WaitingMessageDto[],
   onDeliver: (
     id: string,
@@ -58,6 +58,17 @@ async function render(
   return container;
 }
 
+/** Mounts the strip and opens it, as a user does, so its rows can be read. */
+async function render(
+  ...args: Parameters<typeof mount>
+): Promise<HTMLDivElement> {
+  const view = await mount(...args);
+  await act(async () => {
+    view.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+  });
+  return view;
+}
+
 function buttons(name: string): HTMLButtonElement[] {
   return [...(container?.querySelectorAll('button') ?? [])].filter(
     (button) => button.textContent === name,
@@ -74,6 +85,22 @@ describe('WaitingMessagesStrip', () => {
   it('draws nothing while no message waits', async () => {
     const view = await render([]);
     expect(view.innerHTML).toBe('');
+  });
+
+  it('is one line with a Show press until it is opened', async () => {
+    const view = await mount([waiting('w1')]);
+
+    expect(view.textContent).toContain('waits for this thread’s next turn');
+    expect(
+      view.querySelector('[data-slot="waiting-message-strip-row"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      view.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+    });
+    expect(
+      view.querySelector('[data-slot="waiting-message-strip-row"]'),
+    ).not.toBeNull();
   });
 
   it('shows who sent each message, why it waits and its text', async () => {

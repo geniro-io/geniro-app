@@ -11,7 +11,7 @@ import {
   type ChatMetricsLoader,
   ChatMetricsLoaderContext,
 } from './chat-metrics';
-import { ContextMeter } from './context-meter';
+import { AutoCompactHint, ContextMeter } from './context-meter';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -223,12 +223,9 @@ describe('ContextMeter', () => {
     expect(container.textContent).not.toContain('/');
   });
 
-  it('runs green, then yellow, then red — AT the 60% and 90% marks', () => {
-    // A traffic light, so the boundaries themselves are the promise: green
-    // below 60, yellow from 60 to under 90, red from 90. Sampling only 50/75/95
-    // would pass with either threshold shifted by several points — and 70 is
-    // sampled explicitly because it was the previous warn mark, so a revert
-    // fails here rather than passing on a lucky sample.
+  it('stays neutral below 90% and turns amber AT 90%, never red', () => {
+    // The boundary is the promise: a revert to the old traffic light is green
+    // at 59 and red at 90, so both marks and the middle are sampled.
     const tone = (percent: number): string => {
       render(
         <ContextMeter
@@ -238,11 +235,29 @@ describe('ContextMeter', () => {
       );
       return ring()?.getAttribute('class') ?? '';
     };
-    expect(tone(59)).toContain('text-success');
-    expect(tone(60)).toContain('text-warning');
-    expect(tone(70)).toContain('text-warning');
-    expect(tone(89)).toContain('text-warning');
-    expect(tone(90)).toContain('text-destructive');
+    expect(tone(59)).toContain('text-primary');
+    expect(tone(59)).not.toContain('text-success');
+    expect(tone(70)).not.toContain('text-attention');
+    expect(tone(89)).not.toContain('text-attention');
+    expect(tone(90)).toContain('text-attention');
+    expect(tone(95)).not.toContain('text-destructive');
+  });
+
+  it('names the percentage the run compacts at, once the window nears its limit', () => {
+    const hint = (fraction: number, autoCompactPercent: number | null) => {
+      render(
+        <AutoCompactHint
+          fraction={fraction}
+          autoCompactPercent={autoCompactPercent}
+        />,
+      );
+      return container.textContent ?? '';
+    };
+    expect(hint(0.91, 90)).toContain(
+      'Auto-compact at 90% — the conversation will be summarised',
+    );
+    expect(hint(0.89, 90)).toBe('');
+    expect(hint(0.95, null)).toBe('');
   });
 
   it('renders nothing until a turn has reported something', () => {

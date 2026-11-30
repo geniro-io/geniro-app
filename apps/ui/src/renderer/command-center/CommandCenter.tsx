@@ -820,20 +820,6 @@ export function CommandCenter({
     doneDismissals,
   });
   const needsCount = attention.counts.total;
-  const finishedThreads = useMemo(
-    () =>
-      attention.cards.flatMap((card) =>
-        card.kind === 'finished'
-          ? [
-              {
-                runId: card.card.run.id,
-                title: card.card.run.title ?? 'Untitled thread',
-              },
-            ]
-          : [],
-      ),
-    [attention.cards],
-  );
   const needsSplit = attentionSplitText(attention.counts);
   const openFromGallery = useLatestCallback((runId: string): void => {
     setGalleryOpen(false);
@@ -1064,7 +1050,6 @@ export function CommandCenter({
                           threadIdentities={threadIdentities}
                           threadReports={threadReports}
                           workingThreads={managerWorkingThreads}
-                          finishedThreads={finishedThreads}
                           onOpenThread={showThreadFromWindow}
                           onOpenMemoryConflicts={onOpenMemoryConflicts}
                           managerNotices={managerNotices}

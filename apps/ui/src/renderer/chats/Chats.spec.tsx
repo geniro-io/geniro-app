@@ -23619,7 +23619,20 @@ describe('Chats — one hosted conversation', () => {
     ).toBeNull();
   });
 
-  it('pins the manager’s finished threads with no question open, and only in the manager’s chat', async () => {
+  it('draws the manager’s own open question at its place in the conversation, never pinned above the composer', async () => {
+    const asked: ChatItem = {
+      ...approval('h1', 1, 'req-1'),
+      payload: {
+        id: 'req-1',
+        toolName: 'AskUserQuestion',
+        input: { questions: [{ question: 'Which looks right?', options: [] }] },
+        questions: [{ question: 'Which looks right?', options: [] }],
+      },
+    };
+    api.listRunItems.mockResolvedValue([
+      hostedRow(msg(0, 'user', 'hi')),
+      asked,
+    ]);
     const { client } = makeClient();
     const quiet = (): (() => void) => () => undefined;
     for (const name of [
@@ -23627,26 +23640,26 @@ describe('Chats — one hosted conversation', () => {
       'onLessonsChanged',
       'onKnowledgeChanged',
       'onSharesChanged',
+      'onCommandCenterChanged',
     ] as const) {
       Object.assign(client, { [name]: client[name] ?? quiet });
     }
-    const finishedThreads = [{ runId: 'r-otter', title: 'Otter' }];
     const manager = await mount(client, undefined, {
-      hosted: hostedThread({ commandCenterManager: true, finishedThreads }),
+      hosted: hostedThread({ commandCenterManager: true }),
     });
 
-    const strip = manager.querySelector('[data-slot="pinned-request"]');
+    expect(manager.querySelector('[data-slot="pinned-request"]')).toBeNull();
     expect(
-      strip?.querySelector('[data-slot="pinned-request-toggle"]')?.textContent,
-    ).toBe('Waiting on you · 1 finished');
-    expect(
-      strip?.querySelector('[data-slot="pinned-finished-line"]')?.textContent,
-    ).toContain('Otter');
+      manager.querySelector(
+        '[data-slot="transcript"] [data-slot="question-card"]',
+      )?.textContent,
+    ).toContain('Which looks right?');
+    expect(manager.textContent).not.toContain('waiting on your answer');
 
     const other = await mount(makeClient().client, undefined, {
-      hosted: hostedThread({ finishedThreads }),
+      hosted: hostedThread(),
     });
-    expect(other.querySelector('[data-slot="pinned-request"]')).toBeNull();
+    expect(other.querySelector('[data-slot="pinned-request"]')).not.toBeNull();
   });
 
   it('draws the one conversation the surface opens, with no list and no new-chat composer', async () => {

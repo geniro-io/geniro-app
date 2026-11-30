@@ -82,6 +82,34 @@ describe('placeOpenQuestions', () => {
     ).toBe('pinned');
   });
 
+  it('draws every question in the feed where nothing may pin, on any device and column, a pinned one included', () => {
+    expect(
+      placeOpenQuestions(NONE, ['q1'], new Set(['q1']), TALL, false, false).get(
+        'q1',
+      ),
+    ).toBe('feed');
+    expect(
+      placeOpenQuestions(NONE, ['q1'], new Set(), 0, true, false).get('q1'),
+    ).toBe('feed');
+    const pinned = placeOpenQuestions(
+      NONE,
+      ['q1'],
+      new Set(['q1']),
+      LOW,
+      false,
+    );
+    expect(
+      placeOpenQuestions(
+        pinned,
+        ['q1'],
+        new Set(['q1']),
+        LOW,
+        false,
+        false,
+      ).get('q1'),
+    ).toBe('feed');
+  });
+
   it('hands back the same map when nothing changed', () => {
     const placed = placeOpenQuestions(NONE, ['q1'], new Set(['q1']), LOW, true);
     expect(placeOpenQuestions(placed, ['q1'], new Set(['q1']), LOW, true)).toBe(

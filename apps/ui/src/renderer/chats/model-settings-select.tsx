@@ -125,84 +125,7 @@ const PENDING_AXES: MenuItem = {
   disabled: true,
 };
 
-/**
- * ONE control for a model AND everything that model can be run with.
- *
- * It replaces a row of separate chips — model, effort, context window, and one
- * per parameter the CLI enumerates. That row was correct and it grew: on
- * `claude-opus-5` through cursor it was five pickers wide, each an icon and a
- * word, and REPORTED as such ("сейчас очень много опций… в курсоре фактически
- * не на каждую опцию отдельный select, а поповер, когда мы выбираем модель,
- * уже там все эти опции"). Cursor's own picker is the shape being described,
- * and the second half of the report is the other reason for it: inside one
- * panel each block carries a LABEL, so a setting says what it is in words
- * rather than only through an icon the composer had no room to explain.
- *
- * It is a `Select` and not a bespoke popover, which is what keeps it honest:
- * the search box, the keyboard highlight, the escape from a clipping ancestor
- * and the panel's own placement are the primitive's, and a hand-built panel
- * here would be a second answer to all four. What it needed from the primitive
- * was ONE addition — `MenuItem.checked`, because a menu holding several
- * independent choices cannot mark them from a single `value`.
- *
- * IT IS TWO LEVELS, which is the shape being copied rather than a flourish.
- * The first is one compact row per axis — its name, where it currently stands,
- * and a chevron; the second is that axis's values. A single flat panel was
- * built first and REPORTED ("сейчас у нас один огромный большой список. У нас
- * должно быть двух-уровневое меню"), with Cursor's own picker as the reference:
- * on `claude-opus-5` the flat form was five blocks of values followed by
- * thirty-four model rows, so the thing the panel is named after sat at the
- * bottom of a scroller. Two levels make the whole set of axes readable at once,
- * with the current value of each on its own row.
- *
- * The MODEL is one of those rows, last, and the only one whose second level
- * carries a search field — thirty-four rows is where typing beats scrolling and
- * five is not.
- *
- * The glyphs are the ones these settings already wore as separate chips —
- * a gauge for effort, arrows for the context window, sliders for a parameter
- * this app has no name for, a spark for the model — so the control reads as the
- * row it replaced rather than as a new vocabulary. {@link PARAMETER_ICONS} is
- * the one place a parameter earns a glyph of its own.
- *
- * Every row is DROPPED when the model offers nothing to choose in it, on the
- * standing rule that a picker with nothing to pick is not drawn. With a CLI
- * that has no axes at all this is one row long, which is the old model chip.
- * Not before the CLI has answered, though — see {@link PENDING_AXES}.
- */
-export function ModelSettingsSelect({
-  agentKind,
-  models,
-  model,
-  onModelChange,
-  efforts,
-  effort,
-  onEffortChange,
-  approvalCapability,
-  approval,
-  withheld = EMPTY_WITHHELD,
-  onApprovalChange,
-  windows,
-  contextWindow,
-  windowTokens = null,
-  onContextWindowChange,
-  autoCompactPercent = null,
-  onAutoCompactChange,
-  parameters,
-  parameterValues,
-  onParameterChange,
-  sessionStarted = false,
-  configDir = null,
-  recentConfigDirs = EMPTY_RECENTS,
-  configProfiles = EMPTY_PROFILES,
-  configDirUnavailableReason,
-  onConfigDirChange,
-  onBrowseConfigDir,
-  loading = false,
-  settingsLoading = false,
-  nextTurnOnly = false,
-  className,
-}: {
+export interface ModelSettingsSelectProps {
   /** Which CLI is being asked — named in the loading chip and nowhere else. */
   agentKind: CliKind;
   models: AgentModel[];
@@ -287,7 +210,554 @@ export function ModelSettingsSelect({
   /** A turn is running — these picks land on the NEXT one. */
   nextTurnOnly?: boolean;
   className?: string;
-}): React.JSX.Element {
+}
+
+/**
+ * The rows of the model-and-settings control: one first-level row per axis, each carrying its values as a second level.
+ */
+export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
+  const {
+    models,
+    model,
+    parameters,
+    efforts,
+    effort,
+    approvalCapability,
+    approval,
+    withheld = EMPTY_WITHHELD,
+    windows,
+    contextWindow,
+    windowTokens = null,
+    autoCompactPercent = null,
+    onAutoCompactChange,
+    parameterValues,
+    sessionStarted = false,
+    configDir = null,
+    recentConfigDirs = EMPTY_RECENTS,
+    configProfiles = EMPTY_PROFILES,
+    configDirUnavailableReason,
+    onConfigDirChange,
+    onBrowseConfigDir,
+    settingsLoading = false,
+  } = p;
+  /**
+   * One AXIS as a first-level row: its name, where it stands, and its values
+   * behind it. Null when the model offers nothing to choose in it.
+   *
+   * `checked` is set per value row rather than left to the menu's own value
+   * rule — one `value` cannot mark a choice in each of five submenus. The
+   * default row closes every axis for the reason it closes the model list:
+   * sending nothing is a real choice, and the one that still works when a model
+   * refuses everything else.
+   */
+  const axis = (
+    icon: React.ReactNode,
+    label: string,
+    prefix: string,
+    options: { id: string; label: string; description?: string }[],
+    chosen: string | null,
+    defaultLabel: string,
+    /** What runs when nothing is chosen, for the row's own hint. */
+    effectiveLabel: string,
+    /**
+     * Whether {@link options} is ONE MODEL's list rather than the CLI's union —
+     * the same distinction {@link EffortSelect.levelsAreModelSpecific} carries,
+     * and it decides what a stored value the list does not contain MEANS. For a
+     * model's list it means this model refuses that value, so the row is
+     * disabled and the axis falls back to its default. For a CLI-wide union it
+     * means the vocabulary moved under a run that still carries the old word —
+     * the daemon honours it and the turn will run at it, so the row stays
+     * selectable and the axis states it.
+     */
+    valuesAreModelSpecific: boolean,
+    parameterId?: string,
+    lockReason: string | null = null,
+  ): MenuItem | null => {
+    if (options.length === 0) {
+      return null;
+    }
+    const key = (value: string): string =>
+      parameterId === undefined
+        ? encode(prefix, value)
+        : encode(prefix, parameterId, value);
+    const known = options.some((option) => option.id === chosen);
+    const refused = chosen !== null && !known && valuesAreModelSpecific;
+    const items: MenuItem[] = options.map((option) => ({
+      value: key(option.id),
+      label: option.label,
+      subLabel: option.description,
+      checked: option.id === chosen,
+    }));
+    // A stored value the list does not contain, added back rather than dropped:
+    // the run still carries it, so hiding the row would leave nothing on screen
+    // naming what the default is standing in for.
+    if (chosen !== null && !known) {
+      items.push({
+        value: key(chosen),
+        label: chosen,
+        hint: refused ? 'unavailable' : undefined,
+        disabled: valuesAreModelSpecific,
+        checked: !refused,
+      });
+    }
+    return {
+      value: `axis:${prefix}:${parameterId ?? ''}`,
+      icon,
+      label,
+      ...(lockReason === null ? {} : { disabled: true, title: lockReason }),
+      // The first level states where each axis STANDS, which is the whole
+      // reason it is worth a level of its own: five values readable at a glance
+      // where five chips could only be read one hover at a time.
+      hint:
+        chosen === null || refused
+          ? effectiveLabel
+          : (options.find((option) => option.id === chosen)?.label ?? chosen),
+      // The default row gets a GROUP of its own, which is what draws the
+      // hairline above it — the three single-axis chips each separate it that
+      // way, and pushed into the values array it reads as one more value here
+      // and as a distinct escape hatch there.
+      submenu: [
+        { items },
+        {
+          items: [
+            {
+              value: key(DEFAULT),
+              label: defaultLabel,
+              checked: chosen === null || refused,
+            },
+          ],
+        },
+      ],
+    };
+  };
+
+  /**
+   * WHICH PROFILE the chat runs as — the account, and the toolbelt with it.
+   *
+   * ASKED FOR as "давай еще Default profile тоже засунем в Opus Submenu": it
+   * was a chip beside this one, and it belongs here for the reason approval
+   * did — the composer row was a queue of pickers, and this panel is where a
+   * setting gets a name and a stated value instead of a bare word.
+   *
+   * It LEADS, ahead of approval, which is the order the graph node inspector
+   * teaches: profile, approval, then the model and everything the model
+   * offers. Two surfaces with a label column should not teach two orders.
+   *
+   * ABSENT — not disabled — for a CLI that reads no config directory, and
+   * absent while the daemon has not said either way: the standing "a picker
+   * with nothing to pick is not drawn" rule, which the chip decided for
+   * itself and the row now decides the same way.
+   */
+  const profileRow = ((): MenuItem | null => {
+    if (
+      configDirUnavailableReason !== null ||
+      onConfigDirChange === undefined ||
+      onBrowseConfigDir === undefined
+    ) {
+      return null;
+    }
+    // The current one leads even before it is among the persisted recents,
+    // so the panel always has a row to put the checkmark on. A NAMED
+    // directory is excluded: it has its own row above, and listing it twice
+    // would offer one account as two rows, one by name and one by path.
+    const paths = (
+      configDir !== null && !recentConfigDirs.includes(configDir)
+        ? [configDir, ...recentConfigDirs]
+        : recentConfigDirs
+    ).filter((path) => !configProfiles.some((profile) => profile.dir === path));
+    const current = configProfiles.find((profile) => profile.dir === configDir);
+    return {
+      value: 'axis:profile:',
+      icon: <IdCard />,
+      label: 'Profile',
+      // The LEAF, like the chip it replaced: a full path is a paragraph in a
+      // row that has to state four other settings beside it, and the whole
+      // of it is one row down. A NAMED directory says its name instead — the
+      // leaf is what naming it was meant to stop you reading, and two
+      // accounts routinely both live in a directory called `.claude`.
+      hint:
+        configDir === null
+          ? 'default'
+          : (current?.name ?? folderName(configDir)),
+      submenu: [
+        // FIRST, and unconditional on the recents. Rows here used to come from
+        // `recentConfigDirs` alone — an MRU that only grows when a directory
+        // is picked THROUGH a menu — so a profile named in Settings had no row
+        // until the user had separately browsed to the same directory, the
+        // one action naming it was meant to replace. `DirectorySelect` was
+        // given the same group for the same report; this is its twin.
+        ...(configProfiles.length > 0
+          ? [
+              {
+                label: 'Profiles',
+                items: configProfiles.map((profile) => ({
+                  value: encode(PROFILE, profile.dir),
+                  // NAME over PATH, the same row `DirectorySelect` draws.
+                  // The two pickers offer the same directories, so a row
+                  // shape that differed between them described one account
+                  // two ways depending on where it was opened from.
+                  //
+                  // Both lines are needed and neither is decoration: the
+                  // name says which ACCOUNT, the path says which DIRECTORY,
+                  // and a colour — the row's left border, asked for as
+                  // "просто левый бордер вот этого же цвета" — is
+                  // recognition rather than either.
+                  label: profile.name,
+                  subLabel: shortenPath(profile.dir),
+                  title: profile.dir,
+                  icon: <IdCard />,
+                  checked: profile.dir === configDir,
+                  accent: profile.color,
+                })),
+              },
+            ]
+          : []),
+        ...(paths.length > 0
+          ? [
+              {
+                label: 'Recents',
+                items: paths.map((path) => ({
+                  value: encode(PROFILE, path),
+                  // An unnamed directory leads with its leaf, which is only
+                  // enough BECAUSE the line under it disambiguates two
+                  // checkouts that share one.
+                  label: folderName(path),
+                  subLabel: shortenPath(path),
+                  title: path,
+                  icon: <IdCard />,
+                  checked: path === configDir,
+                })),
+              },
+            ]
+          : []),
+        {
+          items: [
+            {
+              value: encode(PROFILE, PROFILE_DEFAULT),
+              label: 'Default profile',
+              checked: configDir === null,
+            },
+            {
+              value: encode(PROFILE, PROFILE_BROWSE),
+              label: 'Choose config directory…',
+              icon: <FolderOpen />,
+              action: true,
+            },
+          ],
+        },
+      ],
+    };
+  })();
+
+  /**
+   * The tool-approval posture, as the FIRST row.
+   *
+   * ASKED FOR as "add auto-approve option to model settings popover instead"
+   * — it was a chip of its own beside this one, and on `claude-opus-5` the
+   * row was already five pickers wide. It is not a model setting, which is
+   * exactly why it leads rather than being interleaved among the axes the
+   * model derives: those come and go as the vocabulary lands, and a row that
+   * is always there should not move when they do.
+   *
+   * Built by hand rather than through {@link axis}: that helper's shape is a
+   * nullable value with a default arm, and there is no "default approval" to
+   * send — a null here is a mode never recorded, not a choice anyone can
+   * make.
+   */
+  const approvalRow = ((): MenuItem | null => {
+    const options = approvalOptions(approvalCapability, approval, withheld);
+    if (options.length === 0) {
+      return null;
+    }
+    return {
+      value: 'axis:approval:',
+      icon: <ShieldCheck />,
+      label: 'Approval',
+      // The placeholder the chip used, for the same reason: a run created
+      // before the selector existed runs on whatever the CLI defaults to, and
+      // naming one of the modes would state a posture nobody chose.
+      hint:
+        options.find((option) => option.value === approval)?.label ??
+        'cli default',
+      submenu: [
+        {
+          items: options.map((option) => ({
+            value: encode(APPROVAL, option.value),
+            label: option.label,
+            checked: option.value === approval,
+          })),
+        },
+      ],
+    };
+  })();
+
+  const listed = withSelectedModel(models, model);
+  const modelRow: MenuItem = {
+    value: 'axis:model:',
+    icon: <Sparkles />,
+    label: 'Model',
+    hint:
+      model === null
+        ? 'default'
+        : (models.find((entry) => entry.id === model)?.label ?? model),
+    submenuSearchPlaceholder: 'Search models…',
+    submenu: [
+      {
+        items: [
+          ...listed
+            .filter((entry) => entry.source !== 'ollama')
+            .map((entry) => ({
+              value: encode(MODEL, entry.id),
+              label: modelLabel(entry),
+              hint: modelHint(entry),
+              title: modelTitle(entry),
+              subLabel: modelDescription(entry),
+              checked: entry.id === model,
+            })),
+          {
+            value: encode(MODEL, DEFAULT),
+            label: 'default model',
+            checked: model === null,
+          },
+        ],
+      },
+      ...(listed.some((entry) => entry.source === 'ollama')
+        ? [
+            {
+              label: 'Ollama · local models',
+              items: listed
+                .filter((entry) => entry.source === 'ollama')
+                .map((entry) => ({
+                  value: encode(MODEL, entry.id),
+                  label: modelLabel(entry),
+                  checked: entry.id === model,
+                  disabled: Boolean(entry.unavailableReason),
+                  title: entry.unavailableReason,
+                  subLabel: modelDescription(entry),
+                })),
+            },
+          ]
+        : []),
+    ],
+  };
+
+  return [
+    profileRow,
+    approvalRow,
+    axis(
+      <Gauge />,
+      'Effort',
+      EFFORT,
+      efforts,
+      effort,
+      'default effort',
+      'default',
+      // The one axis with a CLI-wide union to fall back on: with no model
+      // chosen the daemon answers with it AND still honours a stored level
+      // outside it, since the union is not a superset by construction (cursor
+      // declares `effortsAreExhaustive: false` — gpt-5.2 enumerates a level no
+      // other model has).
+      model !== null,
+    ),
+    axis(
+      <Maximize2 />,
+      'Context window',
+      CONTEXT,
+      windows,
+      contextWindow,
+      'model default',
+      windowTokens !== null && windowTokens > 0
+        ? formatTokens(windowTokens)
+        : 'default',
+      // Always one model's list: there is no union of window sizes to fall
+      // back on, so a size outside the list is this model refusing it.
+      true,
+    ),
+    onAutoCompactChange === undefined
+      ? null
+      : axis(
+          <Minimize2 />,
+          'Auto-compact',
+          AUTO_COMPACT,
+          AUTO_COMPACT_PERCENTS.map((percent) => ({
+            id: String(percent),
+            label: autoCompactLabel(percent),
+          })),
+          autoCompactPercent === null ? null : String(autoCompactPercent),
+          AUTO_COMPACT_OFF_LABEL,
+          AUTO_COMPACT_OFF_LABEL,
+          // No model refuses a percentage, so a value outside the list (a
+          // hand-edited one) stays selectable and is shown as it is.
+          false,
+        ),
+    ...parameters.map((parameter) =>
+      axis(
+        // A recognised id gets its own glyph; everything else keeps the
+        // generic sliders — see {@link PARAMETER_ICONS} for why that asymmetry
+        // is the point rather than an omission.
+        PARAMETER_ICONS[parameter.id.toLowerCase()] ?? <SlidersHorizontal />,
+        parameter.label,
+        PARAMETER,
+        parameter.values,
+        parameterValues[parameter.id] ?? null,
+        'model default',
+        parameter.values.find((v) => v.id === parameter.current)?.label ??
+          'default',
+        // Which ids exist at all is this model's answer, so a stored value
+        // outside its list is refused rather than merely unlisted.
+        true,
+        parameter.id,
+        parameterLockReason(parameter, sessionStarted),
+      ),
+    ),
+    // Last of the axes and above the model, which is where the rows it stands
+    // in for will appear — so an axis arriving does not move the Model row out
+    // from under the pointer.
+    settingsLoading ? PENDING_AXES : null,
+    modelRow,
+  ].filter((row): row is MenuItem => row !== null);
+}
+
+/** Applies one pick from the model-and-settings menu to the caller's handlers. */
+export function modelSettingsPick(
+  p: ModelSettingsSelectProps,
+  next: string,
+): void {
+  const {
+    model,
+    onModelChange,
+    onEffortChange,
+    onApprovalChange,
+    onContextWindowChange,
+    onAutoCompactChange,
+    onParameterChange,
+    onConfigDirChange,
+    onBrowseConfigDir,
+  } = p;
+  const [kind, ...rest] = next.split(':');
+  const tail = rest.join(':');
+  if (kind === MODEL) {
+    const chosen = tail === DEFAULT ? null : tail;
+    // The CHECKED row is still a pressable row, and pressing it is not a
+    // change. A model change CLEARS the context window and the model's
+    // parameters — they belong to the model that offered them, in the
+    // composer's remembered picks and on a run's own PATCH alike — so
+    // re-picking the model already in force wiped both for nothing.
+    if (chosen !== model) {
+      onModelChange(chosen);
+    }
+    return;
+  }
+  if (kind === PROFILE) {
+    if (tail === PROFILE_BROWSE) {
+      onBrowseConfigDir?.();
+      return;
+    }
+    onConfigDirChange?.(tail === PROFILE_DEFAULT ? null : tail);
+    return;
+  }
+  if (kind === APPROVAL) {
+    onApprovalChange(tail as ChatApprovalMode);
+    return;
+  }
+  if (kind === EFFORT) {
+    onEffortChange(tail === DEFAULT ? null : tail);
+    return;
+  }
+  if (kind === CONTEXT) {
+    onContextWindowChange(tail === DEFAULT ? null : tail);
+    return;
+  }
+  if (kind === AUTO_COMPACT) {
+    onAutoCompactChange?.(tail === DEFAULT ? null : Number(tail));
+    return;
+  }
+  // `parameter:<id>:<value>`, and the id is split off rather than the
+  // value: a CLI's value can carry a colon far more plausibly than its
+  // parameter id can.
+  const [parameterId, ...valueParts] = rest;
+  const value = valueParts.join(':');
+  if (parameterId !== undefined) {
+    onParameterChange(parameterId, value === DEFAULT ? null : value);
+  }
+}
+
+/**
+ * ONE control for a model AND everything that model can be run with.
+ *
+ * It replaces a row of separate chips — model, effort, context window, and one
+ * per parameter the CLI enumerates. That row was correct and it grew: on
+ * `claude-opus-5` through cursor it was five pickers wide, each an icon and a
+ * word, and REPORTED as such ("сейчас очень много опций… в курсоре фактически
+ * не на каждую опцию отдельный select, а поповер, когда мы выбираем модель,
+ * уже там все эти опции"). Cursor's own picker is the shape being described,
+ * and the second half of the report is the other reason for it: inside one
+ * panel each block carries a LABEL, so a setting says what it is in words
+ * rather than only through an icon the composer had no room to explain.
+ *
+ * It is a `Select` and not a bespoke popover, which is what keeps it honest:
+ * the search box, the keyboard highlight, the escape from a clipping ancestor
+ * and the panel's own placement are the primitive's, and a hand-built panel
+ * here would be a second answer to all four. What it needed from the primitive
+ * was ONE addition — `MenuItem.checked`, because a menu holding several
+ * independent choices cannot mark them from a single `value`.
+ *
+ * IT IS TWO LEVELS, which is the shape being copied rather than a flourish.
+ * The first is one compact row per axis — its name, where it currently stands,
+ * and a chevron; the second is that axis's values. A single flat panel was
+ * built first and REPORTED ("сейчас у нас один огромный большой список. У нас
+ * должно быть двух-уровневое меню"), with Cursor's own picker as the reference:
+ * on `claude-opus-5` the flat form was five blocks of values followed by
+ * thirty-four model rows, so the thing the panel is named after sat at the
+ * bottom of a scroller. Two levels make the whole set of axes readable at once,
+ * with the current value of each on its own row.
+ *
+ * The MODEL is one of those rows, last, and the only one whose second level
+ * carries a search field — thirty-four rows is where typing beats scrolling and
+ * five is not.
+ *
+ * The glyphs are the ones these settings already wore as separate chips —
+ * a gauge for effort, arrows for the context window, sliders for a parameter
+ * this app has no name for, a spark for the model — so the control reads as the
+ * row it replaced rather than as a new vocabulary. {@link PARAMETER_ICONS} is
+ * the one place a parameter earns a glyph of its own.
+ *
+ * Every row is DROPPED when the model offers nothing to choose in it, on the
+ * standing rule that a picker with nothing to pick is not drawn. With a CLI
+ * that has no axes at all this is one row long, which is the old model chip.
+ * Not before the CLI has answered, though — see {@link PENDING_AXES}.
+ */
+export function ModelSettingsSelect(
+  props: ModelSettingsSelectProps,
+): React.JSX.Element {
+  const {
+    className,
+    agentKind,
+    models,
+    model,
+    efforts,
+    effort,
+    approvalCapability,
+    approval,
+    withheld = EMPTY_WITHHELD,
+    windows,
+    contextWindow,
+    windowTokens = null,
+    autoCompactPercent = null,
+    onAutoCompactChange,
+    parameters,
+    parameterValues,
+    sessionStarted = false,
+    configDir = null,
+    recentConfigDirs = EMPTY_RECENTS,
+    configProfiles = EMPTY_PROFILES,
+    configDirUnavailableReason,
+    onConfigDirChange,
+    onBrowseConfigDir,
+    loading = false,
+    settingsLoading = false,
+    nextTurnOnly = false,
+  } = props;
   /**
    * The named profiles by VALUE — what a row reads off each one — so the memo
    * below rebuilds when one is added, renamed or recoloured, and not merely
@@ -311,417 +781,39 @@ export function ModelSettingsSelect({
   // objects plus a JSX icon per axis, rebuilt on every render of a component
   // the transcript re-renders on each streamed delta, for a list that only
   // changes when the vocabulary or a selection does.
-  const rows = useMemo(() => {
-    /**
-     * One AXIS as a first-level row: its name, where it stands, and its values
-     * behind it. Null when the model offers nothing to choose in it.
-     *
-     * `checked` is set per value row rather than left to the menu's own value
-     * rule — one `value` cannot mark a choice in each of five submenus. The
-     * default row closes every axis for the reason it closes the model list:
-     * sending nothing is a real choice, and the one that still works when a model
-     * refuses everything else.
-     */
-    const axis = (
-      icon: React.ReactNode,
-      label: string,
-      prefix: string,
-      options: { id: string; label: string; description?: string }[],
-      chosen: string | null,
-      defaultLabel: string,
-      /** What runs when nothing is chosen, for the row's own hint. */
-      effectiveLabel: string,
-      /**
-       * Whether {@link options} is ONE MODEL's list rather than the CLI's union —
-       * the same distinction {@link EffortSelect.levelsAreModelSpecific} carries,
-       * and it decides what a stored value the list does not contain MEANS. For a
-       * model's list it means this model refuses that value, so the row is
-       * disabled and the axis falls back to its default. For a CLI-wide union it
-       * means the vocabulary moved under a run that still carries the old word —
-       * the daemon honours it and the turn will run at it, so the row stays
-       * selectable and the axis states it.
-       */
-      valuesAreModelSpecific: boolean,
-      parameterId?: string,
-      lockReason: string | null = null,
-    ): MenuItem | null => {
-      if (options.length === 0) {
-        return null;
-      }
-      const key = (value: string): string =>
-        parameterId === undefined
-          ? encode(prefix, value)
-          : encode(prefix, parameterId, value);
-      const known = options.some((option) => option.id === chosen);
-      const refused = chosen !== null && !known && valuesAreModelSpecific;
-      const items: MenuItem[] = options.map((option) => ({
-        value: key(option.id),
-        label: option.label,
-        subLabel: option.description,
-        checked: option.id === chosen,
-      }));
-      // A stored value the list does not contain, added back rather than dropped:
-      // the run still carries it, so hiding the row would leave nothing on screen
-      // naming what the default is standing in for.
-      if (chosen !== null && !known) {
-        items.push({
-          value: key(chosen),
-          label: chosen,
-          hint: refused ? 'unavailable' : undefined,
-          disabled: valuesAreModelSpecific,
-          checked: !refused,
-        });
-      }
-      return {
-        value: `axis:${prefix}:${parameterId ?? ''}`,
-        icon,
-        label,
-        ...(lockReason === null ? {} : { disabled: true, title: lockReason }),
-        // The first level states where each axis STANDS, which is the whole
-        // reason it is worth a level of its own: five values readable at a glance
-        // where five chips could only be read one hover at a time.
-        hint:
-          chosen === null || refused
-            ? effectiveLabel
-            : (options.find((option) => option.id === chosen)?.label ?? chosen),
-        // The default row gets a GROUP of its own, which is what draws the
-        // hairline above it — the three single-axis chips each separate it that
-        // way, and pushed into the values array it reads as one more value here
-        // and as a distinct escape hatch there.
-        submenu: [
-          { items },
-          {
-            items: [
-              {
-                value: key(DEFAULT),
-                label: defaultLabel,
-                checked: chosen === null || refused,
-              },
-            ],
-          },
-        ],
-      };
-    };
-
-    /**
-     * WHICH PROFILE the chat runs as — the account, and the toolbelt with it.
-     *
-     * ASKED FOR as "давай еще Default profile тоже засунем в Opus Submenu": it
-     * was a chip beside this one, and it belongs here for the reason approval
-     * did — the composer row was a queue of pickers, and this panel is where a
-     * setting gets a name and a stated value instead of a bare word.
-     *
-     * It LEADS, ahead of approval, which is the order the graph node inspector
-     * teaches: profile, approval, then the model and everything the model
-     * offers. Two surfaces with a label column should not teach two orders.
-     *
-     * ABSENT — not disabled — for a CLI that reads no config directory, and
-     * absent while the daemon has not said either way: the standing "a picker
-     * with nothing to pick is not drawn" rule, which the chip decided for
-     * itself and the row now decides the same way.
-     */
-    const profileRow = ((): MenuItem | null => {
-      if (
-        configDirUnavailableReason !== null ||
-        onConfigDirChange === undefined ||
-        onBrowseConfigDir === undefined
-      ) {
-        return null;
-      }
-      // The current one leads even before it is among the persisted recents,
-      // so the panel always has a row to put the checkmark on. A NAMED
-      // directory is excluded: it has its own row above, and listing it twice
-      // would offer one account as two rows, one by name and one by path.
-      const paths = (
-        configDir !== null && !recentConfigDirs.includes(configDir)
-          ? [configDir, ...recentConfigDirs]
-          : recentConfigDirs
-      ).filter(
-        (path) => !configProfiles.some((profile) => profile.dir === path),
-      );
-      const current = configProfiles.find(
-        (profile) => profile.dir === configDir,
-      );
-      return {
-        value: 'axis:profile:',
-        icon: <IdCard />,
-        label: 'Profile',
-        // The LEAF, like the chip it replaced: a full path is a paragraph in a
-        // row that has to state four other settings beside it, and the whole
-        // of it is one row down. A NAMED directory says its name instead — the
-        // leaf is what naming it was meant to stop you reading, and two
-        // accounts routinely both live in a directory called `.claude`.
-        hint:
-          configDir === null
-            ? 'default'
-            : (current?.name ?? folderName(configDir)),
-        submenu: [
-          // FIRST, and unconditional on the recents. Rows here used to come from
-          // `recentConfigDirs` alone — an MRU that only grows when a directory
-          // is picked THROUGH a menu — so a profile named in Settings had no row
-          // until the user had separately browsed to the same directory, the
-          // one action naming it was meant to replace. `DirectorySelect` was
-          // given the same group for the same report; this is its twin.
-          ...(configProfiles.length > 0
-            ? [
-                {
-                  label: 'Profiles',
-                  items: configProfiles.map((profile) => ({
-                    value: encode(PROFILE, profile.dir),
-                    // NAME over PATH, the same row `DirectorySelect` draws.
-                    // The two pickers offer the same directories, so a row
-                    // shape that differed between them described one account
-                    // two ways depending on where it was opened from.
-                    //
-                    // Both lines are needed and neither is decoration: the
-                    // name says which ACCOUNT, the path says which DIRECTORY,
-                    // and a colour — the row's left border, asked for as
-                    // "просто левый бордер вот этого же цвета" — is
-                    // recognition rather than either.
-                    label: profile.name,
-                    subLabel: shortenPath(profile.dir),
-                    title: profile.dir,
-                    icon: <IdCard />,
-                    checked: profile.dir === configDir,
-                    accent: profile.color,
-                  })),
-                },
-              ]
-            : []),
-          ...(paths.length > 0
-            ? [
-                {
-                  label: 'Recents',
-                  items: paths.map((path) => ({
-                    value: encode(PROFILE, path),
-                    // An unnamed directory leads with its leaf, which is only
-                    // enough BECAUSE the line under it disambiguates two
-                    // checkouts that share one.
-                    label: folderName(path),
-                    subLabel: shortenPath(path),
-                    title: path,
-                    icon: <IdCard />,
-                    checked: path === configDir,
-                  })),
-                },
-              ]
-            : []),
-          {
-            items: [
-              {
-                value: encode(PROFILE, PROFILE_DEFAULT),
-                label: 'Default profile',
-                checked: configDir === null,
-              },
-              {
-                value: encode(PROFILE, PROFILE_BROWSE),
-                label: 'Choose config directory…',
-                icon: <FolderOpen />,
-                action: true,
-              },
-            ],
-          },
-        ],
-      };
-    })();
-
-    /**
-     * The tool-approval posture, as the FIRST row.
-     *
-     * ASKED FOR as "add auto-approve option to model settings popover instead"
-     * — it was a chip of its own beside this one, and on `claude-opus-5` the
-     * row was already five pickers wide. It is not a model setting, which is
-     * exactly why it leads rather than being interleaved among the axes the
-     * model derives: those come and go as the vocabulary lands, and a row that
-     * is always there should not move when they do.
-     *
-     * Built by hand rather than through {@link axis}: that helper's shape is a
-     * nullable value with a default arm, and there is no "default approval" to
-     * send — a null here is a mode never recorded, not a choice anyone can
-     * make.
-     */
-    const approvalRow = ((): MenuItem | null => {
-      const options = approvalOptions(approvalCapability, approval, withheld);
-      if (options.length === 0) {
-        return null;
-      }
-      return {
-        value: 'axis:approval:',
-        icon: <ShieldCheck />,
-        label: 'Approval',
-        // The placeholder the chip used, for the same reason: a run created
-        // before the selector existed runs on whatever the CLI defaults to, and
-        // naming one of the modes would state a posture nobody chose.
-        hint:
-          options.find((option) => option.value === approval)?.label ??
-          'cli default',
-        submenu: [
-          {
-            items: options.map((option) => ({
-              value: encode(APPROVAL, option.value),
-              label: option.label,
-              checked: option.value === approval,
-            })),
-          },
-        ],
-      };
-    })();
-
-    const listed = withSelectedModel(models, model);
-    const modelRow: MenuItem = {
-      value: 'axis:model:',
-      icon: <Sparkles />,
-      label: 'Model',
-      hint:
-        model === null
-          ? 'default'
-          : (models.find((entry) => entry.id === model)?.label ?? model),
-      submenuSearchPlaceholder: 'Search models…',
-      submenu: [
-        {
-          items: [
-            ...listed
-              .filter((entry) => entry.source !== 'ollama')
-              .map((entry) => ({
-                value: encode(MODEL, entry.id),
-                label: modelLabel(entry),
-                hint: modelHint(entry),
-                title: modelTitle(entry),
-                subLabel: modelDescription(entry),
-                checked: entry.id === model,
-              })),
-            {
-              value: encode(MODEL, DEFAULT),
-              label: 'default model',
-              checked: model === null,
-            },
-          ],
-        },
-        ...(listed.some((entry) => entry.source === 'ollama')
-          ? [
-              {
-                label: 'Ollama · local models',
-                items: listed
-                  .filter((entry) => entry.source === 'ollama')
-                  .map((entry) => ({
-                    value: encode(MODEL, entry.id),
-                    label: modelLabel(entry),
-                    checked: entry.id === model,
-                    disabled: Boolean(entry.unavailableReason),
-                    title: entry.unavailableReason,
-                    subLabel: modelDescription(entry),
-                  })),
-              },
-            ]
-          : []),
-      ],
-    };
-
-    return [
-      profileRow,
-      approvalRow,
-      axis(
-        <Gauge />,
-        'Effort',
-        EFFORT,
-        efforts,
-        effort,
-        'default effort',
-        'default',
-        // The one axis with a CLI-wide union to fall back on: with no model
-        // chosen the daemon answers with it AND still honours a stored level
-        // outside it, since the union is not a superset by construction (cursor
-        // declares `effortsAreExhaustive: false` — gpt-5.2 enumerates a level no
-        // other model has).
-        model !== null,
-      ),
-      axis(
-        <Maximize2 />,
-        'Context window',
-        CONTEXT,
-        windows,
-        contextWindow,
-        'model default',
-        windowTokens !== null && windowTokens > 0
-          ? formatTokens(windowTokens)
-          : 'default',
-        // Always one model's list: there is no union of window sizes to fall
-        // back on, so a size outside the list is this model refusing it.
-        true,
-      ),
-      onAutoCompactChange === undefined
-        ? null
-        : axis(
-            <Minimize2 />,
-            'Auto-compact',
-            AUTO_COMPACT,
-            AUTO_COMPACT_PERCENTS.map((percent) => ({
-              id: String(percent),
-              label: autoCompactLabel(percent),
-            })),
-            autoCompactPercent === null ? null : String(autoCompactPercent),
-            AUTO_COMPACT_OFF_LABEL,
-            AUTO_COMPACT_OFF_LABEL,
-            // No model refuses a percentage, so a value outside the list (a
-            // hand-edited one) stays selectable and is shown as it is.
-            false,
-          ),
-      ...parameters.map((parameter) =>
-        axis(
-          // A recognised id gets its own glyph; everything else keeps the
-          // generic sliders — see {@link PARAMETER_ICONS} for why that asymmetry
-          // is the point rather than an omission.
-          PARAMETER_ICONS[parameter.id.toLowerCase()] ?? <SlidersHorizontal />,
-          parameter.label,
-          PARAMETER,
-          parameter.values,
-          parameterValues[parameter.id] ?? null,
-          'model default',
-          parameter.values.find((v) => v.id === parameter.current)?.label ??
-            'default',
-          // Which ids exist at all is this model's answer, so a stored value
-          // outside its list is refused rather than merely unlisted.
-          true,
-          parameter.id,
-          parameterLockReason(parameter, sessionStarted),
-        ),
-      ),
-      // Last of the axes and above the model, which is where the rows it stands
-      // in for will appear — so an axis arriving does not move the Model row out
-      // from under the pointer.
-      settingsLoading ? PENDING_AXES : null,
-      modelRow,
-    ].filter((row): row is MenuItem => row !== null);
-  }, [
-    configDir,
-    // Not `recentConfigDirs` — see `recentsKey`.
-    recentsKey,
-    // Not `configProfiles` — see `profilesKey`.
-    profilesKey,
-    configDirUnavailableReason,
-    // A handler is read only for whether its axis is offered. The pick runs
-    // in `onValueChange`, which closes over the props of that render, so a
-    // new function that is still present is not a new row list. Both chat
-    // panels pass a fresh arrow on every render.
-    onConfigDirChange !== undefined,
-    onBrowseConfigDir !== undefined,
-    models,
-    model,
-    efforts,
-    effort,
-    windows,
-    contextWindow,
-    windowTokens,
-    autoCompactPercent,
-    onAutoCompactChange !== undefined,
-    parameters,
-    parameterValues,
-    sessionStarted,
-    settingsLoading,
-    approvalCapability,
-    approval,
-    withheld,
-  ]);
+  const rows = useMemo(
+    () => modelSettingsRows(props),
+    [
+      configDir,
+      // Not `recentConfigDirs` — see `recentsKey`.
+      recentsKey,
+      // Not `configProfiles` — see `profilesKey`.
+      profilesKey,
+      configDirUnavailableReason,
+      // A handler is read only for whether its axis is offered. The pick runs
+      // in `onValueChange`, which closes over the props of that render, so a
+      // new function that is still present is not a new row list. Both chat
+      // panels pass a fresh arrow on every render.
+      onConfigDirChange !== undefined,
+      onBrowseConfigDir !== undefined,
+      models,
+      model,
+      efforts,
+      effort,
+      windows,
+      contextWindow,
+      windowTokens,
+      autoCompactPercent,
+      onAutoCompactChange !== undefined,
+      parameters,
+      parameterValues,
+      sessionStarted,
+      settingsLoading,
+      approvalCapability,
+      approval,
+      withheld,
+    ],
+  );
 
   // While the list is still being fetched there is nothing to open, so the chip
   // is a READOUT rather than a picker — kept from the model chip this control
@@ -761,54 +853,7 @@ export function ModelSettingsSelect({
       }
       value={null}
       groups={[{ items: rows }]}
-      onValueChange={(next) => {
-        const [kind, ...rest] = next.split(':');
-        const tail = rest.join(':');
-        if (kind === MODEL) {
-          const chosen = tail === DEFAULT ? null : tail;
-          // The CHECKED row is still a pressable row, and pressing it is not a
-          // change. A model change CLEARS the context window and the model's
-          // parameters — they belong to the model that offered them, in the
-          // composer's remembered picks and on a run's own PATCH alike — so
-          // re-picking the model already in force wiped both for nothing.
-          if (chosen !== model) {
-            onModelChange(chosen);
-          }
-          return;
-        }
-        if (kind === PROFILE) {
-          if (tail === PROFILE_BROWSE) {
-            onBrowseConfigDir?.();
-            return;
-          }
-          onConfigDirChange?.(tail === PROFILE_DEFAULT ? null : tail);
-          return;
-        }
-        if (kind === APPROVAL) {
-          onApprovalChange(tail as ChatApprovalMode);
-          return;
-        }
-        if (kind === EFFORT) {
-          onEffortChange(tail === DEFAULT ? null : tail);
-          return;
-        }
-        if (kind === CONTEXT) {
-          onContextWindowChange(tail === DEFAULT ? null : tail);
-          return;
-        }
-        if (kind === AUTO_COMPACT) {
-          onAutoCompactChange?.(tail === DEFAULT ? null : Number(tail));
-          return;
-        }
-        // `parameter:<id>:<value>`, and the id is split off rather than the
-        // value: a CLI's value can carry a colon far more plausibly than its
-        // parameter id can.
-        const [parameterId, ...valueParts] = rest;
-        const value = valueParts.join(':');
-        if (parameterId !== undefined) {
-          onParameterChange(parameterId, value === DEFAULT ? null : value);
-        }
-      }}
+      onValueChange={(next) => modelSettingsPick(props, next)}
     />
   );
 }

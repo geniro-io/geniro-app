@@ -8,7 +8,7 @@ import type {
   CliKind,
   CliUpdateState,
 } from '../../shared/contracts';
-import { PUBLISHED_IDENTITIES } from '../__tests__/agent-identities';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { AgentIdentityContext } from '../agent-identity';
 import { AgentConfigList, cliUpdateRow, statusFor } from './agent-config-list';
 import type { StatusTone } from './status-dot';

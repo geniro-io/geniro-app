@@ -130,6 +130,17 @@ describe('FastActionsPane — list', () => {
     expect(container.textContent).toContain('Write the tests first.');
   });
 
+  it('Keep cancels a delete and brings the icons back', () => {
+    const { onDelete } = render();
+    click(button('Delete Review the branch'));
+    click(button('Keep Review the branch'));
+
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(button('Delete Review the branch').title).toContain(
+      'asked once more',
+    );
+  });
+
   it('deleting takes two presses — the first only arms it', () => {
     const { onDelete } = render();
     click(button('Delete Review the branch'));
@@ -176,7 +187,7 @@ describe('FastActionsPane — editor', () => {
     openNew();
     type(nameField(), '  Standup  ');
     type(descriptionField(), '  What changed since yesterday?  ');
-    click(button('Create'));
+    click(button('Add action'));
     expect(onSave).toHaveBeenCalledWith(
       { name: 'Standup', description: 'What changed since yesterday?' },
       null,
@@ -198,7 +209,7 @@ describe('FastActionsPane — editor', () => {
     const { onSave } = render({ actions: [] });
     openNew();
     type(descriptionField(), 'Something useful.');
-    click(button('Create'));
+    click(button('Add action'));
     expect(onSave).not.toHaveBeenCalled();
     expect(container.textContent).toContain('Give the action a name');
     // Still the editor — closing would discard what was typed.
@@ -213,7 +224,7 @@ describe('FastActionsPane — editor', () => {
     openNew();
     type(nameField(), 'Empty');
     type(descriptionField(), '   ');
-    click(button('Create'));
+    click(button('Add action'));
     expect(onSave).not.toHaveBeenCalled();
     expect(container.textContent).toContain(
       'Write what pressing this action should say',
@@ -225,11 +236,11 @@ describe('FastActionsPane — editor', () => {
     // row that proves it wrong.
     const { onSave } = render({ actions: [] });
     openNew();
-    click(button('Create'));
+    click(button('Add action'));
     expect(container.textContent).toContain('Give the action a name');
     type(nameField(), 'Named now');
     type(descriptionField(), 'And it says something.');
-    click(button('Create'));
+    click(button('Add action'));
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain('Give the action a name');
   });
@@ -237,7 +248,7 @@ describe('FastActionsPane — editor', () => {
   it('clears the refusal when the editor is cancelled', () => {
     render({ actions: [] });
     openNew();
-    click(button('Create'));
+    click(button('Add action'));
     expect(container.textContent).toContain('Give the action a name');
     click(button('Cancel'));
     expect(container.textContent).not.toContain('Give the action a name');
@@ -253,7 +264,7 @@ describe('FastActionsPane — editor', () => {
     // a harness that does not enforce it lands here.
     type(nameField(), long);
     type(descriptionField(), 'Fine.');
-    click(button('Create'));
+    click(button('Add action'));
     expect(onSave).not.toHaveBeenCalled();
     expect(container.textContent).toContain(String(long.length));
   });
@@ -266,7 +277,7 @@ describe('FastActionsPane — editor', () => {
     click(button('New action'));
     type(nameField(), 'One too many');
     type(descriptionField(), 'Nope.');
-    click(button('Create'));
+    click(button('Add action'));
     expect(onSave).not.toHaveBeenCalled();
     expect(container.textContent).toContain(`${MAX_FAST_ACTIONS} actions`);
 
@@ -336,7 +347,7 @@ describe('FastActionsPane — explanations and long lists', () => {
     click(button('New action'));
     type(nameField(), 'Brand new action');
     type(descriptionField(), 'Say something new.');
-    click(button('Create'));
+    click(button('Add action'));
 
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(rows()).toBe(10);

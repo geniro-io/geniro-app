@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_SETTINGS,
@@ -40,9 +40,9 @@ async function settle(): Promise<void> {
   });
 }
 
-async function render(): Promise<void> {
+async function render(onOpenKnowledge?: () => void): Promise<void> {
   await act(async () => {
-    root.render(<Knowledge />);
+    root.render(<Knowledge onOpenKnowledge={onOpenKnowledge} />);
   });
   await settle();
 }
@@ -60,9 +60,19 @@ function switchOf(): HTMLButtonElement {
   )!;
 }
 
-function agentWritesOf(): HTMLButtonElement {
-  return container.querySelector<HTMLButtonElement>(
-    '#settings-knowledge-agent-writes',
+function agentWritesGroup(): HTMLElement {
+  return container.querySelector<HTMLElement>(
+    '[role="group"][aria-label="Agent writes"]',
+  )!;
+}
+
+function agentWritesOptions(): HTMLButtonElement[] {
+  return [...agentWritesGroup().querySelectorAll<HTMLButtonElement>('button')];
+}
+
+function agentWritesOption(label: string): HTMLButtonElement {
+  return agentWritesOptions().find(
+    (option) => option.textContent?.trim() === label,
   )!;
 }
 
@@ -83,14 +93,14 @@ describe('Knowledge settings', () => {
     await render();
 
     expect(switchOf().getAttribute('aria-checked')).toBe('false');
-    expect(agentWritesOf().disabled).toBe(true);
+    expect(agentWritesOptions().every((option) => option.disabled)).toBe(true);
   });
 
   it('keeps the agent-writes choice live while agent knowledge is on', async () => {
     install({ enabled: true, agentWrites: 'direct' });
     await render();
 
-    expect(agentWritesOf().disabled).toBe(false);
+    expect(agentWritesOptions().some((option) => option.disabled)).toBe(false);
   });
 
   it('turning agent knowledge off saves that alone and keeps the choice', async () => {
@@ -102,22 +112,29 @@ describe('Knowledge settings', () => {
     expect(writes).toEqual([
       { knowledge: { enabled: false, agentWrites: 'direct' } },
     ]);
-    expect(agentWritesOf().disabled).toBe(true);
+    expect(agentWritesOptions().every((option) => option.disabled)).toBe(true);
   });
 
   it('offers the three ways an agent may write, in the approved words', async () => {
     install({ enabled: true, agentWrites: 'review' });
     await render();
 
-    await press(agentWritesOf());
+    expect(
+      agentWritesOptions().map((option) => option.textContent?.trim()),
+    ).toEqual(['Saved at once', 'Wait for my review', 'Agents only read']);
+    expect(
+      agentWritesOption('Wait for my review').getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
 
-    const options = [
-      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].map((option) => option.textContent?.trim());
-    expect(options).toEqual([
-      'Wait for my review',
-      'Saved at once',
-      'Agents only read',
+  it('saves the picked way of writing', async () => {
+    install({ enabled: true, agentWrites: 'direct' });
+    await render();
+
+    await press(agentWritesOption('Wait for my review'));
+
+    expect(writes).toEqual([
+      { knowledge: { enabled: true, agentWrites: 'review' } },
     ]);
   });
 
@@ -134,12 +151,35 @@ describe('Knowledge settings', () => {
   });
 });
 
-describe('Knowledge settings — explanations', () => {
-  it('explains the group and both rows', async () => {
+describe('Knowledge settings — documents', () => {
+  it('opens the Knowledge page from the Documents row', async () => {
+    install({ enabled: true, agentWrites: 'review' });
+    const onOpenKnowledge = vi.fn();
+    await render(onOpenKnowledge);
+
+    const open = [
+      ...container.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent?.trim() === 'Open Knowledge')!;
+    await press(open);
+
+    expect(onOpenKnowledge).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the Documents row out when there is no Knowledge page to open', async () => {
     install({ enabled: true, agentWrites: 'review' });
     await render();
 
-    for (const label of ['Knowledge', 'Agent knowledge', 'Agent writes']) {
+    expect(container.textContent).not.toContain('Documents');
+    expect(container.textContent).not.toContain('Open Knowledge');
+  });
+});
+
+describe('Knowledge settings — explanations', () => {
+  it('explains each row, the Documents row included', async () => {
+    install({ enabled: true, agentWrites: 'review' });
+    await render(() => undefined);
+
+    for (const label of ['Agent knowledge', 'Agent writes', 'Documents']) {
       expect(
         container.querySelector(`button[aria-label="About ${label}"]`),
         label,

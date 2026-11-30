@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { openReceipt } from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
 import {
   BrowserHostCard,
@@ -121,9 +122,10 @@ describe('the new-host card', () => {
         />,
       ),
     );
+    openReceipt(container!);
     expect(container.textContent).toContain('✓ approved');
     expect(container.textContent).toContain('Allow for this session');
-    expect(container.querySelectorAll('button')).toHaveLength(0);
+    expect(container!.querySelectorAll('[data-slot="button"]')).toHaveLength(0);
   });
 
   it('holds both approving buttons behind a hazard acknowledgement', () => {

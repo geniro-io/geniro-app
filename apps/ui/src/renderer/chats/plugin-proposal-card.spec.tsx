@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { openReceipt } from '../__tests__/receipt';
 import { SAVE_PLUGIN } from './geniro-tool';
 import {
   type PluginCard,
@@ -219,12 +220,14 @@ describe('PluginProposalCard', () => {
       outcome: 'not-saved',
       answer: 'the folder is gone',
     });
+    openReceipt(el);
 
     expect(el.textContent).toContain('✗ Not saved — the folder is gone');
   });
 
   it('shows "Saved" once a save lands', () => {
     const el = renderCard(CARD, { verdict: true, outcome: 'saved' });
+    openReceipt(el);
 
     expect(el.textContent).toContain('✓ Saved');
   });

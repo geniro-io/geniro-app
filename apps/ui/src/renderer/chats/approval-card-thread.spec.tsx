@@ -3,6 +3,7 @@ import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { answerButtonsOf, openReceipt } from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
 
 (
@@ -68,7 +69,8 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(el.querySelectorAll('button')).toHaveLength(0);
+    openReceipt(el);
+    expect(answerButtonsOf(el)).toHaveLength(0);
     expect(el.textContent).toContain('✓ approved');
   });
 

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 
 import { Button } from '../components/ui/button';
 import { Menu, type MenuItem } from '../components/ui/menu';
+import { cn } from '../components/ui/utils';
 
 /** The "+ Add" chip of a chip list: a menu of what the list can still take. */
 export function AddChipMenu({
@@ -60,11 +61,13 @@ export function ChipIconButton({
   icon,
   disabled = false,
   onClick,
+  className,
 }: {
   label: string;
   icon: React.ReactNode;
   disabled?: boolean;
   onClick: () => void;
+  className?: string;
 }): React.JSX.Element {
   return (
     <button
@@ -73,7 +76,10 @@ export function ChipIconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full text-hint focus-outline is-hover:bg-accent/60 is-hover:text-foreground disabled:pointer-events-none disabled:opacity-40">
+      className={cn(
+        'inline-flex size-[18px] shrink-0 items-center justify-center rounded-full text-hint focus-outline is-hover:bg-accent/60 is-hover:text-foreground disabled:pointer-events-none disabled:opacity-40',
+        className,
+      )}>
       {icon}
     </button>
   );

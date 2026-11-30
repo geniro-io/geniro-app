@@ -263,6 +263,10 @@ export function AudiencePick({
   );
 }
 
+/** The move arrows keep their place at rest and show on the chip's hover or focus. */
+const MOVE_REVEAL_CLASS =
+  'opacity-0 group-hover/chip:opacity-100 group-focus-within/chip:opacity-100';
+
 /**
  * The members responsible for a stage, in order: the first one leads it. Each
  * chip moves left or right or is removed; "Add" offers the members not yet
@@ -307,7 +311,7 @@ export function ResponsiblePick({
             data-slot="responsible-row"
             data-member-id={memberId}
             className={cn(
-              'pr-[3px] pl-[4px]',
+              'group/chip pr-[3px] pl-[4px]',
               member === undefined && 'text-destructive',
             )}>
             <MemberAvatar
@@ -322,12 +326,14 @@ export function ResponsiblePick({
               icon={<ArrowUp aria-hidden="true" className="size-[12px]" />}
               disabled={index === 0}
               onClick={() => move(index, -1)}
+              className={MOVE_REVEAL_CLASS}
             />
             <ChipIconButton
               label={`Move ${label} down`}
               icon={<ArrowDown aria-hidden="true" className="size-[12px]" />}
               disabled={index === responsible.length - 1}
               onClick={() => move(index, 1)}
+              className={MOVE_REVEAL_CLASS}
             />
             <ChipIconButton
               label={`Remove ${label}`}

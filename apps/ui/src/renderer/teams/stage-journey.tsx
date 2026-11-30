@@ -9,6 +9,7 @@ import {
 } from '../components/member-avatar';
 import { SettingsList } from '../components/settings-panel';
 import { Menu } from '../components/ui/menu';
+import { rowVariants } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { stageTitle } from './stage-validate';
 
@@ -114,7 +115,7 @@ function responsibleOf(
 
 /** One row of the stage list: a press, a tint on hover, its centre line shared. */
 const ROW =
-  'flex min-h-row w-full min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[4px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline disabled:opacity-60';
+  'flex min-h-row w-full min-w-0 flex-col gap-y-[4px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline disabled:opacity-60';
 
 /** The stage's own row: its number, title, who answers for it, its goal and where it goes next. */
 export function StageCard({
@@ -148,56 +149,58 @@ export function StageCard({
       aria-label={`${stagePlaceLabel(placed, columnCount)}: ${stageTitle(stage)}${hasError ? ', has an error' : ''}`}
       className={ROW}
       onClick={onOpen}>
-      <span
-        className={cn(
-          'flex size-[22px] shrink-0 items-center justify-center rounded-pill text-[12px] font-medium tabular-nums',
-          hasError
-            ? 'bg-destructive-soft text-destructive'
-            : 'bg-accent text-muted-foreground',
-        )}>
-        {shortNumber(placed)}
-      </span>
-      <span className="w-[120px] shrink-0 truncate text-[13px] font-medium">
-        {stageTitle(stage)}
-      </span>
-      <span className="flex w-[150px] shrink-0 items-center gap-[8px] text-[12.5px] text-muted-foreground">
-        {owners.length > 0 ? (
-          <AvatarStack
-            size={20}
-            max={3}
-            ringClassName="ring-card"
-            people={owners.map((owner) => ({
-              key: owner.id,
-              name: owner.name,
-              avatar: owner.avatar,
-            }))}
-          />
-        ) : null}
-        <span className="min-w-0 truncate">
-          {owners.length > 0
-            ? owners.map((owner) => owner.name).join(', ')
-            : 'No one assigned'}
+      <span className={rowVariants({ gap: 3 })}>
+        <span
+          className={cn(
+            'flex size-[22px] shrink-0 items-center justify-center rounded-pill text-[12px] font-medium tabular-nums',
+            hasError
+              ? 'bg-destructive-soft text-destructive'
+              : 'bg-accent text-muted-foreground',
+          )}>
+          {shortNumber(placed)}
+        </span>
+        <span className="w-[120px] min-w-0 shrink truncate text-[13px] font-medium">
+          {stageTitle(stage)}
+        </span>
+        <span className="flex w-[150px] min-w-0 shrink items-center gap-[8px] text-[12.5px] text-muted-foreground">
+          {owners.length > 0 ? (
+            <AvatarStack
+              size={20}
+              max={3}
+              ringClassName="ring-card"
+              people={owners.map((owner) => ({
+                key: owner.id,
+                name: owner.name,
+                avatar: owner.avatar,
+              }))}
+            />
+          ) : null}
+          <span className="min-w-0 truncate">
+            {owners.length > 0
+              ? owners.map((owner) => owner.name).join(', ')
+              : 'No one assigned'}
+          </span>
+        </span>
+        <span
+          className={cn(
+            'min-w-0 flex-1 truncate text-[12.5px]',
+            goal === '' ? 'text-attention' : 'text-muted-foreground',
+          )}>
+          {goal === ''
+            ? 'No goal yet — say what done means'
+            : goal.split('\n')[0]}
+        </span>
+        <span className="min-w-0 shrink truncate text-[12px] whitespace-nowrap text-hint tabular-nums">
+          {nextLabels.length === 0
+            ? 'ends the run'
+            : `→ ${nextLabels.join(', ')}`}
         </span>
       </span>
-      <span
-        className={cn(
-          'min-w-0 flex-1 basis-[140px] truncate text-[12.5px]',
-          goal === '' ? 'text-attention' : 'text-muted-foreground',
-        )}>
-        {goal === ''
-          ? 'No goal yet — say what done means'
-          : goal.split('\n')[0]}
-      </span>
       {hasWarning ? (
-        <span className="basis-full text-[12px] text-attention">
+        <span className="text-[12px] text-attention">
           A responsible member is no longer in the team
         </span>
       ) : null}
-      <span className="shrink-0 text-[12px] whitespace-nowrap text-hint tabular-nums">
-        {nextLabels.length === 0
-          ? 'ends the run'
-          : `→ ${nextLabels.join(', ')}`}
-      </span>
     </button>
   );
 }

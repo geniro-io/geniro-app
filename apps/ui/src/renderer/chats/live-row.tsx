@@ -1,3 +1,4 @@
+import { Pause } from 'lucide-react';
 import { createContext, useContext, useEffect, useState } from 'react';
 
 import { Spinner } from '../components/ui/spinner';
@@ -300,6 +301,7 @@ export function WorkingRow({
   spend = null,
   writing = null,
   waiting = null,
+  held = null,
 }: {
   /** Epoch ms this agent last showed something, or null if it never has. */
   since?: number | null;
@@ -311,6 +313,12 @@ export function WorkingRow({
    */
   writing?: { tool: string; bytes: number } | null;
   waiting?: AwaitedCall | null;
+  /**
+   * Background work the turn is held on (the run's `holdingFor`), or null. A
+   * held turn draws a pause glyph in place of the spinner, since it is waiting
+   * on something it started rather than working.
+   */
+  held?: number | null;
 }): React.JSX.Element {
   const [mountedAt] = useState(() => Date.now());
   const runActivity = useContext(RunActivityContext);
@@ -331,14 +339,20 @@ export function WorkingRow({
   // A call being written outranks the daemon's activity: that phrase names a
   // tool that already RAN, while this is the work happening now, and its byte
   // count is the one figure on the row that shows the model still producing.
+  const heldPhrase =
+    held !== null && held > 0
+      ? `Waiting for ${held} background ${held === 1 ? 'task' : 'tasks'}`
+      : null;
   const phrase =
     writing !== null
       ? `Writing ${writing.tool}`
       : waiting !== null
         ? awaitingPhrase(waiting)
-        : activity;
+        : (heldPhrase ?? activity);
+  const paused = writing === null && waiting === null && heldPhrase !== null;
   return (
     <LiveRow
+      paused={paused}
       text={phrase ?? `${word}…`}
       // Named only when the row IS the word, so the fade is played on a change
       // of vocabulary and never on a tool name the daemon happened to update.
@@ -402,9 +416,12 @@ function LiveRow({
   progress = null,
   elapsed,
   spend = null,
+  paused = false,
 }: {
   /** What is happening — arbitrary length, so this is the half that gives way. */
   text: string;
+  /** Held on background work rather than working: a pause glyph, no spinner. */
+  paused?: boolean;
   /**
    * The rotating word, when {@link text} IS one — the key the fade is played
    * on.
@@ -441,7 +458,14 @@ function LiveRow({
           it ("Done · $1.3306"), and an italic of its own made it a different
           kind of thing. The spinner is the only difference the state earns. */}
       <div className="flex min-w-0 items-center justify-start gap-[7px]">
-        <Spinner className="text-info" />
+        {paused ? (
+          <Pause
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+        ) : (
+          <Spinner className="text-info" />
+        )}
         <span
           // Half the row was the cap while the row was CENTRED, where the
           // phrase had the clock and the spend crowding it from both sides.

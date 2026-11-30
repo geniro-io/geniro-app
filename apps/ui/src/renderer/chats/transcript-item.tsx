@@ -449,7 +449,7 @@ export const TranscriptItem = memo(function TranscriptItem({
       // A node's cancel already lands as its "<Name> cancelled" status row —
       // only the run-level cancel note remains.
       return item.memberId !== null ? null : (
-        <MessageBubble variant="note">⊘ cancelled</MessageBubble>
+        <TurnEndLine tone="stopped">Stopped</TurnEndLine>
       );
     case 'turn_complete': {
       // A node's finished turn already lands as its "<Name> finished" status

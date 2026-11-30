@@ -5,51 +5,28 @@ import { NOT_MEASURED } from '../stats-format';
  * Chart colours, named as the TOKENS themselves.
  *
  * Recharts takes colours as SVG attribute strings, and `var(--color-chart-1)`
- * IS a legal one — so the palette stays a reference into `global.css` rather
- * than a copy of its values. That matters twice over here: the renderer's eslint
- * config makes a colour literal an error, and a hardcoded hex would not follow
- * the theme when the tokens change underneath it.
+ * IS a legal one, so the palette stays a reference into `global.css` rather
+ * than a copy of its values and follows the theme.
  *
- * Colour on this page names the QUANTITY, and there are two: money is caramel,
- * tokens are cool. That is a rule the charts did not follow — the daily spend
- * area was caramel while the cumulative spend line directly under it was teal,
- * so one quantity was drawn in two colours on two panels a scroll apart, and a
- * reader who takes a repeated colour to mean something was being misled by
- * both. Within one chart the series still have to differ from each other, which
- * is what the two token hues are for; ACROSS charts, the hue answers "what is
- * this measuring".
+ * Every single series is drawn in the neutral ink `chart-1`: money, threads,
+ * pull requests, lines and worked time. Two series on one chart are told apart
+ * by hue, which is what tokens in (`chart-3`) and out (`chart-2`) are for.
  */
 export const SERIES = {
-  /** Money — the daily area and the running total, which are one quantity. */
   spend: 'var(--color-chart-1)',
-  /** Tokens — the daily area when it is plotting them, and the stack's input. */
   tokens: 'var(--color-chart-3)',
   tokensIn: 'var(--color-chart-3)',
-  tokensOut: 'var(--color-chart-4)',
-  /** Threads started. */
-  threads: 'var(--color-chart-5)',
-  /** Pull requests. Shares the output hue, which is never plotted beside it. */
-  pullRequests: 'var(--color-chart-4)',
-  /** Lines added — the diff's green, drawn from the ramp so it stays one hue. */
-  linesAdded: 'var(--color-chart-2)',
-  /** Lines removed — the diff's red. */
-  linesRemoved: 'var(--color-destructive)',
-  /** Average time: ink rather than a hue, since a rate of time is not money or tokens. */
-  avgTime: 'var(--color-foreground)',
+  tokensOut: 'var(--color-chart-2)',
+  threads: 'var(--color-chart-1)',
+  pullRequests: 'var(--color-chart-1)',
+  lines: 'var(--color-chart-1)',
+  workedTime: 'var(--color-chart-1)',
+  avgTime: 'var(--color-chart-1)',
 } as const;
 
 /**
- * The palette for breakdown rows, by POSITION.
- *
- * The warm chart ramp, not the avatar hues the ring used. A ring NEEDED hues far
- * apart — its slices touch, and colour was the only thing tying a wedge to its
- * legend entry. A ranked row carries its own label on the same line, so colour
- * identifies nothing and is free to be cohesive instead: saturated blue and
- * purple bars read as a foreign element on a page that is otherwise entirely
- * cream and caramel.
- *
- * Indexing wraps, so a breakdown longer than the ramp repeats rather than
- * running out — which matters now that the list has no fold and no length limit.
+ * The palette for things told apart by POSITION (a lane, a chart series in the
+ * transcript). Indexing wraps, so a longer list repeats rather than running out.
  */
 const CATEGORY_TOKENS = [
   'var(--color-chart-1)',
@@ -61,9 +38,6 @@ const CATEGORY_TOKENS = [
 
 /** The category colour at `index`, wrapping past the end of the palette. */
 export function categoryToken(index: number): string {
-  // `noUncheckedIndexedAccess` is on, and a modulo into a non-empty tuple can
-  // never miss — but the compiler cannot know that, and the fallback is one
-  // character cheaper than an assertion.
   return CATEGORY_TOKENS[index % CATEGORY_TOKENS.length] ?? CATEGORY_TOKENS[0];
 }
 

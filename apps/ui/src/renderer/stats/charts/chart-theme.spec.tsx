@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { NOT_MEASURED } from '../stats-format';
-import { categoryToken, ChartTooltip } from './chart-theme';
+import { categoryToken, ChartTooltip, SERIES } from './chart-theme';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -115,5 +115,32 @@ describe('categoryToken', () => {
     // background at all.
     expect(categoryToken(5)).toBe(categoryToken(0));
     expect(categoryToken(6)).toBe(categoryToken(1));
+  });
+});
+
+describe('SERIES', () => {
+  it('draws money and every single series in the neutral chart-1 ink', () => {
+    for (const key of [
+      'spend',
+      'threads',
+      'pullRequests',
+      'lines',
+      'workedTime',
+      'avgTime',
+    ] as const) {
+      expect(SERIES[key]).toBe('var(--color-chart-1)');
+    }
+  });
+
+  it('tells tokens in (sky, chart-3) from tokens out (green, chart-2)', () => {
+    expect(SERIES.tokensIn).toBe('var(--color-chart-3)');
+    expect(SERIES.tokensOut).toBe('var(--color-chart-2)');
+    expect(SERIES.tokens).toBe(SERIES.tokensIn);
+  });
+
+  it('names a token, never a colour literal', () => {
+    for (const value of Object.values(SERIES)) {
+      expect(value).toMatch(/^var\(--color-[a-z0-9-]+\)$/);
+    }
   });
 });

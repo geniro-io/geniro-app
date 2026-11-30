@@ -1163,6 +1163,7 @@ export function App(): React.JSX.Element {
                             request={knowledgeRequest}
                             onRequestHandled={() => setKnowledgeRequest(null)}
                             onDocumentShown={setShownDocumentId}
+                            onBack={() => setView('more')}
                           />
                         </div>
                       ) : null}
@@ -1172,7 +1173,11 @@ export function App(): React.JSX.Element {
               rather than however stale the last visit left them. */}
                       {view === 'stats' && !showStartup ? (
                         <div className="min-h-0 flex-1">
-                          <Stats handle={handle} client={clientRef.current} />
+                          <Stats
+                            handle={handle}
+                            client={clientRef.current}
+                            onBack={() => setView('more')}
+                          />
                         </div>
                       ) : null}
                       {view === 'more' ? (

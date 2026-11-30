@@ -10,7 +10,7 @@ export function KnowledgeRawText({
   return (
     <pre
       data-slot="knowledge-raw"
-      className="m-0 min-w-0 overflow-x-auto rounded-card bg-card p-3 font-mono text-xs break-words whitespace-pre-wrap ring-1 ring-border">
+      className="m-0 min-w-0 overflow-x-auto rounded-card bg-card px-[14px] py-[12px] font-mono text-[12px] leading-[1.6] break-words whitespace-pre-wrap [font-variant-ligatures:none]">
       {text}
     </pre>
   );

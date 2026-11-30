@@ -18,7 +18,7 @@ function stepText(label: string, group: UsageGroup): string {
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');
-  return cost === null ? `${label} ${detail}` : `${label} ${cost} (${detail})`;
+  return cost === null ? `${label} ${detail}` : `${label} ${cost}`;
 }
 
 /**
@@ -43,7 +43,7 @@ export function LessonsSpendLine({
     check === undefined ? null : stepText('check', check),
   ].filter((step): step is string => step !== null);
   return (
-    <p data-slot="lessons-spend" className="px-1 text-xs text-muted-foreground">
+    <p data-slot="lessons-spend" className="mt-[10px] text-[12px] text-hint">
       <span className="font-medium text-foreground">Lessons</span> —{' '}
       {steps.join(' · ')} in this period.
     </p>

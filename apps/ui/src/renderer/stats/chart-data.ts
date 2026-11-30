@@ -50,6 +50,8 @@ export interface DayPoint {
   linesRemoved: number | null;
   /** True when a line figure on the day is a lower bound rather than a count. */
   linesPartial: boolean;
+  /** Agent working time on the day. Null when turns ran and none reported it. */
+  workedMs: number | null;
   /** Mean working time per thread that reported any, on the day. Null when none did. */
   avgWorkedMs: number | null;
 }
@@ -102,6 +104,7 @@ export function toDayPoints(
       linesAdded: activity.linesAdded,
       linesRemoved: activity.linesRemoved,
       linesPartial: activity.linesPartial,
+      workedMs: measured(totals.workedMs),
       avgWorkedMs: activity.avgWorkedMs,
     };
   });
@@ -123,13 +126,11 @@ export function sumMeasured(
   return (first ?? 0) + (second ?? 0);
 }
 
-/** One row of a ranked breakdown — a bar plus everything its label needs. */
 /**
  * Input + output, or null when NEITHER was measured.
  *
  * Null is not zero here: cursor-agent reports no token figures at all, and a
- * `0` beside its row would claim a measurement nobody took — the same rule the
- * daemon's own totals follow.
+ * `0` beside its row would claim a measurement nobody took.
  */
 function sumTokens(
   input: number | null | undefined,
@@ -144,88 +145,57 @@ function sumTokens(
   return (input ?? 0) + (output ?? 0);
 }
 
-export interface RankedRow {
+/** One row of the "Where it went" table, every figure the daemon's. */
+export interface BreakdownRow {
   /** The group's own key, or `__none__` for the unattributed group. */
   id: string;
+  key: string | null;
   label: string;
-  /** The full, untruncated label — the row's hover text. */
+  /** The full label, the row's hover text. */
   title: string;
-  /** What the bar is sized by: spend where every group has one, else turns. */
-  value: number;
-  /** `value` as a share of the largest row, 0-1. Drives the bar width. */
-  fraction: number;
-  /** The rendered figure beside the bar. */
-  display: string;
-  turns: number;
   costUsd: number | null;
   /** Of `costUsd`, the part geniro priced itself from token counts; null when none. */
   estimatedCostUsd: number | null;
-  /**
-   * Input + output for this group, or null when nothing measured either.
-   *
-   * The two figures every CLI that reports any reports both, and the two that
-   * cannot overlap — `thinkingTokens` is left out because some providers count
-   * reasoning inside the output figure, so adding it would double some groups
-   * and not others. Same rule the conversation timeline's segments follow.
-   */
+  /** The row's part of what the table's rows spent, 0–1; null for a row with no reported cost. */
+  share: number | null;
+  /** Input + output, null when nothing measured either. */
   tokens: number | null;
+  turns: number;
+  workedMs: number | null;
   /** The group's model list price, on the model dimension only. */
   price: ModelPrice | null;
 }
 
 /**
- * Rank a breakdown's groups, sizing on spend whenever ANY group reported some.
- *
- * The rows arrive ranked by spend (the daemon's own order), so the bars must be
- * sized by spend too: sizing on turns whenever one group lacked a cost — the
- * rule this replaced — drew a $5,900 thread with a sliver of a bar under a
- * $2,400 one at full width, because one unpriced thread anywhere in the column
- * switched the whole column to turn counts. A group with no cost still keeps
- * its row, its token figure and the width floor, so it stays visible as a
- * thread that spent nothing anybody measured. Only a column where NOTHING was
- * priced falls back to turns, since it has no money to rank by at all.
+ * The groups of one dimension as table rows, in the daemon's order (dearest
+ * first). A row's share is its cost over the cost of every row listed, so the
+ * shares of a priced table add up to the whole; a row whose CLI reported no
+ * cost has no share, and says so instead of drawing a bar.
  */
-export function toRankedRows(
+export function toBreakdownRows(
   groups: readonly UsageGroup[],
   labelOf: (key: string | null, group: UsageGroup) => string,
-  formatValue: (row: {
-    costUsd: number | null;
-    estimatedCostUsd: number | null;
-    turns: number;
-    tokens: number | null;
-  }) => string,
-  costed: boolean,
-  /**
-   * The row's hover text. The KEY by default — the full path behind a
-   * shortened folder — and the label where the key is an id nobody reads
-   * (a thread's run id).
-   */
   titleOf: (group: UsageGroup) => string = (group) =>
     group.key ?? labelOf(group.key, group),
-): RankedRow[] {
-  const rows = groups.map((group) => ({
-    id: group.key ?? '__none__',
-    label: labelOf(group.key, group),
-    title: titleOf(group),
-    value: costed ? (group.totals.costUsd ?? 0) : group.totals.turns,
-    turns: group.totals.turns,
-    costUsd: group.totals.costUsd,
-    estimatedCostUsd: group.totals.estimatedCostUsd,
-    tokens: sumTokens(group.totals.inputTokens, group.totals.outputTokens),
-    price: group.price ?? null,
-  }));
-  // The largest row, not the SUM: these are bars, and a bar reads against the
-  // longest one beside it. Sizing by share-of-total would leave every bar short
-  // in a breakdown with many small groups.
-  const peak = rows.reduce((max, row) => Math.max(max, row.value), 0);
-  return rows.map((row) => ({
-    ...row,
-    fraction: peak > 0 ? row.value / peak : 0,
-    display: formatValue(row),
-  }));
-}
-
-/** Whether a breakdown can be sized by money at all — see {@link toRankedRows}. */
-export function isCosted(groups: readonly UsageGroup[]): boolean {
-  return groups.some((group) => (group.totals.costUsd ?? 0) > 0);
+): BreakdownRow[] {
+  const spent = groups.reduce(
+    (sum, group) => sum + (group.totals.costUsd ?? 0),
+    0,
+  );
+  return groups.map((group) => {
+    const cost = group.totals.costUsd;
+    return {
+      id: group.key ?? '__none__',
+      key: group.key,
+      label: labelOf(group.key, group),
+      title: titleOf(group),
+      costUsd: cost,
+      estimatedCostUsd: group.totals.estimatedCostUsd,
+      share: cost === null ? null : spent > 0 ? cost / spent : 0,
+      tokens: sumTokens(group.totals.inputTokens, group.totals.outputTokens),
+      turns: group.totals.turns,
+      workedMs: group.totals.workedMs,
+      price: group.price ?? null,
+    };
+  });
 }

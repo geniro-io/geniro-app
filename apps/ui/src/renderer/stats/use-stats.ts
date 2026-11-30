@@ -16,11 +16,11 @@ export const STATS_PERIODS = [
   // `days: 1` is a whole day, not 24 hours: the range still starts at local
   // midnight, so this is the calendar day the user is in rather than a window
   // that slides backwards into yesterday as the afternoon wears on.
-  { id: 'today', label: 'Today', days: 1 },
-  { id: '7d', label: '7 days', days: 7 },
-  { id: '30d', label: '30 days', days: 30 },
-  { id: '90d', label: '90 days', days: 90 },
-  { id: 'all', label: 'All time', days: null },
+  { id: 'today', label: 'Today', short: 'Today', days: 1 },
+  { id: '7d', label: '7 days', short: '7d', days: 7 },
+  { id: '30d', label: '30 days', short: '30d', days: 30 },
+  { id: '90d', label: '90 days', short: '90d', days: 90 },
+  { id: 'all', label: 'All time', short: 'All', days: null },
 ] as const;
 
 export type StatsPeriodId = (typeof STATS_PERIODS)[number]['id'];

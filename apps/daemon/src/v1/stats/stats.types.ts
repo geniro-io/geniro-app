@@ -888,6 +888,12 @@ export const ToolUseSchema = z
       .number()
       .nullable()
       .describe('mean time from call to result; null when none was timed'),
+    totalMs: z
+      .number()
+      .nullable()
+      .describe(
+        'time from call to result over every timed call; null when none was timed',
+      ),
   })
   .meta({ id: 'ToolUse' });
 export type ToolUseWire = z.infer<typeof ToolUseSchema>;
@@ -899,6 +905,12 @@ export const McpServerUseSchema = z
     calls: z.number(),
     errors: z.number(),
     tools: z.number().describe('distinct tools of it that were called'),
+    totalMs: z
+      .number()
+      .nullable()
+      .describe(
+        'time from call to result over every timed call; null when none was timed',
+      ),
   })
   .meta({ id: 'McpServerUse' });
 export type McpServerUseWire = z.infer<typeof McpServerUseSchema>;

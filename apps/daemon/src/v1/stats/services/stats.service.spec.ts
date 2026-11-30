@@ -1098,6 +1098,7 @@ describe('StatsService — tools and MCP servers in a period', () => {
       tool: string,
       mcpServer: string | null,
       ok = true,
+      durationMs: number | null = 100 * seq,
     ) =>
       ledger.insertToolCall({
         runId: 'chat-1',
@@ -1109,7 +1110,7 @@ describe('StatsService — tools and MCP servers in a period', () => {
         tool,
         mcpServer,
         ok,
-        durationMs: 100 * seq,
+        durationMs,
       });
     await call(1, 5, 'Bash', null);
     await call(2, 5, 'Bash', null, false);
@@ -1117,6 +1118,8 @@ describe('StatsService — tools and MCP servers in a period', () => {
     await call(4, 5, 'show_chart', 'geniro');
     await call(5, 5, 'codegraph_search', 'codegraph');
     await call(6, 20, 'Read', null);
+    await call(7, 5, 'Grep', null, true, null);
+    await call(8, 5, 'linear_search', 'linear', true, null);
     const service = new StatsService(
       em,
       new UsageEventDao(em),
@@ -1136,16 +1139,24 @@ describe('StatsService — tools and MCP servers in a period', () => {
     );
 
     expect(
-      metrics.tools.map((tool) => [tool.tool, tool.calls, tool.errors]),
+      metrics.tools.map((tool) => [
+        tool.tool,
+        tool.calls,
+        tool.errors,
+        tool.totalMs,
+      ]),
     ).toEqual([
-      ['Bash', 2, 1],
-      ['codegraph_explore', 1, 0],
-      ['codegraph_search', 1, 0],
-      ['show_chart', 1, 0],
+      ['Bash', 2, 1, 300],
+      ['Grep', 1, 0, null],
+      ['codegraph_explore', 1, 0, 300],
+      ['codegraph_search', 1, 0, 500],
+      ['show_chart', 1, 0, 400],
+      ['linear_search', 1, 0, null],
     ]);
     expect(metrics.mcpServers).toEqual([
-      { server: 'codegraph', calls: 2, errors: 0, tools: 2 },
-      { server: 'geniro', calls: 1, errors: 0, tools: 1 },
+      { server: 'codegraph', calls: 2, errors: 0, tools: 2, totalMs: 800 },
+      { server: 'geniro', calls: 1, errors: 0, tools: 1, totalMs: 400 },
+      { server: 'linear', calls: 1, errors: 0, tools: 1, totalMs: null },
     ]);
     expect(metrics.goals.measuredRuns).toBe(0);
   });

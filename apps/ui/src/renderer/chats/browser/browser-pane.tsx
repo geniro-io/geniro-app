@@ -1,8 +1,6 @@
 import {
   ArrowLeft,
   ArrowRight,
-  Bot,
-  Globe,
   Maximize2,
   MoreHorizontal,
   PictureInPicture2,
@@ -27,7 +25,9 @@ import { InlineRenameInput } from '../../components/inline-rename-input';
 import { tabPanelId, TabStrip } from '../../components/tab-strip';
 import { Button } from '../../components/ui/button';
 import { Menu, type MenuGroup } from '../../components/ui/menu';
+import { PALETTE_DOT_CLASS } from '../../components/ui/palette';
 import { Tag } from '../../components/ui/tag';
+import { cn } from '../../components/ui/utils';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { BrowserAddressField } from './browser-address-field';
 import { BrowserNewTabPage } from './browser-new-tab-page';
@@ -58,6 +58,13 @@ function tabLabel(tab: BrowserTabState): string {
   return label.length > TAB_LABEL_MAX
     ? `${label.slice(0, TAB_LABEL_MAX - 1)}…`
     : label;
+}
+
+function tabTitle(tab: BrowserTabState): string {
+  const opened = tab.openedBy === null ? '' : `Opened by ${tab.openedBy} · `;
+  const named =
+    tab.name === null ? pageLabel(tab) : `${tab.name} · ${pageLabel(tab)}`;
+  return `${opened}${named} — double-click to rename`;
 }
 
 function isBlank(tab: BrowserTabState): boolean {
@@ -277,21 +284,20 @@ export function BrowserPane({
   };
 
   const header = (
-    <div className="flex shrink-0 items-center gap-1 border-b border-border pr-2 pl-3">
+    <div className="flex h-[38px] shrink-0 items-center gap-[4px] pr-[6px] pl-[8px]">
       {tabs.length === 0 ? (
-        <span className="min-w-0 flex-1 text-sm font-medium">Browser</span>
+        <span className="min-w-0 flex-1 text-[12px] font-medium text-muted-foreground">
+          Browser
+        </span>
       ) : (
         <TabStrip
-          className="min-w-0 flex-1"
+          className="min-w-0 flex-1 border-b-0 pb-0 [&_[role=tab]]:h-[26px] [&_[role=tab]]:text-[12px]"
           label="Browser tabs"
           idPrefix={`browser-${runId}`}
           tabs={tabs.map((tab) => ({
             id: tab.id,
             label: tabLabel(tab),
-            title:
-              tab.name === null
-                ? `${pageLabel(tab)} — double-click to rename`
-                : `${tab.name} · ${pageLabel(tab)} — double-click to rename`,
+            title: tabTitle(tab),
             leading: (
               <ColorRenameMenu
                 color={tab.color}
@@ -299,9 +305,9 @@ export function BrowserPane({
                 onRename={() => setRenaming(tab.id)}
                 ariaLabel={`Options for tab ${tabLabel(tab)}`}
                 emptyIcon={
-                  <Globe
+                  <span
                     aria-hidden="true"
-                    className="size-3 shrink-0 text-muted-foreground"
+                    className="block size-[8px] shrink-0 rounded-full bg-hint"
                   />
                 }
                 side="bottom"
@@ -393,6 +399,37 @@ export function BrowserPane({
     </div>
   );
 
+  const drivingBanner =
+    active === null || active.drivenBy === null ? null : (
+      <div
+        data-slot="browser-driving-banner"
+        role="status"
+        title={`${active.drivenBy} is reading this tab`}
+        className="flex h-[22px] min-w-0 shrink items-center gap-[5px] whitespace-nowrap text-[12px] text-hint">
+        <span
+          aria-hidden="true"
+          className={cn(
+            'flex size-[14px] shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-background',
+            active.color === null
+              ? 'bg-muted-foreground'
+              : PALETTE_DOT_CLASS[active.color],
+          )}>
+          {active.drivenBy.charAt(0).toUpperCase()}
+        </span>
+        <span className="min-w-0 truncate">{active.drivenBy} is reading</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="shrink-0"
+          onClick={() =>
+            attempt(window.geniro.browserStopAgent(runId, active.id))
+          }>
+          Stop
+        </Button>
+      </div>
+    );
+
   const pageMenu = (
     <span className="relative inline-flex">
       <Button
@@ -443,7 +480,7 @@ export function BrowserPane({
       data-slot="browser-pane"
       className="flex h-full min-h-0 flex-col bg-background">
       {header}
-      <div className="flex shrink-0 items-center gap-1 p-2">
+      <div className="flex h-[38px] shrink-0 items-center gap-[4px] border-b border-border px-[8px]">
         <Button
           type="button"
           variant="ghost"
@@ -476,46 +513,15 @@ export function BrowserPane({
           address={active?.url ?? ''}
           loading={loading}
           onSubmit={openAddress}
+          trailing={drivingBanner}
         />
-        {active === null || active.drivenBy === null ? null : (
-          <div
-            data-slot="browser-driving-banner"
-            role="status"
-            title={`${active.drivenBy} is driving this tab`}
-            className="flex h-8 min-w-0 shrink items-center gap-1.5 rounded-md bg-muted pr-0.5 pl-2 text-sm">
-            <Bot className="size-4 shrink-0 text-primary" aria-hidden="true" />
-            <span className="min-w-0 truncate">
-              {active.drivenBy}
-              <span className="sr-only"> is driving this tab</span>
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              onClick={() =>
-                attempt(window.geniro.browserStopAgent(runId, active.id))
-              }>
-              Stop
-            </Button>
-          </div>
-        )}
         {pageMenu}
       </div>
-      {active === null ||
-      (active.ownCookiesLabel === null && active.openedBy === null) ? null : (
+      {active === null || active.ownCookiesLabel === null ? null : (
         <div
           data-slot="browser-tab-marks"
-          className="flex shrink-0 flex-wrap items-center gap-1.5 px-2 pb-2">
-          {active.ownCookiesLabel === null ? null : (
-            <Tag>{active.ownCookiesLabel} · own cookies</Tag>
-          )}
-          {active.openedBy === null ? null : (
-            <Tag title={`Opened by ${active.openedBy}`}>
-              <Bot aria-hidden="true" />
-              {active.openedBy}
-            </Tag>
-          )}
+          className="flex shrink-0 flex-wrap items-center gap-[6px] px-[8px] pb-[8px]">
+          <Tag>{active.ownCookiesLabel} · own cookies</Tag>
         </div>
       )}
       {failure === null ? null : (

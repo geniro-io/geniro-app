@@ -69,9 +69,12 @@ export function archiveDialogCopy(target: ArchiveTarget | null): {
   title: string;
   confirmLabel: string;
 } {
-  const running = target?.work.running === true;
+  if (target?.isTeam !== true) {
+    return { title: 'Archive this chat?', confirmLabel: 'Archive' };
+  }
+  const running = target.work.running;
   const stops = archiveStopsWork(target);
-  if (target?.isTeam === true) {
+  {
     return {
       title: running ? 'Archive a run in progress' : 'Archive run',
       confirmLabel: running
@@ -81,14 +84,6 @@ export function archiveDialogCopy(target: ArchiveTarget | null): {
           : 'Archive',
     };
   }
-  return {
-    title: running ? 'Archive a running chat' : 'Archive chat',
-    confirmLabel: running
-      ? 'Cancel turn & archive'
-      : stops
-        ? 'Stop & archive'
-        : 'Archive',
-  };
 }
 
 function counted(count: number, one: string, many: string): string {
@@ -258,6 +253,13 @@ export function ArchiveThreadDialog({
   const copy = archiveDialogCopy(target);
   const label = target?.label ?? '';
   const stops = archiveStopsWork(target);
+  const lines =
+    target === null ? [] : stillRunningLines(target, workers, processes);
+  // A chat's turn is said in the sentence under the list, so the list keeps to the background work.
+  const listed =
+    target?.isTeam === true
+      ? lines
+      : lines.filter((line) => line !== 'Its turn');
   return (
     <ConfirmDialog
       open={target !== null}
@@ -265,35 +267,45 @@ export function ArchiveThreadDialog({
       error={error}
       title={copy.title}
       confirmLabel={copy.confirmLabel}
-      confirmVariant={stops ? 'destructive' : 'default'}
+      confirmVariant={
+        stops && target?.isTeam === true ? 'destructive' : 'default'
+      }
       busyLabel="Archiving…"
       onCancel={onCancel}
       onConfirm={onConfirm}>
       {target !== null && stops ? (
         <>
-          Still running in <strong>{label}</strong>:
-          <ul
-            data-slot="archive-still-running"
-            className="mt-1.5 mb-1.5 list-disc pl-5 text-foreground">
-            {stillRunningLines(target, workers, processes).map(
-              (line, index) => (
-                <li key={index} title={line} className="min-w-0">
-                  <span className="line-clamp-2 [overflow-wrap:anywhere]">
-                    {line}
-                  </span>
-                </li>
-              ),
-            )}
-          </ul>
-          Archiving stops all of it first — whatever is part-way through is
-          lost. The transcript itself is kept, and you can unarchive it at any
-          time.
+          {listed.length === 0 ? null : (
+            <>
+              Still running in <strong>{label}</strong>:
+              <ul
+                data-slot="archive-still-running"
+                className="mt-1.5 mb-1.5 list-disc pl-5 text-foreground">
+                {listed.map((line, index) => (
+                  <li key={index} title={line} className="min-w-0">
+                    <span className="line-clamp-2 [overflow-wrap:anywhere]">
+                      {line}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {target.isTeam
+            ? 'Archiving stops all of it first — whatever is part-way through is lost. The transcript itself is kept, and you can unarchive it at any time.'
+            : 'Its turn stops and its processes end. You can bring the chat back from the archive.'}
         </>
       ) : (
         <>
-          Archive <strong>{label}</strong>? It leaves the list and nothing is
-          deleted — the transcript is kept, and you can unarchive it at any
-          time.
+          {target?.isTeam === true ? (
+            <>
+              Archive <strong>{label}</strong>? It leaves the list and nothing
+              is deleted — the transcript is kept, and you can unarchive it at
+              any time.
+            </>
+          ) : (
+            'It leaves the list. You can bring the chat back from the archive.'
+          )}
         </>
       )}
       {lessons !== null && lessons.signals > 0 ? (
@@ -307,7 +319,7 @@ export function ArchiveThreadDialog({
             checked={extractLessons}
             onChange={(event) => onExtractLessonsChange(event.target.checked)}
           />
-          <span>Extract lessons from this thread</span>
+          <span>Extract lessons first</span>
           <span
             data-slot="archive-lessons-typical"
             className="col-start-2 text-xs text-muted-foreground">

@@ -262,7 +262,7 @@ describe('ThreadCard — content', () => {
   it.each<[ThreadAttention, string, string]>([
     ['question', 'Question for you', 'needs-input'],
     ['blocked', 'Failed', 'failed'],
-    ['working', 'Awaiting reply', 'monitoring'],
+    ['working', 'Awaiting reply', 'awaiting'],
     ['working', 'Working', 'running'],
     ['done', 'Done', 'completed'],
     ['quiet', 'Idle', 'idle'],

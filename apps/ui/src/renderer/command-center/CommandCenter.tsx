@@ -4,6 +4,7 @@ import {
   Info,
   MessageCircleQuestion,
   MessageSquare,
+  RadioTower,
   X,
 } from 'lucide-react';
 import {
@@ -103,6 +104,7 @@ import { workingThreadsInGraphOrder } from './graph-order';
 import type { GraphFocus } from './graph-view';
 import { ManagerDock } from './manager-dock';
 import { ManagerStart } from './manager-start';
+import { ManagerStateChip } from './manager-state-chip';
 import { useNodePositions } from './node-positions';
 import { type CardBand, useOpenCards } from './open-cards';
 import { projectColorsOf } from './project-colors';
@@ -1069,7 +1071,24 @@ export function CommandCenter({
                     <FloatingWindow
                       slot="command-center-chat"
                       label="Manager chat"
-                      title="Manager"
+                      title={
+                        <span className="flex min-w-0 items-center gap-[8px]">
+                          <RadioTower
+                            aria-hidden="true"
+                            className="size-[14px] shrink-0 text-attention"
+                          />
+                          Manager
+                        </span>
+                      }
+                      titleAside={
+                        managerRunId === null ? null : (
+                          <ManagerStateChip
+                            state={
+                              manager?.working === true ? 'working' : 'idle'
+                            }
+                          />
+                        )
+                      }
                       open={chatOpen}
                       phone={narrow}
                       initialRect={managerWindowRect}

@@ -224,7 +224,7 @@ export function ThreadFoot({
         <span
           data-slot={`${slot}-time`}
           title={formatDateTime(at)}
-          className="flex min-w-0 shrink-0 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+          className="flex min-w-0 shrink-0 items-center gap-1 text-[11.5px] whitespace-nowrap text-hint tabular-nums">
           {lead}
           {formatRelativeTime(at, now)}
         </span>

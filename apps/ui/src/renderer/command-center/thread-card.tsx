@@ -7,6 +7,7 @@ import {
   MessageCircleQuestion,
   MessageSquareText,
   Moon,
+  Pause,
   ShieldCheck,
   Users,
 } from 'lucide-react';
@@ -190,19 +191,6 @@ export const attentionGroundVariants = cva('bg-card', {
   },
 });
 
-export const attentionDotVariants = cva('size-2 shrink-0 rounded-full', {
-  variants: {
-    attention: {
-      blocked: 'bg-destructive',
-      working: 'bg-success',
-      question: 'bg-warning',
-      quiet: 'bg-muted-foreground/60',
-      inactive: 'bg-muted-foreground/30',
-      done: 'bg-success/50',
-    } satisfies Record<ThreadAttention, string>,
-  },
-});
-
 /** Who the card's thread is, as its head and every transcript head it. */
 export function threadCardIdentity(
   props: Pick<
@@ -296,7 +284,7 @@ function glyphStatusOf(
     return 'needs-input';
   }
   if (attention === 'working') {
-    return statusText === 'Awaiting reply' ? 'monitoring' : 'running';
+    return 'running';
   }
   if (attention === 'done') {
     return 'completed';
@@ -312,6 +300,15 @@ function ThreadGlyph({
   attention: ThreadAttention;
   statusText: string;
 }): React.JSX.Element {
+  if (attention === 'working' && statusText === 'Awaiting reply') {
+    return (
+      <Pause
+        aria-hidden="true"
+        data-status="awaiting"
+        className="mt-[2px] size-[13px] shrink-0 text-info"
+      />
+    );
+  }
   const status = glyphStatusOf(attention, statusText);
   if (status === null) {
     return (

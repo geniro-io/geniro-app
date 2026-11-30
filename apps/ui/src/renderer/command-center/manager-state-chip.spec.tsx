@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ManagerStateChip } from './manager-state-chip';
+import { type ManagerState, ManagerStateChip } from './manager-state-chip';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -21,32 +21,38 @@ afterEach(() => {
   container = null;
 });
 
-function draw(working: boolean): HTMLElement {
+function draw(state: ManagerState): HTMLElement {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => {
-    root!.render(<ManagerStateChip working={working} />);
+    root!.render(<ManagerStateChip state={state} />);
   });
   return container.querySelector<HTMLElement>('[data-slot="manager-state"]')!;
 }
 
 describe('ManagerStateChip', () => {
   it('reads Working in sky with the stepped spinner while the manager works', () => {
-    const chip = draw(true);
+    const chip = draw('working');
 
     expect(chip.dataset.state).toBe('working');
     expect(chip.textContent).toBe('Working');
-    expect(chip.className).toContain('text-info');
-    expect(chip.querySelector('.spinner-frames')).not.toBeNull();
+    expect(chip.className).toContain('bg-info-soft');
+    expect(
+      chip.querySelector('.spinner-frames')!.getAttribute('class'),
+    ).toContain('text-info');
   });
 
   it('reads Idle in the neutral tone, with no spinner, when the manager waits', () => {
-    const chip = draw(false);
+    const chip = draw('idle');
 
     expect(chip.dataset.state).toBe('idle');
     expect(chip.textContent).toBe('Idle');
-    expect(chip.className).not.toContain('text-info');
+    expect(chip.className).not.toContain('bg-info-soft');
     expect(chip.querySelector('.spinner-frames')).toBeNull();
+  });
+
+  it('reads Not started before the manager’s chat exists', () => {
+    expect(draw('not-started').textContent).toBe('Not started');
   });
 });

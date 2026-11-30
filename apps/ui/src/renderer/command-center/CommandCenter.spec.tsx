@@ -1626,10 +1626,13 @@ describe('CommandCenter — the working threads in the manager chat’s corner',
     maximiseChat();
 
     expect(container.querySelector('[data-slot="working-strip"]')).toBeNull();
-    expect(
-      container.querySelector('[data-slot="command-center-chat-head"]')!
-        .textContent,
-    ).toBe('Manager');
+    const head = container.querySelector(
+      '[data-slot="command-center-chat-head"]',
+    )!;
+    expect(head.textContent).toBe('ManagerIdle');
+    expect(head.querySelector('[data-slot="manager-state"]')!.textContent).toBe(
+      'Idle',
+    );
   });
 
   it('hands the chat the threads the graph counts as working, in graph order', async () => {

@@ -36,7 +36,6 @@ import {
 import type { ThreadAttention } from '../components/thread-labels';
 import { Button } from '../components/ui/button';
 import { Row } from '../components/ui/row';
-import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -77,6 +76,7 @@ import {
   orderedBlocks,
   threadsByAttention,
 } from './graph-order';
+import { ManagerStateChip } from './manager-state-chip';
 import type { NodeOffset, NodeOffsets } from './node-positions';
 import type { CardBand, CardSize } from './open-cards';
 import { NO_PROJECT_NAME, ProjectBlock } from './project-block';
@@ -393,20 +393,12 @@ const ManagerNode = memo(function ManagerNode({
             <span className="shrink-0 text-[14px] font-semibold text-foreground">
               {MANAGER_TITLE}
             </span>
-            <span
-              data-slot="graph-manager-state"
-              data-state={started && manager.working ? 'working' : 'idle'}
-              className={cn(
-                'flex h-[20px] shrink-0 items-center gap-[5px] rounded-md px-[6px] text-[12px]',
-                started && manager.working
-                  ? 'bg-info-soft text-foreground'
-                  : 'bg-accent text-muted-foreground',
-              )}>
-              {started && manager.working ? (
-                <Spinner pace="frames" className="size-[10px] text-info" />
-              ) : null}
-              {state}
-            </span>
+            <ManagerStateChip
+              slot="graph-manager-state"
+              state={
+                !started ? 'not-started' : manager.working ? 'working' : 'idle'
+              }
+            />
           </Row>
           <span
             data-slot="graph-manager-line"
@@ -469,8 +461,8 @@ function MoreNode({ data }: NodeProps<MoreFlowNode>): React.JSX.Element {
   return (
     <span
       data-slot="graph-more"
-      className="flex size-full items-center justify-center rounded-pill border border-dashed border-border-strong bg-card text-xs text-muted-foreground">
-      +{data.count} more {data.count === 1 ? 'thread' : 'threads'}
+      className="flex size-full items-center px-[4px] text-[12px] text-hint">
+      + {data.count} more
     </span>
   );
 }

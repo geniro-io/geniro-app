@@ -1352,15 +1352,47 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       expect((await tasks.get(a.id)).title).toBe('a');
     });
 
-    it('names an unknown blocker as a blockedBy problem', async () => {
-      const answer = await call('create_task', {
-        project: 'GEN',
-        title: 'card',
-        blockedBy: ['GEN-99'],
-      });
+    const unknownBlockerRefusal =
+      "TASK_BLOCKED_BY_INVALID: blockedBy refused: there is no card GEN-99 on this project's board. Nothing was saved.";
 
-      expect(answer.isError).toBe(true);
-      expect(answer.text).toContain("'blockedBy': UNKNOWN_TASK");
-    });
+    it.each([[['GEN-99']], [['GEN-1', 'GEN-99']]])(
+      'refuses an unknown blocker on create_task with the REST refusal and creates nothing (%j)',
+      async (blockedBy) => {
+        const a = await tasks.create({ projectId: project.id, title: 'a' });
+
+        const answer = await call('create_task', {
+          project: 'GEN',
+          title: 'card',
+          blockedBy,
+        });
+
+        expect(answer).toEqual({ text: unknownBlockerRefusal, isError: true });
+        expect(
+          (await tasks.listForProject(project.id)).map((card) => card.id),
+        ).toEqual([a.id]);
+      },
+    );
+
+    it.each([[['GEN-99']], [['GEN-1', 'GEN-99']]])(
+      'refuses an unknown blocker on update_task with the REST refusal and saves nothing (%j)',
+      async (blockedBy) => {
+        await tasks.create({ projectId: project.id, title: 'a' });
+        const card = await tasks.create({
+          projectId: project.id,
+          title: 'card',
+        });
+
+        const answer = await call('update_task', {
+          task: 'GEN-2',
+          title: 'renamed',
+          blockedBy,
+        });
+
+        expect(answer).toEqual({ text: unknownBlockerRefusal, isError: true });
+        const after = await tasks.get(card.id);
+        expect(after.title).toBe('card');
+        expect(after.blockedBy).toEqual([]);
+      },
+    );
   });
 });

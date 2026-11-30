@@ -786,6 +786,22 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       throw invalid("'task' must be a card key like GEN-53, or a card id");
     }
     const value = ref.trim();
+    const task = await this.findTask(value, em, preferProjectId);
+    if (task === null) {
+      throw new BoardAnswer(
+        `UNKNOWN_TASK: there is no card "${value}" — list_tasks finds cards by words, label or column.`,
+        true,
+      );
+    }
+    return task;
+  }
+
+  /** The card a key or id names, or null when none does. */
+  private async findTask(
+    value: string,
+    em: EntityManager,
+    preferProjectId?: string,
+  ): Promise<Task | null> {
     const byKey = /^([A-Za-z0-9]+)-(\d+)$/.exec(value);
     if (byKey !== null) {
       const key = byKey[1]!.toUpperCase();
@@ -808,22 +824,15 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
           `${value} names a card in ${found.length} projects that share the key ${key} — pass the card id instead (ids: ${found.map((task) => task.id).join(', ')})`,
         );
       }
-    } else {
-      const task = await this.taskDao.getById(value, em);
-      if (task !== null) {
-        return task;
-      }
+      return null;
     }
-    throw new BoardAnswer(
-      `UNKNOWN_TASK: there is no card "${value}" — list_tasks finds cards by words, label or column.`,
-      true,
-    );
+    return this.taskDao.getById(value, em);
   }
 
   /**
    * The ids of the cards a `blockedBy` argument names, a shared key meaning
-   * the card's own project. Whether each may block it is `TasksService`'s to
-   * judge.
+   * the card's own project; a reference that names no card is passed on as
+   * written. Whether each may block it is `TasksService`'s to judge.
    */
   private async blockerIds(
     value: unknown,
@@ -841,7 +850,9 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     const ids: string[] = [];
     for (const ref of value as string[]) {
       try {
-        ids.push((await this.resolveTask(ref, em, projectId)).id);
+        const reference = ref.trim();
+        const task = await this.findTask(reference, em, projectId);
+        ids.push(task?.id ?? reference);
       } catch (err) {
         if (err instanceof BoardAnswer) {
           throw new BoardAnswer(`'blockedBy': ${err.text}`, true);

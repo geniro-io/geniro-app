@@ -45,7 +45,7 @@ function ContextMessages({
     <div
       data-slot="thread-question-context"
       data-state={state.kind}
-      className="flex w-full min-w-0 flex-col gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2">
+      className="flex w-full min-w-0 flex-col gap-[6px] border-l-2 border-border pl-[10px] py-[1px] text-[12.5px] text-muted-foreground">
       {state.kind === 'loading' ? (
         <p role="status" className="text-xs text-muted-foreground">
           Reading the thread…

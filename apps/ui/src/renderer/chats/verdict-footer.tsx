@@ -3,8 +3,13 @@ import {
   TranscriptCardFooter,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { formatClockTime } from './relative-time';
 import { HazardAck, type useHazardGate } from './text-hazard-gate';
 import { useThreadOverride } from './thread-ui-memory';
+
+/** The phone's full-width 40px press; a no-op above the phone breakpoint. */
+export const PHONE_BUTTON_CLASS =
+  'max-sm:h-touch max-sm:flex-1 max-sm:rounded-[11px] max-sm:px-[16px] max-sm:text-[15px]';
 
 /**
  * The verdict footer of an approval card: the hazard tick, Approve, the
@@ -74,6 +79,7 @@ export function VerdictFooter({
       <div className="flex flex-wrap items-center gap-[8px]">
         <Button
           type="button"
+          className={PHONE_BUTTON_CLASS}
           disabled={gate.blocksApprove}
           onClick={() => respond(true)}>
           Approve
@@ -100,6 +106,7 @@ export function AnsweredReceipt({
   outcome,
   verb,
   detail,
+  time,
   memoryKey,
   children,
 }: {
@@ -107,6 +114,8 @@ export function AnsweredReceipt({
   /** "You approved", "You answered", "You declined", "You denied". */
   verb: string;
   detail: string | null;
+  /** The verdict's time (ISO), drawn at the receipt's right end. */
+  time?: string | null;
   /** Where the reader's press is remembered within the thread; absent, it is kept by the card alone. */
   memoryKey?: string;
   children: React.ReactNode;
@@ -118,6 +127,7 @@ export function AnsweredReceipt({
       outcome={outcome ? 'yes' : 'no'}
       verb={verb}
       detail={detail}
+      time={time ? formatClockTime(time) : undefined}
       open={open}
       onToggle={() => setPressed(!open)}>
       {children}

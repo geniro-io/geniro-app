@@ -862,7 +862,7 @@ describe('TeamProposalCard', () => {
       card({ input: { mode: 'replace', slug: 'team', team: 'oops' } }),
     );
     expect(proposalCard(el)).toBeNull();
-    expect(el.textContent).toContain('Agent asks to run a tool');
+    expect(el.textContent).toContain('Agent wants to run a tool');
     expect(el.textContent).toContain(PROPOSE_TEAM);
   });
 

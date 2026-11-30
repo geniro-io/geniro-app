@@ -9,6 +9,7 @@ import {
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useOneShotVerdict } from './use-one-shot-verdict';
+import { PHONE_BUTTON_CLASS } from './verdict-footer';
 import { AnsweredReceipt } from './verdict-footer';
 import {
   useVerdictNote,
@@ -97,12 +98,18 @@ export function readPlan(input: unknown): ParsedPlan | null {
  */
 export function PlanCard({
   plan,
+  requester = null,
   verdict,
+  verdictTime = null,
   note = null,
   expired,
   onRespond,
 }: {
   plan: ParsedPlan;
+  /** Who proposes the plan, as the card names it; absent, "Agent". */
+  requester?: string | null;
+  /** The verdict row's time, drawn on the receipt. */
+  verdictTime?: string | null;
   /** null while pending; the user's decision once the verdict item arrived. */
   verdict: boolean | null;
   /** The words that decision carried, read back from the same verdict item. */
@@ -117,14 +124,15 @@ export function PlanCard({
     <TranscriptCard needsYou={verdict === null && !expired}>
       <TranscriptCardHeader
         icon={<ListChecks aria-hidden="true" />}
-        title={plan.title}
+        title={`${requester ?? 'Agent'} proposes a plan`}
         meta={`${plan.steps.length} ${plan.steps.length === 1 ? 'step' : 'steps'}`}
       />
       {/* An ordered list, and semantically so: the order IS the plan, and a
           screen reader announcing "list of 4" over unordered rows would lose
           it. The numbers are drawn rather than left to the marker so they line
           up with the text of a step that wraps. */}
-      <TranscriptCardBody>
+      <TranscriptCardBody className="flex flex-col gap-[8px]">
+        <p className="m-0 font-medium break-words">{plan.title}</p>
         <ol className="m-0 flex list-none flex-col gap-[4px] p-0 text-[13px]">
           {plan.steps.map((step, index) => (
             <li key={index} className="flex gap-[9px] py-[3px]">
@@ -164,7 +172,11 @@ export function PlanCard({
             placeholder="Optional — anything to change, or to keep in mind"
           />
           <div className="flex flex-wrap items-center gap-[8px]">
-            <Button type="button" onClick={() => send(true)} disabled={tooLong}>
+            <Button
+              type="button"
+              className={PHONE_BUTTON_CLASS}
+              onClick={() => send(true)}
+              disabled={tooLong}>
               Approve plan
             </Button>
             <Button
@@ -198,6 +210,7 @@ export function PlanCard({
     <AnsweredReceipt
       outcome={verdict}
       verb={verdict ? 'You approved' : 'You declined'}
+      time={verdictTime}
       detail={plan.title}>
       {card}
     </AnsweredReceipt>

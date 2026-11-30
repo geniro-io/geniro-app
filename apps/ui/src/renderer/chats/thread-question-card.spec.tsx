@@ -754,7 +754,7 @@ describe('a relayed question once settled', () => {
     expect(slotText('thread-question-title')).toBe('Billing cache');
     expect(button('Open chat')).toBeDefined();
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
-    expect(slotText('question-card-title')).toBe('Agent asks a question');
+    expect(slotText('question-card-title')).toBe('Agent asks');
 
     press();
     expect(card().dataset.folded).toBe('true');
@@ -785,7 +785,7 @@ describe('a relayed question once settled', () => {
     expect(card().dataset.folded).toBeUndefined();
     expect(slotText('thread-question-waiting')).toBe('Waiting on you');
     expect(button('Open chat')).toBeDefined();
-    expect(slotText('question-card-title')).toBe('Agent asks a question');
+    expect(slotText('question-card-title')).toBe('Agent asks');
 
     press();
     expect(card().dataset.folded).toBe('true');

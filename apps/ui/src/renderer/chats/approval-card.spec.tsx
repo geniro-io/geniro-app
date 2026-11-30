@@ -312,7 +312,7 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    expect(el.textContent).toContain('Agent asks a question');
+    expect(el.textContent).toContain('Agent asks');
     expect(el.textContent).toContain('Which color should the header be?');
     const buttons = [...el.querySelectorAll('button')];
     const blue = buttons.find((b) => b.textContent === 'Blue')!;
@@ -346,7 +346,7 @@ describe('ApprovalCard', () => {
         onRespond={onRespond}
       />,
     );
-    expect(el.textContent).toContain('Agent asks a question');
+    expect(el.textContent).toContain('Agent asks');
     expect(el.textContent).toContain('Which package manager?');
     const buttons = [...el.querySelectorAll('button')];
     const npm = buttons.find((b) => b.textContent === 'npm')!;
@@ -1063,7 +1063,7 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.textContent).toContain('Agent asks to run a tool');
+    expect(el.textContent).toContain('Agent wants to run a tool');
   });
 
   it('a question-shaped INPUT with no card on the row renders the plain approval body', () => {
@@ -1079,8 +1079,8 @@ describe('ApprovalCard', () => {
         onRespond={vi.fn()}
       />,
     );
-    expect(el.textContent).toContain('Agent asks to run a tool');
-    expect(el.textContent).not.toContain('Agent asks a question');
+    expect(el.textContent).toContain('Agent wants to run a tool');
+    expect(el.textContent).not.toContain('Agent asks');
   });
 
   const MULTI_QUESTION_INPUT = {
@@ -2295,7 +2295,7 @@ describe('ApprovalCard — Enter moves to the next question', () => {
     // The HEADING is what this pins — the raw-JSON body below it still prints
     // every argument verbatim, `summary` included, exactly as it always has.
     expect(el.querySelector('[data-slot="row-text"]')?.textContent).toBe(
-      'Agent asks to run a tool',
+      'Agent wants to run a command',
     );
   });
 
@@ -2315,7 +2315,7 @@ describe('ApprovalCard — Enter moves to the next question', () => {
       />,
     );
     expect(el.querySelector('[data-slot="row-text"]')?.textContent).toBe(
-      'Agent asks to run a tool',
+      'Agent wants to run a tool',
     );
     expect(el.querySelector('[data-slot="diff"]')).toBeNull();
     expect(el.querySelector('[data-slot="unified-diff"]')).toBeNull();

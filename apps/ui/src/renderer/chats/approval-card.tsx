@@ -1,5 +1,7 @@
 import {
   ChevronDown,
+  FileText,
+  Folder,
   MessageCircleQuestion,
   ShieldQuestion,
 } from 'lucide-react';
@@ -15,12 +17,14 @@ import {
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { type OptionArity, OptionList } from '../components/ui/option-list';
+import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { AttachmentStrip } from './attachment-strip';
 import { plainMarkdownText } from './brief-text';
 import { BrowserHostCard, readBrowserHostRequest } from './browser-host-card';
 import {
+  diffRows,
   DiffView,
   editDiffOf,
   projectInstructionsCardOf,
@@ -54,7 +58,11 @@ import { disclosesInput } from './tool-render';
 import { recordOf } from './tool-result-text';
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import { AnsweredReceipt, VerdictFooter } from './verdict-footer';
+import {
+  AnsweredReceipt,
+  PHONE_BUTTON_CLASS,
+  VerdictFooter,
+} from './verdict-footer';
 import { MAX_ANSWER_LENGTH } from './verdict-note';
 
 /** One question of the card (defensive — bad shapes are dropped). */
@@ -521,6 +529,8 @@ function startsCollapsed(press: boolean | null, verdict: boolean | null) {
 
 function QuestionCard({
   questions,
+  requester,
+  verdictTime,
   verdict,
   answer,
   expired,
@@ -532,6 +542,10 @@ function QuestionCard({
 }: {
   /** Already parsed and non-empty. */
   questions: ParsedQuestion[];
+  /** Who asks, as the card names it; absent, "Agent". */
+  requester: string | null;
+  /** The verdict row's time, drawn on the receipt. */
+  verdictTime: string | null;
   attached?: QuestionAttachmentSet;
   runId: string | null;
   verdict: boolean | null;
@@ -826,12 +840,12 @@ function QuestionCard({
         <span data-slot="question-card-title">
           {collapsed && fold !== undefined
             ? `Question from ${fold.askedBy}`
-            : 'Agent asks a question'}
+            : `${requester ?? 'Agent'} asks`}
         </span>
       }
       meta={
         questions.length > 1
-          ? `${questions.length} questions`
+          ? `· ${questions.length} questions`
           : (active.header ?? null)
       }
       aside={
@@ -1252,6 +1266,7 @@ function QuestionCard({
   return (
     <AnsweredReceipt
       outcome={verdict === true}
+      time={verdictTime}
       verb={verdict === true ? 'You answered' : 'You declined'}
       detail={
         verdict === true && answerLine !== '' ? answerLine : settledQuestion
@@ -1267,6 +1282,45 @@ function QuestionCard({
  * file edit rendered as the same red/green diff the tool-group rows use.
  */
 /** The command a shell-style tool call runs, read from its `command` field. */
+type EditDiff = NonNullable<ReturnType<typeof editDiffOf>>;
+
+function diffFiguresOf(diff: EditDiff): { added: number; removed: number } {
+  const rows = diffRows(diff.oldText, diff.newText);
+  return {
+    added: rows.filter((row) => row.kind === 'added').length,
+    removed: rows.filter((row) => row.kind === 'removed').length,
+  };
+}
+
+/** The server and the tool an `mcp__<server>__<tool>` call names, or null. */
+function mcpToolOf(toolName: string): { server: string; tool: string } | null {
+  const match = /^mcp__(.+?)__(.+)$/.exec(toolName);
+  return match === null ? null : { server: match[1]!, tool: match[2]! };
+}
+
+function permissionTitleOf(
+  who: string,
+  toolName: string,
+  input: unknown,
+  proposal: string | null,
+  diff: EditDiff | null,
+): string {
+  if (isProposedChange(toolName)) {
+    return proposal ?? `${who} proposes a change`;
+  }
+  if (commandOf(input) !== null) {
+    return `${who} wants to run a command`;
+  }
+  if (diff !== null) {
+    return `${who} wants to edit 1 file`;
+  }
+  const mcp = mcpToolOf(toolName);
+  if (mcp !== null) {
+    return `${who} wants to call ${mcp.server} · ${mcp.tool}`;
+  }
+  return `${who} wants to run a tool`;
+}
+
 function commandOf(input: unknown): string | null {
   if (!input || typeof input !== 'object') {
     return null;
@@ -1298,9 +1352,12 @@ function inputFieldsOf(
 function ToolInput({
   input,
   raw,
+  folder,
 }: {
   input: unknown;
   raw: string;
+  /** The folder the command runs in, drawn under its code block. */
+  folder: string | null;
 }): React.JSX.Element {
   const [showRaw, setShowRaw] = useState(false);
   const command = commandOf(input);
@@ -1325,6 +1382,15 @@ function ToolInput({
           {command}
         </pre>
       )}
+      {folder === null || command === null ? null : (
+        <Row
+          gap={2}
+          data-slot="command-folder"
+          className="min-h-[18px] text-[12px] text-hint">
+          <Folder aria-hidden="true" className="size-[14px] shrink-0" />
+          <RowText>{folder}</RowText>
+        </Row>
+      )}
       {fields === null || fields.length === 0 ? null : (
         <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-[3px_14px] text-[12.5px]">
           {fields.map(({ label, value }) => (
@@ -1337,15 +1403,17 @@ function ToolInput({
           ))}
         </dl>
       )}
-      <div>
-        <Button
-          type="button"
-          variant="ghost"
-          aria-expanded={showRaw}
-          onClick={() => setShowRaw(!showRaw)}>
-          Show raw
-        </Button>
-      </div>
+      {fields === null || fields.length === 0 ? null : (
+        <div>
+          <Button
+            type="button"
+            variant="ghost"
+            aria-expanded={showRaw}
+            onClick={() => setShowRaw(!showRaw)}>
+            Show raw
+          </Button>
+        </div>
+      )}
       {showRaw ? (
         <pre className="m-0 max-h-48 overflow-auto rounded-lg bg-muted p-2 font-mono text-[12px] whitespace-pre-wrap">
           {raw}
@@ -1358,6 +1426,9 @@ function ToolInput({
 function PermissionCard({
   toolName,
   input,
+  requester,
+  folder,
+  verdictTime,
   options,
   verdict,
   verdictOption,
@@ -1368,6 +1439,12 @@ function PermissionCard({
 }: {
   toolName: string;
   input: unknown;
+  /** Who asks, as the card names it; absent, "Agent". */
+  requester: string | null;
+  /** The folder the run works in, drawn under a command. */
+  folder: string | null;
+  /** The verdict row's time, drawn on the receipt. */
+  verdictTime: string | null;
   /** What the agent offers beside a one-time Approve and Deny. */
   options: ParsedApprovalOption[];
   verdict: boolean | null;
@@ -1477,19 +1554,45 @@ function PermissionCard({
           : null}
       </p>
     );
-  const receiptDetail = proposal ?? commandOf(input) ?? filePath ?? toolName;
+  const command = commandOf(input);
+  const folderName =
+    folder === null
+      ? null
+      : (folder.split('/').filter(Boolean).pop() ?? folder);
+  const receiptDetail =
+    proposal ??
+    (command !== null && folderName !== null
+      ? `${command} — in ${folderName}`
+      : (command ?? filePath ?? toolName));
   const notSaved =
     verdict === true && outcome === 'not-saved' && isProposedChange(toolName);
+  const headerTitle = permissionTitleOf(
+    requester ?? 'Agent',
+    toolName,
+    input,
+    proposal,
+    diff,
+  );
   const card = (
     <TranscriptCard needsYou={verdict === null && !expired}>
       <TranscriptCardHeader
         icon={<ShieldQuestion aria-hidden="true" />}
-        title={
-          isProposedChange(toolName)
-            ? (proposal ?? 'Agent proposes a change')
-            : 'Agent asks to run a tool'
+        title={headerTitle}
+        meta={
+          headerTitle === `${requester ?? 'Agent'} wants to run a tool` ? (
+            <Tag>{toolName}</Tag>
+          ) : undefined
         }
-        meta={<Tag>{toolName}</Tag>}
+        aside={
+          diff === null ? undefined : (
+            <>
+              <span className="text-success">+{diffFiguresOf(diff).added}</span>
+              <span className="text-destructive">
+                −{diffFiguresOf(diff).removed}
+              </span>
+            </>
+          )
+        }
       />
       <TranscriptCardBody className="flex flex-col gap-[8px]">
         {/* Sits OUTSIDE the diff/pre ternary below on purpose: both arms are one
@@ -1499,16 +1602,20 @@ function PermissionCard({
         {diff ? (
           <div className="flex flex-col gap-1.5">
             {filePath ? (
-              <div className="font-mono text-xs text-muted-foreground">
-                {filePath}
-              </div>
+              <Row
+                gap={2}
+                data-slot="edit-file"
+                className="min-h-[24px] font-mono text-[12px] text-muted-foreground">
+                <FileText aria-hidden="true" className="size-[14px] shrink-0" />
+                <RowText>{filePath}</RowText>
+              </Row>
             ) : null}
             {projectCard !== null && projectCard.ids.length > 0 ? (
               <div className="text-xs text-muted-foreground">
                 Carries out {projectCard.ids.join(', ')}
               </div>
             ) : null}
-            <div className="max-h-48 overflow-auto">
+            <div className="max-h-48 overflow-auto rounded-lg bg-window">
               {projectCard === null ? (
                 <DiffView oldText={diff.oldText} newText={diff.newText} />
               ) : (
@@ -1517,7 +1624,7 @@ function PermissionCard({
             </div>
           </div>
         ) : showsInput ? (
-          <ToolInput input={input} raw={inputPreview} />
+          <ToolInput input={input} raw={inputPreview} folder={folder} />
         ) : null}
       </TranscriptCardBody>
       <VerdictFooter
@@ -1531,6 +1638,7 @@ function PermissionCard({
             key={option.id}
             type="button"
             variant="secondary"
+            className={PHONE_BUTTON_CLASS}
             title={optionScopeHint(option)}
             disabled={option.allow && gate.blocksApprove}
             onClick={() =>
@@ -1570,6 +1678,7 @@ function PermissionCard({
     <AnsweredReceipt
       outcome={verdict && !notSaved}
       verb={notSaved ? 'Not saved' : verdict ? 'You approved' : 'You denied'}
+      time={verdictTime}
       detail={receiptDetail}>
       {card}
     </AnsweredReceipt>
@@ -1583,12 +1692,14 @@ function PermissionCard({
  * asks nothing to be remembered, so no option sits beside Approve and Deny.
  */
 function ThreadMessageApproval({
+  requester,
   title,
   text,
   verdict,
   expired,
   onRespond,
 }: {
+  requester: string | null;
   title: string;
   text: string;
   verdict: boolean | null;
@@ -1602,7 +1713,7 @@ function ThreadMessageApproval({
     <TranscriptCard needsYou={verdict === null && !expired}>
       <TranscriptCardHeader
         icon={<ShieldQuestion aria-hidden="true" />}
-        title={`Agent asks to send a message to ${title}`}
+        title={`${requester ?? 'Agent'} wants to send a message to ${title}`}
       />
       <TranscriptCardBody className="flex flex-col gap-[8px]">
         <HazardWarning hazards={gate.hazards} subject="this message" />
@@ -1657,6 +1768,9 @@ function ThreadMessageApproval({
 export function ApprovalCard({
   toolName,
   input,
+  requester = null,
+  folder = null,
+  verdictTime = null,
   questions: card,
   options,
   verdict,
@@ -1676,6 +1790,12 @@ export function ApprovalCard({
 }: {
   toolName: string;
   input: unknown;
+  /** Who asks, as the card names it; absent, "Agent". */
+  requester?: string | null;
+  /** The folder the run works in, drawn under a command. */
+  folder?: string | null;
+  /** The verdict row's time, drawn on the receipt of an answered card. */
+  verdictTime?: string | null;
   /**
    * The title of the thread a `message_thread` call would write to, and the
    * text it would send. Both present, the card is the whole message under that
@@ -1776,6 +1896,8 @@ export function ApprovalCard({
   if (teamProposal !== null) {
     return (
       <TeamProposalCard
+        requester={requester}
+        verdictTime={verdictTime}
         proposal={teamProposal}
         verdict={verdict}
         note={answer}
@@ -1796,6 +1918,7 @@ export function ApprovalCard({
   if (pluginCard !== null) {
     return (
       <PluginProposalCard
+        verdictTime={verdictTime}
         card={pluginCard}
         verdict={verdict}
         answer={answer}
@@ -1809,6 +1932,8 @@ export function ApprovalCard({
   if (plan !== null) {
     return (
       <PlanCard
+        requester={requester}
+        verdictTime={verdictTime}
         plan={plan}
         verdict={verdict}
         note={answer}
@@ -1826,6 +1951,7 @@ export function ApprovalCard({
     return (
       <BrowserHostCard
         request={browserHost}
+        verdictTime={verdictTime}
         verdict={verdict}
         verdictOption={verdictOption}
         expired={expired}
@@ -1838,6 +1964,7 @@ export function ApprovalCard({
   if (threadTitle !== null && threadText !== null) {
     return (
       <ThreadMessageApproval
+        requester={requester}
         title={threadTitle}
         text={threadText}
         verdict={verdict}
@@ -1849,6 +1976,8 @@ export function ApprovalCard({
   return questions.length > 0 ? (
     <QuestionCard
       questions={questions}
+      requester={requester}
+      verdictTime={verdictTime}
       verdict={verdict}
       answer={answer}
       expired={expired}
@@ -1862,6 +1991,9 @@ export function ApprovalCard({
     <PermissionCard
       toolName={toolName}
       input={input}
+      requester={requester}
+      folder={folder}
+      verdictTime={verdictTime}
       options={readApprovalOptions(options)}
       verdict={verdict}
       verdictOption={verdictOption}

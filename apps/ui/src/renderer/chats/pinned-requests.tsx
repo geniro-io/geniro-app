@@ -136,7 +136,7 @@ export function PinnedRequests<T extends { id: string }>({
       }
       // Half of the chat column at most, so the conversation always keeps the
       // other half however short the column is.
-      className="flex max-h-[50%] min-h-0 shrink flex-col border-t border-border bg-card/60">
+      className="flex max-h-[50%] min-h-0 shrink flex-col">
       <button
         type="button"
         data-slot="pinned-request-toggle"
@@ -147,10 +147,10 @@ export function PinnedRequests<T extends { id: string }>({
             : action
         }
         onClick={() => setFolded((value) => !value)}
-        className="flex h-9 w-full shrink-0 items-center gap-1.5 px-4 text-left text-xs font-medium text-warning hover:bg-muted/50">
+        className="flex h-[32px] w-full shrink-0 items-center gap-[6px] px-[12px] text-left text-[12.5px] font-medium text-attention is-hover:bg-accent">
         <MessageCircleQuestion
           aria-hidden="true"
-          className="size-3.5 shrink-0"
+          className="size-[14px] shrink-0"
         />
         <span className="min-w-0 flex-1 truncate">
           {waitingOnYouLabel(requests.length, finished.length)}
@@ -158,7 +158,7 @@ export function PinnedRequests<T extends { id: string }>({
         <ChevronDown
           aria-hidden="true"
           className={cn(
-            'size-4 shrink-0 text-muted-foreground transition-transform',
+            'size-[14px] shrink-0 text-muted-foreground transition-transform',
             !folded && 'rotate-180',
           )}
         />
@@ -166,9 +166,12 @@ export function PinnedRequests<T extends { id: string }>({
       <div
         data-slot="pinned-request-cards"
         hidden={folded}
-        className="min-h-0 overflow-y-auto px-4 pb-3">
+        className="min-h-0 overflow-y-auto px-[10px] pb-[10px]">
         {requests.map((request) => (
-          <div key={request.id} hidden={request.id !== pinnedId}>
+          <div
+            key={request.id}
+            hidden={request.id !== pinnedId}
+            className="rounded-card shadow-[0_0_0_1px_var(--border)]">
             {renderCard(request)}
           </div>
         ))}

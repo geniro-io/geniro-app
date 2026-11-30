@@ -1,7 +1,11 @@
 import { Puzzle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import { TranscriptCard } from '../components/transcript-card';
+import {
+  TranscriptCard,
+  TranscriptCardBody,
+  TranscriptCardHeader,
+} from '../components/transcript-card';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { SurfaceBody } from './a2ui-components';
@@ -115,6 +119,7 @@ function Row({
 export function PluginProposalCard({
   card,
   verdict,
+  verdictTime = null,
   answer,
   outcome,
   expired,
@@ -122,6 +127,8 @@ export function PluginProposalCard({
 }: {
   card: PluginCard;
   verdict: boolean | null;
+  /** The verdict row's time, drawn on the receipt. */
+  verdictTime?: string | null;
   answer: string | null;
   outcome: unknown;
   expired: boolean;
@@ -157,16 +164,16 @@ export function PluginProposalCard({
     <TranscriptCard
       data-slot="plugin-proposal-card"
       needsYou={verdict === null && !expired}>
-      <div className="flex min-w-0 flex-col gap-[10px] px-[12px] pt-[10px] pb-[12px]">
-        <div className="flex items-center gap-2">
-          <Puzzle aria-hidden className="size-4 shrink-0 text-attention" />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">
-            {card.oldText === null
-              ? `Save plugin “${card.name}”?`
-              : `Save changes to plugin “${card.name}”?`}
-          </span>
-          <Tag className="shrink-0">{SAVE_PLUGIN}</Tag>
-        </div>
+      <TranscriptCardHeader
+        icon={<Puzzle aria-hidden />}
+        title={
+          card.oldText === null
+            ? `Save plugin “${card.name}”?`
+            : `Save changes to plugin “${card.name}”?`
+        }
+        meta={<Tag>{SAVE_PLUGIN}</Tag>}
+      />
+      <TranscriptCardBody className="flex min-w-0 flex-col gap-[10px]">
         {card.summary === '' ? null : (
           <p className="m-0 text-xs text-muted-foreground">{card.summary}</p>
         )}
@@ -262,15 +269,15 @@ export function PluginProposalCard({
             </div>
           </div>
         )}
-        <VerdictFooter
-          verdict={verdict}
-          expired={expired}
-          sending={sending}
-          gate={gate}
-          respond={respond}
-          verdictLine={verdictLine}
-        />
-      </div>
+      </TranscriptCardBody>
+      <VerdictFooter
+        verdict={verdict}
+        expired={expired}
+        sending={sending}
+        gate={gate}
+        respond={respond}
+        verdictLine={verdictLine}
+      />
     </TranscriptCard>
   );
   if (verdict === null) {
@@ -280,6 +287,7 @@ export function PluginProposalCard({
     <AnsweredReceipt
       outcome={verdict}
       verb={verdict ? 'You approved' : 'You denied'}
+      time={verdictTime}
       detail={card.name}>
       {frame}
     </AnsweredReceipt>

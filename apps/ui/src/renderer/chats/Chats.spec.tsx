@@ -23293,6 +23293,83 @@ describe('Chats — searching every chat', () => {
  * conversation with this screen itself (`hosted`), so it reads, queues and
  * shows exactly as a thread does. What the surface is told back is pinned here.
  */
+describe('Chats — the chat search the shell reaches', () => {
+  afterEach(() => {
+    runtimeOverride.remote = null;
+  });
+
+  // A desktop window reads line counts on mount, which needs these two subscriptions.
+  function desktopClient() {
+    const { client } = makeClient();
+    Object.assign(client, {
+      onUsageRecorded: () => () => undefined,
+      onSharesChanged: () => () => undefined,
+    });
+    return client;
+  }
+
+  it('draws the list’s Search all chats button in a browser only, since the desktop title bar carries its own field', async () => {
+    api.listChats.mockResolvedValue([run1]);
+    runtimeOverride.remote = false;
+    const desktop = await mount(desktopClient());
+    expect(
+      desktop.querySelector('button[aria-label="Search all chats"]'),
+    ).toBeNull();
+
+    runtimeOverride.remote = true;
+    const browser = await mount(makeClient().client);
+    expect(
+      browser.querySelector('button[aria-label="Search all chats"]'),
+    ).not.toBeNull();
+  });
+
+  it('opens the chat search when the shell bumps chatSearchSignal', async () => {
+    runtimeOverride.remote = false;
+    const client = desktopClient();
+    await mount(client, undefined, { chatSearchSignal: 0 });
+    expect(
+      document.querySelector('input[aria-label="Search all chats"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(<Chats client={client} handle={handle} chatSearchSignal={1} />);
+    });
+    expect(
+      document.querySelector('input[aria-label="Search all chats"]'),
+    ).not.toBeNull();
+  });
+
+  it('ignores the signal in a hosted conversation, which has no chat search of its own', async () => {
+    const { client } = makeClient();
+    const hosted = {
+      open: vi.fn(async () => run1),
+      queueScope: 'hosted-search-signal',
+      emptyText: 'Ask a question.',
+      composerLabel: 'Ask',
+      composerPlaceholder: 'Ask…',
+    } as HostedThread;
+    await mount(client, undefined, { hosted, chatSearchSignal: 0 });
+
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(
+          <Chats
+            client={client}
+            handle={handle}
+            hosted={hosted}
+            chatSearchSignal={1}
+          />,
+        );
+    });
+    expect(
+      document.querySelector('input[aria-label="Search all chats"]'),
+    ).toBeNull();
+  });
+});
+
 describe('Chats — one hosted conversation', () => {
   const HOSTED: ChatRun = {
     ...run1,

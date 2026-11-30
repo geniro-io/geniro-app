@@ -28,8 +28,19 @@ export const OnSettings: Story = {
   args: { view: 'settings' },
 };
 
+export const OnMoreView: Story = {
+  args: { view: 'more' },
+};
+
 export const SettingsNeedsSignIn: Story = {
   args: { view: 'chats', warnings: { settings: '1 account needs sign-in' } },
+};
+
+export const MoreCountsWhatItHolds: Story = {
+  args: {
+    view: 'chats',
+    counts: { projects: 2, stats: 1, chats: 4 },
+  },
 };
 
 export const CountAndSignInWarning: Story = {

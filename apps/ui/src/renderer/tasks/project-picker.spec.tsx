@@ -188,25 +188,12 @@ describe('ProjectPicker — the ambient armed mark', () => {
     expect(marks(picker())).toEqual([]);
   });
 
-  it('marks an armed project on the trigger', () => {
-    expect(triggerMarks(picker({ autopilotEnabled: true }))).toContain(
-      'geniro-app: autopilot on',
-    );
+  it('names the project alone on the trigger; its armed state is the chip beside it', () => {
+    expect(triggerMarks(picker({ autopilotEnabled: true }))).toEqual([]);
   });
 
   it('does not mark an armed project in the list', () => {
     expect(rowMarks(picker({ autopilotEnabled: true }))).toEqual([]);
-  });
-
-  // The accessible name rather than a tooltip: an aria-label wins the name
-  // computation, so a fact stated only in a `title` is silent to the reader
-  // that most needs it.
-  it('says WHY a stopped project stopped, and how many runs it took, on the trigger', () => {
-    expect(
-      triggerMarks(
-        picker({ autopilotEnabled: true, autopilotFailureStreak: 3 }),
-      ),
-    ).toContain('geniro-app: autopilot stopped after 3 failed runs');
   });
 
   it('does not mark a tripped breaker in the list', () => {
@@ -224,14 +211,6 @@ describe('ProjectPicker — the ambient armed mark', () => {
         }),
       ),
     ).toEqual([]);
-  });
-
-  it('still reads as armed one failure short of the breaker, on the trigger', () => {
-    expect(
-      triggerMarks(
-        picker({ autopilotEnabled: true, autopilotFailureStreak: 2 }),
-      ),
-    ).toContain('geniro-app: autopilot on');
   });
 
   it('does not mark the list one failure short of the breaker either', () => {

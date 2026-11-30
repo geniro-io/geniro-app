@@ -187,8 +187,8 @@ describe('a paused autopilot on the every-project board', () => {
 
     const el = await board();
 
-    expect(el.textContent).toContain('Paused: Autopilot stopped');
-    expect(el.textContent).toContain('Waiting: Autopilot waits');
+    expect(el.textContent).toContain('Paused · Autopilot stopped');
+    expect(el.textContent).toContain('Waiting · Autopilot waits');
     expect(
       el.querySelector('[aria-label="Autopilot settings for Running"]'),
     ).toBeNull();
@@ -262,7 +262,7 @@ describe('Tasks board', () => {
     expect(todo.getAttribute('aria-label')).toBe('To do, 41 tasks');
     expect(todo.querySelectorAll('[data-task-id]')).toHaveLength(20);
     expect(more.textContent).toContain('Load 20 more');
-    expect(more.textContent).toContain('21 remaining');
+    expect(todo.textContent).toContain('20 of 41');
     await act(async () => more.click());
     expect(todo.querySelectorAll('[data-task-id]')).toHaveLength(40);
     expect(todo.querySelector('[data-task-id="todo-20"]')).not.toBeNull();
@@ -1383,7 +1383,7 @@ describe('the column surface', () => {
   // The folder used to sit beside the control as its own muted span, which
   // said the same fact twice — the project is named after the folder. It now
   // rides inside the trigger, in a quieter treatment, and appears ONCE.
-  it('names the folder inside the trigger, and only there', async () => {
+  it('names the project in the trigger, and its folder nowhere in the header', async () => {
     // A distinctive leaf: the default fixture's is `/w`, one letter, and
     // "New task" contains it — a substring check against that passes on the
     // button beside the picker and proves nothing.
@@ -1394,7 +1394,7 @@ describe('the column surface', () => {
 
     const trigger = headerTrigger(el);
     expect(trigger.textContent).toContain('One');
-    expect(trigger.textContent).toContain('board-fixture');
+    expect(trigger.textContent).not.toContain('board-fixture');
 
     const header = el.querySelector('header')!;
     const outside = [...header.children].filter(
@@ -1432,50 +1432,24 @@ describe('the column surface', () => {
   // layout, but the variant IS a class list, so this is the mechanism rather
   // than a proxy: the fill and the hover tint are what the two variants differ
   // by, and nothing else here can distinguish them.
-  it('draws New task as quietly as the panel draws Run task', async () => {
+  it('draws New task as the primary action', async () => {
     const el = await boardOnProject();
 
     const button = [...el.querySelectorAll('header button')].find((node) =>
       node.textContent?.includes('New task'),
     ) as HTMLButtonElement;
-    expect(button.className).not.toContain('bg-primary');
-    expect(button.className).toContain('is-hover:bg-card');
+    expect(button.className).toContain('bg-primary');
   });
 
-  // The REVERSE of what an earlier pass pinned, and the defect it was written
-  // against is still closed — by a different mechanism.
-  //
-  // Side by side in a fixed 256px, a long pair truncated BOTH halves
-  // (`Harn… geniro-claude-har…`), losing the half that identifies the project.
-  // Stacking fixed that and made the picker the tallest thing in a header of
-  // 32px controls. The real cause was the fixed width and the EVEN fight, so
-  // the control now sizes to its content and the name is `shrink-0` while the
-  // folder truncates — one line, and the identifying half cannot be the one
-  // that is lost. jsdom lays nothing out, so those two classes ARE the rule.
-  it('keeps the project name and its folder on one line, name unshrinkable', async () => {
+  it('draws the project name whole in the trigger, with no folder beside it', async () => {
     mocks.listProjects.mockResolvedValue([
       aProject({ name: 'Harness', folder: '/home/user/geniro-claude-harness' }),
     ]);
     const el = await boardOnProject();
 
     const trigger = headerTrigger(el);
-    const name = [...trigger.querySelectorAll('span')].find(
-      (node) => node.textContent === 'Harness',
-    );
-    const folder = [...trigger.querySelectorAll('span')].find(
-      (node) => node.textContent === 'geniro-claude-harness',
-    );
-    expect(name).toBeDefined();
-    expect(folder).toBeDefined();
-    expect(name!.parentElement).toBe(folder!.parentElement);
-    expect(name!.parentElement!.className).not.toContain('flex-col');
-    // The name cannot give way; the folder is what truncates.
-    expect(name!.className).toContain('shrink-0');
-    expect(folder!.className).toContain('truncate');
-    // The name still leads: a reader takes the identity before the qualifier.
-    expect(
-      name!.compareDocumentPosition(folder!) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(trigger.textContent).toContain('Harness');
+    expect(trigger.textContent).not.toContain('geniro-claude-harness');
   });
 
   const openDetail = async (el: HTMLElement): Promise<void> => {

@@ -24,6 +24,7 @@ import { TargetSelect, type TargetTeam } from '../chats/target-select';
 import { Chip, ChipChevron } from '../components/ui/chip';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { Popover } from '../components/ui/popover';
+import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { targetLabel, targetOf, targetPatch } from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
@@ -163,21 +164,21 @@ export function ProjectRunConfig({
         // state rather than an edge case: it is the one thing on screen that
         // explains a board where every Run press is refused.
         tone={target === null ? 'muted' : 'active'}
-        className="max-w-full"
+        className={cn('max-w-full', target === null && 'text-attention')}
         data-menu-trigger>
         <button
           type="button"
           ref={triggerRef}
           aria-label="Project run settings"
           aria-expanded={open}
-          title={label === null ? 'No agent' : `Agent · ${label}`}
+          title={label === null ? 'Choose who runs tasks' : `Runs as ${label}`}
           onClick={() => {
             onOpenChange(!open);
           }}>
           {teamSlug !== null ? <TeamIcon aria-hidden /> : <Bot aria-hidden />}
           {/* The STATE, not the word alone — the autopilot chip's own rule. */}
           <span className="min-w-0 truncate">
-            {label === null ? 'No agent' : `Agent · ${label}`}
+            {label ?? 'Choose who runs tasks'}
           </span>
           <ChipChevron />
         </button>
@@ -195,13 +196,13 @@ export function ProjectRunConfig({
         className="w-80 p-3">
         <div className="flex flex-col gap-3">
           <div className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium">Run settings</span>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-[13px] font-semibold">Runs as</span>
+            <span className="text-[12px] text-muted-foreground">
               What every task here runs as, unless the task says otherwise.
             </span>
           </div>
 
-          <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
             Agent or team
             <TargetSelect
               value={target ?? ''}
@@ -240,7 +241,7 @@ export function ProjectRunConfig({
               the question does not arise. */}
           {agentKind !== null ? (
             <>
-              <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                 Model
                 <ModelSelect
                   agentKind={agentKind}
@@ -259,7 +260,7 @@ export function ProjectRunConfig({
                   }}
                 />
               </label>
-              <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                 Effort
                 {/* The waiting state the CARD's own rows already draw. Without
                     it a cold daemon — one ACP handshake per listing — renders
@@ -278,12 +279,12 @@ export function ProjectRunConfig({
                 )}
               </label>
               {contextWindowsLoading ? (
-                <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                   Context
                   <LoadingChip noun="context windows" />
                 </label>
               ) : contextWindows.length > 0 ? (
-                <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                   Context
                   <ContextWindowSelect
                     windows={contextWindows}
@@ -295,7 +296,7 @@ export function ProjectRunConfig({
                 </label>
               ) : null}
               {modelParametersLoading ? (
-                <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                   Model settings
                   <LoadingChip noun="model settings" />
                 </label>
@@ -303,7 +304,7 @@ export function ProjectRunConfig({
                 modelParameters.map((parameter) => (
                   <label
                     key={parameter.id}
-                    className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                     {parameter.label}
                     <ModelParameterSelect
                       parameter={parameter}
@@ -333,7 +334,7 @@ export function ProjectRunConfig({
                   whole board's default. A project already stored on it keeps
                   the option, since `approvalOptions` never hides the value it
                   is displaying. */}
-              <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                 Approval
                 {approvalModesLoading ? (
                   <LoadingChip noun="approval modes" />
@@ -354,7 +355,7 @@ export function ProjectRunConfig({
                   rule, the same one the row above already follows for a
                   team target. */}
               {configDirUnavailableReason === null ? (
-                <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <label className="flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
                   Profile
                   <ConfigDirSelect
                     configDir={project.configDir}
@@ -383,7 +384,7 @@ export function ProjectRunConfig({
                   expires it, so the run holds its slot and its worktree for
                   ever — which is why the daemon forces auto-approval for the
                   autopilot whatever stands on this row. */}
-              <p className="text-xs text-muted-foreground">
+              <p className="text-[12px] text-muted-foreground">
                 Autopilot always auto-approves — an unattended run has nobody to
                 ask. This is what a Run press uses.
               </p>

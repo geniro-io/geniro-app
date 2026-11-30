@@ -171,6 +171,33 @@ describe('WhoChip', () => {
     expect(onTargetChange).toHaveBeenCalledWith('cursor-agent');
   });
 
+  it('names the first-message member after the team on the chip', () => {
+    const el = render({ target: 'team:dev-team', firstMessageOf: 'Mira' });
+    expect(chip(el).textContent).toContain('first to Mira');
+  });
+
+  it('says no agent or team matches a search that finds nothing', () => {
+    const el = render();
+    const input = el.querySelector<HTMLInputElement>(
+      'input[placeholder="Search agents, teams…"]',
+    )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(input, 'zzz');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(el.textContent).toContain('No matches');
+  });
+
+  it('draws the chip with the bordered look a dialog asks for', () => {
+    const el = render({ look: 'pill' });
+    expect(chip(el).className).toContain(
+      'shadow-[inset_0_0_0_1px_var(--border)]',
+    );
+  });
+
   it('a team target names the team and who gets the first message', () => {
     const el = render({ target: 'team:dev-team', firstMessageOf: 'Mira' });
     expect(el.textContent).toContain('Dev Team');

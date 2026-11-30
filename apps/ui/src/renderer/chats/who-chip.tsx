@@ -1,3 +1,4 @@
+import type { VariantProps } from 'class-variance-authority';
 import { SlidersHorizontal, UsersRound } from 'lucide-react';
 import * as React from 'react';
 
@@ -28,6 +29,8 @@ import {
 import { isTargetRefused, type TargetTeam } from './target-select';
 
 const TEAM_PREFIX = 'team:';
+
+type ChipLook = NonNullable<VariantProps<typeof chipVariants>['look']>;
 
 /** The axes the first level of the settings pane states, in its order. */
 const PRIMARY_AXES = [
@@ -65,7 +68,7 @@ function toPanelItem(
  * and the model's parameters. Every value and every second level is the model
  * settings control's own, so the two never disagree about what a setting offers.
  *
- * A team target shows only the team and who gets the first message. In a thread
+ * A team target shows the team and who gets the first message. In a thread
  * the agent is fixed: the chip shows who answers and the model, and draws no left
  * pane (`onTargetChange` absent).
  */
@@ -80,6 +83,7 @@ export function WhoChip({
   model,
   className,
   defaultOpen = false,
+  look = 'flat',
 }: {
   /** The agent or team a new run goes to; omitted in a thread. */
   target?: string;
@@ -88,7 +92,7 @@ export function WhoChip({
   cliDetections?: readonly CliDetection[] | null;
   /** Absent in a thread, where the agent is fixed and no left pane is drawn. */
   onTargetChange?: (target: string) => void;
-  /** The member a team's first message goes to, named on a team's pane. */
+  /** The member a team's first message goes to, named on the chip and the team's pane. */
   firstMessageOf?: string | null;
   /** The model and its settings. Absent for a team target. */
   settings?: ModelSettingsSelectProps;
@@ -99,6 +103,8 @@ export function WhoChip({
   className?: string;
   /** Opens the panel on first render — for a catalog story that shows the menu. */
   defaultOpen?: boolean;
+  /** The chip's sheet shape: the composer's flat chip, or a bordered one where it stands alone in a dialog. */
+  look?: ChipLook;
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const [open, setOpen] = React.useState(defaultOpen);
@@ -132,8 +138,11 @@ export function WhoChip({
     settings === undefined
       ? undefined
       : settings.models.find((entry) => entry.id === settings.model);
+  const firstTo =
+    isTeam && firstMessageOf !== null ? `first to ${firstMessageOf}` : null;
   const modelText =
     model ??
+    firstTo ??
     (settings === undefined
       ? null
       : settings.model === null
@@ -150,6 +159,15 @@ export function WhoChip({
   );
 
   const q = query.trim().toLowerCase();
+  const kindsShown = CLI_KINDS.filter(
+    (kind) =>
+      q === '' ||
+      agentShortName(identities, kind).toLowerCase().includes(q) ||
+      kind.includes(q),
+  );
+  const teamsShown = teams.filter(
+    (team) => q === '' || team.name.toLowerCase().includes(q),
+  );
   const leftPane: PanelPane | null =
     onTargetChange === undefined || target === undefined
       ? null
@@ -161,55 +179,60 @@ export function WhoChip({
             value: query,
             onValueChange: setQuery,
           },
-          sections: [
-            {
-              label: 'Agents',
-              items: CLI_KINDS.filter(
-                (kind) =>
-                  q === '' ||
-                  agentShortName(identities, kind).toLowerCase().includes(q) ||
-                  kind.includes(q),
-              ).map((kind) => {
-                const detected = cliDetections?.find(
-                  (entry) => entry.kind === kind,
-                );
-                const refused = isTargetRefused(cliDetections, kind, target);
-                const signIn =
-                  detected?.found === true && detected.loggedIn === false;
-                return {
-                  key: kind,
-                  label: agentShortName(identities, kind),
-                  icon: <AgentGlyph icon={agentIconName(identities, kind)} />,
-                  title: kind,
-                  checked: kind === target,
-                  disabled: refused,
-                  ...(refused
-                    ? { hint: 'Not installed' }
-                    : signIn
-                      ? { hint: <span className="text-warning">Sign in</span> }
-                      : {}),
-                  onSelect: () => onTargetChange(kind),
-                };
-              }),
-            },
-            {
-              label: 'Teams',
-              items: teams
-                .filter(
-                  (team) => q === '' || team.name.toLowerCase().includes(q),
-                )
-                .map((team) => ({
-                  key: `${TEAM_PREFIX}${team.slug}`,
-                  label: team.name,
-                  icon: <UsersRound />,
-                  ...(team.memberCount === undefined
-                    ? {}
-                    : { hint: String(team.memberCount) }),
-                  checked: target === `${TEAM_PREFIX}${team.slug}`,
-                  onSelect: () => onTargetChange(`${TEAM_PREFIX}${team.slug}`),
-                })),
-            },
-          ],
+          sections:
+            kindsShown.length + teamsShown.length === 0
+              ? [{ items: [], note: 'No matches' }]
+              : [
+                  {
+                    label: 'Agents',
+                    items: kindsShown.map((kind) => {
+                      const detected = cliDetections?.find(
+                        (entry) => entry.kind === kind,
+                      );
+                      const refused = isTargetRefused(
+                        cliDetections,
+                        kind,
+                        target,
+                      );
+                      const signIn =
+                        detected?.found === true && detected.loggedIn === false;
+                      return {
+                        key: kind,
+                        label: agentShortName(identities, kind),
+                        icon: (
+                          <AgentGlyph icon={agentIconName(identities, kind)} />
+                        ),
+                        title: kind,
+                        checked: kind === target,
+                        disabled: refused,
+                        ...(refused
+                          ? { hint: 'Not installed' }
+                          : signIn
+                            ? {
+                                hint: (
+                                  <span className="text-warning">Sign in</span>
+                                ),
+                              }
+                            : {}),
+                        onSelect: () => onTargetChange(kind),
+                      };
+                    }),
+                  },
+                  {
+                    label: 'Teams',
+                    items: teamsShown.map((team) => ({
+                      key: `${TEAM_PREFIX}${team.slug}`,
+                      label: team.name,
+                      icon: <UsersRound />,
+                      ...(team.memberCount === undefined
+                        ? {}
+                        : { hint: String(team.memberCount) }),
+                      checked: target === `${TEAM_PREFIX}${team.slug}`,
+                      onSelect: () =>
+                        onTargetChange(`${TEAM_PREFIX}${team.slug}`),
+                    })),
+                  },
+                ],
         };
 
   const rightSections: PanelSection[] = [];
@@ -269,7 +292,7 @@ export function WhoChip({
             : undefined
         }
         className={cn(
-          chipVariants({ interactive: true, look: 'flat', tone: 'active' }),
+          chipVariants({ interactive: true, look, tone: 'active' }),
         )}
         onClick={() => setOpen((current) => !current)}>
         {glyph}
@@ -280,8 +303,8 @@ export function WhoChip({
             <span
               className={cn(
                 'min-w-0 truncate',
-                settings?.model === null &&
-                  model === undefined &&
+                model === undefined &&
+                  (firstTo !== null || settings?.model === null) &&
                   'text-muted-foreground',
               )}>
               {modelText}

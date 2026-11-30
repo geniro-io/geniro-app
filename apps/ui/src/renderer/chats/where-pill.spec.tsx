@@ -3,8 +3,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { GitInfo } from '../../shared/contracts';
+import { type GitInfo, PROFILE_COLORS } from '../../shared/contracts';
 import { aProject } from '../__fixtures__/projects';
+import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { WherePill, type WhereProject } from './where-pill';
 
 (
@@ -12,22 +13,16 @@ import { WherePill, type WhereProject } from './where-pill';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PROJECTS: WhereProject[] = [
-  {
-    ...aProject({
-      id: 'p-atlas',
-      name: 'Atlas',
-      folder: '/Users/me/code/atlas-web',
-    }),
-    color: 'blue',
-  },
-  {
-    ...aProject({
-      id: 'p-geniro',
-      name: 'Geniro app',
-      folder: '/Users/me/code/geniro-app',
-    }),
-    color: 'purple',
-  },
+  aProject({
+    id: 'p-atlas',
+    name: 'Atlas',
+    folder: '/Users/me/code/atlas-web',
+  }),
+  aProject({
+    id: 'p-geniro',
+    name: 'Geniro app',
+    folder: '/Users/me/code/geniro-app',
+  }),
 ];
 
 const GIT: GitInfo = {
@@ -99,6 +94,14 @@ describe('WherePill', () => {
     expect(pill(el).textContent).toContain('in');
     expect(pill(el).textContent).toContain('Atlas');
     expect(pill(el).textContent).toContain('main');
+  });
+
+  it('draws the project dot in the colour the app gives that project', () => {
+    const el = render();
+    const dot = el.querySelector<HTMLElement>(
+      '[data-slot="where-pill"] [aria-hidden="true"]',
+    );
+    expect(dot?.className).toContain(PALETTE_DOT_CLASS[PROFILE_COLORS[0]]);
   });
 
   it('names the folder when no project applies', () => {

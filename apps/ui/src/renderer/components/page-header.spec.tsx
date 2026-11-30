@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PAGE_BODY_SCROLL, PageHeader } from './page-header';
 
@@ -37,6 +37,28 @@ describe('PageHeader', () => {
     const host = mount({ title: 'Memory', parents: ['Settings'] });
     expect(host.querySelector('h2')?.textContent).toBe('Memory');
     expect(host.textContent).toBe('Settings›Memory');
+  });
+
+  it('makes the first parent a press back, with a phone ‹ that goes back too', () => {
+    const onBack = vi.fn();
+    const host = mount({ title: 'Dev Team', parents: ['Teams'], onBack });
+    const crumb = host.querySelector<HTMLButtonElement>(
+      '[data-slot="page-header-parent"]',
+    )!;
+    expect(crumb.textContent).toBe('Teams');
+    act(() => crumb.click());
+    const phoneBack = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Back to Teams"]',
+    )!;
+    expect(phoneBack.className).toContain('max-sm:inline-flex');
+    act(() => phoneBack.click());
+    expect(onBack).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a parent as plain text without onBack', () => {
+    const host = mount({ title: 'Memory', parents: ['Settings'] });
+    expect(host.querySelector('[data-slot="page-header-parent"]')).toBeNull();
+    expect(host.querySelector('button')).toBeNull();
   });
 
   it('draws the count after the title and nothing while it is not read', () => {

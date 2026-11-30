@@ -57,6 +57,13 @@ export const Sheet: Story = {
           actions={twoActions}
           column={SHEET_COLUMN}
         />
+        <PageHeader
+          parents={['Teams']}
+          title="Dev Team"
+          onBack={() => {}}
+          column={SHEET_COLUMN}
+          saveState={<SaveState state="saved" />}
+        />
       </div>
     </ThemePair>
   ),

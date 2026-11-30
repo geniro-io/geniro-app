@@ -2,8 +2,12 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { MessagesSquare, MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 
+import { MemberAvatar } from '../components/member-avatar';
+import { MemberRow } from '../components/member-row';
+import { SaveState } from '../components/save-state';
+import { SettingsGroup } from '../components/settings-group';
+import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
-import { MemberCard } from './member-card';
 import { StageJourney } from './stage-journey';
 import { TeamHero, UNMEASURED_FIGURES } from './team-hero';
 import { TeamMemoryTab, TeamStatsTab } from './team-insights';
@@ -33,6 +37,8 @@ function Page(): React.JSX.Element {
   return (
     <div className="h-[760px] bg-background">
       <TeamPage
+        title="Dev Team"
+        saveState={<SaveState state="saved" />}
         onBack={() => {}}
         headerActions={
           <>
@@ -52,7 +58,7 @@ function Page(): React.JSX.Element {
             </Button>
           </>
         }
-        hero={
+        summary={
           <TeamHero
             name="Dev Team"
             description="Plans a change, builds it and reviews it."
@@ -67,22 +73,28 @@ function Page(): React.JSX.Element {
         memoryCount={null}
         teamTab={
           <div className="flex flex-col gap-10">
-            <TeamSection title="Members" hint="Who is on the team.">
-              <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SettingsGroup title="Members" count={MEMBERS.length}>
+              <SettingsList className="overflow-hidden">
                 {MEMBERS.map((member) => (
-                  <MemberCard
+                  <MemberRow
                     key={member.id}
-                    member={member}
-                    agentLabel={member.agent}
-                    health="unchecked"
-                    stageTitles={[]}
-                    handlesFirstMessage={member.id === 'ada'}
-                    selected={false}
+                    label={`Open ${member.name}`}
                     onOpen={() => {}}
+                    avatar={
+                      <MemberAvatar
+                        name={member.name}
+                        avatar={member.avatar}
+                        colorKey={member.id}
+                        size={28}
+                      />
+                    }
+                    name={member.name}
+                    role={member.role}
+                    meta={member.agent}
                   />
                 ))}
-              </ul>
-            </TeamSection>
+              </SettingsList>
+            </SettingsGroup>
             <TeamSection title="Stages · 2" hint="The steps every run walks.">
               <StageJourney
                 stages={[
@@ -127,9 +139,10 @@ const meta = {
   title: 'Teams/TeamPage',
   component: TeamPage,
   args: {
+    title: 'Dev Team',
     onBack: () => {},
     headerActions: null,
-    hero: null,
+    summary: null,
     tab: 'team',
     onTab: () => {},
     memoryCount: null,

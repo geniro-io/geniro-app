@@ -4,8 +4,11 @@ import {
   MessagesSquare,
   MoreHorizontal,
   Pencil,
+  Plus,
   Sparkles,
   Trash2,
+  TriangleAlert,
+  Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -33,7 +36,14 @@ import { useFollowedChat } from '../chats/use-followed-chat';
 import { CliServerLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { EmptyState } from '../components/empty-state';
-import { ErrorBanner } from '../components/error-banner';
+import { formatTokens } from '../chats/agent-activity';
+import { MemberAvatar } from '../components/member-avatar';
+import { MemberRow } from '../components/member-row';
+import { SaveState } from '../components/save-state';
+import { SettingsGroup } from '../components/settings-group';
+import { SettingsList } from '../components/settings-panel';
+import { Tag } from '../components/ui/tag';
+import { WarnPill } from '../components/warn-pill';
 import { ErrorText } from '../components/error-text';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup } from '../components/ui/menu';
@@ -60,11 +70,9 @@ import { currentRunSettings } from '../run-settings';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
 import { AgentPoolEditor } from './agent-pool-editor';
-import { BuilderStatusBar } from './builder-status-bar';
 import { type HeldProblem, HeldProblems } from './held-problems';
 import { InstructionSizeCard } from './instruction-size-card';
 import { InstructionsCard } from './instructions-card';
-import { AddMemberCard, MemberCard } from './member-card';
 import { MemberMcpRow } from './member-mcp-row';
 import { MemberModelGroup } from './member-model-group';
 import { MemberPerformance } from './member-performance';
@@ -1546,24 +1554,43 @@ export function Teams({
     </>
   );
 
+  const teamSaveState = (
+    <SaveState
+      state={
+        staleCopy && activeSlug !== null
+          ? 'changed-elsewhere'
+          : chatWorking
+            ? 'chat-working'
+            : autosave.state === 'failed' || invalid
+              ? 'error'
+              : autosave.state === 'saving'
+                ? 'saving'
+                : 'saved'
+      }
+      chatWorkingLabel="The builder chat is changing this team"
+      elsewhereLabel="Changed elsewhere — your edits are not saved"
+      {...(builderChat.reading === null
+        ? {}
+        : { onOpenChat: () => onOpenThread?.(builderChat.reading!.id) })}
+      onReload={() => {
+        if (activeSlug !== null) {
+          void openTeam(activeSlug);
+        }
+      }}
+      onRetry={() => void autosave.flush()}
+    />
+  );
+
   const banner = (
     <>
       {error ? <ErrorText>{error}</ErrorText> : null}
-      {staleCopy && activeSlug !== null ? (
-        <ErrorBanner
-          tone="warning"
-          message="This team changed outside the builder (an analysis applied a change), so your latest edits were not saved. Reload to see the saved version — the unsaved edits will be replaced."
-          action={
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => void openTeam(activeSlug)}>
-              Reload
-            </Button>
-          }
-          onDismiss={() => setStaleCopy(false)}
-        />
+      {notice !== null && !error ? (
+        <p
+          role="status"
+          data-slot="team-notice"
+          className="m-0 type-meta text-muted-foreground">
+          {notice}
+        </p>
       ) : null}
       <HeldProblems
         problems={teamWideProblems}
@@ -1572,6 +1599,18 @@ export function Teams({
       />
     </>
   );
+
+  const instructionTotal =
+    instructionSizes.sizes === null
+      ? null
+      : [...instructionSizes.sizes.values()].reduce(
+          (sum, size) => sum + size.approxTokens,
+          0,
+        );
+  const membersCountLine =
+    instructionTotal === null
+      ? String(members.length)
+      : `${members.length} · ~${formatTokens(instructionTotal)} tokens of instructions`;
 
   const teamTab = (
     <MenuAnchorContext.Provider value="viewport">
@@ -1584,57 +1623,85 @@ export function Teams({
             onOpenProject={onOpenProject}
           />
         )}
-        <TeamSection
-          slot="team-members"
+        <SettingsGroup
+          className="[&>header_h2]:type-group-title"
           title="Members"
-          hint="Who is on the team. Open one to change how it works.">
-          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          count={membersCountLine}
+          actions={
+            <Button type="button" variant="ghost" onClick={addMember}>
+              <Plus aria-hidden="true" />
+              Add member
+            </Button>
+          }>
+          <SettingsList
+            data-slot="team-members"
+            className="overflow-hidden"
+            aria-label="Members">
             {members.map((member) => {
               const issues = problems.members.get(member.id) ?? [];
               const setup = setupProblemsOf(member.id);
-              const cardProblems: HeldProblem[] = [
-                ...issues.map((issue, index) => ({
-                  key: `editor:${index}:${issue.message}`,
-                  message: `${issue.message} Not saved until it is fixed.`,
-                  level: 'error' as const,
-                  fix: { label: 'Fix', run: () => openMember(member.id) },
-                })),
-                ...setup.map((problem): HeldProblem => {
-                  const fix = memberFixes.fixOf(problem);
-                  return {
-                    key: problem.key,
-                    message: problem.message,
-                    level: problem.level,
-                    ...(fix === undefined ? {} : { fix }),
-                  };
-                }),
-              ];
+              const firstFix =
+                issues.length > 0
+                  ? 'Fix'
+                  : (setup
+                      .map((problem) => memberFixes.fixOf(problem)?.label)
+                      .find((label) => label !== undefined) ?? null);
+              const hasProblem = issues.length > 0 || setup.length > 0;
+              const blocking =
+                issues.length > 0 ||
+                setup.some((problem) => problem.level === 'error');
+              const poolSize = member.pool?.length ?? 0;
+              const size = instructionSizes.sizes?.get(member.id) ?? null;
               return (
-                <MemberCard
+                <MemberRow
                   key={member.id}
-                  member={member}
-                  agentLabel={agentLabelOf(member.agent)}
-                  health={
-                    issues.length > 0
-                      ? 'warning'
-                      : memberStatusOf(
-                          teamHealth.health?.members.find(
-                            (entry) => entry.memberId === member.id,
-                          ),
-                          setup,
-                        )
-                  }
-                  problems={cardProblems}
-                  stageTitles={stagesOwnedBy(member.id)}
-                  handlesFirstMessage={member.id === handlerKnown}
-                  selected={selected?.id === member.id}
+                  label={`Open ${labels.get(member.id) ?? member.id}`}
                   onOpen={() => openMember(member.id)}
+                  selected={selected?.id === member.id}
+                  avatar={
+                    <MemberAvatar
+                      name={labels.get(member.id) ?? member.id}
+                      avatar={member.avatar}
+                      colorKey={member.id}
+                      size={28}
+                    />
+                  }
+                  name={labels.get(member.id) ?? member.id}
+                  marks={
+                    <>
+                      {member.id === handlerKnown ? (
+                        <Tag icon={<Zap />}>first message</Tag>
+                      ) : null}
+                      {poolSize > 0 ? (
+                        <Tag>{`pool of ${poolSize + 1}`}</Tag>
+                      ) : null}
+                      {hasProblem ? (
+                        <WarnPill
+                          data-slot="member-problem-mark"
+                          tone={blocking ? 'destructive' : 'attention'}
+                          icon={
+                            <TriangleAlert
+                              aria-hidden="true"
+                              className="size-[12px]"
+                            />
+                          }>
+                          {firstFix ?? 'Needs setup'}
+                        </WarnPill>
+                      ) : null}
+                    </>
+                  }
+                  role={member.role}
+                  meta={[agentLabelOf(member.agent), member.model]
+                    .filter((part) => part !== undefined && part !== null && part !== '')
+                    .join(' · ')}
+                  size={
+                    size === null ? undefined : `~${formatTokens(size.approxTokens)}`
+                  }
                 />
               );
             })}
-            <AddMemberCard onAdd={addMember} />
-          </ul>
-        </TeamSection>
+          </SettingsList>
+        </SettingsGroup>
 
         <TeamSection
           slot="team-stages"
@@ -1941,9 +2008,11 @@ export function Teams({
     <>
       {memberFixes.dialogs}
       <TeamPage
+        title={team.name}
+        saveState={teamSaveState}
         onBack={narrow ? leaveForPhone : () => void leaveToLibrary()}
         headerActions={headerActions}
-        hero={
+        summary={
           <TeamHero
             name={team.name}
             description={team.description}
@@ -2010,26 +2079,6 @@ export function Teams({
           />
         }
         sheet={sheet}
-        footer={
-          <BuilderStatusBar
-            memberCount={members.length}
-            stageCount={stages.length}
-            message={error ? null : notice}
-            saveState={autosave.state}
-            pausedReason={
-              invalid
-                ? HELD_FOR_PROBLEMS
-                : chatWorking
-                  ? 'the team builder chat is editing this team'
-                  : null
-            }
-            onOpenChat={
-              chatWorking && builderChat.reading !== null
-                ? () => onOpenThread?.(builderChat.reading!.id)
-                : null
-            }
-          />
-        }
       />
 
       <TeamMetaDialog

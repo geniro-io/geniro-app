@@ -1,5 +1,7 @@
+import { ChevronLeft } from 'lucide-react';
 import * as React from 'react';
 
+import { Button } from './ui/button';
 import { cn } from './ui/utils';
 
 /**
@@ -16,7 +18,9 @@ export const PAGE_BODY_SCROLL =
  * beside it, and the actions sit at the right. The band spans the page; its
  * row takes `column`, the page's own content column (width and side padding),
  * so the title starts where the page's content does. On a phone the band is
- * the page's 52px title row: a 22px title and no hairline.
+ * the page's 52px title row: a 22px title and no hairline. Given `onBack`,
+ * the first parent is a press back to it, and a phone draws a ‹ before the
+ * title instead of the parents.
  */
 export function PageHeader({
   title,
@@ -25,6 +29,7 @@ export function PageHeader({
   saveState,
   actions,
   column,
+  onBack,
 }: {
   title: string;
   /** Breadcrumb parents drawn before the title, as `Settings › Memory`. */
@@ -36,16 +41,48 @@ export function PageHeader({
   actions?: React.ReactNode;
   /** The classes of the page's content column, shared with the column under the header. */
   column: string;
+  /** Back to the first parent: its crumb is a press, and a phone draws a ‹. */
+  onBack?: () => void;
 }): React.JSX.Element {
   return (
     <header className="h-page-header overflow-hidden border-b border-border [scrollbar-gutter:stable] max-sm:h-[52px] max-sm:border-b-0">
       <div className={cn('flex h-full items-center gap-[10px]', column)}>
-        {parents.map((parent) => (
+        {onBack === undefined ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Back to ${parents[0] ?? 'the list'}`}
+            className="-ml-[8px] hidden size-touch max-sm:inline-flex"
+            onClick={onBack}>
+            <ChevronLeft className="size-[20px]" />
+          </Button>
+        )}
+        {parents.map((parent, index) => (
           <React.Fragment key={parent}>
-            <span className="shrink-0 whitespace-nowrap text-sm font-normal text-muted-foreground">
-              {parent}
-            </span>
-            <span aria-hidden="true" className="shrink-0 text-hint">
+            {index === 0 && onBack !== undefined ? (
+              <button
+                type="button"
+                data-slot="page-header-parent"
+                onClick={onBack}
+                className="shrink-0 cursor-pointer rounded-sm text-sm font-normal whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:hidden">
+                {parent}
+              </button>
+            ) : (
+              <span
+                className={cn(
+                  'shrink-0 text-sm font-normal whitespace-nowrap text-muted-foreground',
+                  onBack !== undefined && 'max-sm:hidden',
+                )}>
+                {parent}
+              </span>
+            )}
+            <span
+              aria-hidden="true"
+              className={cn(
+                'shrink-0 text-hint',
+                onBack !== undefined && 'max-sm:hidden',
+              )}>
               ›
             </span>
           </React.Fragment>

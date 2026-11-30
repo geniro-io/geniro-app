@@ -1,12 +1,13 @@
 import { useId } from 'react';
 
-import { BackLink } from '../components/back-link';
+import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import {
   tabId,
   tabPanelId,
   TabStrip,
   type TabStripTab,
 } from '../components/tab-strip';
+import { cn } from '../components/ui/utils';
 
 export type TeamTab = 'team' | 'memory' | 'stats';
 
@@ -38,16 +39,21 @@ export function TeamSection({
   );
 }
 
+/** The team page's content column: the header's row and the scroll column share it. */
+const TEAM_COLUMN = 'mx-auto w-full max-w-[1120px] px-[24px] max-sm:px-[16px]';
+
 /**
- * A team's page: a quiet header (back, the chat toggle, the actions), the
- * hero, any banner, then the Team / Memory / Statistics tabs. The page
- * scrolls in its own panel — never the window — with the member sheet beside
- * it on the right.
+ * A team's page: the 46px header (Teams › name, the save state, the actions),
+ * the summary strip, any banner, then the Team / Memory / Statistics tabs. The
+ * page scrolls in its own column — never the window — with the member sheet
+ * beside it on the right, so the page narrows while the sheet is open.
  */
 export function TeamPage({
+  title,
+  saveState,
   onBack,
   headerActions,
-  hero,
+  summary,
   banner,
   tab,
   onTab,
@@ -57,11 +63,12 @@ export function TeamPage({
   statsTab,
   sheet,
   dock,
-  footer,
 }: {
+  title: string;
+  saveState?: React.ReactNode;
   onBack: () => void;
   headerActions: React.ReactNode;
-  hero: React.ReactNode;
+  summary: React.ReactNode;
   banner?: React.ReactNode;
   tab: TeamTab;
   onTab: (tab: TeamTab) => void;
@@ -72,7 +79,6 @@ export function TeamPage({
   statsTab: React.ReactNode;
   sheet?: React.ReactNode;
   dock?: React.ReactNode;
-  footer?: React.ReactNode;
 }): React.JSX.Element {
   const idPrefix = useId();
   const tabs: TabStripTab<TeamTab>[] = [
@@ -93,36 +99,35 @@ export function TeamPage({
   return (
     <section data-slot="team-page" className="flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
-        <div
-          data-slot="team-page-scroll"
-          className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex max-w-[880px] flex-col gap-8 px-4 pt-3 pb-16 sm:px-6">
-            <div className="flex items-center gap-2">
-              <BackLink label="Teams" onClick={onBack} />
-              <div className="ml-auto flex items-center gap-1">
-                {headerActions}
-              </div>
-            </div>
-            {hero}
+        <PageHeader
+          parents={['Teams']}
+          title={title}
+          saveState={saveState}
+          actions={headerActions}
+          column={TEAM_COLUMN}
+          onBack={onBack}
+        />
+        <div data-slot="team-page-scroll" className={PAGE_BODY_SCROLL}>
+          <div
+            className={cn(
+              'flex flex-col gap-[22px] pt-[20px] pb-[40px]',
+              TEAM_COLUMN,
+            )}>
+            {summary}
             {banner}
-            <div className="flex flex-col gap-8">
-              <div className="border-b border-border">
-                <TabStrip
-                  tabs={tabs}
-                  value={tab}
-                  onSelect={onTab}
-                  label="Team sections"
-                  idPrefix={idPrefix}
-                />
-              </div>
-              {panel('team', teamTab)}
-              {panel('memory', memoryTab)}
-              {panel('stats', statsTab)}
-            </div>
+            <TabStrip
+              tabs={tabs}
+              value={tab}
+              onSelect={onTab}
+              label="Team sections"
+              idPrefix={idPrefix}
+            />
+            {panel('team', teamTab)}
+            {panel('memory', memoryTab)}
+            {panel('stats', statsTab)}
           </div>
         </div>
         {dock}
-        {footer}
       </div>
       {sheet}
     </section>

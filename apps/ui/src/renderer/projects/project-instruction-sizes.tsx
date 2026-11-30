@@ -72,7 +72,7 @@ export function ProjectInstructionSizes({
   return (
     <SettingsGroup
       title="Instruction size"
-      description="What every turn here carries before its prompt.">
+      note="What every turn here carries before its prompt.">
       <SettingsPanel>
         {agents === null ? (
           <p className="flex items-center gap-1.5 px-[14px] py-[10px] text-[12.5px] text-muted-foreground">

@@ -8,6 +8,7 @@ import { LIBRARY_GRID_CLASS } from '../components/library-card';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { ProjectCard, type ProjectTeam } from './project-card';
 import type { ProjectQueueReading } from './use-project-queues';
 
@@ -27,6 +28,8 @@ export function ProjectsLibrary({
   queues,
   onOpen,
   onNew,
+  renderMenu,
+  onBack,
   footer = null,
 }: {
   projects: readonly ProjectDto[] | null;
@@ -37,9 +40,14 @@ export function ProjectsLibrary({
   queues: ReadonlyMap<string, ProjectQueueReading>;
   onOpen: (projectId: string) => void;
   onNew: () => void;
+  /** A card's ⋯, by project. */
+  renderMenu?: (project: ProjectDto) => React.ReactNode;
+  /** A phone's back arrow, to the screen the gallery was opened from. */
+  onBack?: () => void;
   /** Drawn under the gallery once the list has been read. */
   footer?: React.ReactNode;
 }): React.JSX.Element {
+  const narrow = useNarrowViewport();
   const colors = useMemo(
     () =>
       new Map(
@@ -53,7 +61,8 @@ export function ProjectsLibrary({
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader
         title="Projects"
-        count={projects === null ? null : projects.length}
+        onBack={onBack}
+        count={narrow || projects === null ? null : projects.length}
         actions={
           <Button
             type="button"
@@ -101,6 +110,7 @@ export function ProjectsLibrary({
                   teams={teams}
                   color={colors.get(project.id) ?? null}
                   queue={queues.get(project.id) ?? null}
+                  menu={renderMenu?.(project)}
                   onOpen={onOpen}
                 />
               ))}

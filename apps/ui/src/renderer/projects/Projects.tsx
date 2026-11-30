@@ -12,7 +12,9 @@ import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { NewProjectDialog } from '../tasks/new-project-dialog';
+import { ProjectDeleteDialog } from './project-delete-dialog';
 import { PROJECT_PAGE_COLUMN, ProjectDetail } from './project-detail';
+import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectPageSlotsContext } from './project-page-slots';
 import { LIST_UNREAD, ProjectsLibrary } from './projects-library';
 import { UnboundRunConfigs } from './unbound-run-configs';
@@ -42,6 +44,7 @@ export function Projects({
   onOpenTeam,
   onOpenKnowledge,
   onOpenThread,
+  onBackToMore,
 }: {
   handle: DaemonHandle | null;
   client: DaemonClient | null;
@@ -57,6 +60,8 @@ export function Projects({
   onOpenKnowledge: (projectId: string) => void;
   /** Open a chat on the Chats screen — a project's own chat. */
   onOpenThread?: (runId: string) => void;
+  /** A phone's back arrow on the gallery: the More page it was opened from. */
+  onBackToMore?: () => void;
 }): React.JSX.Element {
   const apis = useMemo(
     () => (handle ? createDaemonApis(handle) : null),
@@ -74,6 +79,8 @@ export function Projects({
   const slots = useMemo(() => ({ sheet: sheetSlot }), [sheetSlot]);
   const [gone, setGone] = useState<ReadonlySet<string>>(NO_IDS);
   const [creating, setCreating] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProjectDto | null>(null);
+  const [renameOnOpen, setRenameOnOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedListError, setDismissedListError] = useState<string | null>(
     null,
@@ -176,10 +183,12 @@ export function Projects({
   const deleted = useLatestCallback(
     (projectId: string): void => {
       setGone((current) => new Set([...current, projectId]));
-      back();
+      if (openId === projectId) {
+        back();
+      }
       listed.reload();
     },
-    [back, listed.reload],
+    [back, listed.reload, openId],
   );
 
   const listError =
@@ -214,8 +223,25 @@ export function Projects({
           failed={listed.error !== null}
           teams={sources.teams}
           queues={queues}
-          onOpen={setOpenId}
+          onOpen={(projectId) => {
+            setRenameOnOpen(false);
+            setOpenId(projectId);
+          }}
           onNew={() => setCreating(true)}
+          onBack={narrow ? onBackToMore : undefined}
+          renderMenu={(project) => (
+            <ProjectMoreMenu
+              project={project}
+              label={`Actions for ${project.name}`}
+              className="rounded-control"
+              onRename={() => {
+                setRenameOnOpen(true);
+                setOpenId(project.id);
+              }}
+              onDelete={() => setDeleteTarget(project)}
+              onError={setActionError}
+            />
+          )}
           footer={
             projects === null || projects.length === 0 ? null : (
               <UnboundRunConfigs
@@ -287,7 +313,8 @@ export function Projects({
                   onOpenKnowledge={onOpenKnowledge}
                   onOpenThread={onOpenThread}
                   onBack={back}
-                  onDeleted={deleted}
+                  startRenaming={renameOnOpen}
+                  onRequestDelete={setDeleteTarget}
                 />
               )}
             </div>
@@ -299,6 +326,18 @@ export function Projects({
           </div>
         </ProjectPageSlotsContext.Provider>
       )}
+
+      <ProjectDeleteDialog
+        project={deleteTarget}
+        apis={apis}
+        sources={sources}
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={(projectId) => {
+          setDeleteTarget(null);
+          deleted(projectId);
+        }}
+        onError={setActionError}
+      />
 
       <NewProjectDialog
         open={creating}

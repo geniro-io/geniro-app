@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, FileText, Plus } from 'lucide-react';
+import { ChevronDown, FileText, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { formatTokens } from '../chats/agent-activity';
@@ -144,7 +144,7 @@ export function InstructionBlockCard({
               {sizeText}
             </span>
           )}
-          <ChevronRight
+          <ChevronDown
             aria-hidden="true"
             className="size-[14px] shrink-0 text-hint"
           />
@@ -174,15 +174,6 @@ export function InstructionBlockCard({
           className={cn('flex-1 text-[13px] font-medium', FLAT_FIELD)}
           onChange={(event) => onTitleChange(event.target.value)}
         />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Shut block"
-          title="Shut block"
-          onClick={() => setOpen(false)}>
-          <ChevronDown />
-        </Button>
       </div>
       {at('title').map((issue) => (
         <ErrorText key={issue.message} className="text-xs">
@@ -201,7 +192,7 @@ export function InstructionBlockCard({
           title={name}
           ariaLabel="Block text"
           value={text}
-          rows={4}
+          rows={3}
           invalid={at('text').length > 0 || undefined}
           placeholder="Prefer short sentences. Cite the files you changed."
           onChange={onTextChange}
@@ -230,6 +221,7 @@ export function InstructionBlockCard({
           size="sm"
           className="ml-auto shrink-0 text-destructive"
           onClick={onRemove}>
+          <Trash2 aria-hidden="true" className="size-[14px]" />
           Delete block
         </Button>
       </div>

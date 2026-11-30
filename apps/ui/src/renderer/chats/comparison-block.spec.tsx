@@ -169,3 +169,26 @@ describe('ComparisonCard', () => {
     expect(el.querySelector('.overflow-x-auto')).toBeTruthy();
   });
 });
+describe('ComparisonCard — columns share the card width', () => {
+  it('lays the table out at fixed column widths, so no column is cut off', () => {
+    const el = render(<ComparisonCard comparison={SPEC} />);
+    expect(el.querySelector('table')?.classList.contains('table-fixed')).toBe(
+      true,
+    );
+  });
+
+  it('lets a cell wrap onto a second line rather than run past its column', () => {
+    const el = render(<ComparisonCard comparison={SPEC} />);
+    for (const cell of cells(el)) {
+      expect(cell.className).not.toContain('whitespace-nowrap');
+      expect(cell.className).toContain('overflow-wrap');
+    }
+  });
+
+  it('names the pick in the header, and tints the picked column head in the success colour', () => {
+    const el = render(<ComparisonCard comparison={SPEC} />);
+    expect(el.textContent).toContain('pick: SQLite');
+    const head = el.querySelector('[data-recommended="true"]');
+    expect(head?.className).toContain('text-success');
+  });
+});

@@ -1,13 +1,13 @@
-import { BarChart3, ChevronDown } from 'lucide-react';
+import { BarChart3 } from 'lucide-react';
 import {
   Area,
   AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Line,
   LineChart,
-  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
@@ -17,13 +17,14 @@ import {
   TranscriptCard,
   TranscriptCardHeader,
 } from '../components/transcript-card';
-import { cn } from '../components/ui/utils';
+import { useElementSize } from '../components/use-element-size';
 import {
   AXIS,
   categoryToken,
   CHART_MARGIN,
   ChartTooltip,
   SeriesLegend,
+  SINGLE_SERIES,
 } from '../stats/charts/chart-theme';
 import {
   type ChartRow,
@@ -51,7 +52,7 @@ import { useThreadFlag } from './thread-ui-memory';
  * more than it shows.
  */
 
-const PLOT_HEIGHT = 190;
+const PLOT_HEIGHT = 140;
 
 /** How many x ticks to aim for, thinning them the way the time charts do. */
 const TICK_TARGET = 8;
@@ -90,6 +91,32 @@ function dashOf(index: number): string | undefined {
   return SERIES_DASH[index % SERIES_DASH.length];
 }
 
+/**
+ * A non-negative chart is pinned to start at zero and top out at its tallest
+ * value, so the dashed mid gridline sits halfway up the plot. Anything below
+ * zero keeps the library's own scale and draws no mid line.
+ */
+function scaleOf(
+  rows: readonly ChartRow[],
+  seriesCount: number,
+): { domain: [number, 'dataMax'] | null; mid: number | null } {
+  let peak = 0;
+  let floor = 0;
+  for (const row of rows) {
+    for (let index = 0; index < seriesCount; index += 1) {
+      const value = row[seriesKey(index)];
+      if (typeof value === 'number') {
+        peak = Math.max(peak, value);
+        floor = Math.min(floor, value);
+      }
+    }
+  }
+  if (floor < 0 || peak <= 0) {
+    return { domain: null, mid: null };
+  }
+  return { domain: [0, 'dataMax'], mid: peak / 2 };
+}
+
 /** What recharts hands a tooltip; typed here because the library's own generic would not catch a renamed data key. */
 interface TooltipProps {
   active?: boolean;
@@ -106,19 +133,18 @@ export function ChartCard({
   memoryKey?: string;
 }): React.JSX.Element {
   const [open, setOpen] = useThreadFlag(memoryKey, true);
+  const [plotRef, plot] = useElementSize<HTMLDivElement>();
   const rows = chartRows(chart);
+  const scale = scaleOf(rows, chart.series.length);
   const interval = Math.max(0, Math.ceil(rows.length / TICK_TARGET) - 1);
   // A line and an area are drawn BETWEEN points, so a single-point series has
   // nothing to draw and the card would render as bare axes. Same fix, and same
   // reason, as `loneDot` in the Stats time charts — inlined rather than shared
   // because that helper is typed to the ledger's own point shape.
   const lonely = rows.length === 1;
-  const heading = [
-    chart.title ?? 'Chart',
-    chart.series.length > 1 ? `${chart.series.length} series` : null,
-  ]
-    .filter((part) => part !== null)
-    .join(' · ');
+  const title = chart.title ?? 'Chart';
+  const seriesMeta =
+    chart.series.length > 1 ? `${chart.series.length} series` : null;
 
   const tooltip = (props: TooltipProps): React.JSX.Element | null => {
     const row = props.active ? (props.payload?.[0]?.payload ?? null) : null;
@@ -148,21 +174,20 @@ export function ChartCard({
     <>
       <CartesianGrid
         stroke={AXIS.stroke}
-        strokeDasharray="3 3"
+        strokeDasharray="3 4"
         vertical={false}
+        horizontal={scale.mid !== null}
+        horizontalValues={scale.mid === null ? undefined : [scale.mid]}
       />
       <XAxis
         dataKey={X_KEY}
+        height={22}
         stroke={AXIS.stroke}
         tick={AXIS.tick}
+        tickLine={false}
         interval={interval}
       />
-      <YAxis
-        stroke={AXIS.stroke}
-        tick={AXIS.tick}
-        width={48}
-        tickFormatter={(value: number) => NUMBER.format(value)}
-      />
+      <YAxis hide domain={scale.domain ?? undefined} />
       <Tooltip content={tooltip} cursor={{ stroke: AXIS.stroke }} />
     </>
   );
@@ -175,23 +200,17 @@ export function ChartCard({
       className="w-full min-w-0">
       <TranscriptCardHeader
         icon={<BarChart3 aria-hidden="true" />}
-        title={heading}
-        aside={
+        title={
           <button
             type="button"
             aria-expanded={open}
-            aria-label={`${open ? 'Fold' : 'Unfold'} ${heading}`}
+            aria-label={`${open ? 'Fold' : 'Unfold'} ${title}${seriesMeta === null ? '' : ` · ${seriesMeta}`}`}
             onClick={() => setOpen((v) => !v)}
-            className="flex size-[24px] items-center justify-center rounded-md text-hint focus-outline">
-            <ChevronDown
-              aria-hidden="true"
-              className={cn(
-                'size-[14px] transition-transform duration-fast ease-standard',
-                !open && '-rotate-90',
-              )}
-            />
+            className="min-w-0 truncate text-left focus-outline">
+            {title}
           </button>
         }
+        meta={seriesMeta ?? undefined}
       />
       {open ? (
         <div className="flex flex-col gap-[4px] px-[12px] pb-[12px]">
@@ -200,70 +219,95 @@ export function ChartCard({
               {chart.yLabel}
             </p>
           )}
-          <div style={{ height: PLOT_HEIGHT }} className="w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              {chart.kind === 'bar' ? (
-                <BarChart data={rows} margin={CHART_MARGIN}>
-                  {axes}
-                  {chart.series.map((series, index) => (
-                    <Bar
-                      key={seriesKey(index)}
-                      dataKey={seriesKey(index)}
-                      name={series.name}
-                      fill={categoryToken(index)}
-                      radius={[2, 2, 0, 0]}
-                    />
-                  ))}
-                </BarChart>
-              ) : chart.kind === 'area' ? (
-                <AreaChart data={rows} margin={CHART_MARGIN}>
-                  {axes}
-                  {chart.series.map((series, index) => (
-                    <Area
-                      key={seriesKey(index)}
-                      dataKey={seriesKey(index)}
-                      name={series.name}
-                      // Stacked, because that is what the tool's own
-                      // description promises an area chart means: parts of one
-                      // total. Overlaid areas would hide the smaller series
-                      // behind the larger and say nothing the lines do not.
-                      stackId="total"
-                      stroke={categoryToken(index)}
-                      fill={categoryToken(index)}
-                      fillOpacity={0.25}
-                      dot={
-                        lonely
-                          ? { r: 3, strokeWidth: 0, fill: categoryToken(index) }
-                          : false
-                      }
-                    />
-                  ))}
-                </AreaChart>
-              ) : (
-                <LineChart data={rows} margin={CHART_MARGIN}>
-                  {axes}
-                  {chart.series.map((series, index) => (
-                    <Line
-                      key={seriesKey(index)}
-                      dataKey={seriesKey(index)}
-                      name={series.name}
-                      stroke={categoryToken(index)}
-                      strokeWidth={2}
-                      strokeDasharray={dashOf(index)}
-                      // Left false so a gap READS as a gap. Joining across it
-                      // would draw a straight segment through points nobody
-                      // measured, which is a claim the agent never made.
-                      connectNulls={false}
-                      dot={
-                        lonely
-                          ? { r: 3, strokeWidth: 0, fill: categoryToken(index) }
-                          : false
-                      }
-                    />
-                  ))}
-                </LineChart>
-              )}
-            </ResponsiveContainer>
+          <div
+            ref={plotRef}
+            style={{ height: PLOT_HEIGHT }}
+            className="w-full min-w-0 overflow-hidden">
+            {chart.kind === 'bar' ? (
+              <BarChart
+                width={plot.width}
+                height={PLOT_HEIGHT}
+                data={rows}
+                margin={CHART_MARGIN}>
+                {axes}
+                {chart.series.map((series, index) => (
+                  <Bar
+                    key={seriesKey(index)}
+                    dataKey={seriesKey(index)}
+                    name={series.name}
+                    fill={categoryToken(index)}
+                    radius={4}>
+                    {chart.series.length === 1 && rows.length > 1
+                      ? rows.map((row, position) => (
+                          <Cell
+                            key={position}
+                            fill={
+                              position === rows.length - 1
+                                ? SINGLE_SERIES.hovered
+                                : categoryToken(index)
+                            }
+                          />
+                        ))
+                      : null}
+                  </Bar>
+                ))}
+              </BarChart>
+            ) : chart.kind === 'area' ? (
+              <AreaChart
+                width={plot.width}
+                height={PLOT_HEIGHT}
+                data={rows}
+                margin={CHART_MARGIN}>
+                {axes}
+                {chart.series.map((series, index) => (
+                  <Area
+                    key={seriesKey(index)}
+                    dataKey={seriesKey(index)}
+                    name={series.name}
+                    // Stacked, because that is what the tool's own
+                    // description promises an area chart means: parts of one
+                    // total. Overlaid areas would hide the smaller series
+                    // behind the larger and say nothing the lines do not.
+                    stackId="total"
+                    stroke={categoryToken(index)}
+                    fill={categoryToken(index)}
+                    fillOpacity={0.25}
+                    dot={
+                      lonely
+                        ? { r: 3, strokeWidth: 0, fill: categoryToken(index) }
+                        : false
+                    }
+                  />
+                ))}
+              </AreaChart>
+            ) : (
+              <LineChart
+                width={plot.width}
+                height={PLOT_HEIGHT}
+                data={rows}
+                margin={CHART_MARGIN}>
+                {axes}
+                {chart.series.map((series, index) => (
+                  <Line
+                    key={seriesKey(index)}
+                    dataKey={seriesKey(index)}
+                    name={series.name}
+                    stroke={categoryToken(index)}
+                    strokeWidth={2}
+                    strokeDasharray={dashOf(index)}
+                    // Left false so a gap READS as a gap. Joining across it
+                    // would draw a straight segment through points nobody
+                    // measured, which is a claim the agent never made.
+                    connectNulls={false}
+                    dot={
+                      lonely
+                        ? { r: 3, strokeWidth: 0, fill: categoryToken(index) }
+                        : false
+                    }
+                  />
+                ))}
+              </LineChart>
+            )}
           </div>
           {chart.xLabel === null ? null : (
             <p className="m-0 text-center text-[11px] text-muted-foreground">

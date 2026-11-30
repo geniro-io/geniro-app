@@ -1176,13 +1176,12 @@ describe('Projects page', () => {
     expect(section()?.textContent).not.toContain('Elsewhere');
 
     await act(async () => {
-      buttonNamed('More actions for Review').click();
+      buttonNamed('Actions for Review').click();
     });
-    const deleteRow = [
-      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((node) => node.textContent?.trim() === 'Delete');
     await act(async () => {
-      deleteRow!.click();
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((item) => item.textContent?.trim() === 'Delete')
+        ?.click();
     });
     await act(async () => {
       buttonNamed('Confirm delete Review').click();

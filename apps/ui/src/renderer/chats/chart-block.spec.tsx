@@ -1,28 +1,14 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import { ChartCard } from './chart-block';
 import type { ChartSpec } from './chart-payload';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-/**
- * recharts observes its container to size itself, and jsdom ships no
- * `ResizeObserver`. Stubbed rather than worked around: without it the card
- * throws on mount and NOTHING here could be asserted, and what these tests
- * cover is the chrome around the plot — the heading, the captions, the legend,
- * the disclosure — every part of the card that carries words.
- *
- * The plot itself is deliberately not asserted: `ResponsiveContainer`
- * measures 0×0 in jsdom, so the SVG is empty whatever the data says, and a test
- * over it would pin the measurement rather than the chart.
- */
-stubResizeObserver();
 
 let container: HTMLDivElement;
 let root: Root;
@@ -161,3 +147,88 @@ describe('ChartCard', () => {
     expect(card.querySelectorAll('li')).toHaveLength(2);
   });
 });
+
+describe('ChartCard plot', () => {
+  it('draws the plot exactly as wide as its own box, never wider', () => {
+    const restore = measureElementsAs(480);
+    try {
+      const card = draw(chart());
+      const surface = card.querySelector('svg.recharts-surface');
+      expect(surface?.getAttribute('width')).toBe('480');
+    } finally {
+      restore();
+    }
+  });
+
+  it('shows no y-axis numbers, and one dashed mid gridline for a chart from zero', () => {
+    const restore = measureElementsAs(480);
+    try {
+      const card = draw(
+        chart({
+          kind: 'bar',
+          labels: ['Mon', 'Tue', 'Wed'],
+          series: [{ name: 'charges', values: [3, 1, 4] }],
+        }),
+      );
+      expect(
+        card.querySelectorAll('.recharts-yAxis .recharts-cartesian-axis-tick')
+          .length,
+      ).toBe(0);
+      const gridlines = card.querySelectorAll(
+        '.recharts-cartesian-grid-horizontal line',
+      );
+      expect(gridlines.length).toBe(1);
+      expect(gridlines[0]?.getAttribute('stroke-dasharray')).toBe('3 4');
+    } finally {
+      restore();
+    }
+  });
+
+  it('draws the last bar of a single series in the emphasis colour, the others in the series colour', async () => {
+    const restore = measureElementsAs(480);
+    try {
+      const card = draw(
+        chart({
+          kind: 'bar',
+          labels: ['Mon', 'Tue', 'Wed'],
+          series: [{ name: 'charges', values: [3, 1, 4] }],
+        }),
+      );
+      // Recharts grows its bars on a timer; the rectangles exist once it settles.
+      const barsOf = (): Element[] => [
+        ...card.querySelectorAll('.recharts-bar-rectangle path'),
+      ];
+      await vi.waitFor(
+        async () => {
+          await act(async () => {});
+          expect(barsOf().length).toBe(3);
+        },
+        { timeout: 10_000, interval: 100 },
+      );
+      const bars = barsOf();
+      expect(bars[2]?.getAttribute('fill')).toBe('var(--foreground)');
+      expect(bars[0]?.getAttribute('fill')).not.toBe('var(--foreground)');
+    } finally {
+      restore();
+    }
+  });
+});
+
+/** jsdom lays nothing out, so the element's width is stood in for. Returns the undo. */
+function measureElementsAs(width: number): () => void {
+  const before = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    'clientWidth',
+  );
+  Object.defineProperty(Element.prototype, 'clientWidth', {
+    configurable: true,
+    get: () => width,
+  });
+  return () => {
+    if (before === undefined) {
+      Reflect.deleteProperty(Element.prototype, 'clientWidth');
+    } else {
+      Object.defineProperty(Element.prototype, 'clientWidth', before);
+    }
+  };
+}

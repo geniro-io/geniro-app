@@ -35,19 +35,19 @@ function Figure({ metric }: { metric: MetricSpec }): React.JSX.Element {
       data-slot="metric"
       data-sentiment={metric.sentiment}
       className="flex min-w-0 flex-col bg-card px-[12px] py-[10px]">
-      <span className="truncate text-[12px] text-muted-foreground">
+      <span className="text-[12px] break-words text-muted-foreground">
         {metric.label}
       </span>
       <span
         data-slot="metric-value"
-        className="mt-[2px] min-w-0 truncate text-[20px] leading-tight font-semibold tracking-[-0.01em] tabular-nums">
+        className="mt-[2px] min-w-0 text-[20px] leading-tight font-semibold tracking-[-0.01em] break-words tabular-nums">
         {metric.value}
       </span>
       {metric.delta === null ? null : (
         <span
           data-slot="metric-delta"
           className={cn(
-            'mt-[1px] min-w-0 truncate text-[12px] tabular-nums',
+            'mt-[1px] min-w-0 text-[12px] break-words tabular-nums',
             DELTA_CLASS[metric.sentiment],
           )}>
           {metric.delta}

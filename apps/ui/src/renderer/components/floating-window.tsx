@@ -7,6 +7,7 @@ import {
 } from 'react';
 
 import { Button } from './ui/button';
+import { hasEscapeLayer } from './ui/escape-layers';
 import { cn } from './ui/utils';
 import { useElementSize } from './use-element-size';
 
@@ -319,6 +320,7 @@ export function FloatingWindow({
           if (
             event.key === 'Escape' &&
             !event.defaultPrevented &&
+            !hasEscapeLayer() &&
             event.currentTarget.contains(event.target as Node)
           ) {
             onClose();

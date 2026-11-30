@@ -11,6 +11,7 @@ import {
   resizeWindow,
   WINDOW_MIN_SIZE,
 } from './floating-window';
+import { pushEscapeLayer } from './ui/escape-layers';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -375,6 +376,29 @@ describe('FloatingWindow', () => {
         );
     });
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('leaves an Escape to an open overlay, and closes on Escape again once none is open', () => {
+    const onClose = vi.fn();
+    const el = draw({ onClose });
+    const escape = (): void => {
+      act(() => {
+        el.querySelector('[data-slot="window-content"]')!.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        );
+      });
+    };
+
+    const release = pushEscapeLayer({ close: () => undefined });
+    try {
+      escape();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
+
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('stays mounted and hidden while closed, so what it holds keeps its state', () => {

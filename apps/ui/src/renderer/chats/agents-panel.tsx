@@ -2,7 +2,6 @@ import {
   Bot as SubagentIcon,
   ChartGantt,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Cpu,
@@ -18,14 +17,7 @@ import {
   Terminal as TerminalIcon,
   Timer,
 } from 'lucide-react';
-import {
-  Fragment,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliKind, PullRequestRefResult } from '../../shared/contracts';
 import {
@@ -48,14 +40,12 @@ import { McpDialogButton } from '../components/mcp-dialog-button';
 import { MemberAvatar } from '../components/member-avatar';
 import { ModelPrice } from '../components/model-price';
 import { PanelActionRow } from '../components/panel-link-row';
-import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { PanelSection } from '../components/panel-section';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Popover, POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { cn } from '../components/ui/utils';
-import { useLatestCallback } from '../components/use-latest-callback';
 import { usePointerGrace } from '../components/use-pointer-grace';
 import { useSecondTick } from '../components/use-second-tick';
 import {
@@ -83,17 +73,12 @@ import { ArtifactDialog } from './artifact-dialog';
 import type { RunArtifact } from './artifact-payload';
 import { ArtifactShareContext, hasLink } from './artifact-share';
 import { bareUrl, briefParts, plainMarkdownText } from './brief-text';
-import { BrowserToggleButton } from './browser/browser-toggle-button';
 import { ChatLink, ChatPanelLinkRow } from './browser/chat-link';
 import { callClockTitle, useCallClockMs } from './call-clock';
 import { callTitle } from './call-title';
 import { ContextMeter } from './context-meter';
-import { GoalsSection, type RunGoals } from './goals-section';
 import { formatElapsed } from './live-row';
-import {
-  AGENTS_PANEL_COLLAPSED_FLAG,
-  THREAD_PULL_REQUESTS_SETTLED_FLAG,
-} from './panel-flags';
+import { THREAD_PULL_REQUESTS_SETTLED_FLAG } from './panel-flags';
 import { PoolSlotControl } from './pool-slot-control';
 import { PromptCacheBadge } from './prompt-cache-badge';
 import type { PublishedArtifact } from './published-artifact';
@@ -111,10 +96,8 @@ import {
 import { RunWaterfallPopup } from './run-waterfall';
 import type { ShellRun } from './shell-activity';
 import { ShellRows } from './shell-list';
-import { type RunStages, StagesSection } from './stages-section';
 import { TaskCount, TaskIcon, TaskScrollRows } from './task-list';
 import { type AgentTaskRow, taskProgress } from './task-payload';
-import { agentNameOf } from './team-note-author';
 import { useThreadFlag, useThreadFlags } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-payload';
@@ -295,7 +278,7 @@ function OpenInCliButton({
  * Drawn on the RAIL as well, so folding the panel away does not take it with
  * it — one component for both, or the two would drift.
  */
-function OpenFolderTerminalButton({
+export function OpenFolderTerminalButton({
   onOpen,
   className,
 }: {
@@ -332,7 +315,7 @@ function OpenFolderTerminalButton({
  * exporting a thread is something you decide while reading it, not while
  * scanning a list.
  */
-function ExportChatButton({
+export function ExportChatButton({
   onExport,
   className,
 }: {
@@ -358,7 +341,7 @@ function ExportChatButton({
  * which land as a card in it. Disabled with nothing new since the last one,
  * and while one is working (a pulsing dot).
  */
-function ReflectNowButton({
+export function ReflectNowButton({
   onReflect,
   mark,
   className,
@@ -421,7 +404,7 @@ const ANALYSIS_BUTTON: Record<
  * exists (tinted) and that it is working or waiting on you (a dot), the way
  * the notes button marks written notes.
  */
-function AnalyzeThreadButton({
+export function AnalyzeThreadButton({
   onAnalyze,
   mark,
   className,
@@ -495,7 +478,7 @@ function PopupTitle({
  * opens them in a popup with the field focused. Tinted when the thread
  * already has notes, so the row still says there is something written there.
  */
-function ThreadNotesButton({
+export function ThreadNotesButton({
   hasNotes,
   onOpen,
   className,
@@ -528,7 +511,7 @@ function ThreadNotesButton({
  * "Where the run went": opens the run's money, order and timing in its full
  * view. A panel control for Export's reason — it is about the whole run.
  */
-function RunWaterfallButton({
+export function RunWaterfallButton({
   onOpen,
   className,
 }: {
@@ -553,7 +536,7 @@ function RunWaterfallButton({
  * "Processes": opens what this thread has running right now — every agent CLI
  * geniro started for it and the tree under each, with CPU and memory.
  */
-function RunProcessesButton({
+export function RunProcessesButton({
   onOpen,
   className,
 }: {
@@ -582,7 +565,7 @@ function RunProcessesButton({
  * navigation controls were moved here on report, which is also what freed that
  * header's right end for the figures alone.
  */
-function TimelineButton({
+export function TimelineButton({
   onOpen,
   className,
 }: {
@@ -604,7 +587,7 @@ function TimelineButton({
   );
 }
 
-function SearchChatButton({
+export function SearchChatButton({
   onSearch,
   className,
 }: {
@@ -1837,7 +1820,7 @@ function ThreadPullRequestList({
  *
  * The repository is part of each name exactly when there is more than one.
  */
-function ThreadPullRequestsSection({
+export function ThreadPullRequestsSection({
   results,
   outcomes,
 }: {
@@ -1929,19 +1912,14 @@ function WorkflowsSection({
   );
 }
 
-export function AgentsPanel({
+export function AgentsTab({
   agents,
   departedMembers = [],
   nodes,
   artifacts = [],
   publishedArtifacts = [],
-  threadPullRequests = [],
-  pullRequestOutcomes = [],
   workflows = [],
   onRevealWorkflow,
-  stages,
-  goals,
-  onOpenProgress,
   tasksByAgent,
   shellsByAgent,
   workByAgent,
@@ -1964,20 +1942,11 @@ export function AgentsPanel({
   onMcpOpenChange,
   onOpenThread,
   onOpenSubagent,
-  onSearch,
   pluginBlocks,
   timeline,
-  browserRunId,
-  onOpenFolderTerminal,
-  onExportChat,
-  onAnalyzeThread,
-  analysisMark = 'none',
-  onReflectLessons,
-  lessonsMark = 'unknown',
   onResolveHandoff,
   onSetPoolMember,
   terminalReasons,
-  fill = false,
   metricsRunId = null,
   metricsByNode = false,
   waterfall,
@@ -1985,7 +1954,6 @@ export function AgentsPanel({
   onPopupChange,
   popupRequest = null,
   onPopupRequestHandled,
-  notes,
 }: {
   agents: AgentDisplay[];
   /** The members the run removed mid-run; each reads leaving or left in its card. */
@@ -2012,20 +1980,6 @@ export function AgentsPanel({
    */
   publishedArtifacts?: readonly PublishedArtifact[];
   /**
-   * The pull requests THIS THREAD opened or its CLI recorded it touching,
-   * newest first — captured from the agent's own output and record rather
-   * than derived from a checkout, and the only pull
-   * requests the panel lists. Empty draws no section, the rule
-   * {@link artifacts} follows.
-   */
-  threadPullRequests?: readonly PullRequestRefResult[];
-  /**
-   * Every outcome the run's agents recorded per pull request, read whole
-   * from the daemon — drawn under the matching row of
-   * {@link threadPullRequests}.
-   */
-  pullRequestOutcomes?: readonly RunPullRequestOutcomes[];
-  /**
    * The dynamic workflows this run launched, in launch order.
    *
    * The SAME reading the transcript's cards are built from
@@ -2036,11 +1990,6 @@ export function AgentsPanel({
   workflows?: readonly WorkflowEntry[];
   /** Take the reader to one workflow's card in the transcript. */
   onRevealWorkflow?: (workflowId: string) => void;
-  stages?: RunStages;
-  /** The run's goals and outcome, with the user's hand on them. */
-  goals?: RunGoals;
-  /** Open the thread's progress popup, where the goals are read and changed. */
-  onOpenProgress?: () => void;
   /**
    * The run whose expanded context readouts this panel may offer, or null.
    */
@@ -2061,15 +2010,6 @@ export function AgentsPanel({
    * {@link onPopupChange} says the popup is open.
    */
   waterfall?: RunWaterfallState;
-  /**
-   * The way to the thread's notes popup — the user's own notes and the
-   * agents' team notes — from the control row. Absent draws no control.
-   */
-  notes?: {
-    /** Whether anything is written there, by the user or the agents. */
-    written: boolean;
-    onOpen: () => void;
-  };
   /**
    * What this thread has running right now — every agent CLI geniro started
    * for it and the tree under each, with CPU and memory — shown in a popup
@@ -2195,7 +2135,6 @@ export function AgentsPanel({
    * it cannot render a stale one.
    */
   /** Find a message inside this conversation. */
-  onSearch?: () => void;
   /**
    * The thread's plugin blocks, drawn as their own sections under the agent
    * cards. A node rather than data: the owner holds the folder, the reads and
@@ -2217,28 +2156,9 @@ export function AgentsPanel({
     /** Take the reader to a transcript row — the waterfall's Open in chat. */
     onJump: (seq: number) => void;
   };
-  onOpenFolderTerminal?: () => void;
-  browserRunId?: string | null;
-  /**
-   * Write this run's whole conversation to a file the user picks.
-   *
-   * Absent draws no button, the same rule its two neighbours follow — the panel
-   * never invents a surface it was not given. The DOCUMENT is the daemon's, so
-   * this side is handed a callback and told nothing about the transcript: a
-   * column that never sees the items cannot export a stale window of them.
-   */
-  onExportChat?: () => void;
-  /**
-   * Open the Analyze thread dialog for this run. Absent draws no button —
-   * Chats withholds it on an analysis chat, which is not analysed again.
-   */
-  onAnalyzeThread?: () => void;
   /** What the thread's analysis is doing, for that button — see `useThreadAnalysis`. */
-  analysisMark?: ThreadAnalysisMark;
   /** Start a lessons reflection on this run. Absent draws no button. */
-  onReflectLessons?: () => void;
   /** Whether that button can start one now — see `useThreadLessons`. */
-  lessonsMark?: ThreadLessonsMark;
   /**
    * Each agent's OWN current task list, keyed by `AgentDisplay.id` — the
    * checklist its CLI keeps while working a multi-step job.
@@ -2335,18 +2255,6 @@ export function AgentsPanel({
    */
   terminalReasons?: ReadonlyMap<string, string | null>;
   /**
-   * Fill the host instead of owning a column of it.
-   *
-   * The panel is normally a resizable third column that folds to a rail. On a
-   * PHONE it is neither: it rides a drawer (`components/mobile-drawer.tsx`),
-   * which already owns the width and the way in and out. So this drops the
-   * three things that belong to a column — the stored width, the resize
-   * handle, and the collapsed rail — and nothing else. Reported as "I don't
-   * see how to open right sidebar", against a build where the panel was
-   * simply withheld below `sm`.
-   */
-  fill?: boolean;
-  /**
    * Per CLI kind: `null` if it reports what a turn cost, else the daemon's own
    * sentence for why the card's context meter is empty.
    *
@@ -2355,41 +2263,8 @@ export function AgentsPanel({
    * refusal — a turn mid-flight has no figures either.
    */
 }): React.JSX.Element {
-  // Stable per agent list, so the stages section's names are not recomputed
-  // on every panel render.
-  const teamNoteAgentName = useLatestCallback(
-    (memberId: string): string => agentNameOf(agents, memberId),
-    [agents],
-  );
   const identities = useContext(AgentIdentityContext);
-  const { width, minWidth, maxWidth, startResize, resizeTo } = usePanelWidth({
-    storageKey: 'chats.agentsPanelWidth',
-    defaultWidth: 280,
-    minWidth: 220,
-    maxWidth: 420,
-    handleEdge: 'left',
-  });
-  // Open by default, and folded to a rail rather than to nothing — the same
-  // two states the builder's palette has, on the other edge. Reported as
-  // "button to collapse right sidebar got removed": it WAS removed, together
-  // with the header button that used to open the panel, when the panel stopped
-  // being a thing to summon. Dropping both left a reader who wanted the width
-  // back with only the resize handle, which narrows the panel to 220px and no
-  // further. What comes back is the FOLD, not the old toggle: the control acts
-  // on this column and so lives in it, and the rail keeps it in reach — a
-  // panel that vanished entirely would need a second control somewhere else to
-  // bring it back, which is the arrangement that was just retired.
-  // PER THREAD, not one flag for the app: folding the panel in one
-  // conversation left it folded in every other ("правый сайдбар сохраняется,
-  // и он становится открытым во всех тредах"). What is folded is a fact about
-  // the thread. A thread nobody opened it in starts FOLDED — the transcript is
-  // what a thread is opened to read, and the panel is one press away on its
-  // rail ("right sidebar should be closed by default").
-  const [collapsed, setCollapsed] = useThreadFlag(
-    AGENTS_PANEL_COLLAPSED_FLAG,
-    true,
-  );
-  // Which of the control row's popups is open. Not per thread and not
+  // Which of the panel's popups is open. Not per thread and not
   // remembered: a popup is something opened to look at now, and the panel is
   // remounted per run, so a switch closes it.
   const [popup, setPopup] = useState<AgentsPanelPopup | null>(null);
@@ -2507,8 +2382,7 @@ export function AgentsPanel({
   const toggleInstance = (key: string, wasOpen: boolean): void => {
     folds.set(`instance:${key}`, !wasOpen);
   };
-  // The control row's popups, drawn from BOTH shapes of the panel — the rail
-  // opens them too, and folding the column must not close one that is open.
+  // The popups the thread's header menu and the panel's own rows open.
   const popups = (
     <>
       {waterfall ? (
@@ -2536,213 +2410,8 @@ export function AgentsPanel({
       ) : null}
     </>
   );
-  /**
-   * The run's controls, in three groups a hairline keeps apart: GETTING
-   * AROUND the conversation (its timeline, search), DOING something with the
-   * run (a terminal in its folder, export), and LOOKING AT it in a popup (its
-   * analysis, where it went, its processes, the user's notes). Seven equal
-   * glyphs in a row read as one undifferentiated toolbar; three short groups
-   * are scanned the way the rest of the app's toolbars are.
-   *
-   * One renderer for the row and the rail, at the size and in the direction of
-   * whichever draws it — two copies is how the two would drift.
-   */
-  const runControls = (direction: 'row' | 'rail'): React.ReactNode => {
-    const groups: React.ReactNode[][] = [
-      [
-        timeline ? (
-          <TimelineButton key="timeline" onOpen={timeline.onOpen} />
-        ) : null,
-        onSearch ? <SearchChatButton key="search" onSearch={onSearch} /> : null,
-      ],
-      [
-        browserRunId ? (
-          <BrowserToggleButton key="browser" runId={browserRunId} />
-        ) : null,
-        onOpenFolderTerminal ? (
-          <OpenFolderTerminalButton
-            key="terminal"
-            onOpen={onOpenFolderTerminal}
-          />
-        ) : null,
-        onExportChat ? (
-          <ExportChatButton key="export" onExport={onExportChat} />
-        ) : null,
-      ],
-      [
-        onAnalyzeThread ? (
-          <AnalyzeThreadButton
-            key="analyze"
-            onAnalyze={onAnalyzeThread}
-            mark={analysisMark}
-          />
-        ) : null,
-        onReflectLessons ? (
-          <ReflectNowButton
-            key="reflect"
-            onReflect={onReflectLessons}
-            mark={lessonsMark}
-          />
-        ) : null,
-        waterfall ? (
-          <RunWaterfallButton
-            key="waterfall"
-            onOpen={() => setPopup('waterfall')}
-          />
-        ) : null,
-        processes ? (
-          <RunProcessesButton
-            key="processes"
-            onOpen={() => setPopup('processes')}
-          />
-        ) : null,
-        notes ? (
-          <ThreadNotesButton
-            key="notes"
-            hasNotes={notes.written}
-            onOpen={notes.onOpen}
-          />
-        ) : null,
-      ],
-    ]
-      .map((group) => group.filter((node) => node !== null))
-      .filter((group) => group.length > 0);
-    return groups.map((group, index) => (
-      <Fragment key={index}>
-        {index === 0 ? null : (
-          // `aria-hidden`, not `role="separator"`, for the rail divider's
-          // reason: a screen reader reaches these as one run of buttons.
-          <span
-            data-slot="control-group-divider"
-            aria-hidden="true"
-            className={cn(
-              'shrink-0 bg-border',
-              direction === 'row' ? 'mx-1 h-4 w-px' : 'my-0.5 h-px w-4',
-            )}
-          />
-        )}
-        {group}
-      </Fragment>
-    ));
-  };
-  // `fill` outranks the fold: inside a drawer the rail would be a second way
-  // to put away something the drawer's own backdrop already closes, and it
-  // would leave a 36px sliver of panel over the transcript with no way back.
-  if (collapsed && !fill) {
-    // The rail is CONTROLS now, not a label. It used to carry the word `Agents`
-    // set on its side, on the reading that a bare chevron says only "something
-    // opens here" — true while opening was the only thing the rail could do.
-    // It is not the only thing any more: the folder's terminal is here too, so
-    // the strip is reachable rather than merely readable, and the `aria-label`
-    // on the `aside` still names the column for a reader who cannot see it.
-    return (
-      <aside
-        className="flex w-9 shrink-0 flex-col items-center gap-1 border-l border-border bg-sidebar py-3"
-        aria-label="Run agents">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Expand agents panel"
-          title="Expand agents panel"
-          onClick={() => setCollapsed(false)}
-          className="text-muted-foreground">
-          <ChevronLeft className="size-4" />
-        </Button>
-        {timeline ||
-        onSearch ||
-        browserRunId ||
-        onOpenFolderTerminal ||
-        onExportChat ||
-        onAnalyzeThread ||
-        onReflectLessons ||
-        waterfall ||
-        processes ||
-        notes ? (
-          <>
-            {/* The chevron acts on the COLUMN; everything under it acts on the
-                run. A hairline is the cheapest thing that says so on a 36px
-                strip, where the two kinds would otherwise read as one stack of
-                glyphs. Drawn only when something is actually below it — a rule
-                trailing the last control is a divider with nothing to divide,
-                which is why the condition is the OR of every run control rather
-                than the first one's alone. `aria-hidden`, not
-                `role="separator"`: it separates two groups a screen reader
-                reaches as an ordinary run of buttons, so announcing it would add
-                a landmark that means nothing there. */}
-            <span
-              data-slot="rail-divider"
-              aria-hidden="true"
-              className="my-0.5 h-px w-5 shrink-0 bg-border"
-            />
-            {/* Repeated from the expanded row on purpose, and this is the whole
-                reason the rail carries controls at all: a folded panel that
-                dropped them would put the only way to search or navigate the
-                conversation behind unfolding a column first. */}
-            {runControls('rail')}
-          </>
-        ) : null}
-        {popups}
-      </aside>
-    );
-  }
-
   return (
-    <aside
-      className={cn(
-        'relative flex min-h-0 flex-col border-l border-border bg-sidebar',
-        fill && 'h-full w-full',
-      )}
-      // Filling its host means taking no width of its own: an inline width
-      // always beats a class, so the drawer's own sizing could not override
-      // this one.
-      style={fill ? undefined : { width }}
-      aria-label="Run agents">
-      {fill ? null : (
-        <PanelResizeHandle
-          edge="left"
-          label="Resize agents panel"
-          onMouseDown={startResize}
-          value={width}
-          min={minWidth}
-          max={maxWidth}
-          onResize={resizeTo}
-        />
-      )}
-      {/* The panel's own controls — the ones that act on the column rather than
-          on an agent in it: a terminal in the run's folder, this thread as a
-          file, and the fold. The chevron points at the edge the panel folds
-          toward, which is the same reading as the palette's on the left.
-          Resizing is still the other half of "put this out of the way" — this
-          is the half that goes all the way, and both are remembered per install.
-
-          The `AGENTS` heading that used to lead this row is GONE. It named the
-          column a reader is already looking at, directly above cards that name
-          themselves, and it was the one thing in the row that could not be
-          pressed; the `aria-label` on the `aside` carries the name for a reader
-          who cannot see the cards. */}
-      {/* Wraps rather than clipping: with every popup opener present the row
-          is wider than the panel's narrowest width. */}
-      <div className="flex flex-wrap items-center py-1.5 pr-2 pl-2">
-        {/* Navigation first, then the two things you DO with the thread, then
-            the popups that look at it — see `runControls`. */}
-        {runControls('row')}
-        {/* Withheld while filling a drawer: the fold is dropped there (see
-            `fill`), so this would be a control that does nothing — and the
-            drawer's own backdrop is already the way out. */}
-        {fill ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Collapse agents panel"
-            title="Collapse agents panel"
-            onClick={() => setCollapsed(true)}
-            className="ml-auto text-muted-foreground">
-            <ChevronRight className="size-4" />
-          </Button>
-        )}
-      </div>
+    <div data-slot="agents-tab" className="flex min-h-0 flex-1 flex-col">
       {mcpToggleError !== null && onDismissMcpToggleError ? (
         <ErrorBanner
           // MARGIN, not padding — the strip owns its inset now.
@@ -3313,21 +2982,9 @@ export function AgentsPanel({
         {workflows.length > 0 && onRevealWorkflow !== undefined ? (
           <WorkflowsSection workflows={workflows} onReveal={onRevealWorkflow} />
         ) : null}
-        {goals === undefined || onOpenProgress === undefined ? null : (
-          <GoalsSection goals={goals} onOpen={onOpenProgress} />
-        )}
-        {stages === undefined ? null : (
-          <StagesSection stages={stages} agentName={teamNoteAgentName} />
-        )}
-        {threadPullRequests.length > 0 ? (
-          <ThreadPullRequestsSection
-            results={threadPullRequests}
-            outcomes={pullRequestOutcomes}
-          />
-        ) : null}
       </div>
       {popups}
-    </aside>
+    </div>
   );
 }
 

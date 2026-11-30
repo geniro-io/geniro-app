@@ -29,6 +29,7 @@ import type { RunGoals } from './goals-section';
 import { revealAgentsPanel } from './panel-flags';
 import { SHELF_STATUS_TRIGGER_CLASS } from './shelf-chip';
 import { StageEntry } from './stage-entry';
+import { type RunStages, StagesSection } from './stages-section';
 import { ThreadTimeline, type ThreadTimelineProps } from './thread-timeline';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 
@@ -480,5 +481,58 @@ export function ProgressDialog({
         )}
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * The thread inspector's Progress tab: the summary, the goals, the current
+ * stage and the timeline, one under another. Goals and the timeline are the
+ * dialog's own pieces; the stage block is the panel's Stages section.
+ */
+export function ProgressOverview({
+  goals,
+  stages,
+  agentName,
+  timeline,
+}: {
+  goals: RunGoals;
+  stages: RunStages | undefined;
+  agentName: (memberId: string) => string;
+  timeline: Omit<ThreadTimelineProps, 'nameOf' | 'onShowGoals' | 'leading'>;
+}): React.JSX.Element {
+  const goalsRef = useRef<HTMLElement | null>(null);
+  return (
+    <div data-slot="progress-overview" className="flex flex-col gap-4">
+      <ProgressSummary goals={goals} stages={stages?.progress ?? null} />
+      {goals.goals.length === 0 && goals.actions === undefined ? null : (
+        <section
+          ref={goalsRef}
+          aria-label="Goals"
+          data-slot="progress-goals"
+          className="flex flex-col gap-2">
+          {goals.goals.length === 0 ? null : (
+            <ProgressHeading
+              title="Goals"
+              aside={<span data-slot="goals-count">{goals.goals.length}</span>}
+            />
+          )}
+          <GoalsList
+            goals={goals.goals}
+            actions={goals.actions}
+            nameOf={agentName}
+          />
+        </section>
+      )}
+      {stages === undefined ? null : (
+        <StagesSection stages={stages} agentName={agentName} />
+      )}
+      <ThreadTimeline
+        {...timeline}
+        nameOf={agentName}
+        onShowGoals={() =>
+          goalsRef.current?.scrollIntoView?.({ block: 'start' })
+        }
+      />
+    </div>
   );
 }

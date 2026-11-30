@@ -2455,6 +2455,7 @@ export function AgentsTab({
       ) : null}
     </>
   );
+  const working = agents.filter((agent) => agent.status === 'running').length;
   return (
     <div data-slot="agents-tab" className="flex min-h-0 flex-1 flex-col">
       {mcpToggleError !== null && onDismissMcpToggleError ? (
@@ -2469,6 +2470,19 @@ export function AgentsTab({
           the last agent card rather than pinned to the bottom of the panel
           with a gap between them. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {agents.length === 0 ? null : (
+          <h3
+            data-slot="agents-members-head"
+            className="m-0 flex items-baseline gap-1.5 px-3 pt-3 type-group-title">
+            {agents.length === 1 ? 'Agent' : 'Members'}
+            {agents.length === 1 ? null : (
+              <span className="font-normal text-hint tabular-nums">
+                {agents.length}
+                {working === 0 ? '' : ` · ${working} working`}
+              </span>
+            )}
+          </h3>
+        )}
         <ul
           // Named because the card list is no longer the only `ul` in here: a
           // card draws its delegate rows in a nested one, so `ul > li` reaches
@@ -2593,7 +2607,7 @@ export function AgentsTab({
               return (
                 <li
                   key={agent.id}
-                  className="flex flex-col rounded-lg border border-border bg-card shadow-panel-sm">
+                  className="flex flex-col rounded-card bg-card">
                   {/* Line 1 — WHO this is: the name, and which CLI drives it.
                     A plain row, not a control: the thread list opens from the
                     button in the control row below, beside the MCP one, so
@@ -2606,11 +2620,17 @@ export function AgentsTab({
                           name={agent.name}
                           colorKey={agent.id}
                           avatar={nodes.get(agent.id)?.avatar}
+                          size={28}
                         />
                       ) : null}
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      <span className="min-w-0 max-w-[60%] shrink truncate text-[13px] font-medium">
                         {agent.name}
                       </span>
+                      {nodes?.get(agent.id)?.role ? (
+                        <span className="min-w-0 flex-1 truncate type-meta text-hint">
+                          {nodes.get(agent.id)?.role}
+                        </span>
+                      ) : null}
                       {departure === null ? null : (
                         <span
                           data-slot="agent-departure"
@@ -2770,7 +2790,8 @@ export function AgentsTab({
                           // their glyphs are 14px inside a 24px button, so left as
                           // content-width it sat 5px tighter against the terminal
                           // control than that control sits against the plug.
-                          className="size-6 justify-center"
+                          withFigures
+                          className="justify-end gap-1.5"
                         />
                       )}
                       {onOpenAgentTerminal !== undefined ? (

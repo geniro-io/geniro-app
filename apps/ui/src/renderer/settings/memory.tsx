@@ -1225,14 +1225,14 @@ export function Memory({
               </Button>
             )}
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-[8px]">
+          <div className="flex min-w-0 flex-wrap items-center gap-[8px] max-sm:flex-col max-sm:items-start">
             <QuickFilters
               label="Which entries"
               filters={quickFilters}
               value={filters.status}
               onSelect={(status) => setFilters({ ...filters, status })}
             />
-            <div className="ml-auto flex min-w-0 items-center gap-[8px]">
+            <div className="ml-auto flex min-w-0 items-center gap-[8px] max-sm:ml-0">
               <Select
                 aria-label="Type"
                 title="Show only one kind of entry: about you, feedback, a project or a reference."
@@ -1432,6 +1432,7 @@ export function Memory({
               options={AGENT_WRITES}
               value={current.agentWrites}
               disabled={memory === null}
+              size={narrow ? 'touch' : 'default'}
               onSelect={(agentWrites) =>
                 saveSettings({ ...current, agentWrites })
               }

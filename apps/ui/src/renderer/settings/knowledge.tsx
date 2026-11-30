@@ -12,6 +12,7 @@ import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Switch } from '../components/ui/switch';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
@@ -49,6 +50,7 @@ export function Knowledge({
   const [error, setError] = useState<string | null>(null);
   const save = useSettingsSave();
   const counts = useKnowledgeCounts(apis, client);
+  const narrow = useNarrowViewport();
 
   useEffect(() => {
     void window.geniro
@@ -109,6 +111,7 @@ export function Knowledge({
                 options={AGENT_WRITES}
                 value={current.agentWrites}
                 disabled={knowledge === null || !current.enabled}
+                size={narrow ? 'touch' : 'default'}
                 onSelect={(value) =>
                   saveSettings({ ...current, agentWrites: value })
                 }

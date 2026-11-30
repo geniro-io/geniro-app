@@ -1023,21 +1023,19 @@ function InUse({
     <div className="flex flex-col gap-[8px]">
       <div
         data-slot="storage-total-row"
-        className="flex items-start gap-[12px]">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-[12px] gap-y-[6px]">
-          <span
-            data-slot="storage-total"
-            title={folder}
-            className="text-[28px] leading-none font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums">
-            {formatBytes(total) ?? '0 B'}
-          </span>
-          <span
-            data-slot="storage-measured-at"
-            className="text-[12.5px] text-hint">
-            {state}
-          </span>
-        </div>
-        <span className="flex shrink-0 items-center gap-[4px]">
+        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-[12px] gap-y-[6px]">
+        <span
+          data-slot="storage-total"
+          title={folder}
+          className="text-[28px] leading-none font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums">
+          {formatBytes(total) ?? '0 B'}
+        </span>
+        <span
+          data-slot="storage-measured-at"
+          className="min-w-0 text-[12.5px] text-hint max-sm:col-span-3 max-sm:row-start-2">
+          {state}
+        </span>
+        <span className="col-start-3 row-start-1 flex shrink-0 items-center gap-[4px]">
           <Button
             size="sm"
             variant="ghost"

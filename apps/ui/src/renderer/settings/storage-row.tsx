@@ -13,8 +13,10 @@ import { cn } from '../components/ui/utils';
  * is empty. Under 28rem of container width the name takes a line of its own and
  * the rest wraps beneath it.
  */
+const FIGURES_CLASS = 'flex min-w-0 items-center gap-[14px] @[28rem]:contents';
+
 const ROW_CLASS =
-  'flex min-h-[46px] flex-wrap items-center gap-x-[14px] gap-y-[6px] px-[14px] py-[8px] @[28rem]:grid @[28rem]:grid-cols-[minmax(0,1fr)_110px_62px_116px]';
+  'flex min-h-[46px] flex-col gap-[6px] px-[14px] py-[8px] @[28rem]:grid @[28rem]:grid-cols-[minmax(0,1fr)_110px_62px_116px] @[28rem]:items-center @[28rem]:gap-x-[14px]';
 
 export interface StorageRowProps {
   name: string;
@@ -71,47 +73,49 @@ export function StorageRow({
             {description}
           </span>
         </div>
-        <div className="flex min-w-0 flex-1 items-center @[28rem]:flex-none">
-          {share === null ? null : (
-            <span
-              data-slot="storage-bar"
-              aria-hidden="true"
-              className="block h-[6px] w-full overflow-hidden rounded-[3px] bg-accent">
+        <div className={FIGURES_CLASS}>
+          <div className="flex min-w-0 flex-1 items-center @[28rem]:flex-none">
+            {share === null ? null : (
               <span
-                className="block h-full rounded-[3px] bg-muted-foreground"
-                style={{ width: share + '%' }}
-              />
-            </span>
-          )}
-        </div>
-        <span
-          data-slot="storage-size"
-          className="text-right text-[12.5px] whitespace-nowrap tabular-nums @[28rem]:w-[62px]">
-          {size}
-        </span>
-        <div
-          data-slot="storage-row-actions"
-          className="flex items-center justify-end gap-[4px] @[28rem]:w-[116px]">
-          {fold === undefined ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              aria-expanded={open}
-              aria-controls={foldId}
-              onClick={() => setOpen((current) => !current)}>
-              {fold.label}
-              <ChevronRight
+                data-slot="storage-bar"
                 aria-hidden="true"
-                className={cn(
-                  'size-[12px] transition-transform duration-fast ease-standard',
-                  open && 'rotate-90',
-                )}
-              />
-            </Button>
-          )}
-          {action}
+                className="block h-[6px] w-full overflow-hidden rounded-[3px] bg-accent">
+                <span
+                  className="block h-full rounded-[3px] bg-muted-foreground"
+                  style={{ width: share + '%' }}
+                />
+              </span>
+            )}
+          </div>
+          <span
+            data-slot="storage-size"
+            className="text-right text-[12.5px] whitespace-nowrap tabular-nums @[28rem]:w-[62px]">
+            {size}
+          </span>
+          <div
+            data-slot="storage-row-actions"
+            className="flex items-center justify-end gap-[4px] @[28rem]:w-[116px]">
+            {fold === undefined ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                aria-expanded={open}
+                aria-controls={foldId}
+                onClick={() => setOpen((current) => !current)}>
+                {fold.label}
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn(
+                    'size-[12px] transition-transform duration-fast ease-standard',
+                    open && 'rotate-90',
+                  )}
+                />
+              </Button>
+            )}
+            {action}
+          </div>
         </div>
       </div>
       {fold === undefined ? null : (
@@ -131,13 +135,15 @@ export function StorageRowSkeleton(): React.JSX.Element {
         <Skeleton variant="line" className="w-[120px]" />
         <Skeleton variant="line" className="h-[9px] w-[210px]" />
       </div>
-      <div className="flex min-w-0 flex-1 items-center @[28rem]:flex-none">
-        <Skeleton variant="line" className="h-[6px] w-full rounded-[3px]" />
+      <div className={FIGURES_CLASS}>
+        <div className="flex min-w-0 flex-1 items-center @[28rem]:flex-none">
+          <Skeleton variant="line" className="h-[6px] w-full rounded-[3px]" />
+        </div>
+        <div className="flex justify-end @[28rem]:w-[62px]">
+          <Skeleton variant="line" className="h-[10px] w-[44px]" />
+        </div>
+        <span className="@[28rem]:w-[116px]" />
       </div>
-      <div className="flex justify-end @[28rem]:w-[62px]">
-        <Skeleton variant="line" className="h-[10px] w-[44px]" />
-      </div>
-      <span className="@[28rem]:w-[116px]" />
     </div>
   );
 }

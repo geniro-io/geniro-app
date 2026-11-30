@@ -18,6 +18,10 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
 function render(readings: WaitReading[], onJump = vi.fn()): HTMLDivElement {
+  act(() => {
+    root?.unmount();
+  });
+  host?.remove();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -35,34 +39,48 @@ afterEach(() => {
 });
 
 describe('WaitingStatus', () => {
-  it('counts each wait on the user in rank order, leaving working out', () => {
+  it('says one total of every wait on the user, in the attention colour, leaving working threads out', () => {
     const view = render([
       reading('a', 'unseen'),
       reading('b', 'asking'),
       reading('c', 'unseen'),
-      reading('d', 'working'),
+      reading('d', 'failed'),
+      reading('e', 'working'),
     ]);
-    const counts = [...view.querySelectorAll('[data-wait-count]')].map(
-      // The last child is the count; the mark before it carries its word.
-      (node) => [
-        node.getAttribute('data-wait-count'),
-        node.lastChild?.textContent,
-      ],
+
+    expect(view.querySelector('[data-slot="waiting-total"]')?.textContent).toBe(
+      '4 need you',
     );
-    expect(counts).toEqual([
-      ['asking', '1'],
-      ['unseen', '2'],
-    ]);
     expect(
       view
-        .querySelector('[data-slot="waiting-status"]')
-        ?.getAttribute('aria-label'),
-    ).toBe('1 asking, 2 unread — open the one that has waited longest (⌘J)');
+        .querySelector<HTMLButtonElement>('[data-slot="waiting-status"]')
+        ?.classList.contains('text-attention'),
+    ).toBe(true);
   });
 
-  it('draws nothing while only working threads exist', () => {
-    const view = render([reading('busy', 'working')]);
-    expect(view.querySelector('[data-slot="waiting-status"]')).toBeNull();
+  it('keeps each state’s word in its name, and draws the ⌘J keycap', () => {
+    const view = render([
+      reading('a', 'unseen'),
+      reading('b', 'asking'),
+      reading('c', 'unseen'),
+    ]);
+    const button = view.querySelector<HTMLButtonElement>(
+      '[data-slot="waiting-status"]',
+    );
+
+    expect(button?.getAttribute('aria-label')).toBe(
+      '1 asking, 2 unread — open the one that has waited longest (⌘J)',
+    );
+    expect(button?.textContent).toContain('⌘J');
+  });
+
+  it('draws nothing while nothing waits, nor while only working threads exist', () => {
+    expect(render([]).querySelector('[data-slot="waiting-status"]')).toBeNull();
+    expect(
+      render([reading('busy', 'working')]).querySelector(
+        '[data-slot="waiting-status"]',
+      ),
+    ).toBeNull();
   });
 
   it('jumps on a press', () => {

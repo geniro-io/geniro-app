@@ -1,0 +1,425 @@
+import { Check, ChevronRight } from 'lucide-react';
+import * as React from 'react';
+
+import { SearchField } from '../components/search-panel';
+import { BottomSheet } from '../components/ui/bottom-sheet';
+import {
+  Menu,
+  MENU_PANEL_SELECTOR,
+  type MenuGroup,
+} from '../components/ui/menu';
+import { Popover } from '../components/ui/popover';
+import { Row, RowText } from '../components/ui/row';
+import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { usePointerGrace } from '../components/use-pointer-grace';
+
+/**
+ * One row of a composer panel: a choice made here, or a level it opens.
+ *
+ * A row either commits (`onSelect`) or opens its `submenu`, never both. The
+ * submenu is the shared `Menu` at its second level, so its values, search,
+ * checkmarks and keyboard behaviour are the menu's own.
+ */
+export interface PanelItem {
+  key: string;
+  label: string;
+  icon?: React.ReactNode;
+  /** A second line under the label, muted. */
+  subLabel?: string;
+  /** The right-hand value: a word, or a node such as a coloured dot and a name. */
+  hint?: React.ReactNode;
+  checked?: boolean;
+  disabled?: boolean;
+  title?: string;
+  onSelect?: () => void;
+  submenu?: PanelSubmenu;
+}
+
+export interface PanelSubmenu {
+  groups: MenuGroup[];
+  /** The current value of this level, which gets the checkmark. */
+  value?: string;
+  /** A wider level: the directory list, whose rows carry the path and a checkmark. */
+  wide?: boolean;
+  /** Receives the value of a row picked anywhere in this level. */
+  onSelect: (value: string) => void;
+  searchPlaceholder?: string;
+}
+
+export interface PanelSection {
+  /** A small heading over the rows, in the menu's group style. */
+  label?: string;
+  /** A sentence about the section, muted, above its rows. */
+  note?: string;
+  /** A hairline above the section, separating it from the one before. */
+  divider?: boolean;
+  items: PanelItem[];
+}
+
+export interface PanelPane {
+  width: number;
+  /** A filter field over the rows, when the pane has one. */
+  search?: {
+    label: string;
+    placeholder: string;
+    value: string;
+    onValueChange: (value: string) => void;
+  };
+  sections: PanelSection[];
+}
+
+/** The rows of a shared menu's groups, as the panel draws them on a phone. */
+export function menuGroupsToSections(
+  groups: MenuGroup[],
+  onPick: (value: string) => void,
+): PanelSection[] {
+  return groups.map((group) => ({
+    ...(group.label === undefined ? {} : { label: group.label }),
+    items: group.items.map((item) => ({
+      key: item.value,
+      label: item.label,
+      ...(item.icon === undefined ? {} : { icon: item.icon }),
+      ...(item.subLabel === undefined ? {} : { subLabel: item.subLabel }),
+      ...(item.hint === undefined ? {} : { hint: item.hint }),
+      ...(item.checked === undefined ? {} : { checked: item.checked }),
+      ...(item.disabled === undefined ? {} : { disabled: item.disabled }),
+      ...(item.title === undefined ? {} : { title: item.title }),
+      ...(item.submenu === undefined
+        ? { onSelect: () => onPick(item.value) }
+        : {
+            submenu: {
+              groups: item.submenu,
+              onSelect: onPick,
+            },
+          }),
+    })),
+  }));
+}
+
+const GROUP_HEADING_CLASS =
+  'px-[9px] pt-[6px] pb-[4px] text-[12px]/[16px] text-hint';
+
+const NOTE_CLASS = 'px-[9px] pb-[6px] text-[12px]/[16px] text-hint';
+
+const ROW_CLASS = cn(
+  'min-h-menu-item w-full min-w-0 rounded-lg px-[9px] text-left text-[13px] text-foreground outline-none',
+  'transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent',
+  'disabled:cursor-not-allowed disabled:text-hint [&>svg]:shrink-0',
+);
+
+function PanelRowView({
+  item,
+  open,
+  onOpen,
+  onCloseSubmenu,
+  onPicked,
+}: {
+  item: PanelItem;
+  /** Whether this row's second level is showing. */
+  open: boolean;
+  onOpen: () => void;
+  onCloseSubmenu: () => void;
+  /** A value was picked somewhere in this row's levels, or the row committed. */
+  onPicked: () => void;
+}): React.JSX.Element {
+  const ref = React.useRef<HTMLButtonElement | null>(null);
+  const grace = usePointerGrace();
+  const submenu = item.submenu;
+  return (
+    <div
+      className="relative"
+      onMouseEnter={grace.stop}
+      onMouseLeave={(event) =>
+        grace.start(
+          event.nativeEvent,
+          event.currentTarget.querySelector(MENU_PANEL_SELECTOR),
+          onCloseSubmenu,
+        )
+      }>
+      <button
+        ref={ref}
+        type="button"
+        role="menuitem"
+        data-slot="composer-panel-row"
+        data-key={item.key}
+        title={item.title}
+        disabled={item.disabled}
+        aria-checked={item.checked}
+        aria-haspopup={submenu === undefined ? undefined : 'menu'}
+        aria-expanded={submenu === undefined ? undefined : open}
+        className={cn(
+          ROW_CLASS,
+          open && 'bg-accent',
+          item.subLabel !== undefined && 'py-[5px]',
+        )}
+        onPointerEnter={(event) => {
+          if (submenu !== undefined && event.pointerType === 'mouse') {
+            onOpen();
+          }
+        }}
+        onKeyDown={(event) => {
+          if (submenu !== undefined && event.key === 'ArrowRight') {
+            event.preventDefault();
+            onOpen();
+          }
+        }}
+        onClick={() => {
+          if (submenu !== undefined) {
+            onOpen();
+            return;
+          }
+          item.onSelect?.();
+          onPicked();
+        }}>
+        <Row gap={2} className="w-full">
+          {item.icon === undefined ? null : (
+            <span className="flex size-[14px] shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-[14px]">
+              {item.icon}
+            </span>
+          )}
+          <span className="flex min-w-0 flex-1 flex-col">
+            <RowText>{item.label}</RowText>
+            {item.subLabel === undefined ? null : (
+              <RowText className="text-[12px]/[16px] text-hint">
+                {item.subLabel}
+              </RowText>
+            )}
+          </span>
+          {item.hint === undefined ? null : (
+            <span className="shrink-0 pl-[12px] text-[12px]/[16px] text-hint">
+              {item.hint}
+            </span>
+          )}
+          {item.checked === true ? (
+            <Check
+              className="size-[14px] shrink-0 text-hint"
+              aria-hidden="true"
+            />
+          ) : null}
+          {submenu === undefined ? null : (
+            <ChevronRight
+              className="size-[14px] shrink-0 text-hint"
+              aria-hidden="true"
+            />
+          )}
+        </Row>
+      </button>
+      {submenu !== undefined && open ? (
+        <Menu
+          open
+          key={item.key}
+          groups={submenu.groups}
+          value={submenu.value}
+          className={submenu.wide === true ? 'w-[270px]' : undefined}
+          searchPlaceholder={submenu.searchPlaceholder}
+          side="right"
+          anchor="viewport"
+          triggerRef={ref}
+          onSelect={(value) => {
+            submenu.onSelect(value);
+            onPicked();
+          }}
+          onClose={onCloseSubmenu}
+          onCloseSubmenu={onCloseSubmenu}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A composer's floating panel: one or more panes of rows side by side, each row
+ * committing a value or opening its second level. On a phone the same panes open
+ * as a bottom sheet, one above the other, and a row with a second level drills
+ * into it.
+ */
+export function ComposerPanel({
+  open,
+  onClose,
+  triggerRef,
+  label,
+  panes,
+  side = 'bottom',
+  align = 'start',
+}: {
+  open: boolean;
+  onClose: () => void;
+  triggerRef: React.RefObject<HTMLElement | null>;
+  /** Accessible name of the panel. */
+  label: string;
+  panes: PanelPane[];
+  side?: 'top' | 'bottom';
+  align?: 'start' | 'end';
+}): React.JSX.Element | null {
+  const phone = useNarrowViewport();
+  const [activeKey, setActiveKey] = React.useState<string | null>(null);
+  const [drill, setDrill] = React.useState<
+    { title: string; sections: PanelSection[] }[]
+  >([]);
+  const body = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!open) {
+      setActiveKey(null);
+      setDrill([]);
+    }
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!open) {
+      return;
+    }
+  }, [open]);
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return;
+    }
+    const rows = [
+      ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="composer-panel-row"]:not(:disabled)',
+      ),
+    ];
+    if (rows.length === 0) {
+      return;
+    }
+    const at = rows.indexOf(document.activeElement as HTMLButtonElement);
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    rows[(at + step + rows.length) % rows.length]?.focus();
+    event.preventDefault();
+  };
+
+  if (phone) {
+    const top = drill[drill.length - 1] ?? null;
+    const sections =
+      top === null ? panes.flatMap((pane) => pane.sections) : top.sections;
+    const search =
+      top === null
+        ? panes.find((pane) => pane.search !== undefined)?.search
+        : undefined;
+    const renderRow = (item: PanelItem): React.JSX.Element => (
+      <PanelRowView
+        key={item.key}
+        item={item}
+        open={false}
+        onOpen={() => {
+          const sub = item.submenu;
+          if (sub !== undefined) {
+            setDrill((stack) => [
+              ...stack,
+              {
+                title: item.label,
+                sections: menuGroupsToSections(sub.groups, sub.onSelect),
+              },
+            ]);
+          }
+        }}
+        onCloseSubmenu={() => undefined}
+        onPicked={onClose}
+      />
+    );
+    return (
+      <BottomSheet
+        open={open}
+        onClose={onClose}
+        title={top === null ? label : top.title}>
+        <div data-slot="composer-panel" className="flex flex-col p-[4px]">
+          {top === null ? null : (
+            <button
+              type="button"
+              data-slot="composer-panel-back"
+              className={cn(ROW_CLASS, 'text-muted-foreground')}
+              onClick={() => setDrill((stack) => stack.slice(0, -1))}>
+              ‹ Back
+            </button>
+          )}
+          {search === undefined ? null : (
+            <div className="mb-[4px] border-b border-border">
+              <SearchField
+                label={search.label}
+                placeholder={search.placeholder}
+                value={search.value}
+                onValueChange={search.onValueChange}
+                className="h-[34px]"
+              />
+            </div>
+          )}
+          {sections.map((section, index) => (
+            <div key={index} className="flex flex-col">
+              {section.divider === true ? (
+                <div className="my-[4px] h-px bg-border" />
+              ) : null}
+              {section.label === undefined ? null : (
+                <div className={GROUP_HEADING_CLASS}>{section.label}</div>
+              )}
+              {section.note === undefined ? null : (
+                <div className={NOTE_CLASS}>{section.note}</div>
+              )}
+              {section.items.map(renderRow)}
+            </div>
+          ))}
+        </div>
+      </BottomSheet>
+    );
+  }
+
+  return (
+    <Popover
+      open={open}
+      onClose={onClose}
+      triggerRef={triggerRef}
+      side={side}
+      align={align}
+      label={label}
+      className="flex items-stretch">
+      <div ref={body} onKeyDown={onKeyDown} className="flex">
+        {panes.map((pane, paneIndex) => (
+          <div
+            key={paneIndex}
+            data-slot="composer-panel-pane"
+            style={{ width: pane.width }}
+            className={cn(
+              'flex min-w-0 flex-none flex-col p-[4px]',
+              paneIndex < panes.length - 1 && 'border-r border-border',
+            )}>
+            {pane.search === undefined ? null : (
+              <div className="-mx-[4px] mb-[4px] border-b border-border px-[4px]">
+                <SearchField
+                  label={pane.search.label}
+                  placeholder={pane.search.placeholder}
+                  value={pane.search.value}
+                  onValueChange={pane.search.onValueChange}
+                  className="h-[34px]"
+                />
+              </div>
+            )}
+            {pane.sections.map((section, sectionIndex) => (
+              <div key={sectionIndex} className="flex flex-col">
+                {section.divider === true ? (
+                  <div className="my-[4px] h-px bg-border" />
+                ) : null}
+                {section.label === undefined ? null : (
+                  <div className={GROUP_HEADING_CLASS}>{section.label}</div>
+                )}
+                {section.note === undefined ? null : (
+                  <div className={NOTE_CLASS}>{section.note}</div>
+                )}
+                {section.items.map((item) => (
+                  <PanelRowView
+                    key={item.key}
+                    item={item}
+                    open={activeKey === item.key}
+                    onOpen={() => setActiveKey(item.key)}
+                    onCloseSubmenu={() => setActiveKey(null)}
+                    onPicked={onClose}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </Popover>
+  );
+}

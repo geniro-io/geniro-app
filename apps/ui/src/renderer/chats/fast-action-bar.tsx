@@ -1,10 +1,11 @@
-import { SlidersHorizontal, Zap } from 'lucide-react';
+import { Pencil, Zap } from 'lucide-react';
 
 import type { FastAction } from '../../shared/contracts';
-import { Button } from '../components/ui/button';
+import { chipVariants } from '../components/ui/chip';
+import { cn } from '../components/ui/utils';
 
 /**
- * The user's own buttons, under the composer on the new-chat screen.
+ * The user's own fast actions, as suggestion chips under the composer.
  *
  * One press writes that action's description into the message box — and that is
  * the whole of it. It sends nothing and it touches no chip, so an action is
@@ -43,17 +44,17 @@ export function FastActionBar({
         aria-label="Fast actions"
         role="group"
         className="flex items-center justify-center">
-        <Button
+        <button
           type="button"
-          variant="ghost"
-          size="sm"
           data-slot="fast-action-add"
           title="Fast actions are your own prompts — one press writes one into the message box"
-          className="gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground"
+          className={cn(
+            chipVariants({ interactive: true, look: 'suggestion' }),
+          )}
           onClick={onManage}>
-          <Zap aria-hidden="true" className="size-3.5 shrink-0" />
+          <Zap aria-hidden="true" className="size-[12px]" />
           Add fast actions
-        </Button>
+        </button>
       </div>
     );
   }
@@ -66,42 +67,41 @@ export function FastActionBar({
       // BELOW the card, where growing downward costs the user nothing — while a
       // row above it pushes the textarea up the pane, which is the defect that
       // shelf was rebuilt around. A user with nine actions gets two lines.
-      className="flex flex-wrap items-center justify-center gap-1.5">
+      className="flex flex-wrap items-center justify-center gap-[6px] max-sm:justify-start">
+      <span className="hidden w-full text-[12px]/[16px] text-hint max-sm:block">
+        Fast actions
+      </span>
       {actions.map((action) => (
-        <Button
+        <button
           key={action.id}
           type="button"
-          variant="outline"
-          size="sm"
           data-slot="fast-action"
           // The description in full, because the button shows only the name and
           // the text is about to become the user's own message — the one moment
           // before a press when reading it can still change the answer.
           title={action.description}
           aria-label={`Write the fast action “${action.name}” into the message`}
-          className="max-w-64 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs"
+          className={cn(
+            chipVariants({ interactive: true, look: 'suggestion' }),
+          )}
           onClick={() => onPress(action)}>
-          <Zap aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">{action.name}</span>
-        </Button>
+          <Zap aria-hidden="true" className="size-[12px] shrink-0" />
+          <span className="min-w-0 max-w-[240px] truncate">{action.name}</span>
+        </button>
       ))}
-      {/* The way back to where these are written, from where they are used. It
-          rides the bar rather than sitting beside the `+`, because the bar is
-          the only place the actions are visible. A glyph is enough HERE, where
-          the buttons beside it already say what the bar is; over an empty set
-          the same trip is spelled out in words instead. */}
       {onManage ? (
-        <Button
+        <button
           type="button"
-          variant="ghost"
-          size="icon"
           data-slot="fast-action-manage"
           aria-label="Edit your fast actions"
           title="Edit your fast actions"
-          className="shrink-0 text-muted-foreground"
+          className={cn(
+            chipVariants({ interactive: true, look: 'suggestion' }),
+          )}
           onClick={onManage}>
-          <SlidersHorizontal className="size-3.5 shrink-0" />
-        </Button>
+          <Pencil aria-hidden="true" className="size-[12px] shrink-0" />
+          Edit
+        </button>
       ) : null}
     </div>
   );

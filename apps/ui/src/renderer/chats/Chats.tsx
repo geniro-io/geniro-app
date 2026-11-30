@@ -11974,19 +11974,16 @@ export function Chats({
                               )}
                               <div ref={transcriptEndRef} />
                             </div>
-                            {activeRun === null ? null : (
-                              <div className="pointer-events-none relative h-0 w-full overflow-visible">
-                                <div
-                                  data-slot="transcript-corner"
-                                  className="pointer-events-auto absolute right-4 -bottom-2 flex items-end gap-2">
-                                  {hosted?.workingThreads === undefined ||
-                                  hosted.workingThreads.length === 0 ? null : (
-                                    <WorkingThreadsCard
-                                      threads={hosted.workingThreads}
-                                      onOpenThread={hosted.onOpenThread}
-                                    />
-                                  )}
-                                </div>
+                            {activeRun === null ||
+                            hosted?.workingThreads === undefined ||
+                            hosted.workingThreads.length === 0 ? null : (
+                              <div
+                                data-slot="transcript-corner"
+                                className="flex shrink-0 justify-end px-4 pt-2">
+                                <WorkingThreadsCard
+                                  threads={hosted.workingThreads}
+                                  onOpenThread={hosted.onOpenThread}
+                                />
                               </div>
                             )}
 

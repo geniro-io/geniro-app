@@ -435,6 +435,20 @@ describe('AttentionGallery as one large card', () => {
     ).toBe('1 of 2');
   });
 
+  it('scrolls a long card inside its slide and keeps its actions on the slide', () => {
+    paint([QUESTION, APPROVAL]);
+    const body = document.body.querySelector<HTMLElement>(
+      '[data-slot="attention-card-body"]',
+    );
+    const classes = body!.className.split(/\s+/);
+    expect(classes).toContain('overflow-y-auto');
+    expect(classes).toContain('[&>*]:shrink-0');
+    expect(classes).toContain('[&_[data-slot=transcript-card-footer]]:sticky');
+    expect(classes).toContain(
+      '[&_[data-slot=transcript-card-footer]]:bottom-0',
+    );
+  });
+
   it('hands every card the centred footer layout', () => {
     paint([QUESTION, APPROVAL], vi.fn(), false, true, (card) => (
       <TranscriptCardFooter data-testid={card.key} />

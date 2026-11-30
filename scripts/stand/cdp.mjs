@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 
 import { cdpSession, isRendererTarget, pageTargets } from './lib.mjs';
 
-const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width <px>] <command>
+const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width <px>[x<px>]] <command>
   eval '<js>'            print the value of an expression (promises awaited)
   shot <file.png>        save the viewport
   click '<css>'          click the first visible, uncovered match with a real pointer
@@ -11,7 +11,7 @@ const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width <px
   reload                 reload ignoring the cache
   align                  list the centred rows on screen whose items' centres differ by more than 1px
   raw <Method> ['<json>'] any other CDP method
-  width <px>             emulate a viewport <px> wide for the rest of this call (0 clears); alone it prints the width
+  width <w>[x<h>]        emulate a viewport <w> wide (and <h> tall) for the rest of this call, then wait for the layout to settle (0 clears); alone it prints the size
   tab                    list the page targets with their index
   tab <n> <command>      run <command> on the n-th page target (default: the renderer)`;
 
@@ -96,6 +96,10 @@ const boxOf = (finder) => `(() => {
   }
   return covered === null ? null : { covered };
 })()`;
+
+const SETTLE_MS = 1200;
+
+const SETTLE = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, ${SETTLE_MS}))))`;
 
 const cssFinder = (selector) =>
   `() => [...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.checkVisibility())`;
@@ -191,13 +195,17 @@ async function main() {
   try {
     if (steps[0] === 'width') {
       steps.shift();
-      const px = Number(steps.shift());
-      if (!Number.isInteger(px) || px < 0)
-        throw new Error('width needs a whole number of pixels');
+      const [px, tall] = String(steps.shift()).split('x').map(Number);
+      if (
+        !Number.isInteger(px) ||
+        px < 0 ||
+        (tall !== undefined && (!Number.isInteger(tall) || tall <= 0))
+      )
+        throw new Error('width needs whole pixels: <w> or <w>x<h>');
       if (px === 0) {
         await call('Emulation.clearDeviceMetricsOverride');
       } else {
-        const height = await evaluate('window.innerHeight');
+        const height = tall ?? (await evaluate('window.innerHeight'));
         await call('Emulation.setDeviceMetricsOverride', {
           width: px,
           height,
@@ -205,8 +213,11 @@ async function main() {
           mobile: false,
         });
       }
+      await evaluate(SETTLE);
       if (steps.length === 0) {
-        console.log(`innerWidth ${await evaluate('window.innerWidth')}`);
+        console.log(
+          `viewport ${await evaluate('window.innerWidth + "x" + window.innerHeight')}`,
+        );
         return;
       }
     }

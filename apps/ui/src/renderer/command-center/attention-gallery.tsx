@@ -90,6 +90,14 @@ export interface AttentionGalleryProps {
   renderCard: (card: AttentionCard) => React.ReactNode;
 }
 
+/** A card is never shrunk to the slide: its body scrolls, and its actions stick to the slide's bottom edge. */
+const CARD_BODY = cn(
+  'flex min-h-0 flex-1 flex-col overflow-y-auto rounded-card',
+  '[&>*]:flex [&>*]:min-h-full [&>*]:shrink-0 [&>*]:flex-col [&>*]:overflow-clip',
+  '[&>*>:has([data-slot=transcript-card-footer])]:flex [&>*>:has([data-slot=transcript-card-footer])]:flex-1 [&>*>:has([data-slot=transcript-card-footer])]:flex-col',
+  '[&_[data-slot=transcript-card-footer]]:sticky [&_[data-slot=transcript-card-footer]]:bottom-0 [&_[data-slot=transcript-card-footer]]:z-10 [&_[data-slot=transcript-card-footer]]:mt-auto [&_[data-slot=transcript-card-footer]]:bg-card',
+);
+
 /**
  * Everything that waits on the user, one large card at a time in a horizontal
  * track: ← / →, the arrow keys, a mouse drag and a finger swipe each move one
@@ -421,9 +429,7 @@ export function AttentionGallery({
                       'flex w-full min-w-0 shrink-0 snap-center snap-always flex-col pt-2 pb-1 transition-opacity motion-reduce:transition-none',
                       at === index ? 'opacity-100' : 'opacity-50',
                     )}>
-                    <div
-                      data-slot="attention-card-body"
-                      className="flex min-h-0 flex-1 flex-col overflow-y-auto [&_[data-slot=transcript-card-footer]]:mt-auto [&>*]:flex [&>*]:min-h-full [&>*]:flex-col [&>*>:has([data-slot=transcript-card-footer])]:flex [&>*>:has([data-slot=transcript-card-footer])]:flex-1 [&>*>:has([data-slot=transcript-card-footer])]:flex-col">
+                    <div data-slot="attention-card-body" className={CARD_BODY}>
                       {renderCard(card)}
                     </div>
                   </div>

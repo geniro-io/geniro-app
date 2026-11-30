@@ -23760,8 +23760,16 @@ describe('Chats — one hosted conversation', () => {
     const container = await mount(client, undefined, { hosted });
 
     const card = container.querySelector('[data-slot="working-threads-card"]');
-    expect(card?.closest('[data-slot="transcript-corner"]')).not.toBeNull();
+    const corner = card?.closest<HTMLElement>(
+      '[data-slot="transcript-corner"]',
+    );
+    expect(corner).not.toBeNull();
     expect(card?.closest('[data-slot="transcript"]')).toBeNull();
+    expect(corner!.className.split(/\s+/)).not.toContain('absolute');
+    expect(corner!.parentElement!.className.split(/\s+/)).not.toContain('h-0');
+    expect(corner!.previousElementSibling?.getAttribute('data-slot')).toBe(
+      'transcript',
+    );
 
     await act(async () => {
       container

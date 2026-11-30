@@ -120,7 +120,7 @@ describe('TaskBlockersChip', () => {
     const el = render(
       <TaskBlockersChip blockers={[docs, design, part1]} taskKey="GEN" />,
     );
-    const chip = el.querySelector('[data-slot="task-chip"]')!;
+    const chip = el.querySelector('[data-slot="task-meta"]')!;
 
     expect(chip.textContent).toBe('GEN-1+1');
     expect(chip.getAttribute('title')).toBe(
@@ -131,11 +131,11 @@ describe('TaskBlockersChip', () => {
   it('turns quiet once every blocker is done, and draws nothing without blockers', () => {
     const done = render(<TaskBlockersChip blockers={[docs]} taskKey="GEN" />);
     expect(
-      done.querySelector('[data-slot="task-chip"]')?.getAttribute('title'),
+      done.querySelector('[data-slot="task-meta"]')?.getAttribute('title'),
     ).toBe('Was blocked by GEN-3 — all done');
     act(() => {
       root!.render(<TaskBlockersChip blockers={[]} taskKey="GEN" />);
     });
-    expect(done.querySelector('[data-slot="task-chip"]')).toBeNull();
+    expect(done.querySelector('[data-slot="task-meta"]')).toBeNull();
   });
 });

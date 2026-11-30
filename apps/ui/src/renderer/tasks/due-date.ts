@@ -83,3 +83,26 @@ export function shortDate(iso: string, now: Date = new Date()): string | null {
     ? `${month} ${day}`
     : `${month} ${day}, ${at.getFullYear()}`;
 }
+
+/**
+ * A card-footer age: `now`, `38m`, `5h`, `2d`, then the date once it is a week old.
+ */
+export function shortAge(iso: string, now: Date = new Date()): string | null {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) {
+    return null;
+  }
+  const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000);
+  if (minutes < 1) {
+    return 'now';
+  }
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  return days < 7 ? `${days}d` : shortDate(iso, now);
+}

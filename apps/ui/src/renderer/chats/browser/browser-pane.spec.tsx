@@ -249,7 +249,7 @@ describe('BrowserPane', () => {
     expect(
       container.querySelector('[data-slot="browser-driving-banner"]')
         ?.textContent,
-    ).toContain('Engineer is driving this tab');
+    ).toContain('Engineer is reading');
 
     await act(async () => button('Stop').click());
 
@@ -363,13 +363,15 @@ describe('BrowserPane', () => {
     });
   });
 
-  it('marks an own-cookie tab and an agent-opened one', async () => {
+  it('marks an own-cookie tab, and names the agent that opened a tab in its title', async () => {
     showState(run([tab({ ownCookiesLabel: 'anna', openedBy: 'Engineer' })]));
     await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
 
     const marks = container.querySelector('[data-slot="browser-tab-marks"]');
     expect(marks?.textContent).toContain('anna · own cookies');
-    expect(marks?.textContent).toContain('Engineer');
+    expect(
+      container.querySelector('[role="tab"]')?.getAttribute('title'),
+    ).toContain('Opened by Engineer');
   });
 
   it('shows Dock back instead of the view while popped out', async () => {

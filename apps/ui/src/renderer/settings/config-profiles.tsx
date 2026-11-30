@@ -1,4 +1,4 @@
-import { FolderOpen, FolderPlus, Plus, Trash2 } from 'lucide-react';
+import { FolderOpen, FolderPlus, Plus } from 'lucide-react';
 import { useState } from 'react';
 
 import {
@@ -11,7 +11,7 @@ import {
 } from '../../shared/contracts';
 import { shortenPath } from '../chats/directory-select';
 import { AccountButton } from '../components/account-button';
-import { HelpHint, HelpHintPart } from '../components/help-hint';
+import { RowActionsMenu } from '../components/row-actions-menu';
 import { StatusDot } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -66,9 +66,9 @@ export function ConfigProfileList({
    * its files into the claude profile).
    */
   agent: CliKind;
-  /** Omit the introduction when the surrounding guide already explains profiles. */
-  compact?: boolean;
   /** Already narrowed to {@link agent}'s own — the caller filters the whole list. */
+  /** The short form onboarding draws: its add button reads "Add profile". */
+  compact?: boolean;
   profiles: readonly ConfigProfile[];
   /**
    * The whole list, after an edit. WHOLE rather than one entry, because adding,
@@ -194,156 +194,135 @@ export function ConfigProfileList({
 
   return (
     <div data-slot="config-profiles" className="flex flex-col gap-[8px]">
-      {!compact ? (
-        <div className="flex flex-col gap-[2px]">
-          <span className="flex items-center gap-[6px] text-[12.5px] font-medium">
-            Configurations
-            <HelpHint subject="Configurations">
-              <p>
-                A configuration is a separate folder where {agent} keeps its own
-                login and settings. Use one per account, for example a work one
-                and a personal one.
-              </p>
-              <HelpHintPart title="Where it is used">
-                A chat or a team member picks which configuration it runs as;
-                without a pick it uses the default one.
-              </HelpHintPart>
-              <HelpHintPart title="Adding one">
-                Sign in to a new configuration makes a fresh folder and signs in
-                there. Add existing folder names a folder you already have.
-              </HelpHintPart>
-            </HelpHint>
-          </span>
-          <span className="text-[12px] text-muted-foreground">
-            Name the config directories you run {agent} as, so a chat can be
-            pointed at an account rather than at a path.
-          </span>
-        </div>
-      ) : null}
-
-      {profiles.length === 0 ? (
-        // A sentence, not an empty box: this list is empty for most installs
-        // and will stay that way, so the empty state has to say what the
-        // feature is FOR rather than that there is nothing here. Onboarding's
-        // row already says "Default setup" beside this list, so the compact
-        // form is the Add button alone.
-        compact ? null : (
-          <p className="text-[12.5px] text-muted-foreground">
-            None yet — add one to give a config directory a name and a colour.
-          </p>
-        )
-      ) : (
+      {profiles.length === 0 ? null : (
         <ul className="m-0 flex list-none flex-col p-0">
-          {profiles.map((profile) => (
-            <li
-              key={profile.id}
-              data-slot="config-profile-row"
-              // One centre line on every width: the directory gives way with an
-              // ellipsis, the identity at its start (the name) and its state at
-              // its end stay whole.
-              className="flex min-h-[34px] min-w-0 items-center gap-[9px] text-[12.5px] first:border-t-0 border-t border-border">
-              {/* The app's ONE dropdown — never a native `<select>`, whose OS
-                  menu ignores every token and cannot draw a swatch at all. The
-                  dot is the colour; its NAME rides the menu and the label the
-                  screen reader hears. A fixed cell, so the names after it line
-                  up on every row. */}
-              <Select
-                aria-label={`Colour for ${profile.name} (${PALETTE_LABEL[profile.color]})`}
-                title="The colour that marks this configuration wherever it is picked."
-                value={profile.color}
-                variant="ghost"
-                className="w-[24px] shrink-0 justify-center px-0"
-                leadingIcon={<PaletteDot color={profile.color} size="sm" />}
-                triggerLabel=""
-                groups={[
-                  {
-                    label: 'Colour',
-                    items: PROFILE_COLORS.map((color) => ({
-                      value: color,
-                      label: PALETTE_LABEL[color],
-                      icon: <PaletteDot color={color} size="lg" />,
-                    })),
-                  },
-                ]}
-                onValueChange={(color) =>
-                  replace(profile.id, { color: color as ProfileColor })
-                }
-              />
-              <Input
-                aria-label={`Name for ${shortenPath(profile.dir)}`}
-                title="The name shown when you pick this configuration for a chat. Saved when you leave the field."
-                className="h-[26px] w-[112px] shrink-0 border-transparent bg-transparent px-[6px] text-[12.5px] font-medium shadow-none hover:bg-accent max-sm:w-[104px]"
-                maxLength={MAX_CONFIG_PROFILE_NAME}
-                value={
-                  draftName?.id === profile.id ? draftName.value : profile.name
-                }
-                onChange={(event) =>
-                  setDraftName({ id: profile.id, value: event.target.value })
-                }
-                onBlur={() => {
-                  const typed = draftName?.value.trim() ?? '';
-                  setDraftName(null);
-                  // An emptied name is a REVERT, not a save: the schema refuses
-                  // one, so writing it would fail the whole patch and lose the
-                  // rest of the list with it.
-                  if (draftName?.id === profile.id && typed !== '') {
-                    replace(profile.id, { name: typed });
+          {profiles.map((profile) => {
+            const loggedIn = logins[profile.dir] ?? null;
+            const menu = [
+              ...(loggedIn === true && onSignOut
+                ? [{ value: 'sign-out', label: 'Sign out', disabled: busy }]
+                : []),
+              {
+                value: 'remove',
+                label: 'Remove',
+                tone: 'destructive' as const,
+              },
+            ];
+            return (
+              <li
+                key={profile.id}
+                data-slot="config-profile-row"
+                // One centre line on every width: the directory gives way with an
+                // ellipsis, the identity at its start (the name) and its state at
+                // its end stay whole.
+                className="flex min-h-[40px] min-w-0 items-center gap-[9px] text-[12.5px] first:border-t-0 border-t border-border">
+                {/* The app's ONE dropdown — never a native `<select>`, whose OS
+                    menu ignores every token and cannot draw a swatch at all. The
+                    dot is the colour; its NAME rides the menu and the label the
+                    screen reader hears. A fixed cell, so the names after it line
+                    up on every row. */}
+                <Select
+                  aria-label={`Colour for ${profile.name} (${PALETTE_LABEL[profile.color]})`}
+                  title="The colour that marks this configuration wherever it is picked."
+                  value={profile.color}
+                  variant="ghost"
+                  className="w-[24px] shrink-0 justify-center px-0"
+                  leadingIcon={<PaletteDot color={profile.color} size="sm" />}
+                  triggerLabel=""
+                  groups={[
+                    {
+                      label: 'Colour',
+                      items: PROFILE_COLORS.map((color) => ({
+                        value: color,
+                        label: PALETTE_LABEL[color],
+                        icon: <PaletteDot color={color} size="lg" />,
+                      })),
+                    },
+                  ]}
+                  onValueChange={(color) =>
+                    replace(profile.id, { color: color as ProfileColor })
                   }
-                }}
-              />
-              {/* The path is the identity and cannot be typed — a hand-edited
-                  one is a directory that may not exist, and the picker is the
-                  only thing that can answer that. Pressing it re-picks. */}
-              <button
-                type="button"
-                title={`${profile.dir} — press to point this configuration somewhere else`}
-                aria-label={`Change the directory for ${profile.name}`}
-                className="type-mono flex min-w-0 flex-1 items-center gap-[6px] rounded-md px-[6px] py-[2px] text-left text-hint is-hover:bg-accent is-hover:text-muted-foreground"
-                onClick={() => {
-                  void onPickDirectory().then((dir) => {
-                    if (dir !== null && !alreadyListed(dir, profile.id)) {
-                      replace(profile.id, { dir });
-                    }
-                  });
-                }}>
-                <FolderOpen
-                  aria-hidden="true"
-                  className="size-[14px] shrink-0"
                 />
-                {/* TWO segments, not the default three: the directory is the
-                    last thing in a row, and eliding the head keeps the end that
-                    says which directory it is. The full path is on the title. */}
-                <span className="min-w-0 truncate">
-                  {shortenPath(profile.dir, 2)}
-                </span>
-              </button>
-              {logins[profile.dir] === false ? (
-                <span data-slot="config-signed-out" className="shrink-0">
-                  <StatusDot tone="warn" word="Not signed in" />
-                </span>
-              ) : null}
-              <AccountButton
-                account={profile.name}
-                loggedIn={logins[profile.dir] ?? null}
-                signingIn={signingIn === profile.dir}
-                busy={busy}
-                onSignIn={onSignIn ? () => onSignIn(profile.dir) : undefined}
-                onSignOut={onSignOut ? () => onSignOut(profile.dir) : undefined}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="shrink-0 text-hint hover:text-destructive"
-                aria-label={`Remove ${profile.name}`}
-                title="Removes this configuration from the list. The folder and its login stay on disk."
-                onClick={() =>
-                  onChange(profiles.filter((row) => row.id !== profile.id))
-                }>
-                <Trash2 className="size-[14px] shrink-0" />
-              </Button>
-            </li>
-          ))}
+                <Input
+                  aria-label={`Name for ${shortenPath(profile.dir)}`}
+                  title="The name shown when you pick this configuration for a chat. Saved when you leave the field."
+                  className="h-[26px] w-[112px] shrink-0 border-transparent bg-transparent px-[6px] text-[12.5px] font-medium shadow-none hover:bg-accent max-sm:w-[104px]"
+                  maxLength={MAX_CONFIG_PROFILE_NAME}
+                  value={
+                    draftName?.id === profile.id
+                      ? draftName.value
+                      : profile.name
+                  }
+                  onChange={(event) =>
+                    setDraftName({ id: profile.id, value: event.target.value })
+                  }
+                  onBlur={() => {
+                    const typed = draftName?.value.trim() ?? '';
+                    setDraftName(null);
+                    // An emptied name is a REVERT, not a save: the schema refuses
+                    // one, so writing it would fail the whole patch and lose the
+                    // rest of the list with it.
+                    if (draftName?.id === profile.id && typed !== '') {
+                      replace(profile.id, { name: typed });
+                    }
+                  }}
+                />
+                {/* The path is the identity and cannot be typed — a hand-edited
+                    one is a directory that may not exist, and the picker is the
+                    only thing that can answer that. Pressing it re-picks. */}
+                <button
+                  type="button"
+                  title={`${profile.dir} — press to point this configuration somewhere else`}
+                  aria-label={`Change the directory for ${profile.name}`}
+                  className="type-mono flex min-w-0 flex-1 items-center gap-[6px] rounded-md px-[6px] py-[2px] text-left text-hint is-hover:bg-accent is-hover:text-muted-foreground"
+                  onClick={() => {
+                    void onPickDirectory().then((dir) => {
+                      if (dir !== null && !alreadyListed(dir, profile.id)) {
+                        replace(profile.id, { dir });
+                      }
+                    });
+                  }}>
+                  <FolderOpen
+                    aria-hidden="true"
+                    className="size-[14px] shrink-0"
+                  />
+                  {/* TWO segments, not the default three: the directory is the
+                      last thing in a row, and eliding the head keeps the end that
+                      says which directory it is. The full path is on the title. */}
+                  <span className="min-w-0 truncate">
+                    {shortenPath(profile.dir, 2)}
+                  </span>
+                </button>
+                {loggedIn === false ? (
+                  <span data-slot="config-signed-out" className="shrink-0">
+                    <StatusDot tone="warn" word="Not signed in" />
+                  </span>
+                ) : null}
+                {loggedIn === true ? null : (
+                  <AccountButton
+                    account={profile.name}
+                    loggedIn={loggedIn}
+                    signingIn={signingIn === profile.dir}
+                    busy={busy}
+                    onSignIn={
+                      onSignIn ? () => onSignIn(profile.dir) : undefined
+                    }
+                  />
+                )}
+                <RowActionsMenu
+                  label={`Actions for ${profile.name}`}
+                  items={menu}
+                  onSelect={(value) => {
+                    if (value === 'sign-out') {
+                      onSignOut?.(profile.dir);
+                      return;
+                    }
+                    onChange(profiles.filter((row) => row.id !== profile.id));
+                  }}
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
 

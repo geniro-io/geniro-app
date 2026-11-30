@@ -1,5 +1,5 @@
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
-import { NavCount, navAnnouncement, NavWarning } from './nav-warning';
+import { navAnnouncement, NavCount, NavWarning } from './nav-warning';
 import { cn } from './ui/utils';
 
 const MORE_VIEWS: ReadonlySet<AppView> = new Set([
@@ -74,7 +74,10 @@ export function BottomTabBar({
               {item.shortLabel}
             </span>
             {count > 0 ? (
-              <NavCount count={count} className="top-[3px] right-[calc(50%-22px)]" />
+              <NavCount
+                count={count}
+                className="top-[3px] right-[calc(50%-22px)]"
+              />
             ) : null}
           </button>
         );

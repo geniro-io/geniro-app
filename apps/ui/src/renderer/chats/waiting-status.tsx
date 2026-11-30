@@ -54,7 +54,10 @@ export function WaitingStatus({
         TITLE_BAR_CONTROL,
         'flex h-[24px] items-center gap-[6px] px-[4px] text-[12px] font-medium whitespace-nowrap text-attention hover:text-attention',
       )}>
-      <MessageCircleQuestion aria-hidden="true" className="size-[14px] shrink-0" />
+      <MessageCircleQuestion
+        aria-hidden="true"
+        className="size-[14px] shrink-0"
+      />
       <span data-slot="waiting-total" className="tabular-nums">
         {total} need you
       </span>

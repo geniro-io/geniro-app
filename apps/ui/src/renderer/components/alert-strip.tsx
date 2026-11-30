@@ -242,7 +242,7 @@ function StripRow({
         'flex items-center gap-[10px] pr-[10px] pl-[14px] text-muted-foreground',
         wrap
           ? 'min-h-[40px] py-[6px] pr-[8px] text-[13px]'
-          : 'h-[32px] text-[12.5px]',
+          : 'h-alert-strip text-[12.5px]',
         tone === 'warning' ? 'bg-attention-soft' : 'bg-destructive-soft',
       )}>
       <Icon

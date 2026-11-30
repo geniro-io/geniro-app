@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 import { RAIL_WIDTH } from '../../shared/contracts';
-import { NavCount, navAnnouncement, NavWarning } from './nav-warning';
+import { navAnnouncement, NavCount, NavWarning } from './nav-warning';
 import { cn } from './ui/utils';
 
 /**
@@ -40,7 +40,12 @@ export interface NavItem {
 }
 
 const ITEM: Record<AppView, NavItem> = {
-  chats: { view: 'chats', label: 'Chats', shortLabel: 'Chats', icon: MessageSquare },
+  chats: {
+    view: 'chats',
+    label: 'Chats',
+    shortLabel: 'Chats',
+    icon: MessageSquare,
+  },
   'command-center': {
     view: 'command-center',
     label: 'Command center',
@@ -48,7 +53,12 @@ const ITEM: Record<AppView, NavItem> = {
     icon: RadioTower,
   },
   teams: { view: 'teams', label: 'Teams', shortLabel: 'Teams', icon: TeamIcon },
-  tasks: { view: 'tasks', label: 'Tasks', shortLabel: 'Tasks', icon: KanbanSquare },
+  tasks: {
+    view: 'tasks',
+    label: 'Tasks',
+    shortLabel: 'Tasks',
+    icon: KanbanSquare,
+  },
   projects: {
     view: 'projects',
     label: 'Projects',
@@ -61,7 +71,12 @@ const ITEM: Record<AppView, NavItem> = {
     shortLabel: 'Knowledge',
     icon: BookOpen,
   },
-  stats: { view: 'stats', label: 'Stats', shortLabel: 'Stats', icon: ChartColumn },
+  stats: {
+    view: 'stats',
+    label: 'Stats',
+    shortLabel: 'Stats',
+    icon: ChartColumn,
+  },
   settings: {
     view: 'settings',
     label: 'Settings',

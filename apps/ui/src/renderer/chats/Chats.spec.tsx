@@ -1031,6 +1031,7 @@ beforeEach(() => {
   forgetThread('w1');
   forgetThread('r1');
   forgetThread('r2');
+  api.listCallMessages.mockResolvedValue({ messages: [], hasOlder: false });
   // jsdom implements no element scrolling at all; the transcript auto-scroll
   // effect calls `scrollTo` on the scroll box itself — never `scrollIntoView`,
   // which would take every scrollable ancestor, the window included, with it.
@@ -5778,10 +5779,272 @@ describe('Chats team runs', () => {
     expect(container.querySelectorAll('[data-seq="5"]')).toHaveLength(0);
   });
 
-  it("opens the card of the call a search hit was written in, reads that call's conversation back to it, and marks the hit there", async () => {
+  it('lists a running call as a working row of the Team activity block, and asks the daemon for its newest messages when the row opens', async () => {
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [
+        {
+          ...heldCall('call-5', 'running', 5),
+          title: 'Capture the visuals',
+          startedAt: new Date(Date.now() - 300_000).toISOString(),
+        },
+      ],
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    await act(async () => {
+      emitItem({
+        ...wfItem(55, 'call_started', 'orch'),
+        payload: {
+          callId: 'call-5',
+          calleeNodeId: 'helper',
+          mode: 'async',
+          title: 'Capture the visuals',
+          message: 'capture the visuals',
+        },
+      });
+      emitItem({
+        ...wfItem(56, 'status', 'helper'),
+        payload: { nodeId: 'helper', status: 'running', callId: 'call-5' },
+      });
+    });
+
+    const row = container.querySelector<HTMLElement>(
+      '[data-role="call-block"]',
+    );
+    expect(row).not.toBeNull();
+    expect(
+      row!
+        .querySelector('[data-slot="block-state"]')
+        ?.getAttribute('data-state'),
+    ).toBe('running');
+    expect(
+      container
+        .querySelector(
+          '[data-slot="agent-instance"][data-instance-id="call-5"]',
+        )
+        ?.getAttribute('data-live'),
+    ).toBe('true');
+
+    await act(async () => {
+      row!.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+    });
+    expect(api.listCallMessages).toHaveBeenCalledWith({
+      runId: 'w1',
+      callId: 'call-5',
+      limit: 3,
+    });
+  });
+
+  it('opens the call’s whole conversation in a popup from "Show the whole conversation" on its opened row', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.listRunItems.mockImplementation(async (req) =>
+      req.call === 'call-5'
+        ? { items: [], anchors: [] }
+        : [
+            {
+              ...wfItem(5, 'call_started', 'orch'),
+              payload: {
+                callId: 'call-5',
+                calleeNodeId: 'helper',
+                mode: 'async',
+                message: 'look into it',
+              },
+              inCall: '',
+            },
+            {
+              ...wfItem(6, 'status', 'helper'),
+              payload: {
+                nodeId: 'helper',
+                status: 'running',
+                callId: 'call-5',
+              },
+              inCall: 'call-5',
+            },
+          ],
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const row = container.querySelector<HTMLElement>(
+      '[data-role="call-block"]',
+    )!;
+    await act(async () => {
+      row.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+    });
+    expect(
+      document.querySelector('[data-slot="call-conversation-dialog"]'),
+    ).toBeNull();
+    await act(async () => {
+      row
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="call-show-conversation"]',
+        )!
+        .click();
+    });
+    expect(
+      document.querySelector('[data-slot="call-conversation-dialog"]'),
+    ).not.toBeNull();
+  });
+
+  it('reads a call the window has seen settle as a finished row, while the daemon’s list still says running', async () => {
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [heldCall('call-5', 'running', 5)],
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.listRunItems.mockResolvedValue([
+      {
+        ...wfItem(5, 'call_started', 'orch'),
+        payload: {
+          callId: 'call-5',
+          callerNodeId: 'orch',
+          calleeNodeId: 'helper',
+          title: 'Old work',
+          message: 'go',
+          mode: 'async',
+        },
+      },
+      {
+        ...wfItem(6, 'status', 'helper'),
+        payload: { callId: 'call-5', status: 'running' },
+      },
+      {
+        ...wfItem(7, 'status', 'helper'),
+        payload: { callId: 'call-5', status: 'completed' },
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+
+    expect(
+      container
+        .querySelector('[data-role="call-block"] [data-slot="block-state"]')
+        ?.getAttribute('data-state'),
+    ).toBe('done');
+  });
+
+  it('lists a call the daemon holds open whose rows are all ABOVE the window as a live instance on the Agents tab', async () => {
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [heldCall('call-9', 'running', 40)],
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.listRunItems.mockResolvedValue([
+      {
+        ...wfItem(900, 'message', 'orch'),
+        role: 'assistant',
+        payload: { text: 'still waiting' },
+      },
+      {
+        ...wfItem(901, 'status', 'helper'),
+        payload: { status: 'completed' },
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    for (let tick = 0; tick < 5; tick += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+
+    expect(container.querySelector('[data-role="call-block"]')).toBeNull();
+    expect(
+      container
+        .querySelector(
+          '[data-slot="agent-instance"][data-instance-id="call-9"]',
+        )
+        ?.getAttribute('data-live'),
+    ).toBe('true');
+  });
+
+  it('reads a call the daemon says RETURNED as finished on the Agents tab, though its callee is still writing rows', async () => {
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [heldCall('call-13', 'completed', 40)],
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.listRunItems.mockResolvedValue([
+      {
+        ...wfItem(900, 'status', 'helper'),
+        payload: { status: 'running', callId: 'call-13' },
+      },
+      {
+        ...wfItem(901, 'message', 'helper'),
+        role: 'assistant',
+        payload: { text: 'Re-checking on my own.', callId: 'call-13' },
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+
+    const instance = container.querySelector(
+      '[data-slot="agent-instance"][data-instance-id="call-13"]',
+    );
+    expect(instance).not.toBeNull();
+    expect(instance?.getAttribute('data-live')).toBeNull();
+  });
+
+  it('writes to a member through its running call: the Agents tab’s Message opens that call’s card, where its message box is', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    await act(async () => {
+      emitItem({
+        ...wfItem(55, 'call_started', 'orch'),
+        payload: {
+          callId: 'call-5',
+          calleeNodeId: 'helper',
+          mode: 'async',
+          message: 'go',
+        },
+      });
+      emitItem({
+        ...wfItem(56, 'status', 'helper'),
+        payload: { nodeId: 'helper', status: 'running', callId: 'call-5' },
+      });
+    });
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
+    try {
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Message helper"]',
+          )!
+          .click();
+      });
+      for (let frame = 0; frame < 3; frame += 1) {
+        await act(async () => {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 20);
+          });
+        });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const card = container.querySelector('[data-role="call-block"]')!;
+    expect(
+      card
+        .querySelector('button[aria-expanded]')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(
+      card.querySelector('[data-slot="call-message-box"] textarea'),
+    ).not.toBeNull();
+  });
+
+  it('opens the whole-conversation popup of the call a search hit was written in, reads that call back to it, and marks the hit there', async () => {
     // A team run's window is its own flow alone, so a hit a callee wrote
-    // is in no row the window holds: landing "near" it put the reader beside
-    // the card, or at the tail where the card is drawn.
+    // is in no row the window holds, and the call's card shows only its last
+    // messages: the popup of the call's whole conversation is where the row is.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       teamApi.listTeamRuns.mockResolvedValue([wfRun]);
@@ -5793,14 +6056,28 @@ describe('Chats team runs', () => {
       });
       api.listRunItems.mockImplementation(async (req) => {
         if (req.call === 'call-5') {
-          return [
-            {
-              ...wfItem(15, 'status', 'helper'),
-              payload: { status: 'running', callId: 'call-5' },
-              inCall: 'call-5',
-            },
-            calleeRow(20, 'the hidden find'),
-          ];
+          return {
+            items: [
+              {
+                ...wfItem(15, 'status', 'helper'),
+                payload: { status: 'running', callId: 'call-5' },
+                inCall: 'call-5',
+              },
+              calleeRow(20, 'the hidden find'),
+            ],
+            anchors: [
+              {
+                ...wfItem(10, 'call_started', 'orch'),
+                payload: {
+                  callId: 'call-5',
+                  calleeNodeId: 'helper',
+                  mode: 'async',
+                  message: 'look into it',
+                },
+                inCall: '',
+              },
+            ],
+          };
         }
         if (req.take === 'oldest' && req.afterSeq === 19) {
           return [calleeRow(20, 'the hidden find')];
@@ -5860,9 +6137,9 @@ describe('Chats team runs', () => {
       await act(async () => {
         result.click();
       });
-      for (let i = 0; i < 5; i += 1) {
+      for (let i = 0; i < 8; i += 1) {
         await act(async () => {
-          await Promise.resolve();
+          await vi.advanceTimersByTimeAsync(20);
         });
       }
 
@@ -5877,17 +6154,14 @@ describe('Chats team runs', () => {
       expect(api.listRunItems).toHaveBeenCalledWith(
         expect.objectContaining({ runId: 'w1', call: 'call-5' }),
       );
-      const card = container.querySelector('[data-role="call-block"]')!;
-      expect(
-        card
-          .querySelector('button[aria-expanded]')
-          ?.getAttribute('aria-expanded'),
-      ).toBe('true');
+      const popup = document.querySelector(
+        '[data-slot="call-conversation-dialog"]',
+      )!;
+      expect(popup).not.toBeNull();
       const marked = [
-        ...container.querySelectorAll<HTMLElement>('[data-jump-key]'),
+        ...popup.querySelectorAll<HTMLElement>('[data-jump-key]'),
       ].filter((el) => classesOf(el).includes('bg-accent/60'));
       expect(marked).toHaveLength(1);
-      expect(card.contains(marked[0]!)).toBe(true);
       expect(marked[0]!.dataset.callSeq ?? marked[0]!.dataset.rowSeq).toBe(
         '20',
       );
@@ -6587,9 +6861,23 @@ describe('Chats team runs', () => {
     expect(
       block?.querySelector('[data-slot="block-summary"]')?.textContent,
     ).toBe('the diff summary');
+    api.listCallMessages.mockResolvedValue({
+      messages: [
+        {
+          ...wfItem(7, 'message', 'helper'),
+          role: 'assistant',
+          payload: { text: 'the diff summary', callId: 'call-1' },
+          inCall: 'call-1',
+        },
+      ],
+      hasOlder: false,
+    });
     await act(async () => {
       block?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
     });
+    expect(api.listCallMessages).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'w1', callId: 'call-1' }),
+    );
     expect(block?.textContent).toContain('summarize the diff');
     expect(block?.textContent).toContain('the diff summary');
     // The callee text lives ONLY in the card (one occurrence in the section).

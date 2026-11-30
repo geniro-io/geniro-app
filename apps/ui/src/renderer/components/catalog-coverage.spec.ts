@@ -186,21 +186,6 @@ describe('the component catalog', () => {
     expect(strays).toEqual([]);
   });
 
-  /**
-   * Stories that lay several of a feature's components side by side, in one
-   * directory, named for the arrangement and not for a single component.
-   */
-  const ARRANGEMENT_STORIES: Record<string, readonly string[]> = {
-    chats: ['result-blocks', 'result-event-rows'],
-  };
-
-  it('names only arrangement stories that exist', () => {
-    for (const [dir, names] of Object.entries(ARRANGEMENT_STORIES)) {
-      const stories = storyBaseNames(join(RENDERER_ROOT, dir));
-      expect(names.filter((name) => !stories.has(name))).toEqual([]);
-    }
-  });
-
   it.each(Object.entries(FEATURE_NAMESPACES))(
     'keeps %s stories co-located and in their namespace',
     (dir, namespace) => {
@@ -209,11 +194,7 @@ describe('the component catalog', () => {
         componentFiles(path).map((name) => name.replace(/\.tsx$/, '')),
       );
       expect(
-        [...storyBaseNames(path)].filter(
-          (base) =>
-            !components.has(base) &&
-            ARRANGEMENT_STORIES[dir]?.includes(base) !== true,
-        ),
+        [...storyBaseNames(path)].filter((base) => !components.has(base)),
       ).toEqual([]);
       expect(
         readdirSync(path)

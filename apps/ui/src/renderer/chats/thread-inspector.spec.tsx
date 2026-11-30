@@ -112,6 +112,13 @@ describe('ThreadInspector tabs', () => {
     expect(tabNamed(el, 'Agents')?.getAttribute('aria-selected')).toBe('false');
   });
 
+  it('draws no per-tab close control and keeps the strip dense', () => {
+    const el = render(inspector({ tab: 'notes' }));
+
+    expect(el.querySelector('[data-slot="tab-close"]')).toBeNull();
+    expect(tabNamed(el, 'Notes')?.className).toContain('px-[6px]');
+  });
+
   it('asks the owner for the tab a press names', () => {
     const onTabChange = vi.fn();
     const el = render(inspector({ onTabChange }));

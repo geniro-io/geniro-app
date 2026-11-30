@@ -135,7 +135,7 @@ export function NotesBody({
               Team notes
               <span className="type-meta font-normal text-hint tabular-nums">
                 {matching.length === teamNotes.length
-                  ? `${teamNotes.length} ${teamNotes.length === 1 ? 'note' : 'notes'}`
+                  ? teamNotes.length
                   : `${matching.length} of ${teamNotes.length}`}
               </span>
             </h3>

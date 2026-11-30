@@ -158,7 +158,11 @@ describe('NotesDialog — team notes', () => {
     expect(heading(9).getAttribute('aria-expanded')).toBe('false');
     expect(dialog().textContent).not.toContain('Show more');
     expect(rows()[2]).toContain('Backend · Call 3');
-    expect(dialog().textContent).toContain('3 notes');
+    expect(
+      dialog().querySelector('section[aria-label="Team notes"] h3')
+        ?.textContent,
+    ).toBe('Team notes3');
+    expect(dialog().textContent).toContain('All kinds');
   });
 
   it('shows a note whole on a press anywhere on it, and folds it back on a second press', () => {

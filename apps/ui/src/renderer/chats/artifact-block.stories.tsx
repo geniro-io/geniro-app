@@ -33,3 +33,21 @@ export const Reference: Story = {};
 export const Superseded: Story = {
   args: { latest: false },
 };
+
+export const WithAnswers: Story = {
+  args: { updatedAt: '2026-11-30T15:12:00', answersSaved: 2 },
+};
+
+export const SharedCompact: Story = {
+  args: {
+    artifact: {
+      artifactId: 'migration-plan',
+      version: 3,
+      title: 'Migration plan',
+      summary: null,
+      key: 'k'.repeat(64),
+    },
+    shared: true,
+    compact: true,
+  },
+};

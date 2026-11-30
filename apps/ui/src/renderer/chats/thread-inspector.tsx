@@ -252,6 +252,7 @@ export function ThreadInspector({
       onSelect={onTabChange}
       label="Thread inspector"
       idPrefix="thread-inspector"
+      dense
       className="min-w-0 flex-1 border-b-0 pb-0"
     />
   );

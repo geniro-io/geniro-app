@@ -2118,6 +2118,7 @@ export function AgentsTab({
   metricsRunId = null,
   metricsByNode = false,
   waterfall,
+  waterfallSubtitle,
   processes,
   onPopupChange,
   popupRequest = null,
@@ -2178,6 +2179,8 @@ export function AgentsTab({
    * {@link onPopupChange} says the popup is open.
    */
   waterfall?: RunWaterfallState;
+  /** The chat's title, drawn beside the waterfall's own. */
+  waterfallSubtitle?: string;
   /**
    * What this thread has running right now — every agent CLI geniro started
    * for it and the tree under each, with CPU and memory — shown in a popup
@@ -2572,6 +2575,7 @@ export function AgentsTab({
           onClose={closePopup}
           state={waterfall}
           onJump={timeline?.onJump}
+          subtitle={waterfallSubtitle}
         />
       ) : null}
       {processes ? (

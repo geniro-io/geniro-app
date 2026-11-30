@@ -41,7 +41,7 @@ Jumps (the find bar, global search, timeline, a call row) — `chats/use-transcr
 
 - Every row a jump can land on carries its seq (`data-transcript-seq` / `data-row-seq` / `data-call-seq`), a second row it draws (`data-seq-also`, a tool row's result) and a page-unique `data-jump-key`; the mark is matched on the key, never the seq (a turn and its first row share one). The anchor drawing the hit wins, innermost first; only without one, the nearest start below it.
 - The folds a row is drawn inside (tool group, tool row, long reasoning, sub-agent block, call card) are found from the transcript's STRUCTURE (`chats/jump-folds.ts`), never from seq ranges — interleaved delegates span each other's seqs. They are opened through thread memory, then the row is landed on.
-- A row filed under a call is located (one-row read), the window paged to its card, the card and every card around it opened and read back to the row (`loadThrough`), then the row is marked inside the card.
+- A row filed under a call is located (one-row read) and the window paged to its outermost card. A call's card shows only the callee's last messages, so the jump opens that call's whole-conversation popup (`call-conversation-dialog.tsx`, `CallJumps.showInConversation`) on the row: the popup reads its own call's pages through `loadThrough`, reads each card inside it back to the row and opens them, lands with its own `useTranscriptJump` (`contained`, `landOn`) and marks the row there with `JumpMarkContext`. The card in the transcript is left as it was.
 
 One home for each concern:
 

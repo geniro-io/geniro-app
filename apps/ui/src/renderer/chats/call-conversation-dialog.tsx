@@ -21,15 +21,30 @@ import {
 } from './conversation-work-chips';
 import { useDurableTranscript } from './durable-transcript';
 import { mergeAnchorRows } from './history-anchors';
-import { callBlockOfConversation, indexCallBlocks } from './transcript-groups';
+import { foldsHolding } from './jump-folds';
+import {
+  callBlockOfConversation,
+  callBlockPath,
+  indexCallBlocks,
+} from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
 import { payloadString } from './transcript-payload';
 import { useCallPages } from './use-call-pages';
+import { JumpMarkContext, useTranscriptJump } from './use-transcript-jump';
 import { WorkingAgentHead, WorkingAgentTitle } from './working-agent-row';
 import type { WorkingAgentRow } from './working-agents';
 
 /** How many rows one page of the popup asks for. */
 const CONVERSATION_PAGE = 200;
+
+const NOT_LOADED = (): Promise<boolean> => Promise.resolve(false);
+const NO_ABOVE_TAIL = (): void => {};
+
+/** A row of the conversation a jump asked the popup to open on, and the call it is filed under. */
+export interface CallConversationTarget {
+  seq: number;
+  callId: string;
+}
 
 /**
  * The conversation's calls, every call the rows name as continuing one of them
@@ -94,8 +109,10 @@ function ConversationBody({
   collapseToolSteps,
   onShowInChat,
   work,
+  target,
 }: {
   row: WorkingAgentRow;
+  target?: CallConversationTarget | null;
   runId: string;
   api: Pick<ChatsApi, 'listRunItems'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
@@ -173,10 +190,75 @@ function ConversationBody({
   }, [block, settled, rows.length, retry, row.conversationId]);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const followingRef = useRef(false);
+  const foldsOfRow = useLatestCallback(
+    (seq: number) =>
+      foldsHolding(entries, seq).filter((key) => key !== `call:${block?.id}`),
+    [entries, block],
+  );
+  const jump = useTranscriptJump({
+    threadId: runId,
+    items: rows,
+    endRef,
+    followingRef,
+    setAboveTail: NO_ABOVE_TAIL,
+    loadAround: NOT_LOADED,
+    returnToTail: NOT_LOADED,
+    foldsHolding: foldsOfRow,
+    contained: true,
+  });
+  const [readTick, setReadTick] = useState(0);
+  const jumpRef = useRef<{
+    seq: number;
+    read: boolean;
+    landed: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (target === undefined || target === null || !settled) {
+      return;
+    }
+    if (jumpRef.current?.seq !== target.seq) {
+      jumpRef.current = { seq: target.seq, read: false, landed: false };
+    }
+    const state = jumpRef.current;
+    if (state.landed) {
+      return;
+    }
+    if (!state.read) {
+      state.read = true;
+      void callConversations
+        .loadThrough(row.conversationId, target.seq)
+        .then(() => setReadTick((tick) => tick + 1));
+      return;
+    }
+    const path = callBlockPath(entries, target.callId);
+    const inside = path.filter(
+      (card) => !card.callIds.some((id) => row.callIds.includes(id)),
+    );
+    if (path.length === 0 && !row.callIds.includes(target.callId)) {
+      return;
+    }
+    state.landed = true;
+    if (inside.length === 0) {
+      jump.landOn(target.seq, null);
+      return;
+    }
+    void Promise.all(
+      inside.map((card) =>
+        callConversations.loadThrough(
+          card.conversationCallIds[0] ?? card.callId,
+          target.seq,
+        ),
+      ),
+    ).then(() => jump.landOn(target.seq, inside[inside.length - 1]!.id));
+  }, [target, settled, entries, row, callConversations, jump, readTick]);
+
   const landedRef = useRef(false);
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (
+      (target === undefined || target === null) &&
       !landedRef.current &&
       settled &&
       block !== undefined &&
@@ -185,7 +267,7 @@ function ConversationBody({
       landedRef.current = true;
       scroller.scrollTop = scroller.scrollHeight;
     }
-  }, [settled, block]);
+  }, [settled, block, target]);
 
   return (
     <div
@@ -212,25 +294,28 @@ function ConversationBody({
       <div
         ref={scrollerRef}
         className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
-        <CallConversationContext.Provider value={callConversations}>
-          {block === undefined ? (
-            <>
-              <CallConversationPager conversation={row.conversationId} />
-              {settled && pages?.failed !== true ? (
-                <p className="m-0 text-xs text-muted-foreground">
-                  No messages yet.
-                </p>
-              ) : null}
-            </>
-          ) : (
-            <CallConversationBody
-              block={block}
-              callee={row.callee}
-              nodes={nodes}
-              chatAgentName={chatAgentName}
-            />
-          )}
-        </CallConversationContext.Provider>
+        <JumpMarkContext.Provider value={jump.mark}>
+          <CallConversationContext.Provider value={callConversations}>
+            {block === undefined ? (
+              <>
+                <CallConversationPager conversation={row.conversationId} />
+                {settled && pages?.failed !== true ? (
+                  <p className="m-0 text-xs text-muted-foreground">
+                    No messages yet.
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <CallConversationBody
+                block={block}
+                callee={row.callee}
+                nodes={nodes}
+                chatAgentName={chatAgentName}
+              />
+            )}
+          </CallConversationContext.Provider>
+        </JumpMarkContext.Provider>
+        <div ref={endRef} />
       </div>
       {block === undefined && ownWork === null ? null : (
         <div
@@ -263,6 +348,7 @@ export function CallConversationDialog({
   ...body
 }: {
   row: WorkingAgentRow | null;
+  target?: CallConversationTarget | null;
   onClose: () => void;
   runId: string;
   api: Pick<ChatsApi, 'listRunItems'>;

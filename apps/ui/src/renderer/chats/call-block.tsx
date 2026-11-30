@@ -1209,6 +1209,23 @@ function conversationRowOf(
   };
 }
 
+/** The popup row of a call's card, for a surface that opens the conversation without the card's press. */
+export function conversationRowOfBlock(
+  block: CallBlockEntry,
+  nodes: ReadonlyMap<string, TranscriptNodeMeta> | undefined,
+): WorkingAgentRow {
+  const { callee, caller } = callPartiesOf(block, nodes);
+  return conversationRowOf(block, {
+    callee,
+    caller,
+    nodes,
+    status: blockStatusOf(
+      block.calleeWorking ? 'running' : block.status,
+      block.queued === true,
+    ),
+  });
+}
+
 /** One call's card, drawn as a block of its own; see {@link CallActivityBlock}. */
 export const CallBlock = memo(function CallBlock({
   block,

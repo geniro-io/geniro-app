@@ -102,9 +102,11 @@ export function KnowledgeHistory({
                       rev {revision.rev}
                     </span>
                     {revision.rev === document.rev ? <Tag>Current</Tag> : null}
-                    <span className="ml-auto text-[11.5px] text-hint">
+                    <span className="ml-auto">
                       {figures === null ? null : (
                         <DiffFigures
+                          tone="muted"
+                          className="text-[11.5px]"
                           added={figures.added > 0 ? figures.added : null}
                           removed={figures.removed > 0 ? figures.removed : null}
                         />

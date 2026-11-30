@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { NOT_MEASURED } from '../stats-format';
-import { categoryToken, ChartTooltip, SERIES } from './chart-theme';
+import { categoryToken, ChartTooltip, SERIES, STATS_INK } from './chart-theme';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -124,12 +124,18 @@ describe('SERIES', () => {
       'spend',
       'threads',
       'pullRequests',
-      'lines',
-      'workedTime',
       'avgTime',
     ] as const) {
       expect(SERIES[key]).toBe('var(--color-chart-1)');
     }
+  });
+
+  it('draws the Stats page in text tones: bars secondary, below the line hint, a total primary', () => {
+    expect(STATS_INK).toEqual({
+      bar: 'var(--color-muted-foreground)',
+      below: 'var(--color-hint)',
+      line: 'var(--color-foreground)',
+    });
   });
 
   it('tells tokens in (sky, chart-3) from tokens out (green, chart-2)', () => {

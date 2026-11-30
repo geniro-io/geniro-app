@@ -183,7 +183,11 @@ export function KnowledgeForm({
         <FormField
           label="When to read"
           htmlFor={`${id}-when`}
-          hint="agents see this line in their index"
+          hint={
+            <span className="max-sm:hidden">
+              agents see this line in their index
+            </span>
+          }
           error={shown.whenToRead}
           className="order-3 max-sm:order-2">
           <Textarea

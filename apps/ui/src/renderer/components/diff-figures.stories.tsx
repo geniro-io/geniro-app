@@ -23,6 +23,11 @@ export const MeasuredZero: Story = {
   args: { added: 118, removed: 0 },
 };
 
+/** Muted: a quiet aside beside each row of a list, such as a document's revisions. */
+export const Muted: Story = {
+  args: { added: 2, removed: 1, tone: 'muted' },
+};
+
 /** A deletion, which really did add nothing. */
 export const PureDeletion: Story = {
   args: { added: 0, removed: 94 },

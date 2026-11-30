@@ -156,12 +156,14 @@ describe('DailyChartCard', () => {
     );
   });
 
-  it('draws the hovered column in the primary tone and the series in chart-1', () => {
+  it('draws the hovered column in the primary tone and the series in the secondary text tone', () => {
     const el = draw([{ cost: 1 }]);
 
     const bar = el.querySelector<HTMLElement>('[data-slot="daily-bar"]')!;
     expect(bar.className).toContain('group-hover/col:bg-foreground');
-    expect(bar.style.getPropertyValue('--bar')).toBe('var(--color-chart-1)');
+    expect(bar.style.getPropertyValue('--bar')).toBe(
+      'var(--color-muted-foreground)',
+    );
   });
 
   it('leaves a day nobody measured without a column bar, not a zero one', () => {
@@ -203,7 +205,7 @@ describe('DailyChartCard', () => {
     ).toBeNull();
   });
 
-  it('draws Lines as added above a centre line and removed below it, the removed lighter', () => {
+  it('draws Lines as added above a centre line and removed below it, the removed in the hint tone', () => {
     const el = draw(
       [
         { added: 400, removed: 100 },
@@ -218,10 +220,10 @@ describe('DailyChartCard', () => {
     );
     expect(added!.className).toContain('rounded-t-[4px]');
     expect(removed!.className).toContain('rounded-b-[4px]');
-    expect(removed!.className).toContain('opacity-55');
     expect(added!.style.getPropertyValue('--bar')).toBe(
-      removed!.style.getPropertyValue('--bar'),
+      'var(--color-muted-foreground)',
     );
+    expect(removed!.style.getPropertyValue('--bar')).toBe('var(--color-hint)');
     expect(el.textContent).toContain('+400');
     expect(el.textContent).toContain('−400');
   });

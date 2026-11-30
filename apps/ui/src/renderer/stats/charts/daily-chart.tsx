@@ -22,7 +22,7 @@ import {
   tokensTip,
   valueTicks,
 } from '../daily-metrics';
-import { SERIES } from './chart-theme';
+import { SERIES, STATS_INK } from './chart-theme';
 
 const PLOT_HEIGHT = 'h-[190px] max-sm:h-[150px]';
 const TABLE_ROWS = 4;
@@ -450,7 +450,7 @@ export function DailyChartCard({
           format={spec.axis}
           mirror={mirror}>
           {total ? (
-            <RunningTotal days={days} ticks={ticks} color={spec.color} />
+            <RunningTotal days={days} ticks={ticks} color={STATS_INK.line} />
           ) : mirror ? (
             <div className={cn(COLUMNS, 'items-stretch')}>
               {days.map((day, index) => {
@@ -469,7 +469,7 @@ export function DailyChartCard({
                       {day.linesAdded === null ? null : (
                         <Bar
                           height={(added / 50) * 100}
-                          color={spec.color}
+                          color={STATS_INK.bar}
                           className="rounded-t-[4px]"
                         />
                       )}
@@ -478,8 +478,8 @@ export function DailyChartCard({
                       {day.linesRemoved === null ? null : (
                         <Bar
                           height={(removed / 50) * 100}
-                          color={spec.color}
-                          className="rounded-b-[4px] opacity-55"
+                          color={STATS_INK.below}
+                          className="rounded-b-[4px]"
                         />
                       )}
                     </div>
@@ -505,7 +505,7 @@ export function DailyChartCard({
                     {value === null ? null : (
                       <Bar
                         height={height}
-                        color={spec.color}
+                        color={STATS_INK.bar}
                         className="rounded-t-[4px] group-hover/col:bg-foreground"
                       />
                     )}

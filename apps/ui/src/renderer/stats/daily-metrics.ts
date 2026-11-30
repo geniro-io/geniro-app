@@ -1,6 +1,5 @@
 import { formatTokens, formatUsd, markEstimate } from '../chats/agent-activity';
 import type { DayPoint } from './chart-data';
-import { SERIES } from './charts/chart-theme';
 import {
   durationAxisTicks,
   formatCount,
@@ -41,7 +40,6 @@ export interface DailyMetric {
   title: string;
   /** What each column is, beside the title. */
   hint: string;
-  color: string;
   /** The axis tick format, in this metric's own unit. */
   axis: (value: number) => string;
   /** `whole` ticks only on whole numbers, `duration` on whole minutes or hours. */
@@ -87,7 +85,6 @@ const METRICS: Record<DailyMetricId, DailyMetric> = {
     id: 'cost',
     title: 'Spend',
     hint: 'per day',
-    color: SERIES.spend,
     axis: formatUsdAxis,
     ticks: 'auto',
     valueOf: (day) => day.costUsd,
@@ -106,7 +103,6 @@ const METRICS: Record<DailyMetricId, DailyMetric> = {
     id: 'time',
     title: 'Agent time',
     hint: 'per day',
-    color: SERIES.workedTime,
     axis: formatDuration,
     ticks: 'duration',
     valueOf: (day) => day.workedMs,
@@ -124,7 +120,6 @@ const METRICS: Record<DailyMetricId, DailyMetric> = {
     id: 'threads',
     title: 'Threads',
     hint: 'started per day',
-    color: SERIES.threads,
     axis: formatCountAxis,
     ticks: 'whole',
     valueOf: (day) => day.threadsCreated,
@@ -138,7 +133,6 @@ const METRICS: Record<DailyMetricId, DailyMetric> = {
     id: 'pullRequests',
     title: 'Pull requests',
     hint: 'per day',
-    color: SERIES.pullRequests,
     axis: formatCountAxis,
     ticks: 'whole',
     valueOf: (day) => day.pullRequests,
@@ -155,7 +149,6 @@ const METRICS: Record<DailyMetricId, DailyMetric> = {
     id: 'lines',
     title: 'Lines',
     hint: 'added above the line, removed below it',
-    color: SERIES.lines,
     axis: formatCountAxis,
     ticks: 'whole',
     valueOf: (day) => day.linesAdded,

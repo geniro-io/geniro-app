@@ -8,9 +8,9 @@ import { NOT_MEASURED } from '../stats-format';
  * IS a legal one, so the palette stays a reference into `global.css` rather
  * than a copy of its values and follows the theme.
  *
- * Every single series is drawn in the neutral ink `chart-1`: money, threads,
- * pull requests, lines and worked time. Two series on one chart are told apart
- * by hue, which is what tokens in (`chart-3`) and out (`chart-2`) are for.
+ * A single series is the neutral ink `chart-1`. Two series on one chart are
+ * told apart by hue, which is what tokens in (`chart-3`) and out (`chart-2`)
+ * are for.
  */
 export const SERIES = {
   spend: 'var(--color-chart-1)',
@@ -19,9 +19,18 @@ export const SERIES = {
   tokensOut: 'var(--color-chart-2)',
   threads: 'var(--color-chart-1)',
   pullRequests: 'var(--color-chart-1)',
-  lines: 'var(--color-chart-1)',
-  workedTime: 'var(--color-chart-1)',
   avgTime: 'var(--color-chart-1)',
+} as const;
+
+/**
+ * The Stats page's neutral ink, in text tones: a day's bar and a share bar in
+ * the secondary tone (the hovered bar in the primary), a bar below the zero
+ * line in the hint tone, and a running total's line in the primary.
+ */
+export const STATS_INK = {
+  bar: 'var(--color-muted-foreground)',
+  below: 'var(--color-hint)',
+  line: 'var(--color-foreground)',
 } as const;
 
 /**

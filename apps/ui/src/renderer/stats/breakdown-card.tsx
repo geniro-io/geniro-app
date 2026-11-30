@@ -19,7 +19,7 @@ import { PaletteDot } from '../components/ui/palette-dot';
 import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { type BreakdownRow, toBreakdownRows } from './chart-data';
-import { SERIES } from './charts/chart-theme';
+import { STATS_INK } from './charts/chart-theme';
 import { LessonsSpendLine } from './lessons-spend-line';
 import {
   formatCount,
@@ -71,7 +71,7 @@ function ShareCell({ row }: { row: BreakdownRow }): React.JSX.Element {
           data-slot="share-bar"
           style={{
             width: `${row.share > 0 ? Math.max(row.share * 100, 2) : 0}%`,
-            backgroundColor: SERIES.spend,
+            backgroundColor: STATS_INK.bar,
           }}
           className="block h-full rounded-[3px]"
         />

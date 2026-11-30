@@ -486,7 +486,7 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
   const aboveWindowOf = (runId: string): boolean | undefined =>
     probes.graph!.openCards.find((card) => card.runId === runId)?.aboveWindow;
 
-  it('keeps the opened card over the manager’s window while the user presses, minimises, restores, maximises and reopens the window', async () => {
+  it('keeps the opened card over the manager’s window while the user presses, maximises and reopens the window', async () => {
     await openManager();
 
     clickOn(container.querySelector('[data-slot="stub-open-chat"]'));
@@ -504,8 +504,6 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     expect(aboveWindowOf('run-b')).toBe(true);
 
     for (const control of [
-      'command-center-chat-minimise',
-      'command-center-chat-minimise',
       'command-center-chat-maximise',
       'command-center-chat-maximise',
     ]) {

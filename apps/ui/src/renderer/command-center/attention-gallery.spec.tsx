@@ -445,4 +445,14 @@ describe('AttentionGallery as one large card', () => {
         ?.getAttribute('data-layout'),
     ).toBe('gallery');
   });
+
+  it('starts with focus on the gallery itself, not on a control of its card', async () => {
+    paint([QUESTION, APPROVAL]);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+    expect(document.activeElement?.getAttribute('data-slot')).toBe(
+      'attention-gallery',
+    );
+  });
 });

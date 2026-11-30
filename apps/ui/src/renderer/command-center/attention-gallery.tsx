@@ -163,6 +163,17 @@ export function AttentionGallery({
     }
   };
 
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const settle = window.setTimeout(
+      () => regionRef.current?.focus({ preventScroll: true }),
+      0,
+    );
+    return () => window.clearTimeout(settle);
+  }, [open]);
+
   const keysKey = keys.join('\n');
   useLayoutEffect(() => {
     if (open) {

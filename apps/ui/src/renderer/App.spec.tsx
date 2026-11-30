@@ -882,8 +882,22 @@ describe('App — phone pages and the tab bar', () => {
     expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
     expect(tasksView().querySelector('h2')?.textContent).toBe('Tasks');
 
-    // No daemon in this spec, so the startup screen keeps every view hidden.
     await pressTab('Tasks');
+    for (
+      let tries = 0;
+      tries < 250 && tasksView().classList.contains('hidden');
+      tries += 1
+    ) {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+    }
+    expect(tasksView().classList.contains('hidden')).toBe(false);
+    expect(tasksView().classList.contains('max-sm:flex')).toBe(true);
+
+    await pressTab('Chats');
     expect(tasksView().classList.contains('hidden')).toBe(true);
     expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
   });

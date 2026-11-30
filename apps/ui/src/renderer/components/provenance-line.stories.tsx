@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { memoryEntry } from '../__fixtures__/memories';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { memoryEntry } from '../__fixtures__/memories';
 import { AgentIdentityContext } from '../agent-identity';
 import { ProvenanceLine } from './provenance-line';
 

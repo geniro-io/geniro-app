@@ -62,8 +62,6 @@ import {
 } from './agent-activity';
 import { folderName } from './directory-select';
 import { formatRelativeTime } from './relative-time';
-import type { ThreadAnalysisMark } from './use-thread-analysis';
-import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 import { accountConfigDir } from './run-profile';
 import {
   awaitingPhrase,
@@ -78,6 +76,8 @@ import {
   openTurnWorkedMs,
   type Span,
 } from './turn-duration';
+import type { ThreadAnalysisMark } from './use-thread-analysis';
+import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 /** The header's own width under which where, worked and cost move into the menu. */
 const NARROW_HEADER_PX = 640;

@@ -179,7 +179,7 @@ function CardHead({
     <div
       data-slot="thread-canvas-card-head"
       className={cn(
-        'flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5',
+        'flex shrink-0 items-center gap-[8px] border-b border-border px-[12px] py-[10px]',
         onMove !== undefined && 'cursor-grab touch-none select-none',
       )}
       style={{ height: CARD_HEAD_HEIGHT }}
@@ -194,7 +194,7 @@ function CardHead({
         identity={card.identity}
         attention={card.attention}
         wrapTitle={false}
-        className="min-w-0 flex-1 items-center"
+        className="min-w-0 flex-1 justify-center"
         aside={
           <>
             {open ? (
@@ -277,7 +277,14 @@ function CanvasThreadCard({
         attentionGroundVariants({ attention: card.attention }),
       )}
       style={{ width: size.width, height: CARD_HEAD_HEIGHT + size.height }}>
-      {card.attention === 'question' ? <AttentionBar inset="card" /> : null}
+      {card.attention === 'question' ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0"
+          style={{ height: CARD_HEAD_HEIGHT }}>
+          <AttentionBar inset="card" />
+        </span>
+      ) : null}
       <CardHead
         card={card}
         open

@@ -13,6 +13,7 @@ import type { PlacedBox } from './graph-layout';
 import type { CardSize } from './open-cards';
 import {
   type CanvasCard,
+  CARD_HEAD_HEIGHT,
   clampCard,
   largestCard,
   PhoneThreadCard,
@@ -330,6 +331,23 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
     expect(headGlyph('b', 'needs-input')).not.toBeNull();
     expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(cardOf('a').className).not.toContain('cc-running-border');
+  });
+
+  it('lines an open card’s head up on its left edge, not centred, and keeps a question’s bar beside the head alone', () => {
+    drawLayer({
+      cards: [{ ...card('a', 400, 300), attention: 'question' }],
+      slots: new Map([['a', box(0, 0)]]),
+    });
+
+    const column = headOf('a').querySelector<HTMLElement>(
+      '[data-slot="thread-canvas-card-head"]',
+    )!;
+    expect(column.className).toContain('flex-col');
+    expect(column.className).not.toContain('items-center');
+    const bar = container.querySelector<HTMLElement>(
+      '[data-slot="thread-canvas-card"][data-run-id="a"] [data-slot="attention-bar"]',
+    )!;
+    expect(bar.parentElement!.style.height).toBe(`${CARD_HEAD_HEIGHT}px`);
   });
 
   it('draws an open card with no project stripe and a dotted grip in its corner', () => {

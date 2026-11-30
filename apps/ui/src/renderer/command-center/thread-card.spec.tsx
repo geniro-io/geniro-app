@@ -246,14 +246,20 @@ describe('ThreadCard — content', () => {
     ).toBeNull();
   });
 
-  it('mutes the title of an inactive or done card and keeps it ink on the rest', () => {
+  it('fades only a card idle for over a day, leaving a done card at full strength', () => {
+    const cardOf = (el: HTMLElement): HTMLElement =>
+      el.closest<HTMLElement>('[data-slot="thread-card"]') ??
+      el.querySelector<HTMLElement>('[data-slot="thread-card"]')!;
     expect(
-      render({ attention: 'done' })
-        .querySelector('[data-slot="thread-card-title"]')!
-        .classList.contains('text-muted-foreground'),
+      cardOf(render({ attention: 'inactive' })).classList.contains(
+        'opacity-[.55]',
+      ),
     ).toBe(true);
     expect(
-      render({ attention: 'working' })
+      cardOf(render({ attention: 'done' })).classList.contains('opacity-[.55]'),
+    ).toBe(false);
+    expect(
+      render({ attention: 'done' })
         .querySelector('[data-slot="thread-card-title"]')!
         .classList.contains('text-foreground'),
     ).toBe(true);

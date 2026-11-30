@@ -325,18 +325,15 @@ function ThreadTitle({
   slot,
   onOpen,
   wrap,
-  dimmed,
 }: {
   identity: ThreadIdentity;
   slot: string;
   onOpen?: () => void;
   wrap: boolean;
-  dimmed: boolean;
 }): React.JSX.Element {
   const className = cn(
-    'min-w-0 text-left text-[13px] leading-[1.35] font-medium max-sm:text-[15px]',
+    'min-w-0 text-left text-[13px] leading-[1.35] font-medium text-foreground max-sm:text-[15px]',
     wrap ? 'line-clamp-2 break-words' : 'truncate',
-    dimmed ? 'text-muted-foreground' : 'text-foreground',
   );
   if (onOpen === undefined) {
     return (
@@ -388,7 +385,6 @@ export function ThreadCardHead({
   className?: string;
 }): React.JSX.Element {
   const status = identity.status;
-  const dimmed = attention === 'inactive' || attention === 'done';
   return (
     <div
       data-slot={`${slot}-head`}
@@ -401,7 +397,6 @@ export function ThreadCardHead({
             slot={slot}
             onOpen={onOpen}
             wrap={wrapTitle}
-            dimmed={dimmed}
           />
         </div>
         {aside === undefined ? null : (
@@ -508,6 +503,7 @@ export function ThreadCard({
         'group relative flex flex-col overflow-hidden rounded-card text-left',
         CARD_HOVER_CLASS,
         attentionGroundVariants({ attention }),
+        attention === 'inactive' && 'opacity-[.55]',
       )}
       style={{
         width: THREAD_CARD_WIDTH,

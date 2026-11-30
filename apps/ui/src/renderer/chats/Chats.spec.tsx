@@ -23867,7 +23867,28 @@ describe('Chats — one hosted conversation', () => {
       container.querySelector('[data-slot="thread-inspector"]'),
     ).toBeNull();
     expect(container.querySelector('[data-slot="composer-shelf"]')).toBeNull();
-    expect(container.querySelector('textarea')).not.toBeNull();
+    expect(
+      container
+        .querySelector('[data-slot="composer-card"]')!
+        .getAttribute('data-look'),
+    ).toBe('line');
+    expect(container.querySelector('textarea')!.rows).toBe(1);
+  });
+
+  it('leaves the model chip out of a compact composer whose surface names who runs it', async () => {
+    const controlsOf = async (over: Partial<HostedThread>): Promise<number> => {
+      const container = await mount(makeClient().client, undefined, {
+        hosted: hostedThread({ compact: true, ...over }),
+      });
+      const card = container.querySelector('[data-slot="composer-card"]')!;
+      return card.children[1]!.childElementCount;
+    };
+
+    const withChip = await controlsOf({});
+    const without = await controlsOf({ hideRunSettings: true });
+
+    expect(without).toBe(1);
+    expect(withChip).toBeGreaterThan(without);
   });
 
   it('keeps the agents panel and the composer shelf on a hosted conversation that is not compact', async () => {

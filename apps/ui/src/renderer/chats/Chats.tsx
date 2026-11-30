@@ -1209,6 +1209,7 @@ export function Chats({
   const hostedRef = useRef(hosted);
   hostedRef.current = hosted;
   const isHosted = hosted !== null;
+  const compactComposer = hosted?.compact === true;
   const narrowViewport = useNarrowViewport() && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
@@ -12157,7 +12158,9 @@ export function Chats({
                               ) : null}
                               <MessageComposer
                                 look={
-                                  pinnedRequest !== null ? 'line' : 'thread'
+                                  pinnedRequest !== null || compactComposer
+                                    ? 'line'
+                                    : 'thread'
                                 }
                                 attachments={attachments.attachments}
                                 onRemoveAttachment={attachments.remove}
@@ -12165,6 +12168,7 @@ export function Chats({
                                 onPasteImages={attachments.addFromClipboard}
                                 notice={
                                   activeRun &&
+                                  !compactComposer &&
                                   !streaming &&
                                   !activeRun.teamId ? (
                                     <PromptCacheNotice
@@ -12191,7 +12195,10 @@ export function Chats({
                                 }
                                 text={composerText}
                                 textareaProps={{
-                                  rows: pinnedRequest !== null ? 1 : 2,
+                                  rows:
+                                    pinnedRequest !== null || compactComposer
+                                      ? 1
+                                      : 2,
                                   'aria-label':
                                     hosted?.composerLabel ??
                                     'Message the agent',
@@ -12280,9 +12287,10 @@ export function Chats({
                                     ) : null}
                                   </>
                                 }>
-                                {activeRun &&
-                                activeRun.teamId === null &&
-                                activeRun.agentKind ? (
+                                {hosted?.hideRunSettings ===
+                                true ? null : activeRun &&
+                                  activeRun.teamId === null &&
+                                  activeRun.agentKind ? (
                                   <>
                                     <WhoChip
                                       settings={{
@@ -12353,20 +12361,24 @@ export function Chats({
                                           void pickRunConfigDir(),
                                       }}
                                     />
-                                    <ContextMeter
-                                      className="ml-1.5"
-                                      withFigures
-                                      runId={
-                                        activeRun.teamId ? null : activeRun.id
-                                      }
-                                      contextTokens={chatContext.tokens}
-                                      contextWindowTokens={chatContext.window}
-                                      contextEstimated={chatContext.estimated}
-                                      awaitingReading={awaitingReading}
-                                      live={isWorkingRunStatus(activeRunStatus)}
-                                      runningCost={liveRunCost(liveText)}
-                                      side="top"
-                                    />
+                                    {compactComposer ? null : (
+                                      <ContextMeter
+                                        className="ml-1.5"
+                                        withFigures
+                                        runId={
+                                          activeRun.teamId ? null : activeRun.id
+                                        }
+                                        contextTokens={chatContext.tokens}
+                                        contextWindowTokens={chatContext.window}
+                                        contextEstimated={chatContext.estimated}
+                                        awaitingReading={awaitingReading}
+                                        live={isWorkingRunStatus(
+                                          activeRunStatus,
+                                        )}
+                                        runningCost={liveRunCost(liveText)}
+                                        side="top"
+                                      />
+                                    )}
                                   </>
                                 ) : activeRun?.teamId &&
                                   wfNodes.triggers.length > 0 ? (
@@ -12408,7 +12420,8 @@ export function Chats({
                                   </>
                                 ) : null}
                               </MessageComposer>
-                              {chatContext.tokens !== null &&
+                              {!compactComposer &&
+                              chatContext.tokens !== null &&
                               chatContext.window !== null &&
                               chatContext.window > 0 ? (
                                 <AutoCompactHint

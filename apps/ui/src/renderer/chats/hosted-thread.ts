@@ -32,6 +32,11 @@ export interface HostedThread {
    */
   compact?: boolean;
   /**
+   * Leave the run's model chip out of the composer: the surface's own head
+   * already names who runs it.
+   */
+  hideRunSettings?: boolean;
+  /**
    * Which stored queue is this surface's, stable across closing and reopening
    * it, so a message queued before it closed goes out once it is back.
    */

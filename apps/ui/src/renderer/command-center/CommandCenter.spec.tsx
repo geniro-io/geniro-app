@@ -133,7 +133,14 @@ vi.mock('../components/ui/select', async (importOriginal) => ({
     value,
     onValueChange,
   }: {
-    groups: { items: { value: string; label: string }[] }[];
+    groups: {
+      items: {
+        value: string;
+        label: string;
+        hint?: string;
+        icon?: React.ReactNode;
+      }[];
+    }[];
     value: string;
     onValueChange: (next: string) => void;
   }) => (
@@ -145,7 +152,9 @@ vi.mock('../components/ui/select', async (importOriginal) => ({
             key={item.value}
             type="button"
             data-value={item.value}
+            data-hint={item.hint}
             onClick={() => onValueChange(item.value)}>
+            {item.icon}
             {item.label}
           </button>
         ))}
@@ -416,6 +425,36 @@ describe('CommandCenter — showing a thread on the canvas', () => {
         .querySelector('[data-slot="stub-select"]')!
         .getAttribute('data-current'),
     ).toBe('p2');
+  });
+
+  it('lists each project with its colour dot and thread count, and offers No project for the threads of none', async () => {
+    const loose = cardOf('run-c', 'p1') as { run: { project: unknown } };
+    loose.run.project = null;
+    fakes.board = boardOf([
+      cardOf('run-a', 'p1'),
+      cardOf('run-a2', 'p1'),
+      cardOf('run-b', 'p2'),
+      loose,
+    ]);
+    await renderPage();
+
+    const option = (value: string): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>(`[data-value="${value}"]`)!;
+    expect(option('p1').dataset.hint).toBe('2');
+    expect(option('p2').dataset.hint).toBe('1');
+    expect(option('__none__').textContent).toBe('No project');
+    expect(option('__none__').dataset.hint).toBe('1');
+    expect(option('p1').querySelector('[data-color]')).not.toBeNull();
+
+    pressOption('__none__');
+
+    expect(probes.graph!.threads.map((thread) => thread.id)).toEqual(['run-c']);
+  });
+
+  it('offers no No project entry while every thread has a project', async () => {
+    await renderPage();
+
+    expect(container.querySelector('[data-value="__none__"]')).toBeNull();
   });
 
   it('tells a thread no longer on the board, and takes it to Chats only when its Open in Chats is pressed', async () => {
@@ -1332,9 +1371,10 @@ describe('CommandCenter — answering a timeline question', () => {
 
     expect(answerPopover()).not.toBeNull();
     expect(
-      container.querySelector('[data-slot="answer-popover-title"]')!
-        .textContent,
-    ).toBe('Billing export');
+      answerPopover()!
+        .closest('[data-slot="popover-panel"]')!
+        .getAttribute('aria-label'),
+    ).toBe('Answer Billing export');
   });
 
   it('offers no Reply on a question the thread no longer waits on', async () => {
@@ -1470,9 +1510,10 @@ describe('CommandCenter — answering a timeline question', () => {
     clickOn(replyButton());
 
     expect(
-      container.querySelector('[data-slot="answer-popover-title"]')!
-        .textContent,
-    ).toBe('Thread run-a');
+      answerPopover()!
+        .closest('[data-slot="popover-panel"]')!
+        .getAttribute('aria-label'),
+    ).toBe('Answer Thread run-a');
   });
 });
 

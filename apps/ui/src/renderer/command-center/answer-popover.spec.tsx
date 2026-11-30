@@ -88,11 +88,9 @@ function draw(
         <AnswerPopover
           anchor={anchor}
           title="Bank webhook retries"
-          projectColor="blue"
           requests={[RETRY]}
           error={null}
           onAnswer={vi.fn()}
-          onShowThread={vi.fn()}
           onClose={vi.fn()}
           {...props}
         />
@@ -110,19 +108,15 @@ const buttonNamed = (text: string): HTMLButtonElement =>
   )!;
 
 describe('AnswerPopover', () => {
-  it('hangs the thread’s own question from the pressed Answer button, under the thread’s name and project colour', () => {
+  it('hangs the thread’s own question from the pressed Answer button, named for the thread and with no header of its own', () => {
     draw();
 
     expect(panel()!.getAttribute('aria-label')).toBe(
       'Answer Bank webhook retries',
     );
     expect(panel()!.style.position).toBe('fixed');
-    expect(
-      panel()!.querySelector('[data-slot="answer-popover-title"]')!.textContent,
-    ).toBe('Bank webhook retries');
-    expect(
-      panel()!.querySelector('[data-color]')!.getAttribute('data-color'),
-    ).toBe('blue');
+    expect(panel()!.querySelector('header')).toBeNull();
+    expect(panel()!.querySelector('[data-color]')).toBeNull();
     expect(panel()!.textContent).toContain(
       'How should the webhook be retried?',
     );
@@ -138,7 +132,7 @@ describe('AnswerPopover', () => {
     expect(onAnswer.mock.calls[0]!.slice(0, 3)).toEqual([RETRY, true, 'Retry']);
   });
 
-  it('shows the last messages the thread sent before its question, expanded, between its header and the question', async () => {
+  it('shows the last messages the thread sent before its question, expanded, above the question', async () => {
     const messages: ThreadContextMessage[] = [
       { seq: 3, role: 'user', text: 'Keep the shared cache' },
       { seq: 4, role: 'assistant', text: 'Two caches could be meant' },
@@ -257,25 +251,5 @@ describe('AnswerPopover', () => {
       );
     });
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows the thread’s chat on the canvas from its one Show chat button, and offers no other way in', () => {
-    const onShowThread = vi.fn();
-    draw({ onShowThread });
-
-    const buttons = panel()!.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="answer-popover-show-chat"]',
-    );
-    expect(buttons).toHaveLength(1);
-    expect(
-      panel()!.querySelector('[data-slot="answer-popover-open-here"]'),
-    ).toBeNull();
-    expect(
-      panel()!.querySelector('[data-slot="answer-popover-go"]'),
-    ).toBeNull();
-
-    act(() => buttons[0]!.click());
-
-    expect(onShowThread).toHaveBeenCalledTimes(1);
   });
 });

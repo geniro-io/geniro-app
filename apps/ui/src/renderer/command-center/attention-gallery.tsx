@@ -379,7 +379,7 @@ export function AttentionGallery({
         aria-roledescription="carousel"
         aria-label="Cards waiting on you"
         onKeyDown={onKeyDown}
-        className="flex min-h-0 flex-1 flex-col gap-3 pb-4 outline-none">
+        className="flex h-full min-h-0 flex-col gap-3 pb-4 outline-none">
         {error === null ? null : (
           <ErrorText className="mx-5 rounded-md bg-destructive/10 px-3 py-2 text-sm">
             {error}
@@ -425,7 +425,7 @@ export function AttentionGallery({
                       )}>
                       <div
                         data-slot="attention-card-body"
-                        className="flex min-h-0 flex-1 flex-col overflow-y-auto [&>*]:flex [&>*]:min-h-full [&>*]:flex-col [&>*>:last-child]:mt-auto">
+                        className="flex min-h-0 flex-1 flex-col overflow-y-auto [&_[data-slot=transcript-card-footer]]:mt-auto [&>*]:flex [&>*]:min-h-full [&>*]:flex-col [&>*>:has([data-slot=transcript-card-footer])]:flex [&>*>:has([data-slot=transcript-card-footer])]:flex-1 [&>*>:has([data-slot=transcript-card-footer])]:flex-col">
                         {renderCard(card)}
                       </div>
                     </div>

@@ -116,11 +116,17 @@ export function ActionChip({
   phase,
   onPress,
   className,
+  label,
+  plain = false,
 }: {
   action: LiveAction;
   phase: ActionPressPhase | undefined;
   onPress: (action: LiveAction) => void;
   className?: string;
+  /** The words drawn in place of the action's label (a command run before reads Run again). */
+  label?: string;
+  /** Words only: no glyph and no publisher, for a card that already names both. */
+  plain?: boolean;
 }): React.JSX.Element {
   const busy = isActionBusy(action, phase);
   return (
@@ -147,13 +153,17 @@ export function ActionChip({
           onPress(action);
         }
       }}>
-      <ActionGlyph action={action} phase={phase} />
-      <span className={SHELF_YIELD_CLASS}>
+      {plain ? null : <ActionGlyph action={action} phase={phase} />}
+      <span className={plain ? 'min-w-0 truncate' : SHELF_YIELD_CLASS}>
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="max-w-32 min-w-0 truncate font-medium">
-            {action.label}
+          <span
+            className={cn(
+              'min-w-0 truncate font-medium',
+              !plain && 'max-w-32',
+            )}>
+            {label ?? action.label}
           </span>
-          {action.publisher.agentLabel === undefined ? null : (
+          {plain || action.publisher.agentLabel === undefined ? null : (
             <span
               data-slot="action-agent"
               className="max-w-24 min-w-0 truncate text-muted-foreground">

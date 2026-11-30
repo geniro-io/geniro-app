@@ -45,11 +45,14 @@ function render(node: React.ReactNode): HTMLElement {
   return document.body;
 }
 
-function button(el: HTMLElement, name: string): HTMLButtonElement {
-  const found = [...el.querySelectorAll('button')].find(
-    (b) =>
-      b.textContent?.includes(name) ||
-      b.getAttribute('aria-label')?.startsWith(name),
+const APPLY = /^Apply( \d+)? selected$/;
+
+function button(el: HTMLElement, name: string | RegExp): HTMLButtonElement {
+  const found = [...el.querySelectorAll('button')].find((b) =>
+    name instanceof RegExp
+      ? name.test(b.textContent ?? '')
+      : b.textContent?.includes(name) ||
+        b.getAttribute('aria-label')?.startsWith(name),
   );
   if (!found) {
     throw new Error(`no button "${name}"`);
@@ -103,14 +106,14 @@ describe('RecommendationsCard', () => {
       />,
     );
     expect(footer(el)).toContain('0 of 4 selected');
-    expect(button(el, 'Apply selected').disabled).toBe(true);
+    expect(button(el, APPLY).disabled).toBe(true);
 
     click(button(el, 'W-1'));
     click(button(el, 'R-1'));
 
     expect(footer(el)).toContain('2 of 4 selected');
     expect(projection(el)).toContain('with the 2 selected');
-    click(button(el, 'Apply selected'));
+    click(button(el, APPLY));
     expect(onApply).toHaveBeenCalledWith(['W-1', 'R-1']);
   });
 
@@ -181,7 +184,7 @@ describe('RecommendationsCard', () => {
       );
 
       act(() => tick(el, 'K-1').click());
-      click(button(el, 'Apply selected'));
+      click(button(el, APPLY));
 
       expect(onApply).toHaveBeenCalledWith(['K-1', 'P-1']);
       const moves = [
@@ -1078,7 +1081,7 @@ describe('RecommendationsCard', () => {
 
     click(button(el, 'X-1'));
     expect(footer(el)).toContain('1 of 5 selected');
-    click(button(el, 'Apply selected'));
+    click(button(el, APPLY));
     expect(onApply).toHaveBeenCalledWith(['X-1']);
   });
 });
@@ -1148,7 +1151,7 @@ describe('RecommendationsCard with system actions', () => {
     const el = systemCard(vi.fn<OnAction>());
 
     expect(el.querySelector('[data-slot="split-button"]')).not.toBeNull();
-    expect(el.textContent).not.toContain('Apply selected');
+    expect(el.textContent).not.toMatch(/Apply( \d+)? selected/);
     expect(splitMain(el).textContent).toBe('Create cards');
   });
 

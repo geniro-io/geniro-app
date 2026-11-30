@@ -124,14 +124,14 @@ describe('a browser screenshot card', () => {
     ).toBeNull();
   });
 
-  it('offers Show in browser on its tab, and nothing without a pane', async () => {
+  it('offers Open on its tab, and nothing without a pane', async () => {
     const openPane = vi.fn();
     await draw(pair({ text: SAVED }), {
       load: async () => 'data:image/png;base64,AAAA',
       pane: { openPane },
     });
     const show = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Show in browser',
+      (button) => button.textContent === 'Open',
     );
     act(() => show!.click());
     expect(openPane).toHaveBeenCalledWith('t2');
@@ -139,7 +139,7 @@ describe('a browser screenshot card', () => {
     await draw(pair({ text: SAVED }), {
       load: async () => 'data:image/png;base64,AAAA',
     });
-    expect(container.textContent).not.toContain('Show in browser');
+    expect(container.textContent).not.toContain('Open');
   });
 
   it('says it is taking the screenshot while the call has no result', async () => {

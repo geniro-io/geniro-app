@@ -1,3 +1,4 @@
+import { Lightbulb } from 'lucide-react';
 import { useState } from 'react';
 
 import type {
@@ -11,6 +12,7 @@ import { ErrorBanner } from './error-banner';
 import { ExpandableTextarea } from './expandable-textarea';
 import { Disclosure } from './recommendations-figures';
 import { SplitButton } from './split-button';
+import { TranscriptCard, TranscriptCardBody } from './transcript-card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import type { MenuGroup } from './ui/menu';
@@ -537,8 +539,11 @@ export function LessonsCard({
   const body = (
     <>
       <div className="flex min-w-0 flex-col gap-1">
-        <p className="m-0 flex items-center gap-1.5 text-sm font-medium">
-          <span aria-hidden>💡</span>
+        <p className="m-0 flex items-center gap-1.5 text-[13px] font-medium">
+          <Lightbulb
+            aria-hidden="true"
+            className="size-[14px] shrink-0 text-muted-foreground"
+          />
           {`Lessons from this thread · ${countsOf(lessons, outcomes)}`}
         </p>
         {hint === null ? null : (
@@ -594,24 +599,24 @@ export function LessonsCard({
 
   if (!settled) {
     return (
-      <div
-        data-slot="lessons-card"
-        className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3">
-        {body}
-      </div>
+      <TranscriptCard data-slot="lessons-card" className="min-w-0">
+        <TranscriptCardBody className="flex min-w-0 flex-col gap-3">
+          {body}
+        </TranscriptCardBody>
+      </TranscriptCard>
     );
   }
   return (
-    <div
-      data-slot="lessons-card"
-      className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3">
-      <Disclosure
-        label={summaryOf(lessons, outcomes)}
-        open={open}
-        onToggle={() => setOpen((value) => !value)}>
-        <div className="flex min-w-0 flex-col gap-3">{body}</div>
-      </Disclosure>
-    </div>
+    <TranscriptCard data-slot="lessons-card" className="min-w-0">
+      <TranscriptCardBody className="flex min-w-0 flex-col gap-3">
+        <Disclosure
+          label={summaryOf(lessons, outcomes)}
+          open={open}
+          onToggle={() => setOpen((value) => !value)}>
+          <div className="flex min-w-0 flex-col gap-3">{body}</div>
+        </Disclosure>
+      </TranscriptCardBody>
+    </TranscriptCard>
   );
 }
 

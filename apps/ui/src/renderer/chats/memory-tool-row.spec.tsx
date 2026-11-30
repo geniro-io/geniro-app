@@ -119,7 +119,7 @@ describe('memory_search', () => {
         },
       ),
     );
-    expect(line()).toBe('Searched memory · 3 results “migrations”');
+    expect(line()).toBe('Searched memory — 3 results · “migrations”');
   });
 
   it('says 0 results for a search that matched nothing, and 1 result in the singular', () => {
@@ -132,7 +132,7 @@ describe('memory_search', () => {
         },
       ),
     );
-    expect(line()).toBe('Searched memory · 0 results “zebra”');
+    expect(line()).toBe('Searched memory — 0 results · “zebra”');
     draw(
       pair(
         'memory_search',
@@ -157,7 +157,7 @@ describe('memory_search', () => {
         },
       ),
     );
-    expect(line()).toBe('Searched memory · 2 results “seeds”');
+    expect(line()).toBe('Searched memory — 2 results · “seeds”');
   });
 
   it('reads a result delivered as MCP content blocks', () => {
@@ -183,7 +183,7 @@ describe('memory_search', () => {
         { text: [PREFACE, HIT('m9', 'Seeds')].join('\n') },
       ),
     );
-    expect(line()).toBe('Searched memory · 1 result “seeds”');
+    expect(line()).toBe('Searched memory — 1 result · “seeds”');
   });
 
   it('names no count for a failed search and says it is running while it is', () => {
@@ -198,9 +198,9 @@ describe('memory_search', () => {
       ),
       { status: 'error' },
     );
-    expect(line()).toBe('Searched memory “seeds”');
+    expect(line()).toBe('Searched memory — “seeds”');
     draw(pair('memory_search', { query: 'seeds' }), { status: 'running' });
-    expect(line()).toBe('Searching memory “seeds”');
+    expect(line()).toBe('Searching memory — “seeds”');
   });
 });
 
@@ -215,7 +215,7 @@ describe('memory_read', () => {
         },
       ),
     );
-    expect(line()).toBe('Read memory · m3, m5');
+    expect(line()).toBe('Read memory — m3, m5');
   });
 
   it('lists the one handle a read sent as id', () => {
@@ -226,7 +226,7 @@ describe('memory_read', () => {
         { text: `${PREFACE}\n\nm12 (rev 1, global, user) — A` },
       ),
     );
-    expect(line()).toBe('Read memory · m12');
+    expect(line()).toBe('Read memory — m12');
   });
 
   it('lists the one handle a read sent as handle, and the handles a read sent as handles', () => {
@@ -237,7 +237,7 @@ describe('memory_read', () => {
         { text: `${PREFACE}\n\nm12 (rev 1, global, user) — A` },
       ),
     );
-    expect(line()).toBe('Read memory · m12');
+    expect(line()).toBe('Read memory — m12');
     draw(
       pair(
         'memory_read',
@@ -247,7 +247,7 @@ describe('memory_read', () => {
         },
       ),
     );
-    expect(line()).toBe('Read memory · m3, m5');
+    expect(line()).toBe('Read memory — m3, m5');
   });
 
   it('shows the first three of five handles a read names', () => {
@@ -262,7 +262,7 @@ describe('memory_read', () => {
         },
       ),
     );
-    expect(line()).toBe('Read memory · m1, m2, m3');
+    expect(line()).toBe('Read memory — m1, m2, m3');
   });
 
   it('marks a handle the result could not find', () => {
@@ -275,7 +275,7 @@ describe('memory_read', () => {
         },
       ),
     );
-    expect(line()).toBe('Read memory · m3, m4 m4 not found');
+    expect(line()).toBe('Read memory — m3, m4 m4 not found');
     expect(container.querySelector('.line-through')?.textContent).toBe('m4');
   });
 });
@@ -293,12 +293,12 @@ describe('memory_save', () => {
         { text: 'Saved m13 (rev 1, this team, project) — Team rule.' },
       ),
     );
-    expect(line()).toBe('Saved memory · Team rule m13');
+    expect(line()).toBe('Saved to memory — m13 · Team rule');
   });
 
   it('shows a created entry with its title and handle', () => {
     draw(pair('memory_save', { title: 'Use pnpm', body: 'b' }, saved('Saved')));
-    expect(line()).toBe('Saved memory · Use pnpm m12');
+    expect(line()).toBe('Saved to memory — m12 · Use pnpm');
   });
 
   it('shows an update in place', () => {
@@ -309,7 +309,7 @@ describe('memory_save', () => {
         saved('Updated'),
       ),
     );
-    expect(line()).toBe('Updated memory · Use pnpm m12');
+    expect(line()).toBe('Updated memory — m12 · Use pnpm');
   });
 
   it('says an entry landed pending review', () => {
@@ -323,7 +323,7 @@ describe('memory_save', () => {
         ),
       ),
     );
-    expect(line()).toBe('Saved memory · Use pnpm m12 · waits for review');
+    expect(line()).toBe('Saved to memory — m12 · Use pnpm · waits for review');
   });
 
   it('says a near-duplicate was not saved and links no handle for it', () => {
@@ -343,7 +343,7 @@ describe('memory_save', () => {
       { status: 'error', open: () => {} },
     );
     expect(line()).toBe(
-      'Memory not saved · Use pnpm · near-duplicate of an existing entry',
+      'Memory not saved — Use pnpm · near-duplicate of an existing entry',
     );
     expect(trigger()?.getAttribute('aria-label')).toBe('Memory not saved: m7');
   });
@@ -361,7 +361,7 @@ describe('memory_save', () => {
       { status: 'error' },
     );
     expect(line()).toBe(
-      'Memory not saved · Key · the body looks like it holds a credential.',
+      'Memory not saved — Key · the body looks like it holds a credential.',
     );
   });
 
@@ -378,7 +378,7 @@ describe('memory_save', () => {
       { status: 'error' },
     );
     expect(line()).toContain(
-      'Memory not saved · Use pnpm m12 · changed since it was read',
+      'Memory not saved — m12 · Use pnpm · changed since it was read',
     );
   });
 });
@@ -394,7 +394,9 @@ describe('memory_forget', () => {
         },
       ),
     );
-    expect(line()).toBe('Forgot memory · m12 superseded by the monorepo move');
+    expect(line()).toBe(
+      'Forgot memory — m12 · superseded by the monorepo move',
+    );
   });
 
   it('shows a refusal instead of the reason', () => {
@@ -406,7 +408,7 @@ describe('memory_forget', () => {
       ),
       { status: 'error' },
     );
-    expect(line()).toBe('Forgot memory · m12 · no entry m12 in this project.');
+    expect(line()).toBe('Forgot memory — m12 · no entry m12 in this project.');
   });
 });
 
@@ -424,7 +426,7 @@ describe('memory_feedback', () => {
       ),
     );
     expect(line()).toBe(
-      'Marked memory · m12 not useful · the monorepo move changed the path',
+      'Marked memory — m12 · not useful · the monorepo move changed the path',
     );
   });
 
@@ -443,7 +445,7 @@ describe('memory_feedback', () => {
       ),
     );
     expect(line()).toBe(
-      'Marked memory · m12 misleading · it sent the deploy to the old host · no agent sees it now',
+      'Marked memory — m12 · misleading · it sent the deploy to the old host · no agent sees it now',
     );
   });
 
@@ -456,7 +458,7 @@ describe('memory_feedback', () => {
       ),
       { status: 'error' },
     );
-    expect(line()).toBe('Marked memory · m12 · m12 was not shown to this run.');
+    expect(line()).toBe('Marked memory — m12 · m12 was not shown to this run.');
   });
 
   it('reads a verdict it does not know as none', () => {
@@ -464,7 +466,7 @@ describe('memory_feedback', () => {
       memoryToolEntryOf(
         pair('memory_feedback', { id: 'm12', verdict: 'loved' }, { text: 'x' }),
       ),
-    ).toEqual({
+    ).toMatchObject({
       tool: 'memory_feedback',
       handle: 'm12',
       verdict: null,
@@ -651,6 +653,11 @@ describe('memoryToolEntryOf', () => {
       memoryToolEntryOf(
         pair('memory_search', { query: 'seeds' }, { text: { odd: 1 } }),
       ),
-    ).toEqual({ tool: 'memory_search', query: 'seeds', count: null, hits: [] });
+    ).toMatchObject({
+      tool: 'memory_search',
+      query: 'seeds',
+      count: null,
+      hits: [],
+    });
   });
 });

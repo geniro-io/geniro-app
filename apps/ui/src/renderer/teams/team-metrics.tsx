@@ -7,68 +7,63 @@ import {
   NOT_MEASURED,
 } from '../stats/stats-format';
 
+function callTitle(call: MemberCall): string {
+  const cost = call.costUsd === null ? NOT_MEASURED : formatUsd(call.costUsd);
+  const time = call.avgMs === null ? NOT_MEASURED : formatDuration(call.avgMs);
+  return `${formatCount(call.turns)} callee turns · ${cost} · ${time} per call`;
+}
+
 /**
- * Who called whom across a team's runs: one row per caller, one column per callee,
- * each cell the calls between them with how many failed. Read from the daemon's
- * call ledger, never folded from a transcript.
+ * Who called whom across a team's runs, one row per caller and callee: the
+ * calls between them, how many failed and how long a call took. Read from the
+ * daemon's call ledger, never folded from a transcript.
  */
-export function CallMatrix({
+export function CallList({
   calls,
   nameOf,
 }: {
   calls: readonly MemberCall[];
   nameOf: (memberId: string) => string;
 }): React.JSX.Element {
-  const callers = [...new Set(calls.map((call) => call.caller))];
-  const callees = [...new Set(calls.map((call) => call.callee))];
-  const cell = (caller: string, callee: string): MemberCall | undefined =>
-    calls.find((call) => call.caller === caller && call.callee === callee);
-  const columns: FigureColumn<string>[] = [
+  const columns: FigureColumn<MemberCall>[] = [
     {
       header: 'Caller → callee',
-      cell: (caller) => (
-        <span className="block max-w-48 truncate">{nameOf(caller)}</span>
+      cell: (call) => (
+        <span className="block min-w-0 truncate">
+          {nameOf(call.caller)} → {nameOf(call.callee)}
+        </span>
       ),
-      title: nameOf,
+      title: (call) => `${nameOf(call.caller)} → ${nameOf(call.callee)}`,
     },
-    ...callees.map((callee): FigureColumn<string> => ({
-      header: nameOf(callee),
+    {
+      header: 'Calls',
       align: 'end',
-      cell: (caller) => {
-        const pair = cell(caller, callee);
-        if (pair === undefined) {
-          return <span className="text-muted-foreground">·</span>;
-        }
-        return pair.failed > 0 ? (
+      cell: (call) =>
+        call.failed > 0 ? (
           <span>
-            {formatCount(pair.calls)}{' '}
+            {formatCount(call.calls)}{' '}
             <span className="text-destructive">
-              ({formatCount(pair.failed)} failed)
+              ({formatCount(call.failed)} failed)
             </span>
           </span>
         ) : (
-          formatCount(pair.calls)
-        );
-      },
-      title: (caller) => {
-        const pair = cell(caller, callee);
-        if (pair === undefined) {
-          return undefined;
-        }
-        const cost =
-          pair.costUsd === null ? NOT_MEASURED : formatUsd(pair.costUsd);
-        const time =
-          pair.avgMs === null ? NOT_MEASURED : formatDuration(pair.avgMs);
-        return `${formatCount(pair.turns)} callee turns · ${cost} · ${time} per call`;
-      },
-    })),
+          formatCount(call.calls)
+        ),
+      title: callTitle,
+    },
+    {
+      header: 'Avg time',
+      align: 'end',
+      cell: (call) =>
+        call.avgMs === null ? NOT_MEASURED : formatDuration(call.avgMs),
+    },
   ];
   return (
     <FigureTable
       ariaLabel="Calls between members"
       columns={columns}
-      rows={callers}
-      rowKey={(caller) => caller}
+      rows={calls}
+      rowKey={(call) => `${call.caller}>${call.callee}`}
       emptyLabel="No member has called another yet."
     />
   );

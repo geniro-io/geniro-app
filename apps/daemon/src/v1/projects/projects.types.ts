@@ -383,10 +383,17 @@ export const BlockedTaskSchema = z
       .string()
       .describe('Why this card cannot start, in words a user can act on'),
     kind: z
-      .enum(['run-target', 'missing-team', 'stopped', 'worktree', 'overlay'])
+      .enum([
+        'run-target',
+        'missing-team',
+        'stopped',
+        'worktree',
+        'overlay',
+        'dependency',
+      ])
       .meta({ id: 'BlockedTaskKind' })
       .describe(
-        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, worktree), or the project's overrides on the team's page (overlay)",
+        "Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, worktree), the project's overrides on the team's page (overlay), or the cards it is blocked by reaching done (dependency)",
       ),
     retryInMs: z
       .number()
@@ -480,6 +487,13 @@ export interface ProjectQueueRaw {
    * fields under a new name.
    */
   waitingTasks: Task[];
+  /**
+   * Every live card of the project by id — where a waiting card's blockers are
+   * read from. A blocker missing here was deleted, and no longer blocks.
+   */
+  cardsById: ReadonlyMap<string, Task>;
+  /** The project's card key, which the queue's reasons name cards by. */
+  taskKey: string | null;
   /**
    * The cards whose run the USER stopped — marked on the card by the cancel
    * settle (`Task.stoppedAt`) until a Run press starts it again, or read off a

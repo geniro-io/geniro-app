@@ -46,6 +46,11 @@ import {
   RUN_TARGET_PROBLEM_CODE,
   RUN_TARGET_PROBLEM_REASON,
 } from '../utils/run-target';
+import {
+  parseBlockedBy,
+  unfinishedBlockers,
+  waitingOnBlockersReason,
+} from '../utils/task-blockers';
 import { parseTaskFiles } from '../utils/task-files';
 import {
   composeTaskPrompt,
@@ -886,7 +891,8 @@ export class TaskRunsService {
    * it out of the handout, and that is the fast answer rather than the line.
    *
    * So is a card whose run COMPLETED, while the intake is not a waiting column:
-   * the queue drops it there too.
+   * the queue drops it there too — and one a card it is blocked by has not
+   * reached `done`.
    */
   private async assertAutopilotMayStart(
     project: Project,
@@ -920,6 +926,22 @@ export class TaskRunsService {
       );
     }
     const queue = await this.queue.readRaw(project.id);
+    const waitingOn = unfinishedBlockers(
+      parseBlockedBy(task.blockedBy),
+      queue.cardsById,
+    );
+    if (waitingOn.length > 0) {
+      throw new ConflictException(
+        'TASK_BLOCKED_BY_CARDS',
+        `task ${task.id}: ${waitingOnBlockersReason(
+          waitingOn.map((card) => ({
+            key: taskIdentifier(queue.taskKey, card.number),
+            title: card.title,
+            status: card.status,
+          })),
+        )}`,
+      );
+    }
     if (queue.breakerOpen) {
       throw new ConflictException(
         'AUTOPILOT_BREAKER_OPEN',

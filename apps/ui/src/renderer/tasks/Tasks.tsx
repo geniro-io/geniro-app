@@ -337,6 +337,23 @@ export function Tasks({
 
   const projectId = board.selectedProjectId;
   const openTask = board.tasks.find((row) => row.id === openTaskId) ?? null;
+  const openTaskBlockerCandidates = useMemo(
+    () =>
+      openTask === null
+        ? []
+        : board.tasks
+            .filter(
+              (row) =>
+                row.projectId === openTask.projectId && row.id !== openTask.id,
+            )
+            .map(({ id, number, title, status }) => ({
+              id,
+              number,
+              title,
+              status,
+            })),
+    [board.tasks, openTask],
+  );
 
   const [labelsOpen, setLabelsOpen] = useState(false);
   /**
@@ -774,6 +791,7 @@ export function Tasks({
                 }
           }
           knownLabels={openTaskLabels}
+          blockerCandidates={openTaskBlockerCandidates}
           teams={teams}
           cliDetections={cliDetections}
           recentConfigDirs={recentConfigDirs}

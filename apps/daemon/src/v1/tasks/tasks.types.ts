@@ -121,6 +121,9 @@ export const TASK_SOURCE_REF_MAX = 200;
 export const TASK_LABELS_MAX = 20;
 export const TASK_LABEL_MAX = 40;
 
+/** How many cards one card may wait on. */
+export const TASK_BLOCKED_BY_MAX = 50;
+
 /**
  * The run configuration a card inherits from its project when its own field is
  * empty (see `resolveRunTarget` for how the levels combine).
@@ -220,6 +223,21 @@ export type TaskPriority = (typeof TASK_PRIORITIES)[number];
  * still points at the DTO class — the dangling `$ref` `setupSwagger` fails the
  * boot on.
  */
+/** One card another card waits on, as the waiting card's wire names it. */
+export const TaskBlockerSchema = z
+  .object({
+    id: z.string(),
+    number: z
+      .number()
+      .int()
+      .nullable()
+      .describe('The blocking card’s number within the project'),
+    title: z.string(),
+    status: TaskStatusSchema,
+  })
+  .meta({ id: 'TaskBlocker' });
+export type TaskBlocker = z.infer<typeof TaskBlockerSchema>;
+
 export const TaskWireSchema = z.object({
   id: z.string(),
   projectId: z.string(),
@@ -235,6 +253,11 @@ export const TaskWireSchema = z.object({
     .describe('Files bound to this card, in the order they were attached'),
   status: TaskStatusSchema,
   labels: z.array(z.string()),
+  blockedBy: z
+    .array(TaskBlockerSchema)
+    .describe(
+      'The cards of the same project this card waits on, in the order they were set; a deleted card is left out. The autopilot does not start this card until every one is done — a Run press still does',
+    ),
   source: TaskSourceSchema,
   sourceRef: z
     .string()

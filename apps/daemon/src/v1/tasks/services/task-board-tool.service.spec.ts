@@ -1275,4 +1275,124 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(answer.text).toContain("unknown argument 'columns'");
     expect(answer.text).toContain('project, status, label, query, limit');
   });
+  describe('blockedBy', () => {
+    it('sets blockers by key on create and reads them back with get_task', async () => {
+      const design = await tasks.create({
+        projectId: project.id,
+        title: 'design system',
+      });
+
+      const created = await call('create_task', {
+        project: 'GEN',
+        title: 'part 1',
+        blockedBy: ['gen-1'],
+      });
+      expect(created.isError).toBeFalsy();
+
+      const read = jsonOf((await call('get_task', { task: 'GEN-2' })).text) as {
+        blockedBy: unknown;
+        waitingOnBlockers: boolean;
+      };
+      expect(read.blockedBy).toEqual([
+        {
+          key: 'GEN-1',
+          id: design.id,
+          title: 'design system',
+          status: 'backlog',
+        },
+      ]);
+      expect(read.waitingOnBlockers).toBe(true);
+    });
+
+    it('replaces the list with update_task and marks waiting cards in list_tasks', async () => {
+      const a = await tasks.create({ projectId: project.id, title: 'a' });
+      const b = await tasks.create({ projectId: project.id, title: 'b' });
+      const card = await tasks.create({
+        projectId: project.id,
+        title: 'card',
+        blockedBy: [a.id],
+      });
+      await tasks.moveStatus(a.id, { from: 'backlog', to: 'done' });
+
+      await call('update_task', { task: 'GEN-3', blockedBy: [b.id] });
+      expect((await tasks.get(card.id)).blockedBy.map((x) => x.id)).toEqual([
+        b.id,
+      ]);
+
+      const listed = jsonOf((await call('list_tasks', {})).text) as {
+        key: string;
+        waitingOn: string[];
+      }[];
+      expect(listed.find((row) => row.key === 'GEN-3')?.waitingOn).toEqual([
+        'GEN-2',
+      ]);
+      expect(listed.find((row) => row.key === 'GEN-2')?.waitingOn).toEqual([]);
+
+      await call('update_task', { task: 'GEN-3', blockedBy: [] });
+      expect((await tasks.get(card.id)).blockedBy).toEqual([]);
+    });
+
+    it('answers a loop with the reason and saves nothing', async () => {
+      const a = await tasks.create({ projectId: project.id, title: 'a' });
+      await tasks.create({
+        projectId: project.id,
+        title: 'b',
+        blockedBy: [a.id],
+      });
+
+      const answer = await call('update_task', {
+        task: 'GEN-1',
+        title: 'renamed',
+        blockedBy: ['GEN-2'],
+      });
+
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain('TASK_BLOCKED_BY_INVALID');
+      expect(answer.text).toContain('GEN-2 already waits on this card');
+      expect((await tasks.get(a.id)).title).toBe('a');
+    });
+
+    const unknownBlockerRefusal =
+      "TASK_BLOCKED_BY_INVALID: blockedBy refused: there is no card GEN-99 on this project's board. Nothing was saved.";
+
+    it.each([[['GEN-99']], [['GEN-1', 'GEN-99']]])(
+      'refuses an unknown blocker on create_task with the REST refusal and creates nothing (%j)',
+      async (blockedBy) => {
+        const a = await tasks.create({ projectId: project.id, title: 'a' });
+
+        const answer = await call('create_task', {
+          project: 'GEN',
+          title: 'card',
+          blockedBy,
+        });
+
+        expect(answer).toEqual({ text: unknownBlockerRefusal, isError: true });
+        expect(
+          (await tasks.listForProject(project.id)).map((card) => card.id),
+        ).toEqual([a.id]);
+      },
+    );
+
+    it.each([[['GEN-99']], [['GEN-1', 'GEN-99']]])(
+      'refuses an unknown blocker on update_task with the REST refusal and saves nothing (%j)',
+      async (blockedBy) => {
+        await tasks.create({ projectId: project.id, title: 'a' });
+        const card = await tasks.create({
+          projectId: project.id,
+          title: 'card',
+        });
+
+        const answer = await call('update_task', {
+          task: 'GEN-2',
+          title: 'renamed',
+          blockedBy,
+        });
+
+        expect(answer).toEqual({ text: unknownBlockerRefusal, isError: true });
+        const after = await tasks.get(card.id);
+        expect(after.title).toBe('card');
+        expect(after.blockedBy).toEqual([]);
+      },
+    );
+  });
 });

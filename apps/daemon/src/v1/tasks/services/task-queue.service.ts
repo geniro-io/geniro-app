@@ -7,6 +7,7 @@ import type {
   QueuedTask,
 } from '../../projects/projects.types';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
+import { taskIdentifier } from '../../projects/utils/project-key';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import { membersThatAsk } from '../../teams/utils/unattended';
@@ -16,6 +17,11 @@ import {
   resolveRunTarget,
   RUN_TARGET_PROBLEM_REASON,
 } from '../utils/run-target';
+import {
+  parseBlockedBy,
+  unfinishedBlockers,
+  waitingOnBlockersReason,
+} from '../utils/task-blockers';
 
 /**
  * Why a card naming a team the library no longer holds cannot be started.
@@ -237,6 +243,31 @@ export class TaskQueueService {
           retryInMs: null,
         });
         continue;
+      }
+      // Asked after the run settings, so a card that also has a problem only a
+      // person can fix is reported as that; only while armed, since a Run press
+      // still starts a blocked card.
+      if (raw.enabled) {
+        const waitingOn = unfinishedBlockers(
+          parseBlockedBy(task.blockedBy),
+          raw.cardsById,
+        );
+        if (waitingOn.length > 0) {
+          blocked.push({
+            id: task.id,
+            title: task.title,
+            reason: waitingOnBlockersReason(
+              waitingOn.map((card) => ({
+                key: taskIdentifier(raw.taskKey, card.number),
+                title: card.title,
+                status: card.status,
+              })),
+            ),
+            kind: 'dependency',
+            retryInMs: null,
+          });
+          continue;
+        }
       }
       // Main could not make this card's worktree on an earlier tick — see
       // `Task.prepareFailedAt`. Asked LAST, so a card that also has a problem

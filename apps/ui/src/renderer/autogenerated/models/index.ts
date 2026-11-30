@@ -2298,7 +2298,7 @@ export interface BlockedTask {
      */
     reason: string;
     /**
-     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, worktree), or the project's overrides on the team's page (overlay)
+     * Where the answer lies: the run settings (run-target, missing-team), a Run press on the card itself (stopped, worktree), the project's overrides on the team's page (overlay), or the cards it is blocked by reaching done (dependency)
      * @type {BlockedTaskKind}
      * @memberof BlockedTask
      */
@@ -2322,7 +2322,8 @@ export const BlockedTaskKind = {
     MissingTeam: 'missing-team',
     Stopped: 'stopped',
     Worktree: 'worktree',
-    Overlay: 'overlay'
+    Overlay: 'overlay',
+    Dependency: 'dependency'
 } as const;
 export type BlockedTaskKind = typeof BlockedTaskKind[keyof typeof BlockedTaskKind];
 
@@ -5224,6 +5225,12 @@ export interface CreateTaskDto {
      * @memberof CreateTaskDto
      */
     labels?: Array<string>;
+    /**
+     * Ids of cards of the same project this card waits on; the autopilot starts it only once all are done
+     * @type {Array<string>}
+     * @memberof CreateTaskDto
+     */
+    blockedBy?: Array<string>;
     /**
      * 
      * @type {TaskPriority}
@@ -19906,6 +19913,39 @@ export interface TaskAwaitingMergeDto {
 /**
  * 
  * @export
+ * @interface TaskBlocker
+ */
+export interface TaskBlocker {
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskBlocker
+     */
+    id: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof TaskBlocker
+     */
+    number: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TaskBlocker
+     */
+    title: string;
+    /**
+     * 
+     * @type {TaskStatus}
+     * @memberof TaskBlocker
+     */
+    status: TaskStatus;
+}
+
+
+/**
+ * 
+ * @export
  * @interface TaskDeletedDto
  */
 export interface TaskDeletedDto {
@@ -19970,6 +20010,12 @@ export interface TaskDto {
      * @memberof TaskDto
      */
     labels: Array<string>;
+    /**
+     * The cards of the same project this card waits on, in the order they were set; a deleted card is left out. The autopilot does not start this card until every one is done — a Run press still does
+     * @type {Array<TaskBlocker>}
+     * @memberof TaskDto
+     */
+    blockedBy: Array<TaskBlocker>;
     /**
      * 
      * @type {TaskSource}
@@ -22911,6 +22957,12 @@ export interface UpdateTaskDto {
      * @memberof UpdateTaskDto
      */
     labels?: Array<string>;
+    /**
+     * Ids of cards of the same project this card waits on; the autopilot starts it only once all are done
+     * @type {Array<string>}
+     * @memberof UpdateTaskDto
+     */
+    blockedBy?: Array<string>;
     /**
      * 
      * @type {TaskPriority}

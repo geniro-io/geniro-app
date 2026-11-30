@@ -4,11 +4,9 @@ import {
   Bot,
   ChevronUp,
   Circle,
-  MessageCircleQuestion,
   MessageSquareText,
   Moon,
   Pause,
-  ShieldCheck,
   Users,
 } from 'lucide-react';
 
@@ -92,11 +90,11 @@ export const THREAD_CARD_WIDTH = 296;
 const PAD_X_PX = 12;
 const PAD_Y_PX = 10;
 const GAP_PX = 7;
-const FOOT_GAP_PX = 8;
-const TITLE_BLOCK_PX = 35;
-const CHIP_ROW_PX = 20;
+const FOOT_GAP_PX = 7;
+const TITLE_BLOCK_PX = 18;
+const CHIP_ROW_PX = 17;
 const NOTE_PX = 20;
-const FOOT_PX = 24;
+const FOOT_PX = 22;
 const LINE_PX = 17.4;
 
 const MESSAGE_WIDTH_PX = THREAD_CARD_WIDTH - PAD_X_PX * 2;
@@ -554,6 +552,17 @@ export function ThreadCard({
             />
           )
         }>
+        <span
+          data-slot="thread-card-actions"
+          className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
+          {onToggleCard === undefined ? null : (
+            <ShowChatIcon title={title} open={false} onToggle={onToggleCard} />
+          )}
+          {archive === null || attention === 'done' ? null : (
+            <ArchiveThreadIcon title={title} onArchive={archive} />
+          )}
+          <OpenInChatsIcon title={title} onOpen={onOpenInChats} />
+        </span>
         {archive === null || attention !== 'done' ? null : (
           <ArchiveThreadButton
             slot="thread-card-archive"
@@ -566,27 +575,11 @@ export function ThreadCard({
             type="button"
             size="sm"
             data-slot="thread-card-answer"
-            className="gap-1 rounded-full px-2.5 text-xs"
+            className="h-[24px] rounded-md px-[10px] max-sm:h-[30px]"
             onClick={(event) => onAnswer(event.currentTarget)}>
-            {answerKind === 'approval' ? (
-              <ShieldCheck aria-hidden="true" className="size-3.5" />
-            ) : (
-              <MessageCircleQuestion aria-hidden="true" className="size-3.5" />
-            )}
             {answerKind === 'approval' ? 'Review' : 'Answer'}
           </Button>
         )}
-        <span
-          data-slot="thread-card-actions"
-          className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
-          {onToggleCard === undefined ? null : (
-            <ShowChatIcon title={title} open={false} onToggle={onToggleCard} />
-          )}
-          {archive === null || attention === 'done' ? null : (
-            <ArchiveThreadIcon title={title} onArchive={archive} />
-          )}
-          <OpenInChatsIcon title={title} onOpen={onOpenInChats} />
-        </span>
       </ThreadFoot>
     </article>
   );

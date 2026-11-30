@@ -1528,72 +1528,69 @@ export function Settings({
                                 />
                               ),
                             )}
-                            {/* Asked for HERE rather than as a section of its own
-                            ("should be in claude settings menu"), which is also
-                            the rule the switches above already follow. Rendered
-                            on every card whose CLI can actually take a config
-                            directory — the daemon's own answer, never an
-                            allowlisted name — which is what withholds it on a
-                            card whose picker `configDirReasonFor` already
-                            renders inert. */}
-                            {configDirCapability.unavailableReasonFor(kind) ===
-                            null ? (
-                              <ConfigProfileList
-                                agent={kind}
-                                profiles={configProfiles.filter(
-                                  (profile) => profile.agent === kind,
-                                )}
-                                onChange={(next) =>
-                                  persistConfigProfiles(
-                                    [
-                                      ...configProfiles.filter(
-                                        (profile) => profile.agent !== kind,
-                                      ),
-                                      ...next,
-                                    ],
-                                    configProfiles,
-                                  )
-                                }
-                                onPickDirectory={() =>
-                                  window.geniro.pickProjectFolder()
-                                }
-                                // Withheld until the daemon answers, on the card's
-                                // own rule above: an absent handler renders no
-                                // control, which is the honest state on a slow launch.
-                                onSignIn={
-                                  apis
-                                    ? (dir) => void signInToCli(kind, dir)
-                                    : undefined
-                                }
-                                onSignOut={
-                                  apis
-                                    ? (dir) => void signOutFromCli(kind, dir)
-                                    : undefined
-                                }
-                                onCreateNew={
-                                  apis && !remote
-                                    ? () => setNewConfigFor(kind)
-                                    : undefined
-                                }
-                                signingIn={login.starting?.configDir ?? null}
-                                // The progress panel is the CARD's, drawn under this
-                                // list for every sign-in on it — so a flow still
-                                // RUNNING there blocks a row as much as one starting.
-                                // A FINISHED one does not: the panel stays up until
-                                // Dismiss, so blocking on it would leave every row
-                                // dead after the first sign-in succeeded.
-                                busy={
-                                  login.starting !== null ||
-                                  (login.login !== null &&
-                                    !isLoginOver(login.login.session))
-                                }
-                                logins={
-                                  clis?.find((cli) => cli.kind === kind)
-                                    ?.profileLogins
-                                }
-                              />
-                            ) : null}
                           </Fragment>,
+                        ]),
+                      )}
+                      agentConfigurations={Object.fromEntries(
+                        CLI_KINDS.map((kind) => [
+                          kind,
+                          configDirCapability.unavailableReasonFor(kind) ===
+                          null ? (
+                            <ConfigProfileList
+                              agent={kind}
+                              profiles={configProfiles.filter(
+                                (profile) => profile.agent === kind,
+                              )}
+                              onChange={(next) =>
+                                persistConfigProfiles(
+                                  [
+                                    ...configProfiles.filter(
+                                      (profile) => profile.agent !== kind,
+                                    ),
+                                    ...next,
+                                  ],
+                                  configProfiles,
+                                )
+                              }
+                              onPickDirectory={() =>
+                                window.geniro.pickProjectFolder()
+                              }
+                              // Withheld until the daemon answers, on the card's
+                              // own rule above: an absent handler renders no
+                              // control, which is the honest state on a slow launch.
+                              onSignIn={
+                                apis
+                                  ? (dir) => void signInToCli(kind, dir)
+                                  : undefined
+                              }
+                              onSignOut={
+                                apis
+                                  ? (dir) => void signOutFromCli(kind, dir)
+                                  : undefined
+                              }
+                              onCreateNew={
+                                apis && !remote
+                                  ? () => setNewConfigFor(kind)
+                                  : undefined
+                              }
+                              signingIn={login.starting?.configDir ?? null}
+                              // The progress panel is the CARD's, drawn under this
+                              // list for every sign-in on it — so a flow still
+                              // RUNNING there blocks a row as much as one starting.
+                              // A FINISHED one does not: the panel stays up until
+                              // Dismiss, so blocking on it would leave every row
+                              // dead after the first sign-in succeeded.
+                              busy={
+                                login.starting !== null ||
+                                (login.login !== null &&
+                                  !isLoginOver(login.login.session))
+                              }
+                              logins={
+                                clis?.find((cli) => cli.kind === kind)
+                                  ?.profileLogins
+                              }
+                            />
+                          ) : null,
                         ]),
                       )}
                       login={

@@ -557,6 +557,41 @@ async function openAgentCard(kind: string): Promise<void> {
   });
 }
 
+async function openMoreSettings(kind: string): Promise<void> {
+  const fold = container
+    .querySelector(`#agent-detail-${kind}`)
+    ?.querySelector<HTMLButtonElement>(
+      '[data-slot="agent-more-settings"] > button',
+    );
+  if (!fold) {
+    throw new Error(`no More settings fold for ${kind}`);
+  }
+  await act(async () => {
+    fold.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+}
+
+async function pickRowAction(kind: string, label: string): Promise<void> {
+  const trigger = container
+    .querySelector(`#agent-detail-${kind}`)
+    ?.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]');
+  if (!trigger) {
+    throw new Error(`no row actions for ${kind}`);
+  }
+  await act(async () => {
+    trigger.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((item) => item.textContent?.includes(label));
+  if (!option) {
+    throw new Error(`no ${label} in the row actions for ${kind}`);
+  }
+  await act(async () => {
+    option.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+}
+
 describe('Settings updates section', () => {
   it('seeds the update toggle from persisted settings', async () => {
     await mount('general');
@@ -686,6 +721,7 @@ describe('Settings updates section', () => {
     ).toBeNull();
 
     await openAgentCard('cursor-agent');
+    await openMoreSettings('cursor-agent');
     const maxMode = container.querySelector(
       '#settings-agent-option-cursor-agent-maxMode',
     );
@@ -715,6 +751,7 @@ describe('Settings updates section', () => {
     );
     await mount('agents');
     await openAgentCard('cursor-agent');
+    await openMoreSettings('cursor-agent');
 
     const toggle = container.querySelector<HTMLButtonElement>(
       '#settings-agent-option-cursor-agent-maxMode',
@@ -916,6 +953,7 @@ describe('Settings updates section', () => {
     await act(async () => {
       claudeToggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    await openMoreSettings('claude');
     const input =
       container.querySelector<HTMLInputElement>('#agent-path-claude')!;
     const setValue = Object.getOwnPropertyDescriptor(
@@ -1438,13 +1476,7 @@ describe('Settings — CLI sign-in', () => {
     await expandCursorRow();
     const before = geniro.detectClis.mock.calls.length;
 
-    const signOut = Array.from(
-      container.querySelectorAll<HTMLButtonElement>('button'),
-    ).find((b) => b.textContent?.includes('Sign out'));
-    expect(signOut).toBeDefined();
-    await act(async () => {
-      signOut!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await pickRowAction('cursor-agent', 'Sign out');
 
     expect(cliAuthApi.cliLogout).toHaveBeenCalledWith({
       agent: 'cursor-agent',
@@ -1467,11 +1499,7 @@ describe('Settings — CLI sign-in', () => {
     await mount('agents');
     await expandCursorRow();
 
-    await act(async () => {
-      Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
-        .find((b) => b.textContent?.includes('Sign out'))!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
+    await pickRowAction('cursor-agent', 'Sign out');
 
     expect(container.textContent).toContain('this CLI has no sign-out command');
   });

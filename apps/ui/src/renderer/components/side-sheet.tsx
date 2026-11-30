@@ -36,6 +36,7 @@ export function SideSheet({
   banner,
   tabs,
   footer,
+  topBar,
   width = 360,
   placement = 'over',
   scrim = false,
@@ -60,6 +61,11 @@ export function SideSheet({
   tabs?: React.ReactNode;
   /** Docked under the scrolling content (a follow-up field, Restore). */
   footer?: React.ReactNode;
+  /**
+   * A row above the title (a task's mark and status): it carries the actions
+   * and ×, and the title with its `sub` goes on a line of its own under it.
+   */
+  topBar?: React.ReactNode;
   /** 360 or 420; a resizable sheet passes the width it is dragged to. */
   width?: number;
   placement?: 'over' | 'beside';
@@ -146,6 +152,29 @@ export function SideSheet({
             {actions}
           </div>
         ) : null}
+        {topBar === undefined ? null : (
+          <div
+            data-slot="side-sheet-top-bar"
+            className={cn(
+              'flex shrink-0 items-center gap-[8px] pt-[12px] pr-[12px] pl-[16px]',
+              page && 'max-sm:hidden',
+            )}>
+            <div className="flex min-w-0 flex-1 items-center gap-[8px]">
+              {topBar}
+            </div>
+            <div className="flex shrink-0 items-center gap-[4px]">
+              {actions}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close"
+                onClick={onClose}>
+                <X className="size-[16px]" />
+              </Button>
+            </div>
+          </div>
+        )}
         <div
           data-slot="side-sheet-head"
           className={cn(
@@ -172,6 +201,7 @@ export function SideSheet({
             className={cn(
               'flex shrink-0 items-center gap-[4px]',
               page && 'max-sm:hidden',
+              topBar !== undefined && 'hidden',
             )}>
             {actions}
             <Button

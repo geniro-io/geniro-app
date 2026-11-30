@@ -160,6 +160,30 @@ describe('SideSheet', () => {
     ).not.toBeNull();
   });
 
+  it('puts the actions and × on a top bar over the title when given one', () => {
+    const el = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Rate limit the webhook endpoint"
+        sub="Dev Team · worked 42m"
+        topBar={<span data-testid="mark">ATL-7</span>}
+        actions={<button type="button">Open thread</button>}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const bar = el.querySelector('[data-slot="side-sheet-top-bar"]')!;
+    expect(bar.querySelector('[data-testid="mark"]')).not.toBeNull();
+    expect(bar.textContent).toContain('Open thread');
+    expect(bar.querySelector('button[aria-label="Close"]')).not.toBeNull();
+    expect(el.querySelectorAll('button[aria-label="Close"]').length).toBe(2);
+    const head = el.querySelector('[data-slot="side-sheet-head"]')!;
+    expect(head.textContent).toContain('Rate limit the webhook endpoint');
+    expect(
+      head.querySelector('.hidden button[aria-label="Close"]'),
+    ).not.toBeNull();
+  });
+
   it('draws the phone back bar only for a sheet that is a page on a phone', () => {
     const plain = render(
       <SideSheet open onClose={() => {}} title="Planner">

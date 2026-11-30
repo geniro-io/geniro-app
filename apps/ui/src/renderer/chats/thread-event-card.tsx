@@ -16,9 +16,10 @@ import {
   type ThreadIdentity,
 } from '../components/thread-head';
 import {
+  CardAge,
   EventRow,
   TranscriptCardFooter,
-  useCardFooterLayout,
+  useCardLayout,
 } from '../components/transcript-card';
 import {
   AgentEventCard,
@@ -27,11 +28,7 @@ import {
 } from './agent-event-card';
 import { plainPreview } from './brief-text';
 import { ChatLink } from './browser/chat-link';
-import {
-  formatClockTime,
-  formatDateTime,
-  formatRelativeTime,
-} from './relative-time';
+import { formatClockTime, formatRelativeTime } from './relative-time';
 import {
   isDoneDismissed,
   isNewestDone,
@@ -129,7 +126,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   const reports = useContext(ThreadReportsContext);
   const dismissals = useContext(ThreadDoneDismissalsContext);
   const finishKey = useContext(ThreadFinishKeysContext)?.get(runId) ?? null;
-  const layout = useCardFooterLayout();
+  const layout = useCardLayout();
   const heading = identityOf(known, title, pullRequest);
   const identity = kind === 'done' ? { ...heading, status: null } : heading;
   const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
@@ -240,16 +237,9 @@ export const ThreadEventCard = memo(function ThreadEventCard({
         ) : undefined
       }
       foot={
-        kind !== 'done' ? undefined : layout === 'centred' ? (
+        kind !== 'done' ? undefined : layout === 'gallery' ? (
           <TranscriptCardFooter>
-            {at === null ? null : (
-              <span
-                data-slot="thread-event-time"
-                title={formatDateTime(at)}
-                className="text-xs whitespace-nowrap text-hint tabular-nums">
-                {formatRelativeTime(at)}
-              </span>
-            )}
+            <CardAge>{at === null ? null : formatRelativeTime(at)}</CardAge>
             {doneActions}
           </TranscriptCardFooter>
         ) : (

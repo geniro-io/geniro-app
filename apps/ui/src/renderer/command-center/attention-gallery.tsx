@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ShortLinksContext } from '../chats/transcript-link';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
-import { CardFooterLayoutProvider } from '../components/transcript-card';
+import { CardLayoutProvider } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { cn } from '../components/ui/utils';
@@ -162,6 +162,17 @@ export function AttentionGallery({
       track.scrollLeft = left;
     }
   };
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const settle = window.setTimeout(
+      () => regionRef.current?.focus({ preventScroll: true }),
+      0,
+    );
+    return () => window.clearTimeout(settle);
+  }, [open]);
 
   const keysKey = keys.join('\n');
   useLayoutEffect(() => {
@@ -351,14 +362,6 @@ export function AttentionGallery({
           <span className="shrink-0 text-[14px] font-semibold whitespace-nowrap">
             Needs you
           </span>
-          {cards.length === 0 ? null : (
-            <span
-              data-slot="attention-gallery-counter"
-              aria-live="polite"
-              className="shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground tabular-nums before:mr-2 before:content-['·']">
-              {position}
-            </span>
-          )}
           {split === '' ? null : (
             <span
               data-slot="attention-gallery-split"
@@ -393,7 +396,7 @@ export function AttentionGallery({
           <div
             data-slot="attention-gallery-column"
             className="mx-auto flex min-h-0 w-full max-w-[640px] flex-1 flex-col gap-3 px-4">
-            <CardFooterLayoutProvider value="centred">
+            <CardLayoutProvider value="gallery">
               <ShortLinksContext value>
                 <div
                   ref={trackRef}
@@ -429,7 +432,7 @@ export function AttentionGallery({
                   ))}
                 </div>
               </ShortLinksContext>
-            </CardFooterLayoutProvider>
+            </CardLayoutProvider>
             <div
               data-slot="attention-gallery-pager"
               className="flex shrink-0 items-center justify-center gap-3">

@@ -1,9 +1,15 @@
 import { useContext, useEffect, useState } from 'react';
 
+import { useCardLayout } from '../components/transcript-card';
+import { cn } from '../components/ui/utils';
 import type { PublishedArtifact } from './published-artifact';
 import { QuestionAttachments } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
 import { ThreadContextReaderContext } from './thread-question-context';
+
+/** The gallery's pages: one row each, the page's icon and title cut with an ellipsis. */
+const GALLERY_ROWS_CLASS =
+  '[&_[data-slot=question-attachments]]:flex-col [&_[data-slot=question-attachments]]:flex-nowrap [&_[data-slot=question-attachments]]:items-stretch [&_[data-slot=question-attachment-chip]]:w-full [&_[data-slot=question-attachment-chip]]:justify-start [&_[data-slot=question-attachment-chip]]:rounded-md [&_[data-slot=question-attachment-chip]]:text-[13px]';
 
 /** A finished thread's published pages as a set its card draws as chips, newest listing order kept. */
 function donePagesSetOf(
@@ -35,6 +41,7 @@ export function ThreadDonePages({
   finishedAt: string | null;
 }): React.JSX.Element | null {
   const reader = useContext(ThreadContextReaderContext);
+  const gallery = useCardLayout() === 'gallery';
   const [read, setRead] = useState<{
     runId: string;
     pages: readonly PublishedArtifact[];
@@ -64,7 +71,9 @@ export function ThreadDonePages({
     return null;
   }
   return (
-    <div data-slot="thread-done-pages" className="min-w-0">
+    <div
+      data-slot="thread-done-pages"
+      className={cn('min-w-0', gallery && GALLERY_ROWS_CLASS)}>
       <QuestionAttachments
         threadRunId={runId}
         set={donePagesSetOf(read.pages)}

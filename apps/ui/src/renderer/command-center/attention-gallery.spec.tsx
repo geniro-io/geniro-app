@@ -93,7 +93,7 @@ const current = (): string | null =>
     ?.getAttribute('data-card-key') ?? null;
 
 const counter = (): string =>
-  document.body.querySelector('[data-slot="attention-gallery-counter"]')
+  document.body.querySelector('[data-slot="attention-gallery-position"]')
     ?.textContent ?? '';
 
 const press = (slot: string): void =>
@@ -443,6 +443,16 @@ describe('AttentionGallery as one large card', () => {
       document.body
         .querySelector('[data-testid="request:q:q-1"]')
         ?.getAttribute('data-layout'),
-    ).toBe('centred');
+    ).toBe('gallery');
+  });
+
+  it('starts with focus on the gallery itself, not on a control of its card', async () => {
+    paint([QUESTION, APPROVAL]);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+    expect(document.activeElement?.getAttribute('data-slot')).toBe(
+      'attention-gallery',
+    );
   });
 });

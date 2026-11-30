@@ -419,7 +419,7 @@ export function largeTeamWorktree(repo: string, n: number): string {
  * A linked worktree's repository is the checkout it was made from, so the
  * worktrees a thread names sit under that checkout's `.claude/worktrees`.
  */
-export function repositoryOf(cwd: string): string {
+function repositoryOf(cwd: string): string {
   const cut = cwd.indexOf('/.claude/worktrees/');
   return cut === -1 ? cwd : cwd.slice(0, cut);
 }

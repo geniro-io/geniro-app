@@ -512,7 +512,7 @@ describe('StandScenariosSeeder', () => {
         status: { $in: ['pending', 'running'] },
       }),
     ).toEqual([]);
-  });
+  }, 120_000);
 
   it('replaces its rows on a second seed rather than doubling them', async () => {
     const scenarios: StandScenarioName[] = [

@@ -1,6 +1,3 @@
-import { stat } from 'node:fs/promises';
-import { basename } from 'node:path';
-
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
@@ -17,7 +14,12 @@ import {
 } from '../../../utils/tool-arg-synonyms';
 import type { ChatApprovalMode } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
+import {
+  isOutsideFoldersCode,
+  isWithinFolders,
+} from '../../agents/utils/artifact-image-policy';
 import { isHostBoardTool } from '../../agents/utils/host-board';
+import { localMediaRoots } from '../../agents/utils/local-media-roots';
 import { writeModelParameters } from '../../agents/utils/model-parameters';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
@@ -39,7 +41,10 @@ import {
   AUTOPILOT_PICKUP_SECONDS,
   BOARD_LIST_TASKS_DEFAULT_LIMIT,
   BOARD_LIST_TASKS_MAX_LIMIT,
+  type CardCopyOutcome,
   TASK_AGENT_OWN_STATUSES,
+  TASK_DESCRIPTION_MAX,
+  TASK_FILES_MAX,
   TASK_REPORT_MAX,
   TASK_RUN_CONFIG_FIELDS,
   TASK_STATUSES,
@@ -54,11 +59,14 @@ import {
   BOARD_TOOLS,
   boardToolArgs,
 } from '../utils/board-tools';
-import { reportImagePaths, rewriteReportImages } from '../utils/report-images';
+import {
+  MAX_REPORT_IMAGES,
+  reportImagePaths,
+  rewriteReportImages,
+} from '../utils/report-images';
 import { resolveRunTarget } from '../utils/run-target';
 import { parseBlockedBy, unfinishedBlockers } from '../utils/task-blockers';
 import { parseLabels } from '../utils/task-labels';
-import { TaskAttachmentService } from './task-attachment.service';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskFilesService } from './task-files.service';
 import { TasksService } from './tasks.service';
@@ -68,7 +76,7 @@ import { TasksService } from './tasks.service';
  * argument its schema lists except the ones that name, move or report.
  */
 const UPDATE_FIELDS = boardToolArgs('update_task').filter(
-  (arg) => !['task', 'status', 'fromStatus', 'report'].includes(arg),
+  (arg) => !['task', 'status', 'fromStatus', 'report', 'files'].includes(arg),
 );
 
 /**
@@ -137,7 +145,6 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     private readonly taskDao: TaskDao,
     private readonly projectDao: ProjectDao,
     private readonly tasks: TasksService,
-    private readonly attachments: TaskAttachmentService,
     private readonly files: TaskFilesService,
     private readonly teams: TeamStoreService,
     private readonly vocabulary: TaskBoardVocabularyService,
@@ -413,8 +420,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       args.project,
       await this.projectDao.listAll(em),
     );
+    const files = readFiles(args.files);
     const fields = Object.fromEntries(
-      Object.entries(args).filter(([key]) => key !== 'project'),
+      Object.entries(args).filter(
+        ([key]) => key !== 'project' && key !== 'files',
+      ),
     );
     if (fields.blockedBy !== undefined) {
       fields.blockedBy = await this.blockerIds(
@@ -423,6 +433,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         em,
       );
     }
+    refuseLongBrief(fields.description);
     const parsed = createTaskSchema.safeParse({
       ...fields,
       projectId: project.id,
@@ -439,11 +450,27 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       changesRunConfig: false,
     });
     const created = await this.tasks.create(parsed.data);
+    // The folder this very call names widens nothing: only the run's own
+    // folders and the project's.
+    const copies =
+      files === null
+        ? null
+        : await this.copyFiles(
+            runId,
+            em,
+            project,
+            { id: created.id, folder: null, worktreePath: null },
+            files,
+            parsed.data.folder ?? null,
+          );
     const view = await this.cardView(created.id, em, false);
 
     const notes = [
       `Created ${view.key ?? `card ${view.id}`} "${view.title}" in \`${view.status}\` on project ${projectLabel(project)}.`,
     ];
+    if (copies !== null) {
+      notes.push(...copyNotes(copies, 'file'));
+    }
     notes.push(runTargetNote(created, project));
     notes.push(...startNotes(project, created.status));
     return withJson(notes.join(' '), view);
@@ -472,6 +499,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     }
     let patch: z.infer<typeof updateTaskSchema> | null = null;
     if (Object.keys(fields).length > 0) {
+      refuseLongBrief(fields.description);
       const parsed = updateTaskSchema.safeParse(fields);
       if (!parsed.success) {
         throw invalid(zodReason(parsed.error));
@@ -496,9 +524,15 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       );
     }
     const report = readReport(args.report);
-    if (patch === null && status === null && report === null) {
+    const files = readFiles(args.files);
+    if (
+      patch === null &&
+      status === null &&
+      report === null &&
+      files === null
+    ) {
       throw invalid(
-        `nothing to change — pass at least one of ${[...UPDATE_FIELDS, 'status', 'report'].join(', ')}`,
+        `nothing to change — pass at least one of ${[...UPDATE_FIELDS, 'status', 'report', 'files'].join(', ')}`,
       );
     }
     if (fromStatus !== null && task.status !== fromStatus) {
@@ -513,12 +547,13 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     // Keyed on where the card ENDS UP, not on whether it moves: a card already
     // waiting in an armed intake is handed to the autopilot as it stands, so
     // rewriting it there is the same start as moving it in.
-    if (patch !== null || report !== null || moves) {
+    if (patch !== null || report !== null || files !== null || moves) {
       await this.refuseUnattended(runId, em, {
         project,
         landing: moves ? status : null,
         // Any change to an existing card counts, except a run finishing the
-        // card IT works — its report, and a move the landing check judges.
+        // card IT works — its report and files, and a move the landing check
+        // judges.
         changesCard: patch !== null || !own,
         approval: patch?.approval ?? null,
         changesRunConfig: TASK_RUN_CONFIG_FIELDS.some(
@@ -527,6 +562,13 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
+    // The folders a copy may come from are the card's BEFORE this call: a
+    // `folder` sent beside `files` must not widen the guard it is judged by.
+    const trusted = {
+      id: task.id,
+      folder: task.folder,
+      worktreePath: task.worktreePath,
+    };
     // The card's own fields first: their checks (a folder or config directory
     // that must exist) are the ones that can still refuse, and nothing has
     // been copied onto the card yet if they do.
@@ -534,25 +576,54 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       await this.tasks.update(task.id, patch);
     }
     const notes: string[] = [];
-    if (report !== null) {
-      const { text, attached, skipped } = await this.adoptReportImages(
-        task.id,
-        report,
+    if (files !== null) {
+      notes.push(
+        ...copyNotes(
+          await this.copyFiles(
+            runId,
+            em,
+            project,
+            trusted,
+            files,
+            patch?.folder ?? null,
+          ),
+          'file',
+        ),
       );
-      await this.tasks.update(task.id, { report: text });
-      if (attached > 0) {
-        notes.push(
-          `${attached} image${attached === 1 ? '' : 's'} copied onto the card.`,
-        );
-      }
-      if (skipped.length > 0) {
-        notes.push(
-          `Could not copy: ${skipped.join(', ')} — the report still references them.`,
-        );
-      }
+    }
+    if (report !== null) {
+      const shown = reportImagePaths(report);
+      const copies = await this.copyFiles(
+        runId,
+        em,
+        project,
+        trusted,
+        shown.slice(0, MAX_REPORT_IMAGES),
+        patch?.folder ?? null,
+      );
+      await this.tasks.update(task.id, {
+        report: rewriteReportImages(report, copies.copied),
+      });
+      notes.push(
+        ...copyNotes(
+          {
+            ...copies,
+            refused: [
+              ...copies.refused,
+              ...shown.slice(MAX_REPORT_IMAGES).map((path) => ({
+                path,
+                reason: `past the ${MAX_REPORT_IMAGES} images one report may copy onto the card`,
+                code: null,
+              })),
+            ],
+          },
+          'image',
+        ),
+      );
     }
     const changed = [
       ...Object.keys(fields),
+      ...(files === null ? [] : ['files']),
       ...(report === null ? [] : ['report']),
     ];
 
@@ -742,7 +813,11 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       runId: wire.runId,
       branch: wire.branch,
       worktreePath: wire.worktreePath,
-      attachments: wire.attachments.map(({ name, path }) => ({ name, path })),
+      attachments: wire.attachments.map(({ name, path, bytes }) => ({
+        name,
+        path,
+        bytes,
+      })),
       pullRequests: wire.pullRequests.map((pr) => pr.url),
       workedByThisConversation: own,
       createdAt: wire.createdAt,
@@ -895,60 +970,49 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Copy each screenshot a report references onto the card and point the
-   * report at the copies — an agent's screenshot lives in a scratch directory
-   * that is routinely reaped. One that cannot be copied never costs the report.
+   * Copy local files onto a card — a call's `files` or the screenshots its
+   * report shows — from the folders a card's files may come from: those the
+   * calling conversation works in and writes scratch files to, the card's
+   * project folder (`.geniro/` included) and the card's own folders as they
+   * were before the call. A refusal for a path under `folderSetNow`, the folder
+   * this same call gives the card, says that folder counts from the next call.
    */
-  private async adoptReportImages(
-    taskId: string,
-    report: string,
-  ): Promise<{ text: string; attached: number; skipped: string[] }> {
-    const copies = new Map<string, string>();
-    const skipped: string[] = [];
-    for (const source of reportImagePaths(report)) {
-      try {
-        copies.set(source, await this.keepImage(taskId, source));
-      } catch (error) {
-        skipped.push(source);
-        this.logger.warn(
-          `could not attach ${source} to task ${taskId}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
-    }
+  private async copyFiles(
+    runId: string,
+    em: EntityManager,
+    project: Project,
+    card: Pick<Task, 'id' | 'folder' | 'worktreePath'>,
+    sources: readonly string[],
+    folderSetNow: string | null,
+  ): Promise<CardCopyOutcome & { roots: readonly string[] }> {
+    const run = await this.runDao.getById(runId, em);
+    const roots = [
+      ...new Set(
+        [
+          ...localMediaRoots(run?.cwd ?? null),
+          project.folder,
+          card.folder,
+          card.worktreePath,
+        ].filter((root): root is string => root !== null),
+      ),
+    ];
+    const outcome = await this.files.copyOnto(card.id, sources, roots);
     return {
-      text: rewriteReportImages(report, copies),
-      attached: copies.size,
-      skipped,
+      copied: outcome.copied,
+      refused: outcome.refused.map((refusal) =>
+        folderSetNow !== null &&
+        isOutsideFoldersCode(refusal.code) &&
+        isWithinFolders(refusal.path, [folderSetNow])
+          ? {
+              ...refusal,
+              reason:
+                `${refusal.reason} — the card's own folder counts as it was before this call, so ${folderSetNow}, ` +
+                'set in this same call, applies from the next one: attach the file again with update_task',
+            }
+          : refusal,
+      ),
+      roots,
     };
-  }
-
-  /**
-   * Copy one referenced image onto the card, or reuse the copy an earlier
-   * report already made.
-   *
-   * Every `report` replaces the last, so an agent routinely sends the same
-   * screenshots twice; matching the card's existing files by name and size is
-   * what keeps the card from listing each picture once per report. A path that
-   * already IS one of the card's own copies (a report read back through
-   * `get_task` and sent on) is kept as it is.
-   */
-  private async keepImage(taskId: string, source: string): Promise<string> {
-    const files = (await this.tasks.get(taskId)).attachments;
-    if (files.some((file) => file.path === source)) {
-      return source;
-    }
-    const { size } = await stat(source);
-    const existing = files.find(
-      (file) => file.name === basename(source) && file.bytes === size,
-    );
-    if (existing !== undefined) {
-      return existing.path;
-    }
-    const copy = await this.attachments.adopt(taskId, source);
-    await this.files.attach(taskId, copy);
-    return copy;
   }
 
   /**
@@ -1072,6 +1136,64 @@ function readReport(value: unknown): string | null {
     );
   }
   return value;
+}
+
+/** A brief over the limit is refused with the way to send it instead: as a Markdown file in `files`. */
+function refuseLongBrief(value: unknown): void {
+  if (typeof value === 'string' && value.length > TASK_DESCRIPTION_MAX) {
+    throw invalid(
+      `'description' is ${value.length} characters, over the ${TASK_DESCRIPTION_MAX} a brief may hold — ` +
+        'write the long text to a Markdown file, attach it through `files` and keep `description` to a ' +
+        'summary that points at it',
+    );
+  }
+}
+
+function readFiles(value: unknown): string[] | null {
+  if (value === undefined) {
+    return null;
+  }
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    !value.every((path) => typeof path === 'string' && path.trim() !== '')
+  ) {
+    throw invalid("'files' must be a non-empty list of absolute file paths");
+  }
+  if (value.length > TASK_FILES_MAX) {
+    throw invalid(
+      `'files' names ${value.length} paths — a card carries at most ${TASK_FILES_MAX} files`,
+    );
+  }
+  return value.map((path: string) => path.trim());
+}
+
+/** What a copy did, for the answer: how many landed, and each refusal with the folders a copy may come from. */
+function copyNotes(
+  outcome: CardCopyOutcome & { roots: readonly string[] },
+  noun: 'file' | 'image',
+): string[] {
+  const notes: string[] = [];
+  const copied = outcome.copied.size;
+  if (copied > 0) {
+    notes.push(
+      `${copied} ${noun}${copied === 1 ? '' : 's'} copied onto the card.`,
+    );
+  }
+  if (outcome.refused.length > 0) {
+    notes.push(
+      `Not copied: ${outcome.refused
+        .map(({ path, reason }) =>
+          reason.startsWith(path) ? reason : `${path} — ${reason}`,
+        )
+        .join('; ')}.` +
+        (noun === 'image'
+          ? ' The report still points at those paths, which can disappear.'
+          : '') +
+        ` A card's files are copied only from: ${outcome.roots.join(', ')}.`,
+    );
+  }
+  return notes;
 }
 
 function readLimit(value: unknown): number {

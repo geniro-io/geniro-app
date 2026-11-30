@@ -1,6 +1,14 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import {
   defineConfig,
@@ -9,11 +17,21 @@ import {
   UnderscoreNamingStrategy,
 } from '@mikro-orm/sqlite';
 import { BadRequestException } from '@packages/common';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { HOST_BOARD_TOOLS } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
+import type * as LocalMediaRoots from '../../agents/utils/local-media-roots';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import {
@@ -29,13 +47,38 @@ import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
 import { LabelInstruction } from '../entity/label-instruction.entity';
 import { Task } from '../entity/task.entity';
-import { TASK_REPORT_MAX, type TaskChangedEvent } from '../tasks.types';
+import {
+  TASK_DESCRIPTION_MAX,
+  TASK_FILES_MAX,
+  TASK_REPORT_MAX,
+  type TaskChangedEvent,
+} from '../tasks.types';
+import { MAX_REPORT_IMAGES } from '../utils/report-images';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TaskBoardToolService } from './task-board-tool.service';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskEventBus } from './task-events.bus';
 import { TaskFilesService } from './task-files.service';
 import { TasksService } from './tasks.service';
+
+/**
+ * The temp roots a copy may come from, switched off by a case that must show
+ * the PROJECT's and the CARD's folders are what let a file through — every
+ * scratch directory a spec can make sits under them otherwise.
+ */
+const tempRoots = vi.hoisted(() => ({ on: true }));
+vi.mock('../../agents/utils/local-media-roots', async (importOriginal) => {
+  const real = await importOriginal<typeof LocalMediaRoots>();
+  return {
+    ...real,
+    localMediaRoots: (runFolder: string | null) =>
+      tempRoots.on
+        ? real.localMediaRoots(runFolder)
+        : runFolder === null
+          ? []
+          : [runFolder],
+  };
+});
 
 /** Where this spec's copied screenshots land — removed after each case. */
 const ATTACHMENTS_ROOT = join(tmpdir(), 'geniro-task-board-tool-spec');
@@ -145,8 +188,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       taskDao,
       projectDao,
       tasks,
-      attachments,
-      new TaskFilesService(em, taskDao, tasks),
+      new TaskFilesService(em, taskDao, tasks, attachments),
       teams,
       vocabulary,
     );
@@ -972,7 +1014,10 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       const answer = await call('update_task', { report }, 'run-1');
 
       expect(answer.text).toContain('1 image copied onto the card.');
-      expect(answer.text).toContain('Could not copy: /nope/missing.png');
+      expect(answer.text).toContain(
+        'Not copied: /nope/missing.png is outside the folders a card may draw files from.',
+      );
+      expect(answer.text).toContain(`copied only from: /tmp, ${tmpdir()}`);
       const files = (await tasks.get(task.id)).attachments;
       expect(files.map((file) => file.name)).toEqual(['panel.png']);
       const copy = files[0]!.path;
@@ -987,6 +1032,324 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       // not be listed on the card twice.
       await call('update_task', { report }, 'run-1');
       expect((await tasks.get(task.id)).attachments).toHaveLength(1);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('create_task COPIES the files it is given onto the new card, and get_task lists each with its size', async () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'geniro-board-files-'));
+    const shots = ['a.png', 'b.png', 'c.png'].map((name) => {
+      const path = join(scratch, name);
+      writeFileSync(path, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      return path;
+    });
+    const spec = join(scratch, 'spec.md');
+    writeFileSync(spec, '# Spec\n' + 'x'.repeat(100_000));
+    try {
+      const answer = await call('create_task', {
+        project: 'GEN',
+        title: 'Redesign',
+        description: 'Read spec.md, attached.',
+        files: [...shots, spec],
+      });
+
+      expect(answer.isError).toBe(false);
+      expect(answer.text).toContain('4 files copied onto the card.');
+      const created = jsonOf(answer.text) as { id: string };
+      const files = (await tasks.get(created.id)).attachments;
+      expect(files.map((file) => file.name)).toEqual([
+        'a.png',
+        'b.png',
+        'c.png',
+        'spec.md',
+      ]);
+      for (const file of files) {
+        expect(file.path.startsWith(join(ATTACHMENTS_ROOT, created.id))).toBe(
+          true,
+        );
+      }
+      rmSync(scratch, { recursive: true, force: true });
+      expect(readFileSync(files[3]!.path, 'utf8')).toHaveLength(100_007);
+
+      const read = jsonOf((await call('get_task', { task: 'GEN-1' })).text) as {
+        attachments: { name: string; path: string; bytes: number }[];
+      };
+      expect(read.attachments[3]).toEqual({
+        name: 'spec.md',
+        path: files[3]!.path,
+        bytes: 100_007,
+      });
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a brief over the limit on either writer, saying to attach the long text as a Markdown file', async () => {
+    const task = await working();
+    const long = 'x'.repeat(TASK_DESCRIPTION_MAX + 1);
+    const hint = `over the ${TASK_DESCRIPTION_MAX} a brief may hold — write the long text to a Markdown file, attach it through \`files\``;
+
+    const created = await call('create_task', {
+      project: 'GEN',
+      title: 'Long',
+      description: long,
+    });
+    const updated = await call('update_task', { description: long }, 'run-1');
+
+    expect(created.isError).toBe(true);
+    expect(created.text).toContain(hint);
+    expect(updated.isError).toBe(true);
+    expect(updated.text).toContain(hint);
+    expect((await taskDao.listAll(orm.em.fork())).map((row) => row.id)).toEqual(
+      [task.id],
+    );
+    expect((await fresh(task.id))?.description ?? null).not.toBe(long);
+  });
+
+  it('update_task ADDS files to the card it is working, and the same file sent twice is attached once', async () => {
+    const task = await working();
+    const scratch = mkdtempSync(join(tmpdir(), 'geniro-board-files-'));
+    const notes = join(scratch, 'notes.md');
+    writeFileSync(notes, 'notes');
+    try {
+      await call('update_task', { files: [notes] }, 'run-1');
+      const answer = await call('update_task', { files: [notes] }, 'run-1');
+
+      expect(answer.isError).toBe(false);
+      expect(answer.text).toContain('changed files');
+      expect((await tasks.get(task.id)).attachments).toHaveLength(1);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a file outside the allowed folders with the reason and the folders, attaching the rest', async () => {
+    const task = await working();
+    await em.nativeUpdate(
+      Task,
+      { id: task.id },
+      { folder: '/srv/card-folder' },
+    );
+    const scratch = mkdtempSync(join(tmpdir(), 'geniro-board-files-'));
+    const kept = join(scratch, 'kept.md');
+    writeFileSync(kept, 'kept');
+    try {
+      const answer = await call(
+        'update_task',
+        { files: ['/etc/hosts', kept] },
+        'run-1',
+      );
+
+      expect(answer.isError).toBe(false);
+      expect(answer.text).toContain(
+        'Not copied: /etc/hosts is outside the folders a card may draw files from.',
+      );
+      expect(answer.text).toContain(
+        `A card's files are copied only from: /tmp, `,
+      );
+      expect(answer.text).toContain(project.folder);
+      expect(answer.text).toContain('/srv/card-folder');
+      expect(
+        (await tasks.get(task.id)).attachments.map((file) => file.name),
+      ).toEqual(['kept.md']);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  describe('with the temp folders out of the way', () => {
+    let projectDir: string;
+    let cardDir: string;
+    let outside: string;
+
+    beforeEach(async () => {
+      tempRoots.on = false;
+      projectDir = mkdtempSync(join(tmpdir(), 'geniro-board-project-'));
+      cardDir = mkdtempSync(join(tmpdir(), 'geniro-board-card-'));
+      outside = mkdtempSync(join(tmpdir(), 'geniro-board-outside-'));
+      await em.nativeUpdate(
+        Project,
+        { id: project.id },
+        { folder: projectDir },
+      );
+    });
+
+    afterEach(() => {
+      tempRoots.on = true;
+      for (const dir of [projectDir, cardDir, outside]) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    const shotIn = (dir: string, name: string): string => {
+      const path = join(dir, name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      return path;
+    };
+
+    it('copies a report image from the project’s .geniro/ folder and a file from the card’s folder, refusing one beside them', async () => {
+      const task = await working();
+      await em.nativeUpdate(Task, { id: task.id }, { folder: cardDir });
+      const planned = shotIn(projectDir, '.geniro/planning/redesign/shot.png');
+      const brief = shotIn(cardDir, 'brief.md');
+      const stray = shotIn(outside, 'stray.png');
+
+      const answer = await call(
+        'update_task',
+        {
+          files: [brief],
+          report: `Done.\n\n![planned](${planned})\n![stray](${stray})`,
+        },
+        'run-1',
+      );
+
+      expect(answer.text).toContain(`Not copied: ${stray} is outside`);
+      const files = (await tasks.get(task.id)).attachments;
+      expect(files.map((file) => file.name)).toEqual(['brief.md', 'shot.png']);
+      const report = (await fresh(task.id))?.report ?? '';
+      expect(report).toContain(files[1]!.path);
+      expect(report).toContain(`![stray](${stray})`);
+    });
+
+    it('judges files by the folders the card had BEFORE the call — a folder sent beside them widens nothing, and the refusal says so', async () => {
+      const task = await working('run-1', 'auto');
+      const secret = shotIn(outside, 'id_rsa.png');
+      const elsewhere = shotIn(cardDir, 'elsewhere.png');
+
+      const answer = await call(
+        'update_task',
+        { folder: outside, files: [secret, elsewhere] },
+        'run-1',
+      );
+
+      expect(answer.text).toContain(
+        `Not copied: ${secret} is outside the folders a card may draw files from — the card's own folder counts ` +
+          `as it was before this call, so ${outside}, set in this same call, applies from the next one: attach the file again with update_task`,
+      );
+      expect(answer.text).toContain(
+        `${elsewhere} is outside the folders a card may draw files from.`,
+      );
+      expect((await tasks.get(task.id)).attachments).toEqual([]);
+
+      const again = await call(
+        'update_task',
+        { files: [realpathSync(secret)] },
+        'run-1',
+      );
+
+      expect(again.text).toContain('1 file copied onto the card.');
+      expect(
+        (await tasks.get(task.id)).attachments.map((file) => file.name),
+      ).toEqual(['id_rsa.png']);
+    });
+
+    it('create_task keeps the card when a file is refused, naming the reason', async () => {
+      const kept = shotIn(projectDir, 'docs/kept.md');
+      const stray = shotIn(outside, 'stray.md');
+
+      const answer = await call('create_task', {
+        project: 'GEN',
+        title: 'With files',
+        folder: outside,
+        files: [kept, stray],
+      });
+
+      expect(answer.isError).toBe(false);
+      expect(answer.text).toContain('1 file copied onto the card.');
+      expect(answer.text).toContain(
+        `Not copied: ${stray} is outside the folders a card may draw files from — the card's own folder counts ` +
+          `as it was before this call, so ${outside}, set in this same call, applies from the next one: attach the file again with update_task`,
+      );
+      const created = jsonOf(answer.text) as { id: string };
+      expect(
+        (await tasks.get(created.id)).attachments.map((file) => file.name),
+      ).toEqual(['kept.md']);
+    });
+  });
+
+  it('attaches two different files that share a name and size, keeping each one’s own bytes', async () => {
+    const task = await working();
+    const one = mkdtempSync(join(tmpdir(), 'geniro-board-one-'));
+    const two = mkdtempSync(join(tmpdir(), 'geniro-board-two-'));
+    writeFileSync(join(one, 'README.md'), 'first');
+    writeFileSync(join(two, 'README.md'), 'other');
+    try {
+      await call(
+        'update_task',
+        { files: [join(one, 'README.md'), join(two, 'README.md')] },
+        'run-1',
+      );
+
+      const files = (await tasks.get(task.id)).attachments;
+      expect(files.map((file) => readFileSync(file.path, 'utf8'))).toEqual([
+        'first',
+        'other',
+      ]);
+    } finally {
+      rmSync(one, { recursive: true, force: true });
+      rmSync(two, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a report image a FULL card cannot take before copying it, so nothing is left on disk', async () => {
+    const task = await working();
+    const full = Array.from({ length: TASK_FILES_MAX }, (_, i) => ({
+      id: `f${i}`,
+      name: `${i}.txt`,
+      path: `/u/${i}.txt`,
+      bytes: 1,
+    }));
+    await em.nativeUpdate(
+      Task,
+      { id: task.id },
+      { attachments: JSON.stringify(full) },
+    );
+    const scratch = mkdtempSync(join(tmpdir(), 'geniro-board-shots-'));
+    const shot = join(scratch, 'panel.png');
+    writeFileSync(shot, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    try {
+      const answer = await call(
+        'update_task',
+        { report: `Done ![p](${shot})` },
+        'run-1',
+      );
+
+      expect(answer.text).toContain(
+        `Not copied: ${shot} — the card already carries ${TASK_FILES_MAX} files, the most one card may.`,
+      );
+      expect(answer.text).toContain('The report still points at those paths');
+      expect(existsSync(join(ATTACHMENTS_ROOT, task.id))).toBe(false);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('names the report images past the per-report limit instead of dropping them silently', async () => {
+    const task = await working();
+    const scratch = mkdtempSync(join(tmpdir(), 'geniro-board-shots-'));
+    const shots = Array.from({ length: MAX_REPORT_IMAGES + 1 }, (_, i) => {
+      const path = join(scratch, `${i}.png`);
+      writeFileSync(path, Buffer.from([0x89, 0x50, 0x4e, 0x47, i]));
+      return path;
+    });
+    try {
+      const answer = await call(
+        'update_task',
+        { report: shots.map((path) => `![s](${path})`).join('\n') },
+        'run-1',
+      );
+
+      expect(answer.text).toContain(
+        `${MAX_REPORT_IMAGES} images copied onto the card.`,
+      );
+      expect(answer.text).toContain(
+        `${shots.at(-1)} — past the ${MAX_REPORT_IMAGES} images one report may copy onto the card`,
+      );
+      expect((await tasks.get(task.id)).attachments).toHaveLength(
+        MAX_REPORT_IMAGES,
+      );
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }

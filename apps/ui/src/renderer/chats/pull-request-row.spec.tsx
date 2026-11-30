@@ -119,7 +119,7 @@ describe('ThreadPullRequestRow — a resolved pull request', () => {
   });
 
   it('colours the glyph by state', async () => {
-    // Green merged, yellow open, grey draft, red closed — the whole visible
+    // Violet merged, sky open, grey draft and closed — the whole visible
     // signal now that the word is gone, and every colour a token.
     const colourOf = async (
       state: PullRequestState,
@@ -129,10 +129,10 @@ describe('ThreadPullRequestRow — a resolved pull request', () => {
       return container.querySelector('svg')?.getAttribute('class') ?? '';
     };
 
-    expect(await colourOf('merged')).toContain('text-success');
-    expect(await colourOf('open')).toContain('text-warning');
-    expect(await colourOf('open', true)).toContain('text-muted-foreground');
-    expect(await colourOf('closed')).toContain('text-destructive');
+    expect(await colourOf('merged')).toContain('text-violet');
+    expect(await colourOf('open')).toContain('text-info');
+    expect(await colourOf('open', true)).toContain('text-hint');
+    expect(await colourOf('closed')).toContain('text-hint');
   });
 
   it('calls a draft a draft rather than open', async () => {

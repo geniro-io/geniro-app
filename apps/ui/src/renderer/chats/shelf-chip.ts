@@ -15,16 +15,16 @@
  * `items-center`, so items of different heights put their text at different
  * heights and the row reads as crooked.
  */
-const SHELF_ITEM_HEIGHT = 'h-[22px]';
+const SHELF_ITEM_HEIGHT = 'h-[24px]';
 
 /** The CARD — the small surface with a hairline and a soft lift. */
-const SHELF_CARD = 'rounded-md border border-border bg-card shadow-panel-sm';
+const SHELF_CARD = 'rounded-md bg-card';
 
 /**
  * What is inside any of them — the box, the height, the type and the hover.
  *
- * The type is 11px and every glyph inside is drawn at `size-3` by the
- * descendant rule, so a chip's own `size-3.5` icon cannot outgrow the row.
+ * The type is 12px and every glyph inside is drawn at `size-3.5` (the mock's
+ * 14px icon) by the descendant rule, so a chip's own icon cannot outgrow the row.
  *
  * Two things that LOOK like measurements of this and are not, both learned the
  * expensive way. The spinner is a rotating ARC, so the bounding box of its INK
@@ -34,7 +34,7 @@ const SHELF_CARD = 'rounded-md border border-border bg-card shadow-panel-sm';
  * the HEIGHT is held fixed: the first pass here changed the height and the
  * leading together and read the height's own 1px shift as the leading's.
  */
-const SHELF_BODY = `flex min-w-0 items-center gap-1 text-[11px] transition-colors hover:bg-sidebar-accent [&_svg]:size-3`;
+const SHELF_BODY = `flex min-w-0 items-center gap-[5px] text-[12px] transition-colors hover:bg-sidebar-accent [&_svg]:size-3.5`;
 
 /** A chip standing on its own — the default, and what most of the row is. */
 export const SHELF_CHIP_CLASS = `${SHELF_BODY} ${SHELF_ITEM_HEIGHT} px-1.5 ${SHELF_CARD}`;

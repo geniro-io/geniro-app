@@ -363,13 +363,10 @@ export function ThreadPullRequestChips({
             aria-hidden="true"
             className={cn(
               'size-3.5 shrink-0',
-              open.length > 0 ? 'text-warning' : 'text-muted-foreground',
+              open.length > 0 ? 'text-info' : 'text-muted-foreground',
             )}
           />
-          <span className="font-medium">PR</span>
-          <span className="text-muted-foreground tabular-nums">
-            {results.length}
-          </span>
+          <span className="tabular-nums">{results.length} pull requests</span>
         </>
       }>
       {(close) => (
@@ -729,7 +726,7 @@ export function ThreadProjectChip({
     <span
       data-slot="project-chip"
       title={`Project: ${project.name} (fixed for this thread)`}
-      className={cn(SHELF_CHIP_CLASS, 'max-w-[14rem] gap-1 text-xs')}>
+      className={cn(SHELF_CHIP_CLASS, 'max-w-[14rem]')}>
       <FolderGit2
         aria-hidden="true"
         className="size-3 shrink-0 text-muted-foreground"
@@ -755,7 +752,7 @@ export function LeadChip({
     <span
       data-slot="lead-chip"
       title={`Your messages go to ${name}, who leads the current stage`}
-      className={cn(SHELF_CHIP_CLASS, 'max-w-[14rem] gap-1 text-xs')}>
+      className={cn(SHELF_CHIP_CLASS, 'max-w-[14rem]')}>
       <UserRoundCheck
         aria-hidden="true"
         className="size-3 shrink-0 text-primary"

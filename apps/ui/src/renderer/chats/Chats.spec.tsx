@@ -10704,6 +10704,9 @@ describe('Chats queued messages', () => {
     const strip = container.querySelector(
       '[aria-label="Messages from other threads"]',
     );
+    await act(async () => {
+      strip?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+    });
     expect(strip?.textContent).toContain('Pelican');
     expect(strip?.textContent).toContain('the findings, part one');
     expect(strip?.textContent).toContain('the sender did not wake this thread');
@@ -11311,7 +11314,7 @@ describe('Chats queued messages', () => {
   it('after Stop the strip says the queue WAITS for the user — it no longer promises the next goes out', async () => {
     // Nothing will drain it: the live path and the replay both refuse a
     // cancelled turn. The strip went on saying "the next goes out when this
-    // turn ends" over a head reading "sends next", about a turn already over.
+    // turn ends" over a head reading "sends when the turn ends", about a turn already over.
     const { client, emitItem } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
@@ -11323,7 +11326,7 @@ describe('Chats queued messages', () => {
       '';
     // While the turn runs, the promise is true and is made.
     expect(strip()).toContain('goes out when this turn ends');
-    expect(strip()).toContain('sends next');
+    expect(strip()).toContain('sends when the turn ends');
 
     await act(async () => {
       emitItem(cancelled(5));
@@ -11333,7 +11336,7 @@ describe('Chats queued messages', () => {
       'nothing is running, so the next waits for you to send it',
     );
     expect(strip()).not.toContain('when this turn ends');
-    expect(strip()).not.toContain('sends next');
+    expect(strip()).not.toContain('sends when the turn ends');
     // The release is the head's own Send, drawn as the row's action.
     expect(
       container.querySelector('button[aria-label="Send queued message 1 now"]')

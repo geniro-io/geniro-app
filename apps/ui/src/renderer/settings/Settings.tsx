@@ -1,4 +1,9 @@
-import { ChevronLeft } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  RefreshCw,
+} from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';
@@ -50,11 +55,12 @@ import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
-import { ThemePicker } from '../components/theme-picker';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { Kbd } from '../components/ui/kbd';
 import { Label } from '../components/ui/label';
 import { ProgressBar } from '../components/ui/progress-bar';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Stepper } from '../components/ui/stepper';
 import { Switch } from '../components/ui/switch';
@@ -152,6 +158,13 @@ const ARCHIVE_RETENTION_OPTIONS: SelectGroup[] = [
       { value: '365', label: 'Delete after a year' },
     ],
   },
+];
+
+/** The Appearance segments: the stored preference, under the words the mock uses. */
+const THEME_OPTIONS: readonly { id: ThemePreference; label: string }[] = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
 ];
 
 /**
@@ -469,12 +482,7 @@ export function Settings({
   // reads, so this screen cannot show a stale reading of a running download.
   const update = useUpdateState();
   const updateLine = update.state ? updateStatusText(update.state) : '';
-  const updateWorking =
-    update.state?.phase === 'downloading' ||
-    update.state?.phase === 'installing';
-  // A check pressed mid-download would be answered with the download's own
-  // state and read as having done nothing.
-  const updateBusy = updateWorking || update.state?.phase === 'checking';
+  const updatePhase = update.state?.phase;
   // The STORED tri-state, not the effective one: `null` means "not chosen",
   // and the switch below renders what that resolves to for this build.
   const [storedInspect, setStoredInspect] = useState<boolean | null>(null);
@@ -1412,28 +1420,14 @@ export function Settings({
                   ) : null}
                   <SettingsGroup
                     title="Agents"
-                    hint={
-                      <>
-                        <p>
-                          Geniro does not have its own AI. It drives the agent
-                          programs installed on this Mac, listed below, and each
-                          one uses your own account with its vendor.
-                        </p>
-                        <p>
-                          Each card shows whether that program is installed, its
-                          version and whether you are signed in. Open a card to
-                          install, update, sign in, or point Geniro at a
-                          specific copy of the program.
-                        </p>
-                      </>
-                    }
                     actions={
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
                         title="Look for each agent program on this Mac again: whether it is installed, its version and whether you are signed in. Use it after installing or signing in from a terminal."
                         onClick={() => void recheckClis()}>
+                        <RefreshCw aria-hidden="true" />
                         Re-check
                       </Button>
                     }>
@@ -1614,9 +1608,7 @@ export function Settings({
                           onChange={onKeptSessionIdleChange}
                           aria-label="Minutes to keep an idle agent running"
                         />
-                        <span className="text-sm text-muted-foreground">
-                          min
-                        </span>
+                        <span className="text-[12.5px] text-hint">min</span>
                       </SettingsPanelRow>
                       {remote ? null : (
                         <SettingsPanelRow
@@ -1647,9 +1639,7 @@ export function Settings({
                             />
                           )}
                           {keptSessionLimit === null ? (
-                            <span className="text-sm text-muted-foreground">
-                              Automatic
-                            </span>
+                            <Tag>Automatic</Tag>
                           ) : (
                             <Button
                               type="button"
@@ -1690,32 +1680,15 @@ export function Settings({
                 </SettingsGroups>
               ) : section === 'instructions' ? (
                 <SettingsGroups>
-                  <SettingsGroup
-                    title="Custom instructions"
-                    hint={
-                      <>
-                        <p>
-                          Text you write here is handed to every agent at the
-                          start of every new chat and team run, before your
-                          first message — a good place for how you like to work
-                          ("prefer small diffs", "answer briefly").
-                        </p>
-                        <p>
-                          A chat that is already running keeps what it started
-                          with. Remove from existing chats takes it out of those
-                          too.
-                        </p>
-                      </>
-                    }>
+                  <SettingsGroup title="Custom instructions">
                     <SettingsPanel>
                       <SettingsPanelRow
                         {...settingRow(INSTRUCTIONS_SETTINGS.replyLanguage)}
                         htmlFor="settings-reply-language"
-
                         description="Every agent answers you in this language, even when the task, files and tools around it are in English. Empty lets the agent choose.">
                         {/* One column, so an error wraps under the field instead
                         of widening the control and squeezing the label. */}
-                        <div className="flex w-56 flex-col gap-1">
+                        <div className="flex w-[150px] flex-col gap-[4px]">
                           <Input
                             id="settings-reply-language"
                             className="w-full"
@@ -1729,21 +1702,28 @@ export function Settings({
                               isReplyLanguage(replyLanguage) ? undefined : true
                             }
                           />
-                          {isReplyLanguage(replyLanguage) ? null : (
-                            <ErrorText>
-                              Contains a line break or an invisible character —
-                              not saved. Type the language's name.
-                            </ErrorText>
-                          )}
+                          <div className="min-h-[17px]">
+                            {isReplyLanguage(replyLanguage) ? null : (
+                              <ErrorText className="text-[12px] leading-[17px]">
+                                Contains a line break or an invisible character
+                                — not saved. Type the language's name.
+                              </ErrorText>
+                            )}
+                          </div>
                         </div>
                       </SettingsPanelRow>
-                      <SettingsPanelRow layout="block">
+                      <SettingsPanelRow
+                        layout="block"
+                        {...settingRow(
+                          INSTRUCTIONS_SETTINGS.customInstructions,
+                        )}
+                        htmlFor="settings-custom-instructions">
                         <ExpandableTextarea
                           id="settings-custom-instructions"
                           title="Custom instructions"
                           value={customInstructions}
                           onChange={onCustomInstructionsChange}
-                          rows={6}
+                          rows={4}
                           placeholder="e.g. Always answer in British English. Prefer small, reviewable diffs."
                         />
                         {hasControlChars ? (
@@ -1753,18 +1733,8 @@ export function Settings({
                             it or paste as plain text.
                           </ErrorText>
                         ) : null}
-                      </SettingsPanelRow>
-                      {/* The note and the button share ONE row. They were two, with the
-              second row's only content pushed right by `ml-auto` — which read
-              as an orphan the moment the note above it shrank from two
-              paragraphs to one, since the button then had nothing to sit
-              beside. The error above stays with the field it is about, which
-              is also the only place it fits: "Contains invisible control
-              characters — not saved. Pasting from a word processor can add
-              them…" does not sit next to anything. */}
-                      <SettingsPanelRow layout="block">
-                        <div className="flex items-start justify-between gap-3">
-                          <p className="min-w-0 text-xs text-muted-foreground">
+                        <div className="flex items-start justify-between gap-[12px]">
+                          <p className="min-w-0 text-[12px] leading-[17px] text-hint">
                             Handed to every agent at the start of each new chat
                             or team run — one already running keeps what it
                             started with.
@@ -1789,12 +1759,16 @@ export function Settings({
                         ) : null}
                       </SettingsPanelRow>
                       {hostPreamble ? (
-                        <SettingsPanelRow layout="block">
-                          <details data-slot="host-preamble">
-                            <summary className="cursor-pointer text-xs text-muted-foreground">
-                              Geniro already tells every agent this first
-                            </summary>
-                            <p className="mt-2 text-xs text-muted-foreground">
+                        <details data-slot="host-preamble" className="group">
+                          <summary className="flex min-h-row cursor-pointer list-none items-center justify-between gap-[16px] px-[14px] py-[10px] text-[13px] leading-[1.4] font-medium [&::-webkit-details-marker]:hidden">
+                            Geniro already tells every agent this first
+                            <ChevronRight
+                              aria-hidden="true"
+                              className="size-[14px] shrink-0 text-hint transition-transform duration-fast ease-standard group-open:rotate-90"
+                            />
+                          </summary>
+                          <div className="flex flex-col gap-[8px] px-[14px] pb-[10px]">
+                            <p className="text-xs text-muted-foreground">
                               The CLIs are built for a terminal and say so in
                               their own system prompt, so geniro corrects that
                               before your instructions. You cannot edit it — it
@@ -1802,7 +1776,7 @@ export function Settings({
                             </p>
                             <InstructionPreview text={hostPreamble} />
                             {backgroundWorkNotes.length > 0 ? (
-                              <p className="mt-3 text-xs text-muted-foreground">
+                              <p className="text-xs text-muted-foreground">
                                 Then each CLI is told what happens to work it
                                 leaves running when its turn ends:
                               </p>
@@ -1817,23 +1791,25 @@ export function Settings({
                                 text={entry.note}
                               />
                             ))}
-                          </details>
-                        </SettingsPanelRow>
+                          </div>
+                        </details>
                       ) : null}
                     </SettingsPanel>
                   </SettingsGroup>
                   <SettingsGroup
                     title="Command center"
-                    hint="Text you write here is added to the command center manager's brief. Empty adds nothing.">
+                    description="Standing instructions for the command center manager. They apply from its next turn.">
                     <SettingsPanel>
-                      <SettingsPanelRow layout="block">
+                      <SettingsPanelRow
+                        layout="block"
+                        settingId={INSTRUCTIONS_SETTINGS.commandCenter.id}>
                         <ExpandableTextarea
                           id="settings-command-center-instructions"
                           title="Command center instructions"
                           ariaLabel="Command center instructions"
                           value={commandCenterInstructions}
                           onChange={onCommandCenterInstructionsChange}
-                          rows={6}
+                          rows={3}
                           placeholder="e.g. Lead with the threads that need you. Keep each summary to three lines."
                         />
                         {hasCommandCenterControlChars ? (
@@ -1849,30 +1825,28 @@ export function Settings({
                 </SettingsGroups>
               ) : section === 'general' ? (
                 <SettingsGroups>
-                  <SettingsGroup
-                    title="Appearance"
-                    hint="The colour theme of the whole app. It changes only how Geniro looks, never what agents do.">
+                  <SettingsGroup title="Appearance">
                     <SettingsPanel>
                       <SettingsPanelRow
-                        layout="block"
                         {...settingRow(GENERAL_SETTINGS.theme)}
-
                         description="System follows your macOS appearance and changes with it.">
-                        <ThemePicker value={theme} onSelect={onThemeChange} />
+                        <SegmentedControl
+                          ariaLabel="Theme"
+                          options={THEME_OPTIONS}
+                          value={theme}
+                          onSelect={onThemeChange}
+                          size={narrowViewport ? 'touch' : 'default'}
+                          className={narrowViewport ? 'w-full' : undefined}
+                        />
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>
-                  <SettingsGroup
-                    title="Notifications"
-                    hint="Notifications are the macOS banners Geniro posts when an agent asks you something, finishes, or a chat starts using too much memory. They come through macOS, so Focus modes and System Settings can still hold them back — Send a test shows whether they get through.">
+                  <SettingsGroup title="Notifications">
                     <SettingsPanel>
                       <SettingsPanelRow
-                        {...settingRow(
-                          GENERAL_SETTINGS.notifications,
-                        )}
+                        {...settingRow(GENERAL_SETTINGS.notifications)}
                         htmlFor="settings-notifications"
-
-                        description="Banners when an agent asks something and when a turn ends; clicking one opens that chat. Never for the chat you are watching, or a turn you stopped.">
+                        description="Banners when an agent asks something and when a turn ends; clicking one opens that chat.">
                         <Switch
                           id="settings-notifications"
                           checked={notificationsEnabled}
@@ -1883,8 +1857,7 @@ export function Settings({
                         <SettingsPanelRow
                           {...settingRow(GENERAL_SETTINGS.resourceAlerts)}
                           htmlFor="settings-resource-alerts"
-
-                          description="The strip at the top of the window and a notification when a chat's processes use too much memory or keep growing, or the Mac runs low on memory or disk. Off stops Geniro reading those figures at all.">
+                          description="A strip at the top of the window and a notification when a chat’s processes use too much memory, or the Mac runs low.">
                           <Switch
                             id="settings-resource-alerts"
                             checked={resourceAlerts.enabled}
@@ -1892,21 +1865,11 @@ export function Settings({
                           />
                         </SettingsPanelRow>
                       )}
-                      {/* The one control here that PROVES something rather than sets it.
-              macOS asks for permission the first time an app posts and consumes
-              that banner to do it, so without a deliberate test the first
-              notification anyone should have seen is always the one they never
-              get — and every later silence (permission refused, Do Not Disturb,
-              the app silenced in System Settings) is indistinguishable from a
-              bug in here.
-
-              It is its own ROW now rather than three controls crowded into one
-              cell beside the switch: it does not SET the setting above, it
-              checks whether the OS is honouring it, and the result line has
-              somewhere to land that is not under an unrelated description. */}
+                      {/* It does not SET the setting above: it checks whether macOS
+                      honours it, so the test is its own row and its result line
+                      lands under this row's description, never under an unrelated one. */}
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.delivery)}
-
                         description={
                           notificationTestResult ? (
                             <span
@@ -1920,14 +1883,6 @@ export function Settings({
                             </span>
                           ) : undefined
                         }>
-                        {/* Beside the test rather than behind its result, and always
-                present: the test says whether the OS is holding the app, and
-                this is the only place the user can do anything about it. It
-                used to be a SENTENCE naming that place — "System Settings ›
-                Notifications › Geniro" — which is the report ("we should have
-                some button that will automatically open settings for us"): a
-                destination the app knows how to reach, printed as directions
-                for the user to follow by hand. */}
                         <Button
                           type="button"
                           variant="ghost"
@@ -1936,11 +1891,12 @@ export function Settings({
                           onClick={() =>
                             void window.geniro.openNotificationSettings()
                           }>
+                          <ExternalLink aria-hidden="true" />
                           macOS settings
                         </Button>
                         <Button
                           type="button"
-                          variant="outline"
+                          variant="secondary"
                           size="sm"
                           disabled={notificationTest === 'testing'}
                           title="Post one notification now to check that macOS shows Geniro's banners."
@@ -1952,17 +1908,12 @@ export function Settings({
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>
-                  <SettingsGroup
-                    title="Transcript"
-                    hint="The transcript is the conversation you see in a chat: your messages, the agent's replies and every step it took. These settings change only how it is displayed, never what the agent does.">
+                  <SettingsGroup title="Transcript">
                     <SettingsPanel>
                       <SettingsPanelRow
-                        {...settingRow(
-                          GENERAL_SETTINGS.collapseToolSteps,
-                        )}
+                        {...settingRow(GENERAL_SETTINGS.collapseToolSteps)}
                         htmlFor="settings-collapse-tool-steps"
-
-                        description="A turn's tool calls start folded, file edits included. Every row is still there — one press opens it, and the group header still counts them.">
+                        description="A turn’s tool calls start folded, file edits included.">
                         <Switch
                           id="settings-collapse-tool-steps"
                           checked={collapseToolSteps}
@@ -1972,11 +1923,10 @@ export function Settings({
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.historyPageSize)}
                         htmlFor="settings-history-page-size"
-
-                        description="How much of a long chat opens at once, and how much more each scroll up brings; a paired phone takes at most 250. Badges, chips and the agents panel always count the whole conversation.">
+                        description="How much of a long chat opens at once; a paired phone takes at most 250.">
                         <Select
                           id="settings-history-page-size"
-                          className="w-56"
+                          className="w-auto"
                           groups={HISTORY_PAGE_OPTIONS}
                           value={String(historyPageSize)}
                           onValueChange={onHistoryPageSizeChange}
@@ -1985,22 +1935,15 @@ export function Settings({
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>
-                  <SettingsGroup
-                    title="Archive"
-                    hint="Archiving a chat moves it out of the list but keeps everything, so you can read or restore it later. This setting can also delete archived chats for good once they are old enough — off by default.">
+                  <SettingsGroup title="Archive">
                     <SettingsPanel>
-                      {/* The description says the ONE thing a reader cannot guess
-                      from the row: that this is the permanent delete rather
-                      than a tidier archive. */}
                       <SettingsPanelRow
-                        layout="block"
                         {...settingRow(GENERAL_SETTINGS.archivedChats)}
                         htmlFor="settings-archive-retention"
-
-                        description="Deleting is permanent — the conversation, its files and its history go, exactly as Delete in the archive does. Counted from when you archived the chat, not from when you last used it.">
+                        description="Deleting is permanent. Counted from when you archived the chat.">
                         <Select
                           id="settings-archive-retention"
-                          className="w-56"
+                          className="w-auto"
                           groups={ARCHIVE_RETENTION_OPTIONS}
                           value={
                             archiveRetentionDays === null
@@ -2013,29 +1956,20 @@ export function Settings({
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>
-                  <SettingsGroup
-                    title="Updates"
-                    hint="Geniro checks for its own new versions. Nothing is downloaded or installed without your press, and the app restarts only when you press Restart now. Agent programs are updated from their own cards under Agents.">
+                  <SettingsGroup title="Updates">
                     <SettingsPanel>
                       <SettingsPanelRow
-                        {...settingRow(
-                          GENERAL_SETTINGS.checkForUpdates,
-                        )}
+                        {...settingRow(GENERAL_SETTINGS.checkForUpdates)}
                         htmlFor="settings-check-updates"
-
-                        description="Checks GitHub Releases on launch and every few minutes. Nothing is installed until you press Update now, and nothing restarts until you press Restart now.">
+                        description="Checks GitHub Releases on launch and every few minutes. Nothing is installed until you press Update now.">
                         <Switch
                           id="settings-check-updates"
                           checked={checkForUpdates}
                           onCheckedChange={onToggleUpdates}
                         />
                       </SettingsPanelRow>
-                      {/* The status line is this row's DESCRIPTION rather than a paragraph
-              under the section: it is what the buttons beside it are about, and
-              as a loose line it read as a third note among the two above it. */}
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.updateStatus)}
-
                         description={
                           update.state && updateLine ? (
                             <span
@@ -2045,61 +1979,50 @@ export function Settings({
                                   : undefined
                               }>
                               {updateLine}
+                              {update.state.phase === 'downloading' ? (
+                                <ProgressBar
+                                  fraction={update.state.progress}
+                                  label={`Update ${update.state.version} progress`}
+                                  className="ml-[8px] inline-block w-[120px] align-middle"
+                                />
+                              ) : null}
                             </span>
                           ) : undefined
                         }>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={updateBusy}
-                          title="Ask right now whether a newer version of Geniro exists. Nothing is installed."
-                          onClick={() => void update.check()}>
-                          {update.state?.phase === 'checking'
-                            ? 'Checking…'
-                            : 'Check now'}
-                        </Button>
-                        <AppUpdateActions update={update} />
+                        {updatePhase === 'downloading' ||
+                        updatePhase === 'installing' ? (
+                          <Button
+                            type="button"
+                            variant="default"
+                            size="sm"
+                            disabled
+                            title="Geniro is downloading or installing the new version. It starts after a restart.">
+                            Update now
+                          </Button>
+                        ) : updatePhase === 'ready' ||
+                          (updatePhase === 'available' &&
+                            update.state?.canInstall) ? (
+                          <AppUpdateActions update={update} />
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={updatePhase === 'checking'}
+                            title="Ask right now whether a newer version of Geniro exists. Nothing is installed."
+                            onClick={() => void update.check()}>
+                            Check now
+                          </Button>
+                        )}
                       </SettingsPanelRow>
-                      {/* Only while something is moving: a bar sitting at 0% next to an
-              offer would suggest a download nobody started. */}
-                      {updateWorking && update.state ? (
-                        <SettingsPanelRow layout="block">
-                          <ProgressBar
-                            fraction={
-                              update.state.phase === 'installing'
-                                ? null
-                                : update.state.progress
-                            }
-                            label={`Update ${update.state.version} progress`}
-                          />
-                        </SettingsPanelRow>
-                      ) : null}
                     </SettingsPanel>
                   </SettingsGroup>
-                  <SettingsGroup
-                    title="Diagnostics"
-                    hint="Developer tools for looking inside Geniro when something misbehaves. You do not need them for everyday use.">
+                  <SettingsGroup title="Diagnostics">
                     <SettingsPanel>
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.daemonInspect)}
                         htmlFor="settings-daemon-inspect"
-
-                        description={
-                          <>
-                            Runs the daemon with a Node inspector on{' '}
-                            <code className="rounded bg-muted px-1 py-0.5">
-                              127.0.0.1:{DAEMON_INSPECT_PORT}
-                            </code>
-                            , so Chrome DevTools can attach to it from{' '}
-                            <code className="rounded bg-muted px-1 py-0.5">
-                              chrome://inspect
-                            </code>{' '}
-                            — this window’s own DevTools (⌥⌘I) cannot. Restarts
-                            the daemon, and while the port is open any process
-                            on this machine can run code inside it.
-                          </>
-                        }>
+                        description={`Runs the daemon with a Node inspector on 127.0.0.1:${DAEMON_INSPECT_PORT}. Restarts the daemon.`}>
                         {storedInspect === null ? (
                           // Named so the state is legible: the switch is showing a default
                           // this build chose, not something the user set. Without it, a
@@ -2116,15 +2039,10 @@ export function Settings({
                           onCheckedChange={onToggleInspect}
                         />
                       </SettingsPanelRow>
-                      {/* The debug drawer lost its title-bar button on request, so this is
-              the only place the chord is written down. A line rather than a
-              control: putting the drawer back on screen from here would be the
-              button again, one nav click further away. */}
-                      <SettingsPanelRow layout="block">
-                        <p className="text-xs text-muted-foreground">
-                          ⌥⌘L opens this app’s own debug log — the daemon, agent
-                          and UI lines you can copy into a bug report.
-                        </p>
+                      <SettingsPanelRow
+                        label="Debug log"
+                        description="The daemon, agent and UI lines you can copy into a bug report.">
+                        <Kbd>⌥⌘L</Kbd>
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>

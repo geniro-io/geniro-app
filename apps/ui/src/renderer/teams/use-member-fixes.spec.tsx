@@ -139,7 +139,7 @@ describe('useMemberFixes', () => {
   it('routes the setting kinds to Settings or to the member', () => {
     const { fixOf, openMember, openSettings } = mount(null);
     act(() => fixOf(problem({ kind: 'cli_missing' }))!.run());
-    expect(openSettings).toHaveBeenCalledWith('general');
+    expect(openSettings).toHaveBeenCalledWith('agents');
     const choose = fixOf(problem({ kind: 'model_not_offered' }));
     expect(choose?.label).toBe('Choose model');
     act(() => choose!.run());

@@ -157,6 +157,16 @@ export interface CallJumps {
   openCard: (cardId: string) => void;
   /** Read a card's conversation back far enough to hold `seq`. */
   loadThrough: (conversation: string, seq: number) => Promise<boolean>;
+  /**
+   * Where a surface shows a call's rows only in a popup of the call's whole
+   * conversation (the card draws the last messages alone): given, a jump into a
+   * call hands the path of cards and the row to it, and lands nothing itself.
+   */
+  showInConversation?: (
+    path: readonly { id: string; conversation: string }[],
+    seq: number,
+    callId: string,
+  ) => void;
 }
 
 /** A jump into a call, mid-way: the window is being paged to its card, or the card read. */
@@ -213,6 +223,11 @@ export interface TranscriptJumpOptions {
    * first (`jump-folds.ts`) — opened before the landing looks for the row.
    */
   foldsHolding?: (seq: number) => readonly string[];
+  /**
+   * The scroller already is one call's conversation, so the rows of its own
+   * flow carry call seqs and are landed on like the transcript's.
+   */
+  contained?: boolean;
 }
 
 export interface TranscriptJump {
@@ -220,6 +235,8 @@ export interface TranscriptJump {
   mark: JumpMark | null;
   /** Take the reader to a row anywhere in the conversation. */
   jumpToSeq: (seq: number) => void;
+  /** Land on a row the caller has already made sure is drawn, inside a card or in the flow (null). */
+  landOn: (seq: number, cardId: string | null) => void;
   /** Scroll to the bottom of the window on screen. */
   jumpToLatest: () => void;
   /** Fetch the newest page back, THEN scroll to it. */
@@ -250,6 +267,7 @@ export function useTranscriptJump({
   returnToTail,
   calls,
   foldsHolding,
+  contained = false,
 }: TranscriptJumpOptions): TranscriptJump {
   /**
    * Scroll to the entry holding `seq`, and answer WHICH anchor it landed on so
@@ -325,7 +343,7 @@ export function useTranscriptJump({
           scope: null,
           anchors: [...scroller.querySelectorAll<HTMLElement>(ANCHORS)].filter(
             (anchor) =>
-              anchor.dataset.callSeq === undefined &&
+              (contained || anchor.dataset.callSeq === undefined) &&
               (anchor.parentElement?.closest('[data-role="call-block"]') ??
                 null) === null,
           ),
@@ -346,7 +364,7 @@ export function useTranscriptJump({
         ),
       };
     },
-    [endRef],
+    [endRef, contained],
   );
 
   /**
@@ -511,6 +529,11 @@ export function useTranscriptJump({
       });
       return;
     }
+    if (calls.showInConversation !== undefined) {
+      setPendingCall(null);
+      calls.showInConversation(path, pendingCall.seq, pendingCall.callId);
+      return;
+    }
     setPendingCall({ ...pendingCall, waiting: true });
     for (const each of path) {
       calls.openCard(each.id);
@@ -583,5 +606,11 @@ export function useTranscriptJump({
     });
   }, [returnToTail, jumpToLatest]);
 
-  return { mark, jumpToSeq, jumpToLatest, backToTail };
+  const landOn = useLatestCallback(
+    (seq: number, cardId: string | null): void =>
+      setLanding({ seq, cardId, unfolded: false }),
+    [],
+  );
+
+  return { mark, jumpToSeq, landOn, jumpToLatest, backToTail };
 }

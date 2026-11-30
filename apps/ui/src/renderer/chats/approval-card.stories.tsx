@@ -24,7 +24,7 @@ const meta = {
   },
   decorators: [
     (story) => (
-      <div className="w-[560px] bg-background p-3 text-foreground">
+      <div className="w-[560px] max-w-full bg-background p-3 text-foreground max-sm:w-full">
         {story()}
       </div>
     ),
@@ -112,5 +112,98 @@ export const ProjectInstructionsNotSaved: Story = {
     verdict: true,
     answer: 'the instructions were changed after the card was raised',
     outcome: 'not-saved',
+  },
+};
+
+/** Who asks, the command and the folder it runs in: the step-3 command card. */
+export const RequesterCommand: Story = {
+  args: {
+    requester: 'claude',
+    folder: '~/code/atlas-web',
+    toolName: 'Bash',
+    input: { command: 'pnpm db:migrate --env staging' },
+    options: SESSION_AND_ALWAYS.slice(0, 1),
+  },
+};
+
+/** An edit: the file on the header, and its added and removed lines as figures. */
+export const RequesterEdit: Story = {
+  args: {
+    requester: 'claude',
+    toolName: 'Edit',
+    input: {
+      file_path: 'src/auth/redirect.ts',
+      old_string: '  return redirect(req.url);',
+      new_string:
+        "  const target = safeReturnTo(req.query.returnTo);\n  clearStaleSession(req);\n  return redirect(target ?? '/');",
+    },
+    options: [
+      {
+        id: 'edits-session',
+        label: 'Allow edits for this session',
+        allow: true,
+        scope: 'session',
+      },
+    ],
+  },
+};
+
+/** An MCP tool call with its arguments as field rows and Show raw. */
+export const RequesterMcpCall: Story = {
+  args: {
+    requester: 'codex',
+    toolName: 'mcp__linear__create_issue',
+    input: {
+      team: 'Atlas',
+      title: 'Retry worker mints a new idempotency key per attempt',
+      priority: 'high',
+    },
+    options: SESSION_AND_ALWAYS.slice(0, 1),
+  },
+};
+
+/** The answered command card: its receipt names the folder and carries the time. */
+export const RequesterCommandApproved: Story = {
+  args: {
+    requester: 'claude',
+    folder: '~/code/atlas-web',
+    toolName: 'Bash',
+    input: { command: 'pnpm db:migrate --env staging' },
+    verdict: true,
+    verdictTime: '2026-11-30T15:31:00',
+  },
+};
+
+/** A question asked by the agent, with two questions: the step-3 pinned question card. */
+export const RequesterQuestion: Story = {
+  args: {
+    requester: 'claude',
+    toolName: 'AskUserQuestion',
+    input: {},
+    questions: [
+      {
+        header: 'Fix',
+        question: 'Which fix should land first?',
+        options: [
+          {
+            label: 'Clear the stale session',
+            description:
+              'Sign the user out first, then send them to the sign-in page. The smaller change.',
+          },
+          {
+            label: 'Follow the return address',
+            description:
+              'Keep the session and send the user back to the page they asked for.',
+          },
+        ],
+        multiSelect: false,
+      },
+      {
+        header: 'Scope',
+        question: 'How far should the change reach?',
+        options: [{ label: 'This page only' }, { label: 'Every sign-in path' }],
+        multiSelect: false,
+      },
+    ],
   },
 };

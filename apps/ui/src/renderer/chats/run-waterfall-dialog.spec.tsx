@@ -105,16 +105,12 @@ function show(
   props: {
     onClose?: () => void;
     onJump?: (seq: number) => void;
-    links?: boolean;
     view?: 'calls' | 'lanes';
     agentsApi?: DaemonApis['agents'];
   } = {},
 ): HTMLElement {
   if ((props.view ?? 'lanes') === 'lanes') {
     localStorage.setItem('geniro.waterfall.lanes', '1');
-  }
-  if (props.links === false) {
-    localStorage.setItem('geniro.waterfall.callLinks', '0');
   }
   host = document.createElement('div');
   document.body.append(host);
@@ -135,6 +131,14 @@ function show(
   return document.body;
 }
 
+/** A run drawn in the Calls view, where the detail panel, the overview and the tables are. */
+function showCalls(
+  data: RunWaterfallDto,
+  props: { onClose?: () => void; onJump?: (seq: number) => void } = {},
+): HTMLElement {
+  return show(data, { ...props, view: 'calls' });
+}
+
 afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
@@ -151,10 +155,83 @@ describe('RunWaterfallDialog', () => {
     // and collapsing them into one figure is what hides it. 1h against 10m.
     const view = show(dto());
 
-    expect(view.textContent).toContain('wall clock');
-    expect(view.textContent).toContain('agent time');
+    expect(view.textContent).toContain('Wall clock');
+    expect(view.textContent).toContain('Agent time');
     expect(view.textContent).toContain('1h');
     expect(view.textContent).toContain('10m');
+  });
+
+  it('draws one lane per member, with that member’s cost beside its track', () => {
+    const view = show(
+      dto({
+        lanes: [
+          lane({ memberId: 'mira', costUsd: 9.4 }),
+          lane({ memberId: 'kenji', costUsd: 7.8 }),
+        ],
+        turns: [turn({ memberId: 'mira' }), turn({ memberId: 'kenji' })],
+      }),
+    );
+
+    const laneOf = (memberId: string): Element | undefined =>
+      [...view.querySelectorAll('[data-slot="waterfall-lane-label"]')].find(
+        (button) => button.querySelector('.truncate')?.textContent === memberId,
+      );
+    const costBeside = (memberId: string): string | null | undefined =>
+      laneOf(memberId)?.nextElementSibling?.nextElementSibling?.textContent;
+    expect(
+      view.querySelectorAll('[data-slot="waterfall-lane-label"]'),
+    ).toHaveLength(2);
+    expect(costBeside('mira')).toBe('$9.40');
+    expect(costBeside('kenji')).toBe('$7.80');
+    expect(
+      laneOf('mira')?.nextElementSibling?.querySelector(
+        '[data-slot="waterfall-turn"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('draws a Waiting on you lane whose total is the time the run waited', () => {
+    const view = show(
+      dto({
+        waits: [
+          {
+            memberId: null,
+            question: true,
+            toolName: 'AskUserQuestion',
+            allowed: true,
+            startedAt: FROM,
+            seq: 2,
+            durationMs: 120_000,
+          },
+        ],
+        waitedOnUserMs: 120_000,
+      }),
+    );
+
+    const waitLane = view.querySelector('[data-slot="waterfall-wait-lane"]');
+    expect(waitLane?.textContent).toBe('Waiting on you');
+    const track = waitLane?.nextElementSibling;
+    expect(track?.querySelector('[data-slot="waterfall-wait"]')).not.toBeNull();
+    expect(track?.nextElementSibling?.textContent).toBe('2m');
+  });
+
+  it('reads the headline as seven compact figures in the reference order', () => {
+    const view = show(dto());
+
+    const labels = [
+      ...view.querySelectorAll(
+        '[data-slot="stat"] [data-slot="stat-label"] .truncate',
+      ),
+    ].map((label) => label.textContent);
+    expect(labels).toEqual([
+      'Spent',
+      'Wall clock',
+      'Agent time',
+      'Parallel',
+      'Waited on you',
+      'Turns',
+      'Tools',
+    ]);
   });
 
   it('says a run priced nothing instead of drawing it as free', () => {
@@ -182,12 +259,15 @@ describe('RunWaterfallDialog', () => {
 
     const spent = [...view.querySelectorAll('[data-slot="stat"]')].find(
       (stat) =>
-        stat.querySelector('[data-slot="stat-label"]')?.textContent === 'spent',
+        stat
+          .querySelector('[data-slot="stat-label"]')
+          ?.textContent?.startsWith('Spent'),
     );
     expect(spent?.querySelector('[data-slot="stat-value"]')?.textContent).toBe(
       '≈$12.50',
     );
     expect(spent?.getAttribute('title')).toContain("geniro's estimate");
+    press(buttonNamed(view, 'By model'));
     const rows = [...view.querySelectorAll('tr')];
     const rowOf = (model: string) =>
       rows.find((row) => row.textContent?.includes(model));
@@ -227,23 +307,24 @@ describe('RunWaterfallDialog', () => {
     const bar = view.querySelector('[data-slot="waterfall-turn"]');
     expect(bar?.getAttribute('aria-label')).toContain('≈$3.00');
     expect(bar?.getAttribute('aria-label')).toContain("geniro's estimate");
-    const label = view.querySelector('[data-slot="waterfall-lane-label"]');
-    expect(label?.textContent).toContain('≈$3.00');
-    expect(label?.querySelector('[title]')?.getAttribute('title')).toContain(
-      "geniro's estimate",
-    );
+    const cost = [
+      ...view.querySelectorAll<HTMLElement>(
+        '[data-slot="waterfall-scroll"] span',
+      ),
+    ].find((each) => each.textContent === '≈$3.00');
+    expect(cost?.getAttribute('title')).toContain("geniro's estimate");
   });
 
   it('replaces the curve with a sentence when no turn reported a price', () => {
     // A cursor-only run prices nothing on the wire, and an axis pair with a
     // flat line at zero would claim the run was free rather than unmeasured.
-    const view = show(dto({ turns: [turn({ costUsd: null })] }));
+    const view = showCalls(dto({ turns: [turn({ costUsd: null })] }));
 
     expect(view.textContent).toContain('no turn on this run reported a price');
   });
 
   it('draws the money curve once a turn carries a price', () => {
-    const view = show(dto({ turns: [turn({ costUsd: 3 })] }));
+    const view = showCalls(dto({ turns: [turn({ costUsd: 3 })] }));
 
     expect(view.textContent).not.toContain(
       'no turn on this run reported a price',
@@ -252,13 +333,9 @@ describe('RunWaterfallDialog', () => {
   });
 
   it('draws the waiting-on-you lane only when somebody was actually asked', () => {
-    // Asserted on the LANE rather than on the words: the legend carries the
-    // same phrase permanently, so a text search here passes whatever the lane
-    // does. That is exactly how this test failed when it was written.
     const view = show(dto());
 
     expect(view.querySelector('[data-slot="waterfall-wait-lane"]')).toBeNull();
-    expect(view.textContent).toContain('waiting on you');
   });
 
   it('draws that lane once a card was raised', () => {
@@ -286,7 +363,7 @@ describe('RunWaterfallDialog', () => {
   });
 
   it('lists the most expensive turns, biggest first', () => {
-    const view = show(
+    const view = showCalls(
       dto({
         turns: [
           turn({ costUsd: 1, model: 'haiku' }),
@@ -379,38 +456,6 @@ describe('RunWaterfallDialog', () => {
     expect(bar?.className).toContain('ring-destructive');
   });
 
-  it('names a call by the agent it went to, so it cannot pass for a turn', () => {
-    // REPORTED as a second, unexplained line under the manager's turns: the
-    // call was a filled bar in the callee's colour with nothing saying so.
-    const view = show(
-      dto({
-        lanes: [
-          lane({ memberId: 'manager' }),
-          lane({ memberId: 'researcher' }),
-        ],
-        calls: [
-          {
-            callId: 'call-1',
-
-            parentCallId: null,
-
-            callerMemberId: 'manager',
-            calleeMemberId: 'researcher',
-            mode: 'async',
-            status: 'ok',
-            running: false,
-            startedAt: FROM,
-            seq: 3,
-            durationMs: 30 * 60_000,
-          },
-        ],
-      }),
-    );
-
-    const bar = view.querySelector('[data-slot="waterfall-call"]');
-    expect(bar?.textContent).toBe('→ researcher');
-  });
-
   it('never counts a call still running as a failed one', () => {
     // A running call has no status yet, and `status !== 'ok'` read that
     // absence as a failure — the headline said "1 failed" about work in
@@ -440,52 +485,6 @@ describe('RunWaterfallDialog', () => {
     // failed call would carry "failed" too.
     expect(view.textContent).toContain('1 agent calls');
     expect(view.textContent).not.toContain('1 agent calls, 1 failed');
-  });
-
-  it('puts calls that overlap in time on separate rows instead of over one another', () => {
-    // REPORTED as a usage page with "→ engineer" and "researcher" printed on
-    // top of each other: a manager's concurrent calls all sat on one line.
-    const call = (calleeMemberId: string, minutes: number) => ({
-      callId: 'call-3',
-
-      parentCallId: null,
-
-      callerMemberId: 'manager',
-      calleeMemberId,
-      mode: 'async' as const,
-      status: 'ok' as const,
-      running: false,
-      startedAt: new Date(Date.parse(FROM) + minutes * 60_000).toISOString(),
-      seq: 5,
-      durationMs: 20 * 60_000,
-    });
-    const view = show(
-      dto({
-        lanes: [
-          lane({ memberId: 'manager' }),
-          lane({ memberId: 'engineer' }),
-          lane({ memberId: 'researcher' }),
-        ],
-        calls: [
-          call('engineer', 5),
-          call('researcher', 6),
-          call('engineer', 40),
-        ],
-      }),
-    );
-
-    const tops = [
-      ...view.querySelectorAll<HTMLElement>('[data-slot="waterfall-call"]'),
-    ].map((bar) => bar.style.top);
-    expect(tops).toHaveLength(3);
-    expect(tops[0]).not.toBe(tops[1]);
-    // The later call has the first row to itself again.
-    expect(tops[2]).toBe(tops[0]);
-    // And the lane grows to hold the second row rather than clipping it.
-    const track = view.querySelector<HTMLElement>('[data-lane-track]');
-    expect(Number.parseInt(track?.style.minHeight ?? '0', 10)).toBeGreaterThan(
-      Number.parseInt(tops[1] ?? '0', 10),
-    );
   });
 
   it('answers a hover anywhere in a lane, not only on a mark', () => {
@@ -532,6 +531,16 @@ describe('RunWaterfallDialog', () => {
     expect(view.textContent).toContain('manager');
     expect(view.textContent).toContain('engineer');
     expect(view.textContent).toContain('qa');
+    const qaTrack = view.querySelectorAll('[data-lane-track]')[2];
+    act(() => {
+      qaTrack?.dispatchEvent(
+        new MouseEvent('mousemove', {
+          bubbles: true,
+          clientX: 10,
+          clientY: 10,
+        }),
+      );
+    });
     expect(view.textContent).toContain('cursor-agent');
   });
 
@@ -551,7 +560,7 @@ describe('RunWaterfallDialog', () => {
     );
 
     const tile = [...view.querySelectorAll('div')].find(
-      (node) => node.textContent?.trim().startsWith('turns') === true,
+      (node) => node.textContent?.trim().startsWith('Turns') === true,
     );
     expect(tile?.textContent).toContain('4');
   });
@@ -641,16 +650,21 @@ describe('RunWaterfallDialog', () => {
     expect(view.textContent).toContain(
       '400 tool calls made by the agents themselves, 600 by their sub-agents',
     );
-    // The lane's label carries the same split, its sentence on hover.
-    const label = [...view.querySelectorAll('span')].find(
-      (node) => node.textContent === '400 own + 600 by sub-agents',
-    );
-    expect(label?.getAttribute('title')).toBe(
-      '400 tool calls made by the agents themselves, 600 by their sub-agents',
-    );
+    // The lane's hover carries the same split, in its own row.
+    const track = view.querySelector('[data-lane-track]');
+    act(() => {
+      track?.dispatchEvent(
+        new MouseEvent('mousemove', {
+          bubbles: true,
+          clientX: 10,
+          clientY: 10,
+        }),
+      );
+    });
+    expect(view.textContent).toContain('400 own + 600 by sub-agents');
     // The tools tile counts the agents' own and names the rest under it.
     const tile = [...view.querySelectorAll('[data-slot="stat"]')].find(
-      (node) => node.textContent?.trim().startsWith('tools') === true,
+      (node) => node.textContent?.trim().startsWith('Tools') === true,
     );
     expect(tile?.textContent).toContain('400');
     expect(tile?.textContent).toContain('+ 600 by sub-agents');
@@ -690,7 +704,7 @@ describe('RunWaterfallDialog', () => {
   });
 
   it('names the models a costly turn’s money went to', () => {
-    const view = show(
+    const view = showCalls(
       dto({
         turns: [
           turn({
@@ -716,7 +730,7 @@ describe('RunWaterfallDialog', () => {
     // explanation over the insights the moment the view appeared.
     const view = show(dto());
 
-    expect(document.activeElement?.textContent).toBe('Critical path');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Zoom in');
     expect(view.textContent).not.toContain(
       'What the CLIs reported this run cost',
     );
@@ -724,7 +738,7 @@ describe('RunWaterfallDialog', () => {
 
   describe('selecting a mark', () => {
     it('keeps the clicked turn in the detail panel, figures included', () => {
-      const view = show(
+      const view = showCalls(
         dto({
           turns: [
             turn({
@@ -749,7 +763,7 @@ describe('RunWaterfallDialog', () => {
     });
 
     it('says a held turn worked its span less the card that held it', () => {
-      const view = show(
+      const view = showCalls(
         dto({
           turns: [
             turn({
@@ -772,7 +786,7 @@ describe('RunWaterfallDialog', () => {
     it('opens the selected turn in the chat by its own seq, closing the view first', () => {
       const onJump = vi.fn();
       const onClose = vi.fn();
-      const view = show(dto({ turns: [turn({ seq: 42 })] }), {
+      const view = showCalls(dto({ turns: [turn({ seq: 42 })] }), {
         onJump,
         onClose,
       });
@@ -794,7 +808,7 @@ describe('RunWaterfallDialog', () => {
 
     it('lets Escape drop the selection before it closes the view', () => {
       const onClose = vi.fn();
-      const view = show(dto({ turns: [turn()] }), { onClose });
+      const view = showCalls(dto({ turns: [turn()] }), { onClose });
       press(view.querySelector('[data-slot="waterfall-turn"]'));
 
       escape();
@@ -808,51 +822,16 @@ describe('RunWaterfallDialog', () => {
     });
 
     it('selects a turn from the most-expensive table too', () => {
-      const view = show(dto({ turns: [turn({ costUsd: 3, model: 'haiku' })] }));
+      const view = showCalls(
+        dto({ turns: [turn({ costUsd: 3, model: 'haiku' })] }),
+      );
 
       press(view.querySelector('[data-slot="waterfall-top-turn"]'));
 
       expect(
-        view
-          .querySelector('[data-slot="waterfall-turn"]')
-          ?.className.includes('ring-2'),
-      ).toBe(true);
+        view.querySelector('[data-slot="waterfall-turn"] .stroke-foreground'),
+      ).not.toBeNull();
     });
-  });
-
-  it('draws the part of a turn a sync call held still, and never an async one', () => {
-    const call = (mode: string, calleeMemberId: string) => ({
-      callId: 'call-4',
-
-      parentCallId: null,
-
-      callerMemberId: 'manager',
-      calleeMemberId,
-      mode,
-      status: 'ok',
-      running: false,
-      startedAt: FROM,
-      seq: 3,
-      durationMs: 10 * 60_000,
-    });
-    const view = show(
-      dto({
-        lanes: [
-          lane({ memberId: 'manager' }),
-          lane({ memberId: 'engineer' }),
-          lane({ memberId: 'researcher' }),
-        ],
-        calls: [call('sync', 'engineer'), call('async', 'researcher')],
-      }),
-    );
-
-    const blocked = [
-      ...view.querySelectorAll('[data-slot="waterfall-blocked"]'),
-    ];
-    expect(blocked).toHaveLength(1);
-    expect(blocked[0]?.getAttribute('aria-label')).toBe(
-      'manager waiting on engineer',
-    );
   });
 
   it('focuses an agent from its lane name, narrowing the table to it', () => {
@@ -879,7 +858,7 @@ describe('RunWaterfallDialog', () => {
   });
 
   it('lands a pressed insight on the mark that shows it', () => {
-    const view = show(
+    const view = showCalls(
       dto({ turns: [turn({ outcome: 'failed', costUsd: 0.7 })] }),
     );
     const insight = [
@@ -914,7 +893,7 @@ describe('RunWaterfallDialog', () => {
     );
     expect(view.querySelector('[data-slot="waterfall-critical"]')).toBeNull();
 
-    press(buttonNamed(view, 'Critical path'));
+    pickMode(view, 'Critical path');
 
     expect(
       view.querySelectorAll('[data-slot="waterfall-critical"]'),
@@ -931,7 +910,7 @@ describe('RunWaterfallDialog', () => {
   });
 
   it('zooms to a selected mark and draws only what is inside the stretch', () => {
-    const view = show(
+    const view = showCalls(
       dto({
         turns: [
           turn({ startedAt: FROM, durationMs: 60_000 }),
@@ -984,7 +963,7 @@ describe('RunWaterfallDialog', () => {
 
 describe('the rest of the view answering the pointer', () => {
   it('zooms to the stretch dragged across the overview, and not on a mere click', () => {
-    const view = show(dto({ turns: [turn()] }));
+    const view = showCalls(dto({ turns: [turn()] }));
     const strip = view.querySelector<HTMLElement>(
       '[data-slot="waterfall-overview"]',
     );
@@ -1047,81 +1026,6 @@ describe('the rest of the view answering the pointer', () => {
     ).toBe('false');
   });
 
-  it('links every call to the work that answered it, and draws the selected call strong', () => {
-    const view = show(
-      dto({
-        lanes: [lane({ memberId: 'manager' }), lane({ memberId: 'engineer' })],
-        turns: [turn({ memberId: 'engineer', durationMs: 5 * 60_000 })],
-        calls: [
-          {
-            callId: 'call-5',
-
-            parentCallId: null,
-
-            callerMemberId: 'manager',
-            calleeMemberId: 'engineer',
-            mode: 'sync',
-            status: 'ok',
-            running: false,
-            startedAt: FROM,
-            seq: 9,
-            durationMs: 10 * 60_000,
-          },
-        ],
-      }),
-      { links: true },
-    );
-    const links = (): Element[] => [
-      ...view.querySelectorAll('[data-slot="waterfall-link"]'),
-    ];
-    expect(links()).toHaveLength(1);
-    expect(links()[0]!.querySelectorAll(':scope > path')).toHaveLength(2);
-    expect(links()[0]!.hasAttribute('data-strong')).toBe(false);
-
-    press(view.querySelector('[data-slot="waterfall-turn"]'));
-    expect(links()[0]!.hasAttribute('data-strong')).toBe(false);
-
-    press(view.querySelector('[data-slot="waterfall-call"]'));
-    expect(links()[0]!.hasAttribute('data-strong')).toBe(true);
-
-    press(
-      [...view.querySelectorAll('button')].find(
-        (button) => button.textContent === 'Links',
-      ) ?? null,
-    );
-    expect(links()).toHaveLength(1);
-    press(view.querySelector('[data-slot="waterfall-turn"]'));
-    expect(links()).toHaveLength(0);
-  });
-
-  it('links a call only to the turns that named it, and draws an answer coming back only for a call its caller waited on', () => {
-    const call = (callId: string, mode: string) => ({
-      callId,
-      parentCallId: null,
-      callerMemberId: 'manager',
-      calleeMemberId: 'engineer',
-      mode,
-      status: 'ok',
-      running: false,
-      startedAt: FROM,
-      seq: 9,
-      durationMs: 10 * 60_000,
-    });
-    const view = show(
-      dto({
-        lanes: [lane({ memberId: 'manager' }), lane({ memberId: 'engineer' })],
-        turns: [
-          turn({ memberId: 'engineer', callId: 'c2', durationMs: 5 * 60_000 }),
-        ],
-        calls: [call('c1', 'sync'), call('c2', 'async')],
-      }),
-    );
-
-    const links = [...view.querySelectorAll('[data-slot="waterfall-link"]')];
-    expect(links.map((link) => link.getAttribute('data-call'))).toEqual(['1']);
-    expect(links[0]!.querySelectorAll(':scope > path')).toHaveLength(1);
-  });
-
   it("tells a call's panel only the work of the turns that answered that call", () => {
     const call = (callId: string) => ({
       callId,
@@ -1135,7 +1039,7 @@ describe('the rest of the view answering the pointer', () => {
       seq: 9,
       durationMs: 10 * 60_000,
     });
-    const view = show(
+    const view = showCalls(
       dto({
         lanes: [lane({ memberId: 'manager' }), lane({ memberId: 'engineer' })],
         turns: [
@@ -1167,41 +1071,6 @@ describe('the rest of the view answering the pointer', () => {
     expect(detail()).toContain(
       `idle inside the call${formatTurnDuration(6 * 60_000)}`,
     );
-  });
-
-  it('lights the links of the turn under the pointer and lets the rest step back', () => {
-    const view = show(
-      dto({
-        lanes: [lane({ memberId: 'manager' }), lane({ memberId: 'engineer' })],
-        turns: [
-          turn({ memberId: 'engineer', callId: 'c1', durationMs: 5 * 60_000 }),
-        ],
-        calls: [
-          {
-            callId: 'c1',
-            parentCallId: null,
-            callerMemberId: 'manager',
-            calleeMemberId: 'engineer',
-            mode: 'sync',
-            status: 'ok',
-            running: false,
-            startedAt: FROM,
-            seq: 9,
-            durationMs: 10 * 60_000,
-          },
-        ],
-      }),
-    );
-    const link = (): Element =>
-      view.querySelector('[data-slot="waterfall-link"]')!;
-    expect(link().hasAttribute('data-lit')).toBe(false);
-
-    act(() => {
-      view
-        .querySelector('[data-slot="waterfall-turn"]')!
-        .dispatchEvent(new Event('pointerover', { bubbles: true }));
-    });
-    expect(link().hasAttribute('data-lit')).toBe(true);
   });
 
   it('opens as a sequence diagram: an arrow per call from its caller to its callee, a dashed answer for a call its caller waited on', () => {
@@ -1323,13 +1192,15 @@ describe('the rest of the view answering the pointer', () => {
       view.querySelector<HTMLElement>(
         '[data-slot="waterfall-scroll"] > .grid',
       )!;
-    expect(grid().style.width).toMatch(/\+ 2 \*/);
+    expect(grid().style.width).toMatch(/\+ 1 \*/);
 
     press(view.querySelector('[aria-label="Zoom in"]'));
-    expect(grid().style.width).toMatch(/\+ 3 \*/);
+    expect(grid().style.width).toMatch(/\+ 1\.5 \*/);
+    press(view.querySelector('[aria-label="Zoom in"]'));
+    expect(grid().style.width).toMatch(/\+ 2 \*/);
     press(
       [...view.querySelectorAll('[data-slot="waterfall-scale"] button')].find(
-        (button) => button.textContent === '3×',
+        (button) => button.textContent === '2×',
       ) ?? null,
     );
     expect(grid().style.width).toMatch(/\+ 1 \*/);
@@ -1356,16 +1227,19 @@ describe('the rest of the view answering the pointer', () => {
       [
         ...view.querySelectorAll('[data-slot="waterfall-insights"] button'),
       ].find((each) => each.textContent?.includes('nobody was working'));
-    const critical = (): string | null | undefined =>
-      buttonNamed(view, 'Critical path')?.getAttribute('aria-pressed');
-    expect(critical()).toBe('false');
+    const mode = (): string | undefined =>
+      view
+        .querySelector('[aria-label="Which work to mark"]')
+        ?.textContent?.trim();
+    expect(mode()).toBe('Everything');
+    expect(insight()?.className).toContain('bg-attention-soft');
 
     press(insight());
-    expect(critical()).toBe('true');
+    expect(mode()).toBe('Critical path');
     expect(insight()?.getAttribute('aria-pressed')).toBe('true');
 
     press(insight());
-    expect(critical()).toBe('false');
+    expect(mode()).toBe('Everything');
   });
 });
 
@@ -1374,6 +1248,17 @@ function press(element: Element | null | undefined): void {
   act(() => {
     element?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
+}
+
+function pickMode(view: HTMLElement, label: string): void {
+  press(view.querySelector('[aria-label="Which work to mark"]'));
+  press(
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="listbox"] [role="option"]',
+      ),
+    ].find((option) => option.textContent?.trim() === label),
+  );
 }
 
 function buttonNamed(view: HTMLElement, text: string): Element | undefined {

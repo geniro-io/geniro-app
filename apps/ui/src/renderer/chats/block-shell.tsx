@@ -1,6 +1,8 @@
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pause, Square } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
+import { StateGlyph } from '../components/state-mark';
+import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { formatExactUsd, formatTokens } from './agent-activity';
@@ -21,47 +23,19 @@ export type BlockStatus =
   'queued' | 'running' | 'waiting' | 'done' | 'error' | 'stopped' | 'untracked';
 
 /**
- * How the body of an OPEN collapsible {@link BlockShell} folds its card back —
- * null outside one. The footer reads it so the way back sits at the END of the
- * work as well as at its top: a call card holding a long sub-turn puts its
- * header a screen or more above its footer. REPORTED as "fix footer ui for
- * agent. Also i wanna have button there to collapse it back".
+ * How the body of an OPEN collapsible {@link BlockShell} folds its block back —
+ * null outside one. The footer reads it so the way back sits at the end of the
+ * work as well as at its top.
  */
 const BlockCollapseContext = createContext<(() => void) | null>(null);
 
 /**
- * The wrapper class of a card the reader can be SENT to — a call card from the
- * working-agents card, a team card from its chip or the panel. The
- * jump sets `data-revealed` on the wrapper for a moment, and this rings it, so
- * the card the reader was taken to is told apart from the cards around it.
- * REPORTED as a jump that should "как-то выделять его, чтобы он тут нашёлся".
- * The radius is the card's own (`rounded-xl` on the shell below), or the ring
- * would square off round corners.
+ * The wrapper class of a block the reader can be SENT to. The jump sets
+ * `data-revealed` on the wrapper for a moment, and this rings it.
  */
 export const REVEALABLE_CARD_CLASS =
-  'w-full rounded-xl transition-shadow duration-500 data-[revealed]:ring-2 data-[revealed]:ring-ring';
+  'w-full rounded-card transition-shadow duration-panel data-[revealed]:ring-2 data-[revealed]:ring-ring';
 
-/** The pill's tint per translated status — presentation, not vocabulary. */
-const STATUS_BADGE_CLASS: Record<BlockStatus, string> = {
-  queued: 'bg-muted text-muted-foreground',
-  running: 'bg-info/10 text-info',
-  waiting: 'bg-info/10 text-info',
-  done: 'bg-success/15 text-success',
-  error: 'bg-destructive/10 text-destructive',
-  stopped: 'bg-muted text-muted-foreground',
-  untracked: 'bg-warning/10 text-warning',
-};
-
-/**
- * The block vocabulary said in the RUN vocabulary's words.
- *
- * The two exist because they answer different questions — a block is a piece of
- * nested work, a run is a conversation — but they share every glyph AND every
- * word, so the translation lives here once rather than as a second table that
- * drifts from `RUN_STATUS_META`. `stopped → cancelled` is the same reading
- * `subagentThreadsByAgent` makes: work that ended without finishing. Only its
- * word differs, in {@link BLOCK_WORD}.
- */
 const RUN_STATUS_OF: Record<BlockStatus, RunStatusKind> = {
   queued: 'queued',
   running: 'running',
@@ -73,13 +47,8 @@ const RUN_STATUS_OF: Record<BlockStatus, RunStatusKind> = {
 };
 
 /**
- * The status GLYPH for anything drawn in the block vocabulary — a block header,
- * a tool row inside one.
- *
- * Delegates to {@link RunStatusIcon} so a completed tool call and a completed
- * run wear the same check in the same tone: one icon set for the whole app is
- * the point, and it is why this is a translation rather than a mapping of its
- * own.
+ * The status GLYPH for anything drawn in the block vocabulary that is not a
+ * work row's state mark: a tool row inside a block, a kind icon.
  */
 export function BlockStatusIcon({
   status,
@@ -91,110 +60,370 @@ export function BlockStatusIcon({
   return <RunStatusIcon status={RUN_STATUS_OF[status]} className={className} />;
 }
 
-/** A block's word where it differs from its run reading: the agents panel calls a stopped call "stopped". */
+/** A block's word where it differs from its run reading. */
 const BLOCK_WORD: Partial<Record<BlockStatus, string>> = {
   stopped: 'stopped',
 };
 
-/**
- * The block vocabulary's own WORD for a status.
- *
- * Exported for the one caller that needs the word without the pill's chrome —
- * a delegate's ending line, which is prose in a thread rather than a badge on
- * a header. It reads the same table {@link StatusBadge} does, so the two can
- * never spell one ending differently.
- */
+/** The block vocabulary's own word for a status. */
 export function blockStatusLabel(status: BlockStatus): string {
   return BLOCK_WORD[status] ?? RUN_STATUS_META[RUN_STATUS_OF[status]].label;
 }
 
+/**
+ * A work row's state, at the row's right edge: the state's glyph in its tone,
+ * the word beside it, or a glyph alone where the glyph says it. Working spins
+ * in sky; waiting is a pause; queued is the word alone; untracked a dash.
+ */
+export function BlockStateMark({
+  status,
+  time,
+  title,
+  className,
+}: {
+  status: BlockStatus;
+  /** The clock beside the state, in tabular figures. */
+  time?: React.ReactNode;
+  title?: string;
+  className?: string;
+}): React.JSX.Element {
+  const glyph = (() => {
+    switch (status) {
+      case 'running':
+        return <StateGlyph state="working" />;
+      case 'done':
+        return <StateGlyph state="completed" />;
+      case 'error':
+        return <StateGlyph state="failed" />;
+      case 'stopped':
+        return (
+          <Square
+            aria-hidden="true"
+            className="size-[12px] shrink-0 text-hint"
+          />
+        );
+      case 'waiting':
+        return (
+          <Pause
+            aria-hidden="true"
+            className="size-[12px] shrink-0 text-muted-foreground"
+          />
+        );
+      case 'queued':
+      case 'untracked':
+        return null;
+    }
+  })();
+  const word =
+    status === 'queued' ? 'queued' : status === 'untracked' ? '—' : null;
+  const tone =
+    status === 'done'
+      ? 'text-success'
+      : status === 'error'
+        ? 'text-destructive'
+        : 'text-muted-foreground';
+  return (
+    <span
+      data-slot="block-state"
+      data-state={status}
+      title={title}
+      className={cn(
+        'inline-flex shrink-0 items-center justify-end gap-[5px] text-[12px] whitespace-nowrap tabular-nums',
+        tone,
+        className,
+      )}>
+      {glyph}
+      {word}
+      {time === undefined || time === null ? null : <span>{time}</span>}
+      {word === null && (time === undefined || time === null) ? (
+        <span className="sr-only">{blockStatusLabel(status)}</span>
+      ) : null}
+      {status === 'untracked' ? (
+        <span className="sr-only">{blockStatusLabel(status)}</span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Kept for a pill that names a status in a word — the tool rows read it. */
 export function StatusBadge({
   status,
   title,
 }: {
   status: BlockStatus;
-  /** What the word means here, for a status a word alone cannot explain. */
   title?: string;
 }): React.JSX.Element {
   return (
     <span
-      // A stable hook, because "is this status a PILL or a glyph" is now a
-      // decision the shell makes per status — and a test that answers it by
-      // matching utility classes re-answers it every time one is retuned.
       data-slot="block-status-badge"
       title={title}
-      className={cn(
-        'rounded px-1.5 py-0.5 text-[10px] font-medium',
-        STATUS_BADGE_CLASS[status],
-      )}>
+      className="rounded-sm bg-accent px-[6px] text-[11px] leading-[18px] font-medium text-muted-foreground">
       {blockStatusLabel(status)}
     </span>
   );
 }
 
 /**
- * How a block header states its own lifecycle — a glyph where a glyph says it,
- * a word only where a word is needed.
- *
- * A pill on EVERY block was the loudest thing in the transcript: a settled
- * delegate is the common case, so a green `done` chip sat on every closed card
- * in a run of them, three times the ink of the check that means the same thing
- * and in the one place the eye lands first. `running` had a pill AND a spinner
- * beside it, saying it twice.
- *
- * `queued`, `error`, `stopped` and `untracked` keep the pill, because those
- * are not self-evident from a glyph and are exactly the rows a reader is
- * scanning for.
+ * The fold of one piece of nested work: open or shut, remembered within the
+ * open thread under `memoryKey`. Opened by default only when `defaultOpen`.
+ * Collapsing from the body brings the header back into view when the fold
+ * left it above the scroller's top edge; `jumpToEnd` brings the card's bottom
+ * edge to the scroller's bottom edge. Both measure the nearest scroller alone,
+ * never `scrollIntoView`, which would move every ancestor up.
  */
-function BlockStatusMark({
-  status,
-  title,
+export function useWorkFold({
+  memoryKey,
+  collapsible,
+  defaultOpen,
 }: {
-  status: BlockStatus;
-  title?: string;
-}): React.JSX.Element {
-  if (
-    status === 'queued' ||
-    status === 'waiting' ||
-    status === 'error' ||
-    status === 'stopped' ||
-    status === 'untracked'
-  ) {
-    return <StatusBadge status={status} title={title} />;
-  }
-  return (
-    <span className="flex shrink-0 items-center">
-      {status === 'running' ? (
-        <Spinner className="size-3.5" />
-      ) : (
-        <BlockStatusIcon status={status} className="size-3.5" />
+  memoryKey?: string;
+  collapsible: boolean;
+  defaultOpen: boolean;
+}): {
+  open: boolean;
+  toggle: () => void;
+  collapse: () => void;
+  rootRef: React.RefObject<HTMLDivElement | null>;
+  jumpToEnd: () => void;
+} {
+  // Derived, with the user's own press layered over it — never seeded into
+  // `useState`, which reads its argument only at mount.
+  const [override, setOverride] = useThreadOverride(memoryKey);
+  const open = override ?? (!collapsible || defaultOpen);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const revealAfterCollapse = useRef(false);
+  useLayoutEffect(() => {
+    if (open || !revealAfterCollapse.current) {
+      return;
+    }
+    revealAfterCollapse.current = false;
+    const root = rootRef.current;
+    const scroller = root ? scrollParentOf(root) : null;
+    if (!root || !scroller) {
+      return;
+    }
+    const above =
+      root.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    if (above < 0) {
+      scroller.scrollTop += above - 8;
+    }
+  }, [open]);
+  const jumpToEnd = (): void => {
+    const root = rootRef.current;
+    const scroller = root ? scrollParentOf(root) : null;
+    if (!root || !scroller) {
+      return;
+    }
+    const below =
+      root.getBoundingClientRect().bottom -
+      scroller.getBoundingClientRect().bottom;
+    if (below > 0) {
+      scroller.scrollTop += below + 8;
+    }
+  };
+  return {
+    open,
+    toggle: () => setOverride(!open),
+    collapse: () => {
+      revealAfterCollapse.current = true;
+      setOverride(false);
+    },
+    rootRef,
+    jumpToEnd,
+  };
+}
+
+/** A work row's fold, held by the caller with {@link useWorkFold}. */
+export interface WorkRowFold {
+  toggleLabel: string;
+  open: boolean;
+  onToggle: () => void;
+  onCollapse: () => void;
+  /** Without it the open row draws no Jump to end. */
+  onJumpToEnd?: () => void;
+  rootRef: React.RefObject<HTMLDivElement | null>;
+  /** Drawn beside the header, outside the disclosure, while open. */
+  headerAction?: React.ReactNode;
+}
+
+/**
+ * A row of a work block: the leading avatars or icon, a title over one muted
+ * line, chips, and the state at the right, all on one centre line. With
+ * `fold` the row is a disclosure: its header is the button, and its children
+ * draw in place under it while it is open. Rows are split by a hairline
+ * (`WorkRows`).
+ */
+export function WorkRow({
+  leading,
+  title,
+  detail,
+  chips,
+  state,
+  actions,
+  indent = false,
+  fold,
+  children,
+  className,
+  ...props
+}: {
+  leading?: React.ReactNode;
+  title: React.ReactNode;
+  /** One muted line under the title. */
+  detail?: React.ReactNode;
+  chips?: React.ReactNode;
+  state?: React.ReactNode;
+  /** Buttons at the row's end, beside the state. Never with `fold`. */
+  actions?: React.ReactNode;
+  /** Sits under its parent row: the mock's indented sub-row. */
+  indent?: boolean;
+  fold?: WorkRowFold;
+  /** The body the fold reveals; the row's own content when it has no fold. */
+  children?: React.ReactNode;
+} & Omit<React.ComponentProps<'div'>, 'title'>): React.JSX.Element {
+  const open = fold?.open === true;
+  const content = (
+    <>
+      {leading === undefined || leading === null ? null : (
+        <span className="flex shrink-0 items-center gap-[4px] text-hint">
+          {leading}
+        </span>
       )}
-      {/* Both marks are `aria-hidden` glyphs, so the word has to be said
-          somewhere: dropping the pill must not take the status off the page for
-          anyone reading it through a screen reader, in the pill's own word. */}
-      <span className="sr-only">{blockStatusLabel(status)}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+        <RowText className="text-foreground">{title}</RowText>
+        {detail === undefined || detail === null ? null : (
+          <RowText className="text-[12px] text-muted-foreground">
+            {detail}
+          </RowText>
+        )}
+      </span>
+      {chips === undefined || chips === null ? null : (
+        <Row gap={1.5} className="shrink-0">
+          {chips}
+        </Row>
+      )}
+      {state === undefined || state === null ? null : (
+        <span className="flex min-w-[52px] shrink-0 justify-end">{state}</span>
+      )}
+    </>
+  );
+  const headerClass = cn(
+    'flex min-h-[36px] min-w-0 items-center gap-[12px] px-[12px] py-[8px] text-[13px]',
+    indent && 'pl-[56px]',
+  );
+  const header =
+    fold === undefined ? (
+      <div data-slot="work-row-header" className={headerClass}>
+        {content}
+        {actions === undefined || actions === null ? null : (
+          <span className="flex shrink-0 items-center gap-[6px]">
+            {actions}
+          </span>
+        )}
+      </div>
+    ) : (
+      <div
+        className={cn(
+          headerClass,
+          'pr-[12px] transition-colors duration-fast hover:bg-accent',
+        )}>
+        <button
+          type="button"
+          data-slot="work-row-toggle"
+          aria-expanded={open}
+          aria-label={fold.toggleLabel}
+          onClick={fold.onToggle}
+          className="flex min-w-0 flex-1 items-center gap-[12px] rounded-md text-left text-[13px] font-normal focus-outline">
+          {content}
+        </button>
+        {fold.headerAction || (open && fold.onJumpToEnd !== undefined) ? (
+          <span className="flex shrink-0 items-center gap-[6px]">
+            {open && fold.onJumpToEnd !== undefined ? (
+              <button
+                type="button"
+                data-slot="work-row-jump-to-end"
+                title="Scroll to the latest message in this row"
+                onClick={fold.onJumpToEnd}
+                className="flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
+                <ChevronDown aria-hidden="true" className="size-[14px]" />
+                Jump to end
+              </button>
+            ) : null}
+            {fold.headerAction}
+          </span>
+        ) : null}
+      </div>
+    );
+  return (
+    <div
+      ref={fold?.rootRef}
+      data-slot="work-row"
+      className={cn('flex min-w-0 flex-col', className)}
+      {...props}>
+      {header}
+      {fold !== undefined && open ? (
+        <BlockCollapseContext.Provider value={fold.onCollapse}>
+          <div
+            data-slot="work-row-body"
+            className="pt-[2px] pr-[12px] pb-[12px] pl-[56px]">
+            {children}
+          </div>
+        </BlockCollapseContext.Provider>
+      ) : null}
+    </div>
+  );
+}
+
+/** The chip of a work row: a count, a CLI, a state word, a warning. */
+export function WorkChip({
+  children,
+  tone = 'neutral',
+  className,
+  ...props
+}: {
+  children: React.ReactNode;
+  tone?: 'neutral' | 'warning';
+  className?: string;
+} & Omit<React.ComponentProps<'span'>, 'children'>): React.JSX.Element {
+  return (
+    <span
+      data-slot="work-chip"
+      className={cn(
+        'inline-flex h-[20px] shrink-0 items-center gap-[5px] rounded-[5px] bg-accent px-[7px] text-[11.5px] whitespace-nowrap',
+        tone === 'warning' ? 'text-warning' : 'text-muted-foreground',
+        className,
+      )}
+      {...props}>
+      {children}
     </span>
   );
 }
 
+/** Rows of one work block, split by hairlines. */
+export function WorkRows({
+  className,
+  children,
+}: {
+  className?: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="work-rows"
+      className={cn(
+        'flex flex-col [&>*+*]:border-t [&>*+*]:border-border',
+        className,
+      )}>
+      {children}
+    </div>
+  );
+}
+
 /**
- * Geniro web's SectionLabel — the transcript's section caption (`INPUT`,
- * `RESULT`, `TASK LIST`).
+ * Geniro web's SectionLabel — the transcript's section caption.
  *
- * The `[&_button]` half is load-bearing, not defensive. `styles/global.css`
- * gives every `<button>` `font-size: var(--text-base)` and
- * `font-weight: medium` as a BASE rule, so a button in here sets its own type
- * and inherits none of this — the caption's 10px reached the text around the
- * button and not the button's own label. That is how the one interactive
- * caption in the app, the task list's heading, came to render at 15px/500
- * inside a 10px/400 caption: half again the size of every tool row beside it,
- * and the reported "task list title should be smaller". Measured, not
- * inferred — the `<p>` computed to 10px and the `<button>` inside it to 15px.
- *
- * Stated HERE rather than at the call site because it is this component's
- * promise that is being kept: it is the one definition of what a section
- * caption looks like, and a second interactive one would otherwise escape it
- * exactly the same way, silently.
+ * The `[&_button]` half is load-bearing: `styles/global.css` gives every
+ * `<button>` its own base type, so a button inside the caption would otherwise
+ * keep its own size and ignore this one.
  */
 export function SectionLabel({
   children,
@@ -208,10 +437,7 @@ export function SectionLabel({
   );
 }
 
-/**
- * Geniro web's InlineText: an accent-tinted text panel clamped to a few
- * lines with a bottom fade and a Show more / Show less toggle.
- */
+/** Geniro web's InlineText: a tinted text panel clamped to a few lines. */
 export function InlineClampText({
   text,
   accentClass,
@@ -242,21 +468,7 @@ export function InlineClampText({
   );
 }
 
-/**
- * The block's REQUEST panel — what the nested work was asked to do.
- *
- * Shared rather than repeated: the accent classes are the only thing that
- * makes a request panel look like a request panel, and two copies of them is
- * how the two blocks come to disagree after one retint.
- *
- * Tinted with `secondary` (the warm apricot) rather than `primary`, because
- * `primary/5` was 5% of a brown that is itself close to the cream background:
- * the panel came out the same beige as the card holding it, and "what this was
- * asked to do" read as one more paragraph of the surrounding block. It is the
- * FIRST thing in every enclosure, so it is the one panel that has to be
- * separable at a glance — and it now differs from both the neutral card and the
- * green `BlockResult` below it, which is the pairing that carries the meaning.
- */
+/** The block's REQUEST panel — what the nested work was asked to do. */
 export function BlockRequest({
   label,
   text,
@@ -301,26 +513,8 @@ export function BlockResult({
 }
 
 /**
- * The block's footer: what the work inside COST, and any caveat.
- *
- * It was the tool count alone. The figures were asked for beside it ("for
- * footer lets write also tokens and money") and they were in the block already
- * — every `turn_complete` row carries them — so the only way to read what a
- * callee had spent was to open that row and look. On a card that is shut by
- * default, that is two clicks to reach the number a reader of a fan-out is
- * actually comparing.
- *
- * Each figure is drawn only when something ANSWERS it, which is why they are
- * three independent slots rather than one line: a call whose turn has not
- * ended has reported no tokens and no cost (there is no live channel for
- * either on either CLI, so both land when the turn does), and cursor-agent
- * reports no cost at all. A `$0.00` or a `0 tokens` in those cases would claim
- * a measurement nobody took.
- *
- * The BORDER was asked for in the same breath, and it earns itself: the footer
- * sits directly under the callee's own rows inside a card that already has an
- * outer edge, so an unruled line of muted 10px text read as one more row of
- * the conversation rather than as a summary of it.
+ * The block's figures: tools, tokens, context, cost — each drawn only when
+ * something answers it. Set in 11.5px under the work they describe.
  */
 export function BlockToolFooter({
   count,
@@ -334,34 +528,16 @@ export function BlockToolFooter({
   className,
 }: {
   count: number;
-  /**
-   * What the count is OVER, where that is not the block on screen. A call
-   * card's figure is its agent's whole run rather than this one call, and two
-   * cards for the same agent therefore show the same number — true, and worth
-   * being able to hover.
-   */
+  /** What the count is OVER, where that is not the block on screen. */
   countTitle?: string;
   /** Input + output the work inside reported; null when unmeasured. */
   tokens?: number | null;
   /** What it cost; null when the CLI reported none. */
   costUsd?: number | null;
   /**
-   * How full this agent's own context window is — the FALLBACK figure, drawn
-   * only when {@link tokens} is absent.
-   *
-   * REPORTED as "its not showing amount of tokens for cursor agent", against a
-   * call card whose footer read `11 tools` and nothing else. Measured across
-   * the whole ledger: of 3,359 claude turns every one carries input and output
-   * tokens, and of 82 cursor turns NOT ONE does — nor a cost, nor a duration.
-   * So there is no token count to show, and the row was not hiding one.
-   *
-   * What cursor does report per turn is this: the window reading the daemon
-   * reads out of that CLI's own session store. It is a DIFFERENT QUANTITY —
-   * how much the conversation currently occupies, not what this turn spent —
-   * which is why it is labelled `ctx` rather than `tokens` and never shares
-   * their slot. It fills the gap only where the real figure is missing: a
-   * claude row already answers "what did this cost" exactly, and a second
-   * large number beside that answer would invite the two to be read as one.
+   * How full this agent's own context window is — drawn only when {@link tokens}
+   * is absent. A different quantity from a turn's spend, so it is labelled
+   * `ctx` and never shares the tokens slot.
    */
   contextTokens?: number | null;
   /** The window that reading is scaled against; null when unknown. */
@@ -384,24 +560,11 @@ export function BlockToolFooter({
   ) {
     return null;
   }
-  // ONE size for the whole row. The count and the caveat were 10px beside
-  // figures the call card draws at 12px, so the line read as two rows of
-  // different type sharing a rule — the "footer ui" half of the same report.
-  // The top padding MATCHES the card body's `p-2.5` below the row, so the row
-  // sits centred between its rule and the card's edge.
-  //
-  // It WRAPS rather than squeezing, and no figure in it may break inside
-  // itself (`whitespace-nowrap` on every one). On a phone the row runs out of
-  // width long before it runs out of figures, and a squeezed flex row gives
-  // way inside its items: `4453 tools` broke across two lines under the
-  // Message button while the context reading ran off the card's right edge.
-  // Wrapping moves a whole figure to the next line instead, which is the one
-  // way the row can shorten without a number being split or cut.
   return (
     <div
       data-slot="block-footer"
       className={cn(
-        'flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border pt-2.5 text-xs text-muted-foreground',
+        'flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11.5px] text-hint',
         className,
       )}>
       {collapse === null ? null : (
@@ -409,8 +572,8 @@ export function BlockToolFooter({
           type="button"
           data-slot="block-footer-collapse"
           onClick={collapse}
-          className="-ml-1 flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-          <ChevronUp aria-hidden="true" className="size-3.5" />
+          className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
+          <ChevronUp aria-hidden="true" className="size-[14px]" />
           Collapse
         </button>
       )}
@@ -461,7 +624,7 @@ export function BlockTitle({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
       {children}
     </span>
   );
@@ -479,11 +642,7 @@ export function BlockPendingLine({
   children: React.ReactNode;
   /** Whether the line carries the live spinner; the text itself never animates. */
   pulse?: boolean;
-  /**
-   * Whether a long line is cut to one. The tool NAME is what runs long: an ACP
-   * agent's tool title is routinely the whole shell command, and the full
-   * command is already in the tool's own row.
-   */
+  /** Whether a long line is cut to one. */
   clamp?: 'none' | 'one';
 }): React.JSX.Element {
   return (
@@ -496,7 +655,7 @@ export function BlockPendingLine({
       <span
         data-slot="block-pending"
         className={cn(
-          'text-[11px] text-muted-foreground italic',
+          'text-[12px] text-muted-foreground',
           clamp === 'one' && 'block min-w-0 flex-1 truncate',
         )}>
         {children}
@@ -506,49 +665,23 @@ export function BlockPendingLine({
 }
 
 /**
- * The nested-work card both agent-call blocks and sub-agent blocks are drawn
- * on: one bordered card whose header carries a glyph for the KIND of aside,
- * the block's own identity, and its lifecycle mark, over a body holding that
- * block's thread.
+ * The block every nested work card is drawn on: one TranscriptCard-shaped
+ * block whose header is the kind icon, the title and the counts, and whose
+ * body is its rows, split by hairlines.
  *
- * **One card, no caption above it.** The kind used to be its own line — icon
- * plus "Sub-agent" — sitting outside the card, and that line is what made a
- * delegate read as a separate message in the conversation instead of as part
- * of the block. It is a glyph on the header now, and the header is a third
- * shorter than it was.
- *
- * Extracted rather than copied. `CallBlock` owned this chrome privately, and
- * the sub-agent block needs the same card one collapse-state away — two
- * near-identical cards is exactly the duplication
- * `.claude/rules/renderer-components.md` forbids, and the drift it produces
- * (one card's status chip moving, the other's not) is invisible until someone
- * puts them side by side.
- *
- * **`collapsible` is what separates a fold from a plain card, and it is not
- * styling.** A block the reader opens deliberately is an aside; one that cannot
- * be folded is the point of the row it sits on. Every live caller is
- * collapsible today, so `collapsible: false` is the shape rather than a case
- * anything currently takes.
- *
- * `defaultOpen` is the one exception to starting shut, and it earned itself: a
- * delegate's block
- * can hold a RENDER CARD — a chart, a scorecard — and that row is the
- * only copy of what it says, the tool result being a receipt. Shut, the card is
- * work the reader has to go looking for, which is worse than the unattributed
- * row filing it under the delegate replaced. So a block that holds one opens.
- * It is DERIVED rather than seeded, because cards stream in after the block is
- * already on screen.
- *
- * `headerAction` renders BESIDE the disclosure button, never inside it.
- * Interactive content nested in a `<button>` is invalid HTML whatever role it
- * carries, and a control there also swallows presses meant for the toggle.
+ * `collapsible` makes the header a disclosure, shut unless `defaultOpen`. A
+ * shut block shows its `summary` line; an open one its rows. `headerAction`
+ * sits beside the disclosure, never inside it.
  */
 export function BlockShell({
   eyebrow,
   eyebrowIcon,
-  header,
+  title,
+  meta,
   status,
   statusTitle,
+  statusTime,
+  needsYou = false,
   collapsible = false,
   defaultOpen = false,
   toggleLabel,
@@ -557,240 +690,139 @@ export function BlockShell({
   memoryKey,
   children,
 }: {
-  /**
-   * Where the fold is remembered within the open thread — the block's own
-   * entry id, so leaving the thread and coming back finds it as it was left.
-   */
-  memoryKey?: string;
-  /**
-   * The kind of aside this is — "Agent communication", "Sub-agent". Carried on
-   * the header for a screen reader; sighted readers get {@link eyebrowIcon}.
-   */
+  /** The kind of block, for a screen reader; sighted readers get {@link eyebrowIcon}. */
   eyebrow: string;
-  /** The glyph that leads the header and stands for {@link eyebrow}. */
+  /** The glyph that stands for {@link eyebrow} on the header. */
   eyebrowIcon: React.ReactNode;
-  /** Identity line inside the card header (avatars, names). */
-  header: React.ReactNode;
-  status: BlockStatus;
-  /** What {@link status} means for this block, when its pill shows a word. */
+  /** The block's title: "Team activity", a sub-agent's title, a workflow name. */
+  title: React.ReactNode;
+  /** Counts beside the title, in the hint tone: "7 calls · 2 running". */
+  meta?: React.ReactNode;
+  /** The block's own state, drawn at the header's right when it has one. */
+  status?: BlockStatus;
   statusTitle?: string;
-  /** A control sitting beside the header — outside the disclosure button. */
+  /** The clock beside the block's state. */
+  statusTime?: React.ReactNode;
+  /** Draws the attention bar and the attention kind icon. */
+  needsYou?: boolean;
+  /** A control beside the header, outside the disclosure. */
   headerAction?: React.ReactNode;
-  /**
-   * One line of where this block has got to, shown only while it is SHUT.
-   *
-   * A closed card otherwise says that some nested work exists and nothing about
-   * its state, which for work still running is the one thing worth knowing
-   * without opening it. Withheld when open, where the rows themselves are the
-   * answer and the line would restate the last of them.
-   *
-   * A NODE rather than a string: the call block puts its figures and its task
-   * chip on this row beside the words, and a shell that took only text would
-   * have every caller building a second row under it instead.
-   */
+  /** One line of where this block has got to, shown only while it is SHUT. */
   summary?: React.ReactNode;
+  /** Where the fold is remembered within the open thread. */
+  memoryKey?: string;
   children: React.ReactNode;
 } & (
   | {
-      /**
-       * Render the header as a disclosure over the body, closed to start
-       * unless {@link defaultOpen} says otherwise.
-       */
       collapsible: true;
-      /**
-       * Accessible name for the disclosure button. Required by the TYPE, not
-       * by prose: a collapsible shell whose caller forgot it ships a `<button>`
-       * with no accessible name at all, since the header content is a truncated
-       * `<span>` and an icon.
-       */
+      /** Accessible name for the disclosure button. */
       toggleLabel: string;
-      /**
-       * Open even though it can be folded — for a block holding something the
-       * reader must not have to go looking for. Re-read on every render, not
-       * seeded at mount, so a row arriving later still opens the block; the
-       * user's own press outranks it from then on.
-       */
+      /** Open even though it can be folded; re-read on every render. */
       defaultOpen?: boolean;
     }
   | { collapsible?: false; toggleLabel?: never; defaultOpen?: never }
 )): React.JSX.Element {
-  // DERIVED, with the user's own press layered over it — never seeded into
-  // `useState`, which reads its argument only at mount. A card arrives after
-  // the block is on screen, so a seeded block would stay shut on exactly the
-  // delegate whose report it exists to reveal. Same shape as `ToolRow`.
-  const [override, setOverride] = useThreadOverride(memoryKey);
-  const open = override ?? (!collapsible || defaultOpen);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  /**
-   * Fold the card from inside its body, then bring its header back into view
-   * when the fold left it above the scroller's top edge — pressed at the
-   * bottom of a long card, the body collapses from under the pointer and the
-   * reader would otherwise be left somewhere below the card they just closed.
-   * Written against the nearest scrolling ancestor alone, never
-   * `scrollIntoView`, which moves every scrollable ancestor up to the window.
-   */
-  const revealAfterCollapse = useRef(false);
-  const collapseFromBody = (): void => {
-    revealAfterCollapse.current = true;
-    setOverride(false);
-  };
-  // In a LAYOUT effect, once the fold has committed and before paint: measured
-  // from a frame callback it read the card while its body was still laid out,
-  // and the correction landed the header under the chat's own header bar.
-  useLayoutEffect(() => {
-    if (open || !revealAfterCollapse.current) {
-      return;
-    }
-    revealAfterCollapse.current = false;
-    const root = rootRef.current;
-    const scroller = root ? scrollParentOf(root) : null;
-    if (!root || !scroller) {
-      return;
-    }
-    const above =
-      root.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    if (above < 0) {
-      scroller.scrollTop += above - 8;
-    }
-  }, [open]);
-  /**
-   * The way DOWN, from the header — the mirror of the footer's Collapse.
-   * REPORTED as "чтобы проскроллить вниз до футера, требуется время": an open
-   * call or sub-agent card puts its newest message a screen or more below its
-   * header, and the only way there was to scroll through everything between.
-   * Brings the card's bottom edge to the scroller's bottom edge, so the last
-   * message sits just above the footer. Never moves UP: a card whose end is
-   * already on screen is left where it is. Same nearest-scroller arithmetic
-   * as the fold above, for the same reason.
-   */
-  const jumpToEnd = (): void => {
-    const root = rootRef.current;
-    const scroller = root ? scrollParentOf(root) : null;
-    if (!root || !scroller) {
-      return;
-    }
-    const below =
-      root.getBoundingClientRect().bottom -
-      scroller.getBoundingClientRect().bottom;
-    if (below > 0) {
-      scroller.scrollTop += below + 8;
-    }
-  };
-  const headerInner = (
+  const fold = useWorkFold({ memoryKey, collapsible, defaultOpen });
+  const { open, rootRef, jumpToEnd } = fold;
+  const kindIcon = (
+    <span className="flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]">
+      {eyebrowIcon}
+      <span className="sr-only">{eyebrow}</span>
+    </span>
+  );
+  const identity = (
     <>
       {collapsible ? (
         <ChevronDown
           aria-hidden="true"
           className={cn(
-            'size-3.5 shrink-0 text-muted-foreground transition-transform',
+            'size-[14px] shrink-0 text-hint transition-transform duration-fast ease-standard',
             !open && '-rotate-90',
           )}
         />
       ) : null}
-      {/* What KIND of aside this is, as a glyph ON the header rather than as a
-          caption above the card.
-          It was its own line — an icon and the word "Sub-agent" — and that line
-          is what made a delegate read as a message of its own in the flow
-          rather than as part of the block: two stacked delegates were two
-          captions and two cards where the reader sees four things. Reported as
-          "sub agent should not be as separate message - it should be part of
-          the block". The word survives for a screen reader, which has no icon
-          to read and does need the category named. */}
-      <span className="flex shrink-0 items-center text-muted-foreground">
-        {eyebrowIcon}
-        <span className="sr-only">{eyebrow}</span>
-      </span>
-      {header}
-      <BlockStatusMark status={status} title={statusTitle} />
+      {kindIcon}
+      <RowText className="font-medium text-foreground">{title}</RowText>
+      {meta === undefined || meta === null ? null : (
+        <span className="shrink-0 text-[12px] whitespace-nowrap text-hint">
+          {meta}
+        </span>
+      )}
     </>
   );
-  const headerClass =
-    'flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left';
-  return (
-    <div ref={rootRef} data-role="block-shell" className="w-full">
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
-        {/*
-          The hover state belongs to the ROW, not to the disclosure button
-          inside it. Measured on a live block, mid-header scanline: the button's
-          own `hover:bg-accent/50` filled x=0..858 of an 888px row, leaving the
-          30px the header action occupies at the row's untouched `bg-muted/30` —
-          two colours in one row, which is why the expand control read as a
-          separate cell wedged into the corner of the card rather than as a
-          control sitting on the header.
-
-          Neutral (`muted`, the row's own family) rather than the apricot
-          `accent` it was, for two reasons measured at the same time. The fill
-          was `246,237,226` against a card border of `221,212,200`: at the 10.5px
-          inner radius that 1px curve is a hairline, and under a saturated fill
-          it reads as a stair-stepped edge — the "strange border" at the top-left
-          corner. And apricot is now the REQUEST panel's colour, so a hovered
-          header and the ask below it were the same tone.
-        */}
-        <div
-          className={cn(
-            'flex items-center bg-muted/30 transition-colors',
-            // Only where the row actually does something: a call block's header
-            // is not a disclosure, and offering a hover affordance for a press
-            // that does nothing is its own small lie.
-            collapsible && 'hover:bg-muted/70',
-            open && 'border-b border-border',
-          )}>
-          {collapsible ? (
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-label={toggleLabel}
-              onClick={() => setOverride(!open)}
-              className={headerClass}>
-              {headerInner}
-            </button>
-          ) : (
-            <div className={headerClass}>{headerInner}</div>
-          )}
-          {headerAction || (collapsible && open) ? (
-            <span className="flex shrink-0 items-center gap-1.5 pr-2">
-              {/* Only on an OPEN fold: shut, there is no end to jump to, and
-                  a card that cannot fold has nothing long enough to need it.
-                  Beside the disclosure, never inside it — a button in a
-                  <button> is invalid HTML, the rule `headerAction` follows. */}
-              {collapsible && open ? (
-                // Worded, the footer's Collapse turned the other way: an
-                // icon alone read first as "download" (an arrow onto a line),
-                // then as nothing in particular (a double chevron).
-                <button
-                  type="button"
-                  data-slot="block-jump-to-end"
-                  title="Scroll to the latest message in this block"
-                  onClick={jumpToEnd}
-                  className="flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-                  <ChevronDown aria-hidden="true" className="size-3.5" />
-                  Jump to end
-                </button>
-              ) : null}
-              {headerAction}
-            </span>
-          ) : null}
-        </div>
-        {open ? (
-          <div className="flex flex-col gap-2 p-2.5">
-            <BlockCollapseContext.Provider
-              value={collapsible ? collapseFromBody : null}>
-              {children}
-            </BlockCollapseContext.Provider>
-          </div>
-        ) : summary ? (
-          // ONE line: this is a state readout on a shut card, and a callee's
-          // last message is routinely a paragraph — three of them under a
-          // closed header is the wall the fold exists to prevent. The caller
-          // owns the clamping, since only it knows which part of the row gives
-          // way; the full text is one click away either way.
-          <div
-            data-slot="block-summary"
-            className="flex items-center gap-2 px-3 pt-1 pb-2 text-xs text-muted-foreground">
-            {summary}
-          </div>
+  const aside =
+    (collapsible && open) || headerAction || status !== undefined ? (
+      <span className="ml-auto flex shrink-0 items-center gap-[8px] pl-[8px] text-[12px] whitespace-nowrap text-hint">
+        {collapsible && open ? (
+          <button
+            type="button"
+            data-slot="block-jump-to-end"
+            title="Scroll to the latest message in this block"
+            onClick={jumpToEnd}
+            className="flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-[12px] text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-outline">
+            <ChevronDown aria-hidden="true" className="size-[14px]" />
+            Jump to end
+          </button>
         ) : null}
+        {headerAction}
+        {status === undefined ? null : (
+          <BlockStateMark
+            status={status}
+            time={statusTime}
+            title={statusTitle}
+          />
+        )}
+      </span>
+    ) : null;
+  const headerRow =
+    'flex min-h-[36px] min-w-0 items-center gap-[8px] pr-[10px] pl-[12px] text-[13px]';
+  return (
+    <div
+      ref={rootRef}
+      data-role="block-shell"
+      data-needs-you={needsYou ? '' : undefined}
+      className="group/card relative w-full min-w-0 overflow-hidden rounded-card bg-card text-[13px] text-foreground">
+      {needsYou ? (
+        <span
+          aria-hidden="true"
+          className="absolute top-[11px] bottom-[11px] left-[11px] w-[3px] bg-attention"
+        />
+      ) : null}
+      <div
+        data-slot="block-header"
+        className={cn(
+          headerRow,
+          collapsible && 'transition-colors duration-fast hover:bg-accent',
+          open && 'border-b border-border',
+        )}>
+        {collapsible ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={toggleLabel}
+            onClick={fold.toggle}
+            className="flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-md text-left text-[13px] font-normal focus-outline">
+            {identity}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-[8px]">
+            {identity}
+          </div>
+        )}
+        {aside}
       </div>
+      {open ? (
+        <BlockCollapseContext.Provider
+          value={collapsible ? fold.collapse : null}>
+          <div data-slot="block-body">{children}</div>
+        </BlockCollapseContext.Provider>
+      ) : summary ? (
+        <div
+          data-slot="block-summary"
+          className="flex items-center gap-[8px] px-[12px] pt-[6px] pb-[9px] text-[12px] text-muted-foreground">
+          {summary}
+        </div>
+      ) : null}
     </div>
   );
 }

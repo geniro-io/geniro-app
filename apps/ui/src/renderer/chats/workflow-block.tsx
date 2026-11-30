@@ -1,22 +1,25 @@
-import { Waypoints } from 'lucide-react';
+import { Circle, Waypoints } from 'lucide-react';
 import { memo, useContext } from 'react';
 
 import { PanelActionRow } from '../components/panel-link-row';
+import { StateGlyph } from '../components/state-mark';
+import { RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { formatTokens } from './agent-activity';
 import {
   BlockRequest,
   BlockResult,
-  BlockShell,
+  BlockStateMark,
   type BlockStatus,
   BlockStatusIcon,
   REVEALABLE_CARD_CLASS,
-  SectionLabel,
 } from './block-shell';
 import { formatElapsed, RunSettledContext, useSecondsTick } from './live-row';
 import { SHELF_CHIP_CLASS } from './shelf-chip';
+import { useThreadOverride } from './thread-ui-memory';
 import { workflowCardStatus, type WorkflowEntry } from './transcript-groups';
+import { WorkFoldCard } from './work-fold-card';
 import {
   type WorkflowAgentRow,
   type WorkflowAgentState,
@@ -84,26 +87,24 @@ function agentSpendParts(agent: WorkflowAgentRow): string[] {
   ];
 }
 
-/** One roster row: what this agent is, how it is doing, and what it cost. */
+/** One agent of a step: its state, its label and what it spent, as an indented row. */
 function AgentRow({ agent }: { agent: WorkflowAgentRow }): React.JSX.Element {
   const spend = agentSpendParts(agent);
   return (
     <li
       data-slot="workflow-agent"
       data-state={agent.state}
-      className="flex items-baseline gap-2 py-0.5 text-[11px]">
-      <span className="flex h-4 shrink-0 items-center">
-        <AgentMark state={agent.state} />
-      </span>
-      <span
+      className="flex min-h-[26px] items-center gap-[9px] pl-[23px] text-[12.5px] text-muted-foreground">
+      <AgentMark state={agent.state} />
+      <RowText
         className={cn(
-          'min-w-0 flex-1 truncate',
-          agent.state === 'failed' ? 'text-destructive' : 'text-foreground',
+          'flex-1',
+          agent.state === 'failed' && 'text-destructive',
         )}>
         {agent.label ?? `agent ${agent.index}`}
-      </span>
+      </RowText>
       {spend.length === 0 ? null : (
-        <span className="shrink-0 text-muted-foreground tabular-nums">
+        <span className="shrink-0 text-[12px] text-hint tabular-nums">
           {spend.join(' · ')}
         </span>
       )}
@@ -111,37 +112,123 @@ function AgentRow({ agent }: { agent: WorkflowAgentRow }): React.JSX.Element {
   );
 }
 
+/** A step's state from its agents: failed beats running beats completed. */
+function stepStatus(agents: readonly WorkflowAgentRow[]): BlockStatus {
+  if (agents.some((agent) => agent.state === 'failed')) {
+    return 'error';
+  }
+  if (agents.some((agent) => agent.state === 'running')) {
+    return 'running';
+  }
+  return 'done';
+}
+
+function StepRow({
+  phase,
+  agents,
+  memoryKey,
+}: {
+  phase: string | null;
+  agents: readonly WorkflowAgentRow[];
+  memoryKey: string;
+}): React.JSX.Element {
+  const [override, setOverride] = useThreadOverride(memoryKey);
+  const open = override ?? false;
+  const status = stepStatus(agents);
+  const running = agents.filter((agent) => agent.state === 'running').length;
+  const count = `${agents.length} agent${agents.length === 1 ? '' : 's'}${running > 0 ? ` · ${running} running` : ''}`;
+  return (
+    <li data-slot="workflow-step-item" className="min-w-0">
+      <button
+        type="button"
+        data-slot="workflow-step"
+        data-status={status}
+        aria-expanded={open}
+        aria-label={`Show the agents of ${phase ?? 'this step'}`}
+        onClick={() => setOverride(!open)}
+        className="flex min-h-[26px] w-full min-w-0 items-center gap-[9px] rounded-md text-left text-[13px] transition-colors duration-fast hover:bg-accent focus-outline">
+        <span className="flex size-[14px] shrink-0 items-center justify-center">
+          <StepMark status={status} />
+        </span>
+        <RowText
+          className={cn(
+            'flex-1',
+            status === 'done' && 'text-hint line-through',
+            status === 'running' && 'font-semibold text-foreground',
+            status === 'error' && 'text-destructive',
+          )}>
+          {phase ?? 'Agents'}
+        </RowText>
+        <span className="shrink-0 text-[12px] whitespace-nowrap text-muted-foreground tabular-nums">
+          {count}
+        </span>
+      </button>
+      {open ? (
+        <ul className="m-0 flex list-none flex-col p-0">
+          {agents.map((agent) => (
+            <AgentRow key={agent.index} agent={agent} />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
 /**
- * The roster, in the workflow's own numbering, captioned wherever the phase
- * changes.
- *
- * Sorted by {@link WorkflowAgentRow.index} rather than left in arrival order:
- * the CLI merges its roster by that key and re-emits it, so the array's order
- * is the order agents were first SEEN, which under `parallel()` is a race.
+ * The roster, grouped by the phase each agent is in: one row per step with its
+ * agent count at the right, its agents under it when the row is opened. Sorted
+ * by {@link WorkflowAgentRow.index} rather than left in arrival order: the CLI
+ * merges its roster by that key and re-emits it, so the array's order is the
+ * order agents were first SEEN, which under `parallel()` is a race.
  */
 function AgentRoster({
   agents,
+  memoryKey,
 }: {
   agents: readonly WorkflowAgentRow[];
+  memoryKey: string;
 }): React.JSX.Element {
   const ordered = [...agents].sort((a, b) => a.index - b.index);
-  const rows: React.JSX.Element[] = [];
-  let phase: string | null = null;
+  const steps: { phase: string | null; agents: WorkflowAgentRow[] }[] = [];
   for (const agent of ordered) {
-    if (agent.phase !== null && agent.phase !== phase) {
-      phase = agent.phase;
-      rows.push(
-        <li
-          key={`phase-${agent.index}`}
-          data-slot="workflow-phase"
-          className="pt-1.5 first:pt-0 text-[10px] tracking-wide text-muted-foreground uppercase">
-          {phase}
-        </li>,
-      );
+    const last = steps[steps.length - 1];
+    if (last !== undefined && last.phase === agent.phase) {
+      last.agents.push(agent);
+    } else {
+      steps.push({ phase: agent.phase, agents: [agent] });
     }
-    rows.push(<AgentRow key={agent.index} agent={agent} />);
   }
-  return <ul className="m-0 list-none p-0">{rows}</ul>;
+  return (
+    <ul className="m-0 flex list-none flex-col p-0">
+      {steps.map((step) => {
+        const first = step.agents[0]?.index ?? 0;
+        return (
+          <StepRow
+            key={`step-${first}`}
+            phase={step.phase}
+            agents={step.agents}
+            memoryKey={`${memoryKey}:step-${first}`}
+          />
+        );
+      })}
+    </ul>
+  );
+}
+
+/** A step's mark: the working spinner, the completed check, the failed cross, or an empty circle for a step not begun. */
+function StepMark({ status }: { status: BlockStatus }): React.JSX.Element {
+  if (status === 'running') {
+    return <StateGlyph state="working" />;
+  }
+  if (status === 'error') {
+    return <StateGlyph state="failed" />;
+  }
+  if (status === 'done') {
+    return <StateGlyph state="completed" />;
+  }
+  return (
+    <Circle aria-hidden="true" className="size-[12px] shrink-0 text-hint" />
+  );
 }
 
 /**
@@ -218,36 +305,6 @@ export function workflowFactsParts(
   ];
 }
 
-function WorkflowFacts({
-  entry,
-  since,
-}: {
-  entry: WorkflowEntry;
-  /**
-   * When the workflow started (ms), while it is STILL RUNNING — null once it
-   * is not, which is also what stops the clock below from ticking.
-   */
-  since: number | null;
-}): React.JSX.Element | null {
-  const facts = workflowFactsParts(entry);
-  if (facts.length === 0 && since === null) {
-    return null;
-  }
-  return (
-    <span
-      data-slot="workflow-facts"
-      className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-      {facts.join(' · ')}
-      {since === null ? null : (
-        <>
-          {facts.length === 0 ? null : ' · '}
-          <ElapsedSince since={since} />
-        </>
-      )}
-    </span>
-  );
-}
-
 /**
  * One dynamic workflow, drawn as the card that replaces its tool row.
  *
@@ -269,59 +326,59 @@ export const WorkflowCard = memo(function WorkflowCard({
   // once-a-second re-render to the one card that needs it.
   const since =
     status === 'running' && Number.isFinite(launchedAt) ? launchedAt : null;
+  const facts = workflowFactsParts(entry);
+  const tally = workflowTally(agents ?? []);
+  const memoryKey = `workflow:${entry.id}`;
   return (
-    <div
+    <WorkFoldCard
       data-slot="workflow-card"
       data-workflow={entry.id}
-      className={REVEALABLE_CARD_CLASS}>
-      <BlockShell
-        eyebrow="Dynamic workflow"
-        eyebrowIcon={<Waypoints aria-hidden="true" className="size-3.5" />}
-        header={
-          <>
-            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-              {heading}
+      className={REVEALABLE_CARD_CLASS}
+      icon={<Waypoints aria-hidden="true" />}
+      title={
+        heading === 'Dynamic workflow' ? 'Workflow' : `Workflow · ${heading}`
+      }
+      meta={
+        tally.total === 0
+          ? null
+          : `${tally.total} agent${tally.total === 1 ? '' : 's'}`
+      }
+      state={
+        status === 'running' ? (
+          since === null ? null : (
+            <span
+              data-slot="workflow-facts"
+              className="text-[12px] text-hint tabular-nums">
+              <ElapsedSince since={since} />
             </span>
-            <WorkflowFacts entry={entry} since={since} />
-          </>
-        }
-        status={status}
-        collapsible
-        memoryKey={`workflow:${entry.id}`}
-        toggleLabel={`Show what the workflow ${heading} ran`}>
-        {/* The description, only where it is not already the heading — a script
-            with no `meta.name` puts its description on the header itself. */}
+          )
+        ) : (
+          <BlockStateMark status={status} />
+        )
+      }
+      toggleTitle={facts.join(' · ') || undefined}
+      toggleLabel={`Show what the workflow ${heading} ran`}
+      memoryKey={memoryKey}
+      defaultOpen={false}>
+      <div className="flex flex-col gap-[8px] px-[12px] pb-[12px]">
         {title !== null && title !== heading ? (
-          <p className="m-0 text-[11px] text-muted-foreground">{title}</p>
+          <p className="m-0 text-[12px] text-muted-foreground">{title}</p>
         ) : null}
-        {/* What it is doing RIGHT NOW, and only while it is: the CLI phrases
-            this as `Phase: label`, which after the workflow ends is the last
-            agent that happened to finish rather than any kind of summary. */}
         {status === 'running' && activity !== null ? (
-          <p className="m-0 text-[11px] text-muted-foreground italic">
+          <p className="m-0 text-[12px] text-muted-foreground italic">
             {activity}
           </p>
         ) : null}
         {agents === null || agents.length === 0 ? null : (
-          <div>
-            <SectionLabel>Agents</SectionLabel>
-            <AgentRoster agents={agents} />
-          </div>
+          <AgentRoster agents={agents} memoryKey={memoryKey} />
         )}
         {entry.script === null ? null : (
           <BlockRequest
             label="Script"
             memoryKey={`workflow:${entry.id}:script`}
-            // Fenced so it is highlighted rather than reflowed as prose: the
-            // panel renders markdown, and a workflow script is JavaScript whose
-            // blank lines and indentation are the shape a reader scans.
             text={`\`\`\`js\n${entry.script}\n\`\`\``}
           />
         )}
-        {/* Only the workflow's OWN answer — a backgrounded one's call is
-            answered with a launch receipt, and framing that as `RESULT` is what
-            the sub-agent block already learned not to do. The roster above is
-            the report in that case. */}
         {entry.result === null || !entry.resultIsOwn ? null : (
           <BlockResult
             label="Result"
@@ -329,8 +386,8 @@ export const WorkflowCard = memo(function WorkflowCard({
             memoryKey={`workflow:${entry.id}:result`}
           />
         )}
-      </BlockShell>
-    </div>
+      </div>
+    </WorkFoldCard>
   );
 });
 

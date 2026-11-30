@@ -497,7 +497,7 @@ describe('SettingsNoticeCard', () => {
     expect(
       card.querySelector('[data-slot="settings-attention-member"]')
         ?.textContent,
-    ).toBe('· Google Cloud');
+    ).toBe('Google Cloud');
     expect(
       card.querySelector('[data-slot="settings-attention-share-count"]')
         ?.textContent,
@@ -570,13 +570,9 @@ describe('SettingsNoticeCard', () => {
     const heading = card?.querySelector(
       '[data-slot="settings-attention-member"]',
     );
-    expect(label?.parentElement?.classList.contains('flex-wrap')).toBe(true);
-    expect(label?.classList.contains('shrink-0')).toBe(false);
-    expect(label?.classList.contains('truncate')).toBe(true);
+    expect(label?.classList.contains('truncate')).toBe(false);
     expect(label?.getAttribute('title')).toBe('Waiting for your decision');
     expect(heading?.classList.contains('truncate')).toBe(true);
-    expect(heading?.classList.contains('basis-24')).toBe(true);
-    expect(heading?.classList.contains('max-w-max')).toBe(true);
   });
 
   it('follows the conflicts on a memory change and keeps one card across a reconnect', async () => {
@@ -879,7 +875,7 @@ describe('dismissing a settings card', () => {
     expect(
       card.querySelector('[data-slot="settings-attention-member"]')
         ?.textContent,
-    ).toBe('· claude · work');
+    ).toBe('claude · work');
     expect(card.hasAttribute('data-decided')).toBe(false);
   });
 

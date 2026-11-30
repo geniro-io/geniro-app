@@ -93,8 +93,8 @@ function PageGone({ title }: { title: string }): React.JSX.Element {
   return (
     <div
       data-slot="question-attachment-unavailable"
-      className="flex min-w-0 items-start gap-2 rounded-md border border-dashed border-border px-2.5 py-2 text-xs text-muted-foreground">
-      <FileX aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+      className="flex min-w-0 items-start gap-[8px] rounded-lg bg-accent px-[10px] py-[7px] text-[12px] text-muted-foreground">
+      <FileX aria-hidden="true" className="mt-px size-[14px] shrink-0" />
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate font-medium text-foreground" title={title}>
           {title}

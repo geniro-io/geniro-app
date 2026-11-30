@@ -145,3 +145,29 @@ describe('MetricsCard', () => {
     expect(el.querySelector('[aria-expanded]')).toBeNull();
   });
 });
+
+describe('MetricsCard at a narrow width', () => {
+  it('lets a label and a delta wrap rather than cut them with an ellipsis', () => {
+    const el = render(
+      <MetricsCard
+        metrics={{
+          title: 'Retries',
+          metrics: [
+            {
+              label: 'Double charges',
+              value: '0',
+              delta: '−100% vs last week',
+              sentiment: 'good',
+              note: null,
+            },
+          ],
+        }}
+      />,
+    );
+    const label = el.querySelector('[data-slot="metric"] span')!;
+    const delta = el.querySelector('[data-slot="metric-delta"]')!;
+    expect(label.className).not.toContain('truncate');
+    expect(delta.className).not.toContain('truncate');
+    expect(delta.className).toContain('break-words');
+  });
+});

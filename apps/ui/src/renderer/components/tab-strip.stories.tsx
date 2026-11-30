@@ -12,10 +12,11 @@ const TABS: TabStripTab<Section>[] = [
   { id: 'instructions', label: 'Instructions' },
 ];
 
-function TabDemo(): React.JSX.Element {
+function TabDemo({ dense }: { dense?: boolean }): React.JSX.Element {
   const [value, setValue] = useState<Section>('members');
   return (
     <TabStrip
+      dense={dense}
       tabs={TABS}
       value={value}
       onSelect={setValue}
@@ -59,6 +60,15 @@ export const Phone: Story = {
       <PhoneWidth>
         <TabDemo />
       </PhoneWidth>
+    </ThemePair>
+  ),
+};
+
+/** Six-pixel tab padding, for a narrow column holding five tabs. */
+export const Dense: Story = {
+  render: () => (
+    <ThemePair>
+      <TabDemo dense />
     </ThemePair>
   ),
 };

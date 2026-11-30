@@ -1,7 +1,6 @@
-import { CircleSlash } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
-import { offerLink } from './git-notice-offers';
 
 /**
  * The line under a user message the agent never received — its turn ended
@@ -20,11 +19,14 @@ export function NotSentNotice({
   return (
     <div
       data-slot="not-sent-notice"
-      className="mt-1 flex items-center gap-1.5 text-xs text-warning">
-      <CircleSlash aria-hidden className="size-3.5" />
+      className="mt-px flex items-center gap-[7px] text-[12px] text-muted-foreground">
+      <TriangleAlert
+        aria-hidden
+        className="size-3.5 shrink-0 text-destructive"
+      />
       <span>
         {reason === null
-          ? 'Not sent — the turn ended before the agent took it'
+          ? 'Not sent — the turn was stopped first'
           : `Not sent — the agent refused it (${reason})`}
       </span>
       {onResend !== null ? (
@@ -32,7 +34,7 @@ export function NotSentNotice({
           type="button"
           variant="link"
           size="sm"
-          className={offerLink({ tone: 'warning' })}
+          className="h-auto p-0 text-[12px] text-foreground underline decoration-hint underline-offset-[3px]"
           onClick={onResend}>
           Resend
         </Button>

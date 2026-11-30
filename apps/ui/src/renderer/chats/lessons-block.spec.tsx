@@ -137,6 +137,14 @@ function menuOptionLabels(): string[] {
   );
 }
 
+/** What a reader sees on the card: its text, and each tooltip it carries. */
+function shownText(el: HTMLElement): string {
+  const tips = [...el.querySelectorAll('[title]')].map(
+    (node) => node.getAttribute('title') ?? '',
+  );
+  return [el.textContent ?? '', ...tips].join('\n');
+}
+
 describe('LessonsBlock — Move up', () => {
   it('asks the daemon whether a broken-again lesson can still move up, for the open thread', async () => {
     const api = lessonsApi({
@@ -208,8 +216,8 @@ describe('LessonsBlock', () => {
       { ...ENTRY, card: { ...ENTRY.card, model: 'haiku' } },
     );
 
-    expect(el.textContent).toContain('claude-sonnet-5-5');
-    expect(el.textContent).not.toContain('· haiku ·');
+    expect(shownText(el)).toContain('claude-sonnet-5-5');
+    expect(shownText(el)).not.toContain('· haiku ·');
   });
 
   it('names the model in its footer as the model menu does', async () => {
@@ -228,8 +236,8 @@ describe('LessonsBlock', () => {
       await Promise.resolve();
     });
 
-    expect(el.textContent).toContain('· Haiku 5.5 · high');
-    expect(el.textContent).not.toContain('claude-haiku-5-5');
+    expect(shownText(el)).toContain('· Haiku 5.5 · high');
+    expect(shownText(el)).not.toContain('claude-haiku-5-5');
   });
 
   it('disables the actions when no lessons API is provided', async () => {
@@ -288,7 +296,7 @@ describe('LessonsBlock', () => {
 
     await press(primaryButton(el));
 
-    expect(el.textContent).toContain('no project to save to');
+    expect(shownText(el)).toContain('no project to save to');
   });
 
   it('re-reads a working reflection every 5 s and stops once it is done', async () => {
@@ -302,15 +310,15 @@ describe('LessonsBlock', () => {
     });
     const el = await render(api);
 
-    expect(el.textContent).toContain('working…');
+    expect(shownText(el)).toContain('working…');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
 
     expect(getLessonReflection).toHaveBeenCalledTimes(2);
-    expect(el.textContent).toContain('$0.02');
-    expect(el.textContent).not.toContain('working…');
+    expect(shownText(el)).toContain('$0.02');
+    expect(shownText(el)).not.toContain('working…');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20_000);
@@ -461,7 +469,7 @@ describe('LessonsBlock', () => {
     expect(getLessonReflection).toHaveBeenCalledWith({
       reflectionRunId: 'chk-1',
     });
-    expect(el.textContent).toContain('Check: claude · claude-opus-5-5 · high');
-    expect(el.textContent).toContain('$0.27');
+    expect(shownText(el)).toContain('Check: claude · claude-opus-5-5 · high');
+    expect(shownText(el)).toContain('$0.27');
   });
 });

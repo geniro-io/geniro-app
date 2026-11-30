@@ -131,6 +131,34 @@ async function press(name: string): Promise<void> {
   });
 }
 
+function openRunAs(): void {
+  act(() => {
+    document
+      .querySelector<HTMLButtonElement>('[data-slot="who-chip"]')!
+      .click();
+  });
+}
+
+function panelRow(key: string): HTMLElement {
+  return document.querySelector<HTMLElement>(
+    `[data-slot="composer-panel-row"][data-key="${key}"]`,
+  )!;
+}
+
+function optionWith(text: string, exact: boolean): HTMLElement {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((el) =>
+    exact
+      ? el.textContent?.trim() === text
+      : (el.textContent ?? '').includes(text),
+  );
+  if (!found) {
+    throw new Error(`no option "${text}"`);
+  }
+  return found;
+}
+
 async function flush(): Promise<void> {
   for (let tick = 0; tick < 8; tick += 1) {
     await act(async () => {
@@ -159,6 +187,33 @@ function pick(files: File[]): void {
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 describe('AnalyzeThreadDialog', () => {
+  it('opens with focus on Cancel, so the focus field shows no focus ring at rest', async () => {
+    await render(source(), vi.fn());
+
+    expect(document.activeElement?.textContent).toBe('Cancel');
+    expect(document.activeElement).not.toBe(
+      document.querySelector('#analyze-thread-focus'),
+    );
+  });
+
+  it('keeps the folder on the Run as line instead of wrapping it below', async () => {
+    await render(source({ cwd: '/Users/me/code/atlas-web' }), vi.fn());
+
+    const line = document.querySelector(
+      '[data-slot="analysis-folder"]',
+    )?.parentElement;
+    expect(line?.textContent).toContain('Run as');
+    expect(line?.className).not.toContain('flex-wrap');
+  });
+
+  it('draws the Run as chip with a border, as the reference does', async () => {
+    await render(source(), vi.fn());
+
+    expect(
+      document.querySelector('[data-slot="who-chip"]')?.className,
+    ).toContain('shadow-[inset_0_0_0_1px_var(--border)]');
+  });
+
   it('sends an image pasted into the focus with the analysis, and can drop it again', async () => {
     const analyzeThread = vi.fn().mockResolvedValue({ id: 'analysis' });
     await render(source(), analyzeThread);
@@ -282,12 +337,10 @@ describe('AnalyzeThreadDialog', () => {
     const analyzeThread = vi.fn().mockResolvedValue({ id: 'analysis' });
     await render(source(), analyzeThread);
 
-    const trigger = document.querySelector<HTMLButtonElement>(
-      '[aria-label="Tool-approval mode of the analysis"]',
-    )!;
-    expect(trigger.textContent).toContain('auto-approve');
+    openRunAs();
+    expect(panelRow('axis:approval:').textContent).toContain('auto-approve');
     act(() => {
-      trigger.click();
+      panelRow('axis:approval:').click();
     });
     const options = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
@@ -349,18 +402,16 @@ describe('AnalyzeThreadDialog', () => {
     const analyzeThread = vi.fn().mockResolvedValue({ id: 'analysis' });
     await render(source(), analyzeThread);
 
-    const trigger = document.querySelector<HTMLButtonElement>(
-      '[aria-label="Auto-compact of the analysis"]',
-    )!;
-    expect(trigger.textContent).toContain('80');
+    openRunAs();
     act(() => {
-      trigger.click();
+      panelRow('more-settings').click();
     });
-    const never = [
-      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find((option) => !/\d/.test(option.textContent ?? ''))!;
+    expect(optionWith('Auto-compact', false).textContent).toContain('at 80%');
+    act(() => {
+      optionWith('Auto-compact', false).click();
+    });
     await act(async () => {
-      never.click();
+      optionWith('off', true).click();
     });
     await press('Start analysis');
 
@@ -374,14 +425,14 @@ describe('AnalyzeThreadDialog', () => {
     await render(source({ teamId: 'dev-team' }), vi.fn());
     expect(
       document.querySelector('[data-slot="scope-note"]')?.textContent,
-    ).toContain('team changes');
+    ).toContain('changes to the team');
 
     act(() => root?.unmount());
     container?.remove();
     await render(source(), vi.fn());
     expect(
       document.querySelector('[data-slot="scope-note"]')?.textContent,
-    ).not.toContain('team changes');
+    ).not.toContain('changes to the team');
   });
 
   it('asks for a folder when the thread’s folder is gone, then runs there', async () => {
@@ -576,7 +627,7 @@ describe('AnalyzeThreadDialog', () => {
 
       expect(document.body.textContent).toContain('Analyze team');
       expect(document.body.textContent).toContain(
-        'compares how its agents and their models did',
+        'suggests team and repository changes',
       );
       expect(
         document.querySelector('[aria-label="Latest runs to analyse"]'),

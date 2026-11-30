@@ -92,3 +92,41 @@ export const AddedBlock: Story = {
     ],
   },
 };
+
+/** The reference's three kinds of change: a tag for what happened, then the change in words. */
+export const AddedChangedRemoved: Story = {
+  args: {
+    rows: [
+      {
+        key: 'added:reviewer',
+        marker: 'added',
+        scope: 'member',
+        subject: 'reviewer',
+        detail: null,
+        entry: [],
+        toAuto: false,
+        label: 'Member Reviewer — reads every diff before a pull request',
+      },
+      {
+        key: 'changed:build:responsible',
+        marker: 'changed',
+        scope: 'stage',
+        subject: 'build',
+        detail: null,
+        entry: [],
+        toAuto: false,
+        label: 'Stage Build — responsible: Kenji → Kenji, Reviewer',
+      },
+      {
+        key: 'removed:ask',
+        marker: 'removed',
+        scope: 'block',
+        subject: 'ask',
+        detail: null,
+        entry: [],
+        toAuto: false,
+        label: 'Instruction block “Ask before every commit”',
+      },
+    ],
+  },
+};

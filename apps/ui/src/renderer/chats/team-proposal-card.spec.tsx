@@ -7,6 +7,7 @@ import {
   RECORDED_NEW_PROPOSAL as LEGACY_NEW_PROPOSAL,
   REPLACE_TO_AUTO_PROPOSAL as LEGACY_REPLACE_TO_AUTO_PROPOSAL,
 } from '../__fixtures__/team-proposals';
+import { openReceipt } from '../__tests__/receipt';
 import { settleStageGraphs } from '../__tests__/settle-stage-graphs';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import {
@@ -659,9 +660,9 @@ describe('TeamProposalCard', () => {
       (row) => row.textContent,
     );
     expect(rows).toEqual([
-      '+stage review addedtitle: Reviewgoal: The reviewer approved the change.responsible: ["reviewer"]',
-      '~stage build · next: ["ship"] → ["review"]',
-      '−stage ship removedtitle: Shipgoal: The change is merged.',
+      'addedstage review addedtitle: Reviewgoal: The reviewer approved the change.responsible: ["reviewer"]',
+      'changedstage build · next: ["ship"] → ["review"]',
+      'removedstage ship removedtitle: Shipgoal: The change is merged.',
     ]);
   });
 
@@ -861,7 +862,7 @@ describe('TeamProposalCard', () => {
       card({ input: { mode: 'replace', slug: 'team', team: 'oops' } }),
     );
     expect(proposalCard(el)).toBeNull();
-    expect(el.textContent).toContain('Agent asks to run a tool');
+    expect(el.textContent).toContain('Agent wants to run a tool');
     expect(el.textContent).toContain(PROPOSE_TEAM);
   });
 
@@ -875,6 +876,7 @@ describe('TeamProposalCard', () => {
           onOpenTeam,
         }),
       );
+      openReceipt(el);
       expect(el.textContent).toContain('✓ Saved as “review-pair”');
       click(buttonNamed(el, 'Open team')!);
       expect(onOpenTeam).toHaveBeenCalledWith('review-pair');
@@ -895,6 +897,7 @@ describe('TeamProposalCard', () => {
           onOpenProject,
         }),
       );
+      openReceipt(el);
       expect(el.textContent).toContain('✓ Saved Billing’s overlay');
       expect(el.textContent).not.toContain('Saved as');
       expect(buttonNamed(el, 'Open team')).toBeUndefined();
@@ -950,6 +953,7 @@ describe('TeamProposalCard', () => {
         const el = render(
           card({ verdict: true, outcome: { kind: 'not-saved', cause } }),
         );
+        openReceipt(el);
         expect(el.textContent).toContain('✗ Not saved');
         expect(
           el.querySelector('[data-slot="team-not-saved"]')?.textContent,
@@ -960,12 +964,14 @@ describe('TeamProposalCard', () => {
 
     it('reads an approval with no outcome on its row as approved, not saved', () => {
       const el = render(card({ verdict: true }));
+      openReceipt(el);
       expect(el.textContent).toContain('✓ Approved');
       expect(el.textContent).not.toContain('Saved');
     });
 
     it('reads a declined card with the note it carried', () => {
       const el = render(card({ verdict: false, answer: 'one reviewer only' }));
+      openReceipt(el);
       expect(el.textContent).toContain('✗ Declined');
       expect(el.textContent).toContain('one reviewer only');
       expect(buttonNamed(el, 'Approve')).toBeUndefined();
@@ -982,6 +988,7 @@ describe('TeamProposalCard', () => {
           outcome: { kind: 'saved', slug: 'review-pair' },
         }),
       );
+      openReceipt(el);
       expect(el.textContent).not.toContain('Sending…');
       expect(el.textContent).toContain('✓ Saved as “review-pair”');
     });
@@ -1086,6 +1093,7 @@ describe('run_team cards', () => {
     const el = render(
       startCard({ verdict: true, outcome: { kind: 'started' } }),
     );
+    openReceipt(el);
     expect(el.textContent).toContain('✓ Team started');
 
     rerender(
@@ -1106,6 +1114,7 @@ describe('run_team cards', () => {
     const el = render(
       changeCard({ verdict: true, outcome: { kind: 'changed' } }),
     );
+    openReceipt(el);
     expect(el.textContent).toContain('✓ Applied');
 
     rerender(

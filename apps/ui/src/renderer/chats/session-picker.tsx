@@ -267,8 +267,15 @@ function SessionRow({
           'hover:bg-sidebar-accent focus-visible:bg-sidebar-accent',
           'disabled:pointer-events-none disabled:opacity-50',
         )}>
-        <span className="line-clamp-2 w-full text-sm text-foreground">
-          {session.title ?? 'Untitled conversation'}
+        <span className="flex w-full items-start gap-2">
+          <span className="line-clamp-2 min-w-0 flex-1 text-sm text-foreground">
+            {session.title ?? 'Untitled conversation'}
+          </span>
+          {session.updatedAt === null ? null : (
+            <span className="shrink-0 text-xs text-hint tabular-nums">
+              {formatRelativeTime(new Date(session.updatedAt).toISOString())}
+            </span>
+          )}
         </span>
         {/*
           WHY this row is here, when the reason is not the line above it. A
@@ -293,14 +300,6 @@ function SessionRow({
               ? 'folder not recorded'
               : shortenPath(session.cwd)}
           </span>
-          {session.updatedAt === null ? null : (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="shrink-0">
-                {formatRelativeTime(new Date(session.updatedAt).toISOString())}
-              </span>
-            </>
-          )}
           {/*
             WHICH account this conversation belongs to, once more than one was
             searched. Last on the line and only then: with a single profile it

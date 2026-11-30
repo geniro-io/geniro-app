@@ -3,8 +3,8 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { memoryEntry } from '../__fixtures__/memories';
-import { PUBLISHED_IDENTITIES } from '../__tests__/agent-identities';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import {
   memoryRowActions,

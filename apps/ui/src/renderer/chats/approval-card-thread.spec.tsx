@@ -3,6 +3,7 @@ import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { answerButtonsOf, openReceipt } from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
 
 (
@@ -30,7 +31,9 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(el.textContent).toContain('Agent asks to send a message to Pelican');
+    expect(el.textContent).toContain(
+      'Agent wants to send a message to Pelican',
+    );
     expect(el.textContent).toContain('the closing words');
   });
 
@@ -68,7 +71,8 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(el.querySelectorAll('button')).toHaveLength(0);
+    openReceipt(el);
+    expect(answerButtonsOf(el)).toHaveLength(0);
     expect(el.textContent).toContain('✓ approved');
   });
 
@@ -105,7 +109,7 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(el.textContent).toContain('Agent asks to run a tool');
+    expect(el.textContent).toContain('Agent wants to run a tool');
   });
 
   it('draws the ordinary permission card when no thread title is given', () => {
@@ -118,7 +122,7 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    expect(el.textContent).toContain('Agent asks to run a tool');
+    expect(el.textContent).toContain('Agent wants to run a tool');
     expect(el.textContent).not.toContain('Agent asks to send a message');
   });
 });

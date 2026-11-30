@@ -29,7 +29,7 @@ const NODES: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
 ]);
 
 describe('thread message rows in the transcript', () => {
-  it('draws a message from another thread as its card, not as the daemon’s sentence', () => {
+  it('draws a message from another thread as one quiet line naming it, not as the daemon’s sentence', () => {
     const el = render(
       <TranscriptItem
         item={systemRow({
@@ -48,11 +48,12 @@ describe('thread message rows in the transcript', () => {
         })}
       />,
     );
-    const card = el.querySelector<HTMLElement>(
-      '[data-slot="thread-event-card"]',
+    const line = el.querySelector<HTMLElement>(
+      '[data-slot="thread-event-line"]',
     );
-    expect(card?.dataset.kind).toBe('received');
-    expect(card?.dataset.run).toBe('r-pelican');
+    expect(line?.dataset.run).toBe('r-pelican');
+    expect(line?.textContent).toContain('From “Pelican”');
+    expect(line?.textContent).toContain('hi');
     expect(el.textContent).not.toContain('Message from Pelican: hi');
   });
 

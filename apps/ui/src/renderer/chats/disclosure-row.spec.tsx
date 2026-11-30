@@ -57,6 +57,96 @@ describe('DisclosureRow', () => {
     expect(container.textContent).not.toContain('full stderr line 2');
   });
 
+  describe('a failure and a sign-in problem', () => {
+    it('says the conversation is kept beside a retry', () => {
+      act(() =>
+        root.render(
+          <DisclosureRow
+            caption="error"
+            message="Run interrupted"
+            recovery={{
+              label: 'Retry',
+              icon: null,
+              title: 'Carry on',
+              onClick: () => undefined,
+            }}
+          />,
+        ),
+      );
+
+      expect(container.textContent).toContain(
+        'The conversation is kept. Retry carries on from this point.',
+      );
+    });
+
+    it('draws the failure headline in the destructive colour, not ink', () => {
+      act(() =>
+        root.render(
+          <DisclosureRow
+            caption="error"
+            message="Run interrupted — the daemon stopped"
+            recovery={{
+              label: 'Retry',
+              icon: null,
+              title: 'Carry on',
+              onClick: () => undefined,
+            }}
+          />,
+        ),
+      );
+
+      const headline = [...container.querySelectorAll('span')].find(
+        (span) => span.textContent === 'Run interrupted — the daemon stopped',
+      );
+      expect(headline?.className).toContain('text-destructive');
+    });
+
+    it('wears the failure tint for a failed turn', () => {
+      act(() =>
+        root.render(
+          <DisclosureRow
+            caption="error"
+            message="Run interrupted"
+            recovery={{
+              label: 'Retry',
+              icon: null,
+              title: 'Carry on',
+              onClick: () => undefined,
+            }}
+          />,
+        ),
+      );
+
+      const row = container.querySelector('[data-role="error"]');
+      expect(row?.className).toContain('bg-destructive-soft');
+      expect(row?.className).not.toContain('attention');
+    });
+
+    it('wears the attention tint and offers Sign in when the CLI is signed out', () => {
+      act(() =>
+        root.render(
+          <DisclosureRow
+            caption="cursor"
+            message="cursor is signed out — sign in to carry on with this chat."
+            recovery={{
+              label: 'Sign in',
+              icon: null,
+              title: 'Sign in',
+              onClick: () => undefined,
+            }}
+          />,
+        ),
+      );
+
+      const row = container.querySelector('[data-role="error"]');
+      expect(row?.className).toContain('bg-attention-soft');
+      expect(row?.className).not.toContain('destructive-soft');
+      expect(container.querySelector('button')?.textContent).toContain(
+        'Sign in',
+      );
+    });
+  });
+
   describe('the muted tone', () => {
     // Relayed CLI text is not an advisory: it must not be able to look like one.
     it('drops the failure chrome and the warning glyph, and says it is a system row', () => {

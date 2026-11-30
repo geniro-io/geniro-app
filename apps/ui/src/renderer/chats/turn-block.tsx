@@ -2,10 +2,10 @@ import { memo, useContext } from 'react';
 
 import { MemberAvatar } from '../components/member-avatar';
 import { cn } from '../components/ui/utils';
-import { CallBlock } from './call-block';
+import { CallActivityBlock, CallBlock } from './call-block';
 import { EntryCard } from './entry-card';
 import { jumpAnchorProps } from './jump-target';
-import { liveRowKind, ThoughtFor, thoughtMsOf } from './live-row';
+import { liveRowKind, ThoughtFor, thoughtLeadOf } from './live-row';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
 import {
   reasoningRunFoldKey,
@@ -24,6 +24,7 @@ import {
 } from './thinking-block';
 import { ToolGroup } from './tool-group';
 import {
+  type CallBlockEntry,
   entryStartSeq,
   isCardEntry,
   type TranscriptEntry,
@@ -126,6 +127,42 @@ export const TurnBlock = memo(function TurnBlock({
       </TranscriptRow>
     );
   };
+  const renderUnits = (
+    entries: readonly TranscriptEntry[],
+  ): React.ReactNode[] => {
+    const out: React.ReactNode[] = [];
+    let calls: CallBlockEntry[] = [];
+    const flush = (): void => {
+      const first = calls[0];
+      if (first === undefined) {
+        return;
+      }
+      const seq = entryStartSeq(first);
+      out.push(
+        <TranscriptRow
+          key={`call-activity:${first.id}`}
+          className={cn(mark?.key === `row:${seq}` && JUMP_MARK_CLASS)}
+          {...jumpAnchorProps('row', seq, `row:${seq}`)}>
+          <CallActivityBlock
+            blocks={calls}
+            nodes={nodes}
+            chatAgentName={chatAgentName}
+          />
+        </TranscriptRow>,
+      );
+      calls = [];
+    };
+    for (const piece of withReasoningRuns(entries)) {
+      if (piece.type === 'call-block') {
+        calls.push(piece);
+        continue;
+      }
+      flush();
+      out.push(renderRow(piece));
+    }
+    flush();
+    return out;
+  };
   const renderInner = (entry: TranscriptEntry): React.ReactNode => {
     if (entry.type === 'tools') {
       return <ToolGroup key={entry.id} group={entry} nodes={nodes} />;
@@ -188,6 +225,7 @@ export const TurnBlock = memo(function TurnBlock({
           {headings === null ? (
             <ThinkingDisclosure
               text={reasoning}
+              lead={thoughtLeadOf(item.payload)}
               memoryKey={`thinking:${item.id}`}>
               <MarkdownContent
                 content={reasoning}
@@ -198,9 +236,11 @@ export const TurnBlock = memo(function TurnBlock({
               />
             </ThinkingDisclosure>
           ) : (
-            <ReasoningHeadings headings={headings} />
+            <>
+              <ReasoningHeadings headings={headings} />
+              {thoughtLeadOf(item.payload)}
+            </>
           )}
-          <ThoughtFor ms={thoughtMsOf(item.payload)} />
         </div>
       );
     }
@@ -231,7 +271,7 @@ export const TurnBlock = memo(function TurnBlock({
             'border-l-2 border-border pl-3',
         )}>
         {subagentLabel}
-        {withReasoningRuns(block.entries).map(renderRow)}
+        {renderUnits(block.entries)}
       </div>
     );
   }
@@ -275,7 +315,7 @@ export const TurnBlock = memo(function TurnBlock({
             </>
           ) : null}
         </div>
-        {withReasoningRuns(block.entries).map(renderRow)}
+        {renderUnits(block.entries)}
       </div>
     </div>
   );

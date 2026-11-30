@@ -1,11 +1,7 @@
 import {
   ArchiveRestore,
   ArrowUp,
-  ChevronLeft,
-  Clock,
-  FolderPlus,
-  History,
-  PanelRight,
+  ScanSearch,
   Search,
   Square,
   Trash2,
@@ -27,6 +23,7 @@ import type {
   ConfigProfile,
   DaemonHandle,
   FastAction,
+  ProfileColor,
   PullRequestInfo,
   RunConfig,
 } from '../../shared/contracts';
@@ -34,6 +31,7 @@ import {
   CHAT_LIST_WIDTH,
   CLI_KINDS,
   DEFAULT_HISTORY_PAGE_SIZE,
+  PROFILE_COLORS,
 } from '../../shared/contracts';
 // Value imports: the generated enum OBJECTS are what validate a stored mode
 // string before it reaches a run, and what name the mirror kinds.
@@ -69,9 +67,8 @@ import {
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorBanner } from '../components/error-banner';
-import { MobileBarButton } from '../components/mobile-bar-button';
-import { MobileDrawer } from '../components/mobile-drawer';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
+import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
 import { Chip } from '../components/ui/chip';
 import { cssZoomOf } from '../components/ui/css-zoom';
@@ -82,6 +79,7 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
 import { useSettledValue } from '../components/use-settled-value';
@@ -116,6 +114,7 @@ import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
+import type { AgentTerminal } from '../terminal/use-terminal-tabs';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
 import { ChatActionChips } from './action-chip';
@@ -128,6 +127,7 @@ import {
   CHAT_AGENT_KEY,
   computeAgentActivity,
   displayStatus,
+  formatTokens,
   MAIN_THREAD_ID,
   subagentThreadsByAgent,
   threadsOf,
@@ -138,21 +138,24 @@ import {
   conversationTaskLists,
   type InstanceTaskList,
 } from './agent-instances';
-import { AgentsPanel, type AgentsPanelPopup } from './agents-panel';
+import type { AgentsPanelPopup, AgentTerminalTarget } from './agents-panel';
 import {
   type AnalysisSubject,
   AnalyzeThreadDialog,
 } from './analyze-thread-dialog';
 import { appendDraft } from './append-draft';
 import { ApprovalCard, imagesAttachedNote } from './approval-card';
+import { ArchivedBar } from './archived-bar';
 import { arrivalMarks } from './arrival-marks';
 import { artifactsFrom } from './artifact-payload';
 import { useBeforeSendGuards } from './before-send-guards';
-import { BranchSelect } from './branch-select';
-import { BrowserColumn } from './browser/browser-column';
+import { BrowserColumn, useDockedBrowserWidth } from './browser/browser-column';
 import { BrowserGrid } from './browser/browser-grid';
+import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
 import { pairCallAnswers } from './call-answers';
+import { conversationRowOfBlock } from './call-block';
 import { continueCallClocks } from './call-clock';
+import type { LiveCost } from './call-context';
 import {
   type CalleeReading,
   type CallSpend,
@@ -172,6 +175,11 @@ import {
   withLiveCost,
 } from './call-context';
 import type { CallConversationLoader } from './call-conversation';
+import {
+  CallConversationDialog,
+  type CallConversationTarget,
+} from './call-conversation-dialog';
+import { type CallDetailHost, CallDetailHostContext } from './call-expanded';
 import type { CallMessageChannel } from './call-message-box';
 import { memberCallWaits } from './call-waits';
 import { ChangesReviewDialog } from './changes-review-dialog';
@@ -182,15 +190,18 @@ import {
 } from './chat-context';
 import { chatExportBaseName } from './chat-export-name';
 import { ChatHeader } from './chat-header';
+import { type ChatListFilter, ChatListHeader } from './chat-list-header';
 import { ChatListItem } from './chat-list-item';
 import { chatToMarkdown } from './chat-markdown';
 import { ChatMetricsLoaderContext, useChatMetricsLoader } from './chat-metrics';
 import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
-import { ChatSearchDialog } from './chat-search-dialog';
+import { compactionFacts } from './compaction-payload';
 import { isComposerSendKey } from './composer-keys';
-import { followUpPlaceholder } from './composer-placeholder';
-import { ComposerTopRow } from './composer-rows';
+import {
+  followUpPlaceholder,
+  questionWaitingPlaceholder,
+} from './composer-placeholder';
 import {
   ActiveWorkflowChips,
   ComposerShelf,
@@ -213,17 +224,12 @@ import {
   targetAgentKind,
   teamSlugOf,
 } from './composer-values';
-import { ConfigDirSelect } from './config-dir-select';
-import { ContextMeter } from './context-meter';
+import { AutoCompactHint, ContextMeter, useChatMetrics } from './context-meter';
+import type { ContextMembers, ContextPanel } from './context-panel';
 import { useContextReadings } from './context-reading';
-import {
-  conversationWorkByCall,
-  conversationWorkOf,
-} from './conversation-work';
-import type { ConversationWorkSource } from './conversation-work-chips';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { FastActionBar } from './fast-action-bar';
-import { FolderSelect } from './folder-select';
+import { FastActionsButton } from './fast-actions-button';
 import {
   followUpButton,
   followUpDelivery,
@@ -259,8 +265,8 @@ import { AttachmentLoaderContext } from './message-attachments';
 import { MessageBubble } from './message-bubble';
 import { MessageComposer } from './message-composer';
 import { withModelParameter } from './model-parameter-select';
-import { ModelSettingsSelect } from './model-settings-select';
 import { NewChatButton } from './new-chat-button';
+import { NewChatSetup } from './new-chat-setup';
 import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
@@ -270,16 +276,23 @@ import {
   unsentMessageContent,
   userDeliveryId,
 } from './not-sent-messages';
-import { NotesDialog } from './notes-dialog';
 import { OlderMessagesControl } from './older-messages-control';
-import { PinnedRequests } from './pinned-requests';
-import { PluginBlocks } from './plugin-blocks';
 import {
-  ProgressChip,
-  ProgressDialog,
-  type ProgressTab,
-} from './progress-dialog';
-import { ProjectSelect } from './project-select';
+  AGENTS_PANEL_COLLAPSED_FLAG,
+  INSPECTOR_TABS,
+  inspectorTabFlag,
+  revealInspectorTab,
+  setInspectorOpen,
+} from './panel-flags';
+import {
+  awaitingKindOf,
+  DOCK_COLUMN_GUTTER,
+  isQuestionRequest,
+  PinnedRequests,
+  waitingNoteOf,
+} from './pinned-requests';
+import { PluginBlocks } from './plugin-blocks';
+import { ProgressChip } from './progress-dialog';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
   type ArtifactAnswersStore,
@@ -309,9 +322,8 @@ import {
   captureRunConfig,
   upsertRunConfig,
 } from './run-config';
-import { RunConfigPicker } from './run-config-picker';
+import { RunConfigPicker, SavedConfigurations } from './run-config-picker';
 import {
-  GROUP_RAIL_CLASS,
   previewSectionRuns,
   runGroupSections,
   runGroupSummary,
@@ -345,6 +357,8 @@ import {
   shouldLoadOlder,
   TOUCH_SETTLE_MS,
 } from './scroll-follow';
+import { SectionToggle } from './section-toggle';
+import { SendButton } from './send-button';
 import { SenderRow } from './sender-row';
 import { SessionPicker } from './session-picker';
 import type {
@@ -384,7 +398,6 @@ import {
   systemKindLabelOf,
 } from './system-chat';
 import { SystemChatActions } from './system-chat-actions';
-import { TargetSelect } from './target-select';
 import type { AgentTaskGroup } from './task-list';
 import {
   type AgentTaskRow,
@@ -398,15 +411,25 @@ import {
   threadDoneDismissalsOf,
   ThreadFinishKeysContext,
 } from './thread-done-context';
-import { hasThreadNotes } from './thread-notes';
+import { ThreadFindBar } from './thread-find-bar';
+import {
+  type InspectorPlacement,
+  type InspectorTab,
+  ThreadInspector,
+} from './thread-inspector';
 import {
   deliverRelayedImages,
   threadQuestionRelayOfRow,
 } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
 import type { ThreadStartReader } from './thread-start-card';
-import { forgetThread, writeThreadFlag } from './thread-ui-memory';
-import { TranscriptEntryView } from './transcript-entry';
+import {
+  forgetThread,
+  readThreadFlag,
+  useThreadFlag,
+  writeThreadFlag,
+} from './thread-ui-memory';
+import { CallActivityUnit, TranscriptEntryView } from './transcript-entry';
 import {
   type CallBlockEntry,
   callBlockLatest,
@@ -417,8 +440,8 @@ import {
   conversationHead,
   conversationRoot,
   entryStartSeq,
+  groupCallActivity,
   indexCallBlocks,
-  openCallBlocks,
   resolveCallChains,
   runningCallCallees,
   type SubagentBlockEntry,
@@ -523,8 +546,9 @@ import { useWaitingMessages } from './use-waiting-messages';
 import { useWorktreeOrigin } from './use-worktree-origin';
 import { type WaitReading, waitReadings, waitsOnUser } from './waiting';
 import { WaitingMessagesStrip } from './waiting-messages-strip';
-import { type WorkingAgentRow, workingAgentRows } from './working-agents';
-import { WorkingAgentsCard } from './working-agents-card';
+import { WherePill, type WhereProject } from './where-pill';
+import { WhoChip } from './who-chip';
+import type { WorkingAgentRow } from './working-agents';
 import { WorkingThreadsCard } from './working-threads-card';
 
 /**
@@ -566,9 +590,6 @@ const SESSION_SEARCH_DEBOUNCE_MS = 350;
  */
 const SESSION_LIST_LIMIT = 400;
 
-/** The start screen's content column — the greeting and the new-run composer. */
-const START_COLUMN_WIDTH = '42rem';
-
 /**
  * The new-chat composer's project: chosen by an applied configuration or by
  * hand — either outlives a folder change — else the folder's own.
@@ -583,6 +604,205 @@ const NO_NOTIFIED_RUNS: ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
 const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
 
+const THREAD_MIN_PX = 560;
+const INSPECTOR_COLUMN_PX = 360;
+
+function progressSummaryOf(goals: RunGoals | undefined): string | null {
+  if (goals === undefined || goals.goals.length === 0) {
+    return null;
+  }
+  const achieved = goals.goals.filter(
+    (goal) => goal.status === 'achieved',
+  ).length;
+  return `${achieved} of ${goals.goals.length} goals`;
+}
+
+function contextSummaryOf(figures: ContextFigures): string | null {
+  if (figures.tokens === null || figures.window === null) {
+    return null;
+  }
+  return `${formatTokens(figures.tokens)} / ${formatTokens(figures.window)}`;
+}
+
+function terminalColorOf(tone: string | null): ProfileColor | null {
+  const index =
+    tone === null ? Number.NaN : Number(tone.replace('avatar-', ''));
+  return Number.isInteger(index) && index > 0
+    ? (PROFILE_COLORS[(index - 1) % PROFILE_COLORS.length] ?? null)
+    : null;
+}
+
+/** The chat header with the browser pane's toggle, which reads the open thread's flag. */
+function BrowserAwareHeader({
+  browserEnabled,
+  ...header
+}: React.ComponentProps<typeof ChatHeader> & {
+  browserEnabled: boolean;
+}): React.JSX.Element {
+  const [open, setOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
+  return (
+    <ChatHeader
+      {...header}
+      browserOpen={open}
+      onToggleBrowser={browserEnabled ? () => setOpen(!open) : undefined}
+    />
+  );
+}
+
+/**
+ * Keeps the thread at least `THREAD_MIN_PX` wide: the chat list collapses
+ * first, then the older of the inspector and the browser pane gives way to the
+ * newer one, and a lone inspector with no room for its column lies over the
+ * thread instead. Draws nothing.
+ */
+function PaneRoom({
+  runId,
+  inspectorOpen,
+  listWidth,
+  listCollapsed,
+  listPinned,
+  onCollapseList,
+  onInspectorFits,
+}: {
+  runId: string;
+  inspectorOpen: boolean;
+  listWidth: number;
+  listCollapsed: boolean;
+  listPinned: boolean;
+  onCollapseList: () => void;
+  onInspectorFits: (fits: boolean) => void;
+}): React.JSX.Element {
+  const [browserOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
+  const browser = useDockedBrowserWidth();
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [width, setWidth] = useState(0);
+  const tick = useRef(0);
+  const stamp = useRef({ inspector: 0, browser: 0 });
+  useEffect(() => {
+    const grid = anchor.current?.parentElement;
+    if (
+      grid === null ||
+      grid === undefined ||
+      typeof ResizeObserver === 'undefined'
+    ) {
+      return;
+    }
+    const observer = new ResizeObserver(() => setWidth(grid.clientWidth));
+    setWidth(grid.clientWidth);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (inspectorOpen) {
+      tick.current += 1;
+      stamp.current.inspector = tick.current;
+    }
+  }, [inspectorOpen]);
+  useEffect(() => {
+    if (browserOpen) {
+      tick.current += 1;
+      stamp.current.browser = tick.current;
+    }
+  }, [browserOpen]);
+  useEffect(() => {
+    if (width === 0) {
+      return;
+    }
+    const list = listCollapsed ? 0 : listWidth;
+    const needed =
+      list +
+      THREAD_MIN_PX +
+      (inspectorOpen ? INSPECTOR_COLUMN_PX : 0) +
+      browser;
+    if (width < needed && !listCollapsed && !listPinned) {
+      onCollapseList();
+      return;
+    }
+    if (width < needed && inspectorOpen && browserOpen) {
+      if (stamp.current.inspector < stamp.current.browser) {
+        setInspectorOpen(runId, false);
+      } else {
+        writeThreadFlag(runId, BROWSER_PANE_OPEN_KEY, false);
+      }
+      return;
+    }
+    onInspectorFits(
+      width >= list + THREAD_MIN_PX + INSPECTOR_COLUMN_PX + browser,
+    );
+  }, [
+    width,
+    runId,
+    inspectorOpen,
+    browserOpen,
+    listWidth,
+    listCollapsed,
+    listPinned,
+    onCollapseList,
+    onInspectorFits,
+    browser,
+  ]);
+  return <span ref={anchor} hidden />;
+}
+
+/** Reads the context figures for the inspector's Context tab, only while that tab shows. */
+function InspectorContextReading({
+  runId,
+  memberId,
+  shown,
+  live,
+  runningCost,
+  children,
+}: {
+  runId: string;
+  memberId: string | null;
+  shown: boolean;
+  live: boolean;
+  runningCost: LiveCost | null;
+  children: (
+    context: React.ComponentProps<typeof ContextPanel>,
+  ) => React.ReactNode;
+}): React.JSX.Element {
+  const reading = useChatMetrics(runId, memberId, null, shown, live);
+  return (
+    <>
+      {children({
+        metrics: reading?.data ?? null,
+        loading: reading?.loading ?? false,
+        error: reading?.error ?? null,
+        live,
+        runningCost,
+        refreshed: reading?.refreshed ?? false,
+        press: reading?.press ?? null,
+        settledPresses: reading?.settledPresses ?? 0,
+        onRefresh: reading?.refresh,
+      })}
+    </>
+  );
+}
+
+function groupColorOfFolder(
+  groups: readonly RunGroupDto[],
+  folder: string,
+): WhereProject['color'] {
+  const inside = (root: string): boolean =>
+    folder === root ||
+    folder.startsWith(root.endsWith('/') ? root : `${root}/`);
+  let best: RunGroupDto | undefined;
+  for (const group of groups) {
+    if (
+      group.autoCwd !== null &&
+      group.autoCwd !== undefined &&
+      group.color !== null &&
+      group.color !== undefined &&
+      inside(group.autoCwd) &&
+      (best === undefined || group.autoCwd.length > (best.autoCwd ?? '').length)
+    ) {
+      best = group;
+    }
+  }
+  return best?.color ?? undefined;
+}
+
 /**
  * What a new run is told about its project: nothing for the folder's own (the
  * daemon resolves it the same way), else the choice — an explicit none for a
@@ -593,9 +813,6 @@ function projectFieldOf(project: ComposerProject): {
 } {
   return project.source === 'folder' ? {} : { projectId: project.projectId };
 }
-
-/** The start screen's own padding, and so its smallest gap to the sidebar. */
-const START_COLUMN_PAD = '1.5rem';
 
 /**
  * How often the archive sweep re-checks, once a window is set.
@@ -762,41 +979,6 @@ const NO_HELD_RUNS: ReadonlySet<string> = new Set();
 /** How long a link's ask to open a call card waits for the card to be drawn. */
 const OPEN_CALL_WAIT_MS = 10_000;
 
-/**
- * Where the agents panel is hosted: its own grid column, or a right-edge
- * drawer at phone width.
- *
- * A component rather than a ternary at the call site, because the alternative
- * is writing the panel's ~40 props twice — and two call sites for one panel
- * is how one host comes to be handed a reading the other is not. The drawer
- * arm carries the panel's SURFACE (width, border, background); the drawer
- * itself owns only the backdrop, the fixed positioning and the slide, which
- * is the split `mobile-drawer.tsx` states.
- */
-function PanelHost({
-  drawer,
-  open,
-  onClose,
-  children,
-}: {
-  drawer: boolean;
-  open: boolean;
-  onClose: () => void;
-  children: React.ReactNode;
-}): React.JSX.Element {
-  if (!drawer) {
-    return <>{children}</>;
-  }
-  return (
-    <MobileDrawer
-      open={open}
-      onClose={onClose}
-      className="flex w-[88vw] max-w-[380px] flex-col bg-sidebar">
-      {children}
-    </MobileDrawer>
-  );
-}
-
 /** A team's trigger as the composer names it: the member the first message goes to. */
 interface RunTrigger {
   id: string;
@@ -836,6 +1018,8 @@ export function Chats({
   onOpenTeam,
   onOpenProject,
   onOpenTerminal,
+  onOpenAgentTerminal,
+  terminalOpen = false,
   onFolderChange,
   onPhoneDetailChange,
   onWaitingChange,
@@ -940,6 +1124,10 @@ export function Chats({
    * hides the control that would call it.
    */
   onOpenTerminal?: (cwd: string) => void;
+  /** Open a terminal tab for a team member: its name, folder and colour. */
+  onOpenAgentTerminal?: (agent: AgentTerminal) => void;
+  /** Whether the shell's terminal panel is showing, for the header's Terminal button. */
+  terminalOpen?: boolean;
   /** Report the open thread's folder, where a terminal opened from the keyboard starts. */
   onFolderChange?: (cwd: string | null) => void;
   /**
@@ -1022,6 +1210,12 @@ export function Chats({
   hostedRef.current = hosted;
   const isHosted = hosted !== null;
   const narrowViewport = useNarrowViewport() && !isHosted;
+  const tabletMatch = useMediaQuery('(max-width: 1100px)');
+  const tabletViewport = tabletMatch && !narrowViewport;
+  const [inspectorFits, setInspectorFits] = useState(true);
+  const [listAutoHidden, setListAutoHidden] = useState(false);
+  const [listPinned, setListPinned] = useState(false);
+  const [listRenameRequest, setListRenameRequest] = useState(0);
   /**
    * Whether a phone shows the new-chat COMPOSER page rather than the chat
    * list. A phone has three pages — the list, the composer, an open thread —
@@ -1036,7 +1230,6 @@ export function Chats({
    * on every thread switch because it was left open in another one is the
    * opposite of what a drawer is for.
    */
-  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [composerText] = useState(createComposerText);
   const setInput = composerText.set;
   /**
@@ -1280,6 +1473,7 @@ export function Chats({
    * it has not flipped. Only the transitions cost anything.
    */
   const [aboveTail, setAboveTail] = useState(false);
+  const [awayFromSeq, setAwayFromSeq] = useState<number | null>(null);
   /**
    * Whether a turn's tool rows start folded (`Settings.collapseToolSteps`).
    *
@@ -3491,11 +3685,13 @@ export function Chats({
     entries: readonly TranscriptEntry[];
     calls: readonly RunCallState[];
     rows: readonly ChatItem[];
+    nodes: ReadonlyMap<string, TranscriptNodeMeta>;
     loadThrough: CallConversationLoader['loadThrough'];
   }>({
     entries: [],
     calls: [],
     rows: [],
+    nodes: new Map(),
     loadThrough: () => Promise.resolve(false),
   });
   /**
@@ -3515,6 +3711,11 @@ export function Chats({
     },
     [activeRunIdRef],
   );
+  /** A call's whole conversation in its popup, and the row a jump asked it to open on. */
+  const [callPopup, setCallPopup] = useState<{
+    row: WorkingAgentRow;
+    target: CallConversationTarget | null;
+  } | null>(null);
   const callJumps = useMemo<CallJumps | undefined>(
     () =>
       activeTeamId === null
@@ -3554,6 +3755,21 @@ export function Chats({
             openCard: openCallCard,
             loadThrough: (conversation, seq) =>
               callJumpRef.current.loadThrough(conversation, seq),
+            showInConversation: (path, seq, callId) => {
+              const outer = path[0];
+              const block =
+                outer === undefined
+                  ? undefined
+                  : indexCallBlocks(callJumpRef.current.entries).get(
+                      outer.conversation,
+                    );
+              if (block !== undefined) {
+                setCallPopup({
+                  row: conversationRowOfBlock(block, callJumpRef.current.nodes),
+                  target: { seq, callId },
+                });
+              }
+            },
           },
     [activeTeamId, activeRunIdRef, chatApi, openCallCard],
   );
@@ -3581,18 +3797,19 @@ export function Chats({
       return;
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        event.shiftKey &&
-        event.code === 'KeyF'
-      ) {
-        event.preventDefault();
+      if (!(event.metaKey || event.ctrlKey) || event.code !== 'KeyF') {
+        return;
+      }
+      event.preventDefault();
+      if (event.shiftKey) {
         setGlobalSearchOpen(true);
+      } else if (activeRunId !== null) {
+        setSearchOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, isHosted]);
+  }, [active, isHosted, activeRunId]);
 
   const chatSearchSignalSeen = useRef(chatSearchSignal);
   useEffect(() => {
@@ -3666,15 +3883,6 @@ export function Chats({
     setSearchOpen(false);
     resetChatSearch();
   }, [resetChatSearch]);
-
-  /** Land on the hit, then get out of the way — the answer is the place. */
-  const jumpToHit = useLatestCallback(
-    (seq: number): void => {
-      closeChatSearch();
-      jumpToSeq(seq);
-    },
-    [closeChatSearch, jumpToSeq],
-  );
 
   // Persist a chosen folder as the last-used default for the next new chat,
   // and remember it among the recent-folder suggestions (most recent first).
@@ -4877,179 +5085,190 @@ export function Chats({
    * settling. Every one of those disagreements used to surface a raw 409 as a
    * red banner.
    */
-  const sendFollowUp = useLatestCallback(async (): Promise<void> => {
-    // Rewritten before anything reads it, for the reason `send` states — and it
-    // matters more here, where the text may sit in the queue for the length of
-    // a turn before it is handed over.
-    const text = withAgentSlashSpelling(
-      composerText.get().trim(),
-      skillsRef.current,
-    );
-    const images = attachments.toWire();
-    const clientMessageId = randomId();
-    // The staged form of the same images: what a failure puts back, and the
-    // KEYS the stage gives up — never the whole stage, which may hold a read
-    // that landed after this press and is not part of it.
-    const staged = attachments.attachments;
-    const sentKeys = staged.map((attachment) => attachment.key);
-    const runId = activeRunIdRef.current;
-    // A paste still being read is refused rather than sent without it — the
-    // button says so while it lasts.
-    if ((!text && images.length === 0) || !runId || attachBusy) {
-      return;
-    }
-    // BEFORE the queue branch below, not after: a command the agent does not
-    // have is no better for having waited — queueing it would defer the same
-    // prose-to-the-model send by however long the turn takes, and put the
-    // refusal in front of the user long after they typed it.
-    //
-    // A geniro command (`/compact`) is NOT refused here, and used to be. It
-    // needs an idle run — the daemon says so with a RUN_BUSY, which is the
-    // answer the queue is built on — so the composer answered "wait for this
-    // turn to finish" up front and the command never went anywhere. Reported
-    // against exactly that line: "Компакт должно вставаться в очередь, как и до
-    // этого. Это должно работать." It queues like anything else now, and the
-    // drain hands it over when the turn ends, which is also the moment it can
-    // compact what that turn just said.
-    if (refuseUnknownCommand(text)) {
-      return;
-    }
-    // Sending RE-ARMS the follow, wherever the reader had scrolled to. The
-    // suppression rule is about not dragging somebody away from what they are
-    // reading — and typing into the composer is them saying they are done
-    // reading it. Without this, a user who scrolled up, came back to the box
-    // and asked a question watched the answer arrive off-screen, with the
-    // transcript still frozen where they had left it.
-    //
-    // Only the FOLLOW, not a scroll of its own: the message lands as an item a
-    // frame later, and the tail-follow effect takes it from there.
-    followingRef.current = true;
-    setAboveTail(false);
-    // A HELD turn is not a working agent. Its CLI printed its turn-end line
-    // some time ago and the process is alive only so the delegates it launched
-    // have somewhere to report; it is sitting on an idle stdin. Holding a
-    // message back from it buys the user nothing — there is no turn in flight
-    // to be redirected, which is the entire reason the queue exists — and costs
-    // them the wait, since the drain does not fire until the last delegate
-    // returns, which can be many minutes. Reported as "if claude is running
-    // agents in background it's like it stopped to work until it gets a
-    // notification from them… we should not send the message to the queue while
-    // it's just waiting for listeners".
-    //
-    // A team manager parked inside `await_agent` is the same fact arriving
-    // from the call runtime instead: its turn is `running`, and it is sitting
-    // in a tool call that cannot return until a callee it briefed does. The
-    // message was going into the queue, where pressing "send now" on that very
-    // message delivered it fine — which is what proves the wait is not a busy
-    // agent. REPORTED as "если менеджер просто ждет в бэкграунде каких-то своих
-    // агентов, он должен принимать сообщения по default".
-    // Background work the run carries — sub-agents still out, a detached
-    // command still up — parks nothing while the agent is still producing its
-    // reply: a message typed then queues, whatever is out. Once the reply is
-    // over it is read at once. See {@link activeRunHeld}, which the button's
-    // label reads, so the two cannot say different things about one press.
-    //
-    // The WHOLE decision is `followUpDelivery` (chats/follow-up-delivery.ts),
-    // summed up in .claude/rules/ui-chats-sending.md → "Sending and the queue". A SYNC
-    // sub-agent is the agent's own tool call, so a message typed during one
-    // queues.
-    //
-    // Is something the user wrote EARLIER still waiting? Then this goes behind
-    // it, whatever the run is doing — a queue the composer can jump is not a
-    // queue.
-    //
-    // `working` alone decided that, and it is false in every window where the
-    // queue outlives the turn behind it: after Stop (which deliberately leaves
-    // the queue standing), while a drain sits out its RUN_BUSY backoff or its
-    // POST is in flight, on a run reopened before its drain ran, on a held run
-    // whose queue is deeper than the one message the hold released. Typing in
-    // any of them handed the NEWEST message straight to the CLI past the older
-    // ones, which is the reported "первым будет доставлено то, которое я написал
-    // последним, но должно быть фифа".
-    const decision = followUpDelivery({
-      streaming,
-      queued: hasQueuedMessages(runId),
-      held: holdingRef.current.has(runId),
-      awaitingCalls: awaitingCallsRef.current.has(runId),
-      rootsIdle: rootsIdleRef.current.has(runId),
-      subagentsOut: delegatesOutRef.current.has(runId),
-      shellsOut: shellsOutRef.current.has(runId),
-    });
-    if (decision.action === 'queue') {
-      setInput('');
-      enqueueMessage(runId, { text, images, clientMessageId });
-      attachments.clear(sentKeys);
-      // A queue nothing is driving needs the kick — there is no turn in flight
-      // whose terminal item would fire the drain, so without this the backlog
-      // waits for the user to leave the chat and come back. Not while the agent
-      // is working: that drain would spend its whole RUN_BUSY backoff refusing,
-      // and hold `drainingRef` against the drain the turn's own ending fires.
-      if (decision.kickDrain) {
-        drainQueueRef.current(runId);
-      }
-      return;
-    }
-    // Emptied BEFORE the await, text AND images — the rule `send` already
-    // follows, and for its reason. `startTurn` awaits (the return to the tail,
-    // then the POST), and a thread switch landing in that window parks whatever
-    // the composer holds as THIS thread's draft: with the images still staged,
-    // the one just sent would come back staged here, and a clear after the
-    // await would wipe the images of the thread switched TO. Everything after
-    // the await is therefore addressed to `runId`, never to the screen.
-    setInput('');
-    attachments.clear(sentKeys);
-    try {
-      await startTurn(runId, text, images, undefined, clientMessageId);
-    } catch (err) {
-      if (isRunBusyError(err)) {
-        // The CLI cannot be told anything mid-turn (or the turn settled as
-        // this was in flight). Queue it — the composer shows it pending and
-        // the drain sends it the moment the turn ends. Not an error: this is
-        // the documented fallback, and a red banner for it would report a
-        // failure the user has no action for.
-        //
-        // Deliberately NOT gated on `streaming`. That flag is the renderer's
-        // own belief, and the daemon's RUN_BUSY is the fact — they disagree
-        // whenever the run list has not loaded yet (`refreshRuns` is
-        // fire-and-forget while `activateRun` reads `runsRef.current`), or
-        // when a turn wedged without settling. Every one of those disagreements
-        // used to surface the raw 409 JSON as a red banner.
-        enqueueMessage(runId, { text, images, clientMessageId });
-        // ...and kick the drain, which is what makes the queue more than a
-        // holding pen here. The automatic drain fires on a TERMINAL ITEM, and in
-        // this branch the renderer already believed no turn was running — so
-        // when the disagreement is the daemon finishing a turn's teardown (its
-        // process being reaped a moment after the terminal item), there is no
-        // further item coming and the message would sit in the strip until the
-        // user left the chat and came back. The drain's own RUN_BUSY backoff
-        // covers exactly that window; a genuinely busy run falls through it and
-        // is still drained by its terminal item, unchanged.
-        drainQueueRef.current(runId);
+  const sendFollowUp = useLatestCallback(
+    async (now = false): Promise<void> => {
+      // Rewritten before anything reads it, for the reason `send` states — and it
+      // matters more here, where the text may sit in the queue for the length of
+      // a turn before it is handed over.
+      const text = withAgentSlashSpelling(
+        composerText.get().trim(),
+        skillsRef.current,
+      );
+      const images = attachments.toWire();
+      const clientMessageId = randomId();
+      // The staged form of the same images: what a failure puts back, and the
+      // KEYS the stage gives up — never the whole stage, which may hold a read
+      // that landed after this press and is not part of it.
+      const staged = attachments.attachments;
+      const sentKeys = staged.map((attachment) => attachment.key);
+      const runId = activeRunIdRef.current;
+      // A paste still being read is refused rather than sent without it — the
+      // button says so while it lasts.
+      if ((!text && images.length === 0) || !runId || attachBusy) {
         return;
       }
-      // Same rule as the other three send paths: show what the daemon said —
-      // in the thread it happened in and only there, the rule `drainQueue`
-      // already keeps. The banner and the live state are the OPEN thread's,
-      // and a switch made during the send means that is somebody else's.
-      if (activeRunIdRef.current === runId) {
-        setError(daemonErrorDetail(err) ?? String(err));
-        if (!streaming) {
-          setStreaming(false);
-        }
+      // BEFORE the queue branch below, not after: a command the agent does not
+      // have is no better for having waited — queueing it would defer the same
+      // prose-to-the-model send by however long the turn takes, and put the
+      // refusal in front of the user long after they typed it.
+      //
+      // A geniro command (`/compact`) is NOT refused here, and used to be. It
+      // needs an idle run — the daemon says so with a RUN_BUSY, which is the
+      // answer the queue is built on — so the composer answered "wait for this
+      // turn to finish" up front and the command never went anywhere. Reported
+      // against exactly that line: "Компакт должно вставаться в очередь, как и до
+      // этого. Это должно работать." It queues like anything else now, and the
+      // drain hands it over when the turn ends, which is also the moment it can
+      // compact what that turn just said.
+      if (refuseUnknownCommand(text)) {
+        return;
       }
-      // Mirror drainQueue's restoreHead: a failed follow-up keeps its text and
-      // its images — in its own thread's composer, wherever the user now is.
-      restoreUnsent(runId, text, staged);
-    }
-  }, [
-    streaming,
-    startTurn,
-    enqueueMessage,
-    attachments,
-    attachBusy,
-    refuseUnknownCommand,
-    restoreUnsent,
-  ]);
+      // Sending RE-ARMS the follow, wherever the reader had scrolled to. The
+      // suppression rule is about not dragging somebody away from what they are
+      // reading — and typing into the composer is them saying they are done
+      // reading it. Without this, a user who scrolled up, came back to the box
+      // and asked a question watched the answer arrive off-screen, with the
+      // transcript still frozen where they had left it.
+      //
+      // Only the FOLLOW, not a scroll of its own: the message lands as an item a
+      // frame later, and the tail-follow effect takes it from there.
+      followingRef.current = true;
+      setAboveTail(false);
+      // A HELD turn is not a working agent. Its CLI printed its turn-end line
+      // some time ago and the process is alive only so the delegates it launched
+      // have somewhere to report; it is sitting on an idle stdin. Holding a
+      // message back from it buys the user nothing — there is no turn in flight
+      // to be redirected, which is the entire reason the queue exists — and costs
+      // them the wait, since the drain does not fire until the last delegate
+      // returns, which can be many minutes. Reported as "if claude is running
+      // agents in background it's like it stopped to work until it gets a
+      // notification from them… we should not send the message to the queue while
+      // it's just waiting for listeners".
+      //
+      // A team manager parked inside `await_agent` is the same fact arriving
+      // from the call runtime instead: its turn is `running`, and it is sitting
+      // in a tool call that cannot return until a callee it briefed does. The
+      // message was going into the queue, where pressing "send now" on that very
+      // message delivered it fine — which is what proves the wait is not a busy
+      // agent. REPORTED as "если менеджер просто ждет в бэкграунде каких-то своих
+      // агентов, он должен принимать сообщения по default".
+      // Background work the run carries — sub-agents still out, a detached
+      // command still up — parks nothing while the agent is still producing its
+      // reply: a message typed then queues, whatever is out. Once the reply is
+      // over it is read at once. See {@link activeRunHeld}, which the button's
+      // label reads, so the two cannot say different things about one press.
+      //
+      // The WHOLE decision is `followUpDelivery` (chats/follow-up-delivery.ts),
+      // summed up in .claude/rules/ui-chats-sending.md → "Sending and the queue". A SYNC
+      // sub-agent is the agent's own tool call, so a message typed during one
+      // queues.
+      //
+      // Is something the user wrote EARLIER still waiting? Then this goes behind
+      // it, whatever the run is doing — a queue the composer can jump is not a
+      // queue.
+      //
+      // `working` alone decided that, and it is false in every window where the
+      // queue outlives the turn behind it: after Stop (which deliberately leaves
+      // the queue standing), while a drain sits out its RUN_BUSY backoff or its
+      // POST is in flight, on a run reopened before its drain ran, on a held run
+      // whose queue is deeper than the one message the hold released. Typing in
+      // any of them handed the NEWEST message straight to the CLI past the older
+      // ones, which is the reported "первым будет доставлено то, которое я написал
+      // последним, но должно быть фифа".
+      const decision = followUpDelivery({
+        streaming,
+        queued: hasQueuedMessages(runId),
+        held: holdingRef.current.has(runId),
+        awaitingCalls: awaitingCallsRef.current.has(runId),
+        rootsIdle: rootsIdleRef.current.has(runId),
+        subagentsOut: delegatesOutRef.current.has(runId),
+        shellsOut: shellsOutRef.current.has(runId),
+      });
+      if (decision.action === 'queue') {
+        setInput('');
+        const queuedId = enqueueMessage(runId, {
+          text,
+          images,
+          clientMessageId,
+        });
+        attachments.clear(sentKeys);
+        if (now) {
+          void messageQueue.steer(queuedId);
+          return;
+        }
+        // A queue nothing is driving needs the kick — there is no turn in flight
+        // whose terminal item would fire the drain, so without this the backlog
+        // waits for the user to leave the chat and come back. Not while the agent
+        // is working: that drain would spend its whole RUN_BUSY backoff refusing,
+        // and hold `drainingRef` against the drain the turn's own ending fires.
+        if (decision.kickDrain) {
+          drainQueueRef.current(runId);
+        }
+        return;
+      }
+      // Emptied BEFORE the await, text AND images — the rule `send` already
+      // follows, and for its reason. `startTurn` awaits (the return to the tail,
+      // then the POST), and a thread switch landing in that window parks whatever
+      // the composer holds as THIS thread's draft: with the images still staged,
+      // the one just sent would come back staged here, and a clear after the
+      // await would wipe the images of the thread switched TO. Everything after
+      // the await is therefore addressed to `runId`, never to the screen.
+      setInput('');
+      attachments.clear(sentKeys);
+      try {
+        await startTurn(runId, text, images, undefined, clientMessageId);
+      } catch (err) {
+        if (isRunBusyError(err)) {
+          // The CLI cannot be told anything mid-turn (or the turn settled as
+          // this was in flight). Queue it — the composer shows it pending and
+          // the drain sends it the moment the turn ends. Not an error: this is
+          // the documented fallback, and a red banner for it would report a
+          // failure the user has no action for.
+          //
+          // Deliberately NOT gated on `streaming`. That flag is the renderer's
+          // own belief, and the daemon's RUN_BUSY is the fact — they disagree
+          // whenever the run list has not loaded yet (`refreshRuns` is
+          // fire-and-forget while `activateRun` reads `runsRef.current`), or
+          // when a turn wedged without settling. Every one of those disagreements
+          // used to surface the raw 409 JSON as a red banner.
+          enqueueMessage(runId, { text, images, clientMessageId });
+          // ...and kick the drain, which is what makes the queue more than a
+          // holding pen here. The automatic drain fires on a TERMINAL ITEM, and in
+          // this branch the renderer already believed no turn was running — so
+          // when the disagreement is the daemon finishing a turn's teardown (its
+          // process being reaped a moment after the terminal item), there is no
+          // further item coming and the message would sit in the strip until the
+          // user left the chat and came back. The drain's own RUN_BUSY backoff
+          // covers exactly that window; a genuinely busy run falls through it and
+          // is still drained by its terminal item, unchanged.
+          drainQueueRef.current(runId);
+          return;
+        }
+        // Same rule as the other three send paths: show what the daemon said —
+        // in the thread it happened in and only there, the rule `drainQueue`
+        // already keeps. The banner and the live state are the OPEN thread's,
+        // and a switch made during the send means that is somebody else's.
+        if (activeRunIdRef.current === runId) {
+          setError(daemonErrorDetail(err) ?? String(err));
+          if (!streaming) {
+            setStreaming(false);
+          }
+        }
+        // Mirror drainQueue's restoreHead: a failed follow-up keeps its text and
+        // its images — in its own thread's composer, wherever the user now is.
+        restoreUnsent(runId, text, staged);
+      }
+    },
+    [
+      streaming,
+      startTurn,
+      enqueueMessage,
+      attachments,
+      attachBusy,
+      refuseUnknownCommand,
+      restoreUnsent,
+    ],
+  );
 
   const cancel = useLatestCallback(async (): Promise<void> => {
     const runId = activeRunIdRef.current;
@@ -5430,6 +5649,14 @@ export function Chats({
    * of this JSX is how the pinned card would come to accept an answer the
    * transcript row could not show.
    */
+  /** Who a card asks for: the team member that raised it, else the chat's agent. */
+  const requesterOf = (item: ChatItem): string | null => {
+    const member =
+      typeof item.memberId === 'string'
+        ? nodeMeta.get(item.memberId)?.name
+        : undefined;
+    return member ?? activeRun?.agentKind ?? null;
+  };
   const approvalCardFor = useLatestCallback(
     (item: ChatItem): React.JSX.Element => {
       const requestId = payloadString(item.payload, 'id');
@@ -5447,6 +5674,8 @@ export function Chats({
           threadText={payloadString(item.payload, 'threadText')}
           verdict={settled?.allow ?? null}
           verdictOption={settled?.optionLabel ?? null}
+          verdictTime={settled?.at ?? null}
+          requester={requesterOf(item)}
           // The user's own words, read back from the SAME item that settled the
           // card — so a card can never show an answer the transcript does not
           // hold, and a replayed transcript reads exactly like the live one.
@@ -5454,6 +5683,11 @@ export function Chats({
           outcome={settled?.outcome ?? null}
           attached={questionAttachmentSetOf(item.payload) ?? undefined}
           runId={item.runId}
+          folder={
+            activeRun !== null && activeRun.id === item.runId
+              ? (activeRun.cwd ?? null)
+              : null
+          }
           onOpenTeam={onOpenTeam}
           onOpenProject={onOpenProject}
           expired={
@@ -6760,6 +6994,7 @@ export function Chats({
       map.set(node.id, {
         name: node.name,
         kind: 'agent',
+        role: node.role,
         agent: node.agent,
         ...(node.pool?.length
           ? { pool: [node.agent, ...node.pool.map((member) => member.agent)] }
@@ -7106,6 +7341,7 @@ export function Chats({
             activeRun?.id ?? null,
             daemonOpenCalls,
             memberWaits,
+            activeRun?.holdingFor ?? null,
           ),
     [
       threadOpening,
@@ -7115,11 +7351,28 @@ export function Chats({
       activeRun?.id,
       daemonOpenCalls,
       memberWaits,
+      activeRun?.holdingFor,
     ],
   );
   useEffect(() => {
     drawnEntriesRef.current = transcriptEntries;
   }, [transcriptEntries]);
+  const newestSeq = useMemo(
+    () => items.reduce((newest, item) => Math.max(newest, item.seq), 0),
+    [items],
+  );
+  const newestSeqRef = useRef(newestSeq);
+  newestSeqRef.current = newestSeq;
+  useEffect(() => {
+    setAwayFromSeq(aboveTail ? newestSeqRef.current : null);
+  }, [aboveTail]);
+  const arrivedBelowCount = useMemo(
+    () =>
+      awayFromSeq === null
+        ? 0
+        : items.filter((item) => item.seq > awayFromSeq).length,
+    [items, awayFromSeq],
+  );
   const questionPlacementsRef = useRef<ReadonlyMap<string, QuestionPlacement>>(
     new Map(),
   );
@@ -7311,10 +7564,17 @@ export function Chats({
       entries: durableEntries,
       calls: runState.calls,
       rows: transcriptRows,
+      nodes: nodeMeta,
       loadThrough: (conversation, seq) =>
         callConversations.loadThrough(conversation, seq),
     };
-  }, [durableEntries, runState.calls, transcriptRows, callConversations]);
+  }, [
+    durableEntries,
+    runState.calls,
+    transcriptRows,
+    callConversations,
+    nodeMeta,
+  ]);
   /** For the wake divider: how to open a call's card, or null when it is not loaded. */
   const revealCall = useLatestCallback(
     (callId: string): (() => void) | null => {
@@ -7323,46 +7583,6 @@ export function Chats({
     },
     [callBlockIndex, revealCallBlock],
   );
-  /**
-   * The agents this team run has started, for the working-agents card. Which
-   * calls ever ran is the daemon's, over the whole run; the window only says
-   * what has moved since it read them.
-   */
-  const startedAgents = useMemo((): WorkingAgentRow[] => {
-    if (activeRun?.teamId === null || activeRun?.teamId === undefined) {
-      return [];
-    }
-    const callsById = new Map(
-      runState.calls.map((call) => [call.callId, call] as const),
-    );
-    // A card open on a page that holds its start and not its end is over by
-    // the daemon's word once every call it holds is (`callEndedPerDaemon`).
-    const open = openCallBlocks(durableEntries).filter(
-      (block) =>
-        !block.callIds.every(
-          (callId) => callEndedPerDaemon(callsById, runState, callId) !== null,
-        ),
-    );
-    return workingAgentRows({
-      calls: runState.calls,
-      chains: callChains,
-      blocks: { open, drawn: new Set(callBlockIndex.keys()) },
-      runSettled: isSettledRunStatus(activeRun.status),
-      nodes: nodeMeta,
-      clocks: callClocks,
-      departedMembers: activeRun?.departedMembers,
-    });
-  }, [
-    activeRun?.teamId,
-    activeRun?.status,
-    activeRun?.departedMembers,
-    durableEntries,
-    callBlockIndex,
-    callChains,
-    nodeMeta,
-    runState,
-    callClocks,
-  ]);
   /**
    * A call whose card a link asked to OPEN (`openCall`), waiting until the
    * transcript draws it: then every card around it is opened, outermost first
@@ -7427,6 +7647,27 @@ export function Chats({
     () => ({ ...pressableActions, openCall }),
     [pressableActions, openCall],
   );
+  useEffect(() => {
+    setCallPopup(null);
+  }, [activeRunId]);
+  const callDetailHost = useMemo((): CallDetailHost | null => {
+    return activeRunId === null || activeTeamId === null
+      ? null
+      : {
+          runId: activeRunId,
+          api: chatApi,
+          client,
+          openConversation: (row) => setCallPopup({ row, target: null }),
+        };
+  }, [activeRunId, activeTeamId, chatApi, client]);
+  const closeCallPopup = useLatestCallback((): void => setCallPopup(null), []);
+  const showCallPopupInChat = useLatestCallback(
+    (callId: string): void => {
+      setCallPopup(null);
+      openCall(callId);
+    },
+    [openCall],
+  );
   /**
    * How long each of this run's turns worked — see `turn-duration.ts`.
    *
@@ -7477,24 +7718,109 @@ export function Chats({
       : '',
   );
   /**
-   * The Progress window and the tab it shows. Kept here rather than in the
+   * The inspector and the tab it shows. Kept here rather than in the
    * shelf, which renders under two parents and would reset it on a remount.
    */
-  const [progressOpen, setProgressOpen] = useState(false);
-  const [progressTab, setProgressTab] = useState<ProgressTab>('timeline');
+  const [, bumpInspector] = useReducer((count: number) => count + 1, 0);
+  const inspectorTab: InspectorTab =
+    activeRunId === null
+      ? 'agents'
+      : (INSPECTOR_TABS.find(
+          (tab) => readThreadFlag(activeRunId, inspectorTabFlag(tab)) === true,
+        ) ?? 'agents');
+  const inspectorPlacement: InspectorPlacement = narrowViewport
+    ? 'page'
+    : tabletViewport || !inspectorFits
+      ? 'overlay'
+      : 'column';
+  const inspectorShut =
+    activeRunId === null
+      ? null
+      : readThreadFlag(activeRunId, AGENTS_PANEL_COLLAPSED_FLAG);
+  const inspectorOpen =
+    activeRunId !== null &&
+    (inspectorShut === false ||
+      (inspectorShut === null && inspectorPlacement === 'column'));
+  const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
+  const listCollapsed =
+    activeRunId !== null &&
+    !isHosted &&
+    !narrowViewport &&
+    (tabletViewport ? !listPinned : listAutoHidden && !listPinned);
+  const showList = useLatestCallback((): void => {
+    setListPinned(true);
+    setListAutoHidden(false);
+  }, []);
+  const collapseList = useLatestCallback((): void => {
+    setListPinned(false);
+    setListAutoHidden(true);
+  }, []);
+  const openInspector = useLatestCallback(
+    (tab: InspectorTab): void => {
+      if (activeRunId === null) {
+        return;
+      }
+      revealInspectorTab(activeRunId, tab);
+      bumpInspector();
+    },
+    [activeRunId],
+  );
+  const toggleInspector = useLatestCallback(
+    (open: boolean): void => {
+      if (activeRunId === null) {
+        return;
+      }
+      setInspectorOpen(activeRunId, open);
+      bumpInspector();
+    },
+    [activeRunId],
+  );
+  const [agentsPopupRequest, setAgentsPopupRequest] =
+    useState<AgentsPanelPopup | null>(null);
+  const agentsPopupRequestShown: AgentsPanelPopup | null =
+    processesRequest !== null && processesRequest === activeRunId
+      ? 'processes'
+      : agentsPopupRequest;
+  const openAgentsPopup = useLatestCallback(
+    (popup: AgentsPanelPopup): void => {
+      openInspector('agents');
+      setAgentsPopupRequest(popup);
+    },
+    [openInspector],
+  );
   useEffect(() => {
-    setProgressOpen(false);
+    setAgentsPopupRequest(null);
+  }, [activeRunId]);
+  /** The team note the inspector's Notes tab opens on, read when that tab mounts. */
+  const [notesSelected, setNotesSelected] = useState<number | null>(null);
+  const openNotes = useLatestCallback(
+    (selected: number | null): void => {
+      setNotesSelected(selected);
+      openInspector('notes');
+    },
+    [openInspector],
+  );
+  const openTeamNote = useLatestCallback(
+    (seq: number | null): void => openNotes(seq),
+    [openNotes],
+  );
+  const openProgressTimeline = useLatestCallback(
+    (): void => openInspector('progress'),
+    [openInspector],
+  );
+  useEffect(() => {
+    setNotesSelected(null);
   }, [activeRunId]);
   /**
    * Every user message and key event in the thread, whatever the loaded window
    * holds — the daemon's own fold (see `use-chat-timeline.ts`), read only while
-   * the Progress window shows its Timeline tab, and re-read when a turn's end,
+   * the inspector shows its Progress tab, and re-read when a turn's end,
    * a user message, an agent's paragraph or an event row arrives.
    */
   const timeline = useChatTimeline(
     chatApi,
     joinedRunId,
-    progressOpen && progressTab === 'timeline',
+    inspectorOpen && inspectorTab === 'progress',
     arrived.turnEnds,
     arrived.userSeq,
     arrived.agentSeq,
@@ -7512,39 +7838,14 @@ export function Chats({
     joinedRunId,
     arrived.artifactSeq,
   ).artifacts;
-  /**
-   * The notes popup while open — the user's own notes and the team notes —
-   * with the team note it was opened on: from the agents panel's control row,
-   * the shelf chip, or a note's row in the transcript.
-   */
-  const [notesView, setNotesView] = useState<{
-    selected: number | null;
-  } | null>(null);
-  // A thread switch closes it: it belongs to the run it was opened over.
-  useEffect(() => {
-    setNotesView(null);
-  }, [activeRunId]);
-  const openTeamNote = useLatestCallback((seq: number) => {
-    setNotesView({ selected: seq });
-  }, []);
-  const openProgress = useLatestCallback((tab: ProgressTab) => {
-    setProgressTab(tab);
-    setProgressOpen(true);
-  }, []);
-  const openProgressTimeline = useLatestCallback(
-    () => openProgress('timeline'),
-    [openProgress],
-  );
-  const openProgressGoals = useLatestCallback(
-    () => openProgress('goals'),
-    [openProgress],
-  );
   const jumpFromProgress = useLatestCallback(
-    (seq: number) => {
-      setProgressOpen(false);
+    (seq: number): void => {
+      if (inspectorPlacement !== 'column') {
+        toggleInspector(false);
+      }
       void jumpToSeq(seq);
     },
-    [jumpToSeq],
+    [jumpToSeq, inspectorPlacement, toggleInspector],
   );
   /**
    * The newest outcome the open run's pull-request list carries — the outcome
@@ -9011,40 +9312,6 @@ export function Chats({
     [durableEntries, runState.delegates, jumpToSeq],
   );
 
-  const startedAgentsWork = useMemo((): ConversationWorkSource => {
-    const byCall = conversationWorkByCall({
-      agents,
-      shellsByAgent,
-      monitors: runState.monitors,
-      tasksByAgent,
-      notes: teamNotes,
-      actions: chatActions.actions,
-    });
-    return {
-      of: (callIds) => conversationWorkOf(byCall, callIds),
-      agentName: shelfAgentName,
-      phases: chatActions.phases,
-      onPressAction: chatActions.press,
-      onDismissAction: chatActions.dismiss,
-      onOpenNote: (seq) => setNotesView({ selected: seq }),
-      onOpenShell: setOpenShell,
-      onKillShell: handleKillShell,
-      onStopMonitor: handleStopMonitor,
-      onOpenSubagent: openSubagentById,
-    };
-  }, [
-    agents,
-    shellsByAgent,
-    runState.monitors,
-    tasksByAgent,
-    teamNotes,
-    chatActions,
-    shelfAgentName,
-    handleKillShell,
-    handleStopMonitor,
-    openSubagentById,
-  ]);
-
   /**
    * Where this thread can be picked up by hand: the CLI invocation that reopens
    * its session, or the reason there is none. Shared by the button's action and
@@ -9099,6 +9366,16 @@ export function Chats({
    * conversation in the user's own terminal app, while this is a plain shell in
    * the directory the run already carries.
    */
+  const openAgentTerminal = useLatestCallback(
+    (target: AgentTerminalTarget): void => {
+      onOpenAgentTerminal?.({
+        label: target.label,
+        cwd: target.cwd,
+        color: terminalColorOf(target.color),
+      });
+    },
+    [onOpenAgentTerminal],
+  );
   const openFolderTerminal = useLatestCallback(() => {
     const cwd = activeRun?.cwd ?? null;
     if (cwd !== null) {
@@ -9163,9 +9440,6 @@ export function Chats({
    * phone they were reachable from nowhere at all. Reported as "I don't see
    * how to open right sidebar".
    */
-  const showAgentsPanel = activeRunId !== null && !narrowViewport;
-  /** The same panel, in a right-edge drawer, at phone width. */
-  const showPanelDrawer = activeRunId !== null && narrowViewport;
   /**
    * The chat's in-app browser: its column, globe and link handling. Never on a
    * paired device (the browser runs on the Mac) and never on a hosted screen.
@@ -9188,7 +9462,7 @@ export function Chats({
    * empty read.
    */
   const mcpScopes = useMemo((): AgentMcpScope[] => {
-    if (!showAgentsPanel && !(showPanelDrawer && mobilePanelOpen)) {
+    if (!inspectorOpen) {
       return [];
     }
     // DEDUPED by (CLI, config directory): several nodes routinely share one
@@ -9213,7 +9487,7 @@ export function Chats({
       }
     }
     return [...byKey.values()];
-  }, [showAgentsPanel, showPanelDrawer, mobilePanelOpen, agents]);
+  }, [inspectorOpen, agents]);
   /**
    * Which of the agents panel's popups is open, as the panel itself reports
    * it. Held here only to decide which reads to pay for.
@@ -9895,6 +10169,40 @@ export function Chats({
     () => runGroupSections(groups, orderedRuns),
     [groups, orderedRuns],
   );
+  const [listFilter, setListFilter] = useState<ChatListFilter>('all');
+  const [systemOpen, setSystemOpen] = useState(false);
+  const [ungroupedOpen, setUngroupedOpen] = useState(true);
+  const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean => {
+    const status = sidebarRunStatus(run);
+    return filter === 'needs-you'
+      ? status === 'needs-input' || status === 'failed' || unseen.has(run.id)
+      : isWorkingRunStatus(status) || status === 'monitoring';
+  };
+  const listCounts = { needsYou: 0, working: 0 };
+  for (const section of sections) {
+    if (section.system) {
+      continue;
+    }
+    for (const run of section.runs) {
+      if (listFilterMatches(run, 'needs-you')) {
+        listCounts.needsYou += 1;
+      }
+      if (listFilterMatches(run, 'working')) {
+        listCounts.working += 1;
+      }
+    }
+  }
+  const shownSections =
+    listFilter === 'all'
+      ? sections
+      : sections
+          .map((section) => ({
+            ...section,
+            runs: section.runs.filter((run) =>
+              listFilterMatches(run, listFilter),
+            ),
+          }))
+          .filter((section) => section.runs.length > 0);
 
   /** Show this section in full, or fold it back to its working set. */
   const handleToggleSectionAll = useLatestCallback((sectionKey: string) => {
@@ -9914,6 +10222,15 @@ export function Chats({
         ? 0
         : runs.filter((run) => run.groupId === deletingGroup.id).length,
     [deletingGroup, runs],
+  );
+
+  const whereProjects = useMemo<WhereProject[]>(
+    () =>
+      projects.map((project) => ({
+        ...project,
+        color: groupColorOfFolder(groups, project.folder),
+      })),
+    [projects, groups],
   );
 
   // The chat list's width, remembered per install — the same drag-to-resize the
@@ -9961,7 +10278,6 @@ export function Chats({
     () => {
       // The run-details drawer belongs to the thread being left; open, it
       // would cover the next thread tapped.
-      setMobilePanelOpen(false);
       if (activeRunId !== null) {
         deactivateRun();
       } else {
@@ -9984,34 +10300,6 @@ export function Chats({
   }, [phoneHomeSignal, phoneDetailPage, phoneBack]);
   // A chat page's own back, the way a messenger's thread has one — asked for
   // beside the tab bar, which stays on screen under it.
-  const mobileBack = phoneDetailPage ? (
-    <MobileBarButton
-      label="Back to chats"
-      onClick={phoneBack}
-      className="left-2">
-      <ChevronLeft aria-hidden="true" />
-    </MobileBarButton>
-  ) : null;
-
-  /**
-   * The agents panel's opener, at the band's TRAILING edge — the edge its own
-   * drawer slides from, and the one the back button leaves free.
-   *
-   * Drawn only with a thread open, because the panel is about the run: with
-   * none there is nothing behind the control. It shares the band with
-   * `TitleBar`'s update control, which renders nothing at all unless an update
-   * is waiting (`footerUpdate` maps every other state to `none`).
-   */
-  const mobilePanelToggle = showPanelDrawer ? (
-    <MobileBarButton
-      label="Open run details"
-      expanded={mobilePanelOpen}
-      onClick={() => setMobilePanelOpen((open) => !open)}
-      className="right-2">
-      <PanelRight aria-hidden="true" />
-    </MobileBarButton>
-  ) : null;
-
   // The shelf of what this thread has produced — its own row directly above
   // the composer, or, while messages are queued, the leading half of the
   // queue's header line (see the `QueuedStrip` call below). One element for
@@ -10084,7 +10372,7 @@ export function Chats({
           <TeamNotesChip
             notes={teamNotes}
             agentName={shelfAgentName}
-            onOpen={(seq) => setNotesView({ selected: seq })}
+            onOpen={openTeamNote}
           />
           <TaskListChip
             done={sidePanelLive.tasks.done}
@@ -10171,40 +10459,6 @@ export function Chats({
       {/* Mounted only while open and keyed by the run, so its search and
           filters start clean on every open and never carry to another thread,
           and closing it is the notes field's way out: its owed text is saved. */}
-      {notesView !== null && activeRun ? (
-        <NotesDialog
-          key={activeRun.id}
-          open
-          onClose={() => setNotesView(null)}
-          threadNotes={{
-            runId: activeRun.id,
-            value: activeRun.notes,
-            onSave: (text) => handleSetRunNotes(activeRun.id, text),
-          }}
-          teamNotes={teamNotes}
-          initialSelected={notesView.selected}
-          agentName={shelfAgentName}
-          onJump={jumpToSeq}
-        />
-      ) : null}
-      {progressOpen && runGoals !== undefined ? (
-        <ProgressDialog
-          open
-          onClose={() => setProgressOpen(false)}
-          goals={runGoals}
-          stages={activeRun?.stages}
-          nameOf={activeRun?.teamId ? shelfAgentName : undefined}
-          tab={progressTab}
-          onTabChange={setProgressTab}
-          timeline={{
-            timeline,
-            // The reading the header's own `live` controls take, so the
-            // timeline's live dot and the rest of the screen agree.
-            inProgress: isWorkingRunStatus(activeRunStatus),
-            onJump: jumpFromProgress,
-          }}
-        />
-      ) : null}
       {/* An agent's buttons outlive the turn that made them,
             so they sit ahead of everything that ends within a
             turn — behind their own divider, since they are
@@ -10217,6 +10471,120 @@ export function Chats({
       />
       <ActiveWorkflowChips workflows={runWorkflows} onReveal={revealWorkflow} />
     </ComposerShelf>
+  );
+
+  const [contextPick, setContextPick] = useState<{
+    runId: string;
+    memberId: string;
+  } | null>(null);
+  const contextMemberId =
+    activeRun?.teamId === undefined || activeRun.teamId === null
+      ? null
+      : contextPick !== null &&
+          contextPick.runId === activeRun.id &&
+          agents.some((agent) => agent.id === contextPick.memberId)
+        ? contextPick.memberId
+        : runLead;
+  const contextMembers = useMemo((): ContextMembers | undefined => {
+    if (activeRun === null || !activeRun.teamId || contextMemberId === null) {
+      return undefined;
+    }
+    const runId = activeRun.id;
+    return {
+      options: agents.map((agent) => ({
+        id: agent.id,
+        name: agent.name,
+        avatar: nodeMeta.get(agent.id)?.avatar,
+      })),
+      value: contextMemberId,
+      onChange: (memberId) => setContextPick({ runId, memberId }),
+    };
+  }, [activeRun, agents, nodeMeta, contextMemberId]);
+  const lastCompaction = useMemo(() => {
+    for (let index = transcriptRows.length - 1; index >= 0; index -= 1) {
+      const item = transcriptRows[index]!;
+      if (
+        item.kind !== 'system' ||
+        (contextMemberId === null
+          ? item.memberId !== null
+          : item.memberId !== contextMemberId)
+      ) {
+        continue;
+      }
+      const facts = compactionFacts(item.payload);
+      if (
+        facts !== null &&
+        facts.preTokens !== null &&
+        facts.postTokens !== null
+      ) {
+        return {
+          at: item.createdAt,
+          before: facts.preTokens,
+          after: facts.postTokens,
+        };
+      }
+    }
+    return null;
+  }, [transcriptRows, contextMemberId]);
+  const compactNow = useLatestCallback((): void => {
+    setInput('/compact');
+    void send();
+  }, [setInput, send]);
+  const activityByAgent = useMemo(() => {
+    const words = new Map<string, string | null>();
+    for (const agent of agents) {
+      const live = liveText.get(agent.id);
+      words.set(
+        agent.id,
+        agent.status !== 'running' || live === undefined
+          ? null
+          : live.composingTool !== null
+            ? `Using ${live.composingTool}`
+            : live.thinkingSince !== null
+              ? 'Thinking'
+              : null,
+      );
+    }
+    return words;
+  }, [agents, liveText]);
+  /**
+   * The composer sends to the run's own agents and cannot address one member,
+   * so a member is written to through its running call's message box: its card
+   * opened, revealed and the box focused. A member with no running call is the
+   * run's lead (or the chat's agent) when the composer feeds it, and the
+   * composer takes the focus.
+   */
+  const messageMember = useLatestCallback(
+    (agent: AgentDisplay): void => {
+      const running = [...new Set(callBlockIndex.values())].find(
+        (block) =>
+          block.calleeMemberId === agent.id &&
+          (block.calleeWorking === true || block.status === 'running'),
+      );
+      const selector =
+        running === undefined
+          ? agent.id === runLead || agent.id === CHAT_AGENT_KEY
+            ? '[data-slot="composer-card"] textarea'
+            : null
+          : `[data-role="call-block"][data-call-block="${CSS.escape(running.id)}"] [data-slot="call-message-box"] textarea`;
+      if (running !== undefined) {
+        openCall(running.callId);
+      }
+      if (selector === null) {
+        return;
+      }
+      let frames = 0;
+      const focusWhenDrawn = (): void => {
+        const field = document.querySelector<HTMLTextAreaElement>(selector);
+        if (field !== null) {
+          field.focus();
+        } else if ((frames += 1) < 40) {
+          requestAnimationFrame(focusWhenDrawn);
+        }
+      };
+      requestAnimationFrame(focusWhenDrawn);
+    },
+    [callBlockIndex, openCall, runLead],
   );
 
   return (
@@ -10257,49 +10625,60 @@ export function Chats({
           <AttachmentLoaderContext.Provider value={loadAttachment}>
             <ChatMetricsLoaderContext.Provider value={loadChatMetrics}>
               <LocalImageLoaderContext.Provider value={loadMarkdownImage}>
-                <BrowserGrid
-                  runId={browserEnabled ? activeRunId : null}
-                  className="relative grid h-full"
-                  // The list's width is shared with the shell: the title bar's
-                  // divider is placed from it, so the band above ends exactly on
-                  // this column's border rather than near it.
-                  //
-                  // At phone width there is ONE column, and the list and the
-                  // pane beside it take turns in it as separate pages: the one
-                  // not on show is `hidden`, which takes it out of the grid.
-                  //
-                  // `minmax(0,1fr)`, NOT bare `1fr`, same as the desktop
-                  // columns below: a bare `fr` track's automatic minimum is
-                  // `auto` (its content's min-content size), so one long
-                  // unbreakable line — a user message with no spaces, a cwd
-                  // path — grows the TRACK past the window instead of wrapping
-                  // or clipping inside it, and that growth cascades up through
-                  // every ancestor `flex`/`grid` box (each shares the identical
-                  // `min-width: auto` default) until something wide enough
-                  // absorbs it.
-                  style={{
-                    gridTemplateColumns: narrowViewport
-                      ? 'minmax(0,1fr)'
-                      : isHosted
-                        ? showAgentsPanel
-                          ? 'minmax(0,1fr) auto'
-                          : 'minmax(0,1fr)'
-                        : showAgentsPanel
-                          ? `${listWidth}px minmax(0,1fr)${browserTrack} auto`
-                          : `${listWidth}px minmax(0,1fr)${browserTrack}`,
-                  }}>
-                  {/* On a phone the list is a PAGE of its own: hidden (and its
+                <CallDetailHostContext.Provider value={callDetailHost}>
+                  <BrowserGrid
+                    runId={browserEnabled ? activeRunId : null}
+                    className="relative grid h-full"
+                    // The list's width is shared with the shell: the title bar's
+                    // divider is placed from it, so the band above ends exactly on
+                    // this column's border rather than near it.
+                    //
+                    // At phone width there is ONE column, and the list and the
+                    // pane beside it take turns in it as separate pages: the one
+                    // not on show is `hidden`, which takes it out of the grid.
+                    //
+                    // `minmax(0,1fr)`, NOT bare `1fr`, same as the desktop
+                    // columns below: a bare `fr` track's automatic minimum is
+                    // `auto` (its content's min-content size), so one long
+                    // unbreakable line — a user message with no spaces, a cwd
+                    // path — grows the TRACK past the window instead of wrapping
+                    // or clipping inside it, and that growth cascades up through
+                    // every ancestor `flex`/`grid` box (each shares the identical
+                    // `min-width: auto` default) until something wide enough
+                    // absorbs it.
+                    style={{
+                      gridTemplateColumns: narrowViewport
+                        ? 'minmax(0,1fr)'
+                        : isHosted
+                          ? showAgentsPanel
+                            ? 'minmax(0,1fr) auto'
+                            : 'minmax(0,1fr)'
+                          : `${listCollapsed ? '' : `${listWidth}px `}minmax(0,1fr)${browserTrack}${showAgentsPanel ? ' auto' : ''}`,
+                    }}>
+                    {activeRunId !== null && !isHosted && !narrowViewport ? (
+                      <PaneRoom
+                        runId={activeRunId}
+                        inspectorOpen={inspectorOpen && !tabletViewport}
+                        listWidth={listWidth}
+                        listCollapsed={listCollapsed}
+                        listPinned={listPinned}
+                        onCollapseList={collapseList}
+                        onInspectorFits={setInspectorFits}
+                      />
+                    ) : null}
+                    {/* On a phone the list is a PAGE of its own: hidden (and its
                     scroll position kept) while a thread or the composer is on
                     show, the whole screen otherwise. */}
-                  {isHosted ? null : (
-                    <aside
-                      data-slot="chat-list"
-                      className={cn(
-                        'relative flex min-h-0 flex-col border-r border-border bg-sidebar',
-                        narrowViewport &&
-                          (phoneListPage ? 'border-r-0' : 'hidden'),
-                      )}>
-                      {/* `relative` on the aside above is what this needs: the
+                    {isHosted ? null : (
+                      <aside
+                        data-slot="chat-list"
+                        className={cn(
+                          'relative flex min-h-0 flex-col border-r border-border bg-sidebar',
+                          narrowViewport &&
+                            (phoneListPage ? 'border-r-0' : 'hidden'),
+                          listCollapsed && 'hidden',
+                        )}>
+                        {/* `relative` on the aside above is what this needs: the
                       handle is absolutely positioned inside it, exactly as the
                       agents panel's is. On the RIGHT edge, because that is the
                       edge this column shares with the transcript — and the
@@ -10307,896 +10686,959 @@ export function Chats({
                       list grow it. Omitted at phone width, where the list is a
                       full-width page with nothing beside it to trade width
                       with. */}
-                      {narrowViewport ? null : (
-                        <PanelResizeHandle
-                          edge="right"
-                          label="Resize chat list"
-                          onMouseDown={startListResize}
-                          value={listWidth}
-                          min={listMinWidth}
-                          max={listMaxWidth}
-                          onResize={resizeListTo}
-                        />
-                      )}
-                      {/* A column heading, NOT part of the window's title bar —
-                      that is one band above every column now (`title-bar.tsx`).
-                      It keeps `h-11` so it still shares a baseline with the
-                      transcript's header beside it. */}
-                      <div className="flex h-11 items-center justify-between pr-2 pl-3">
-                        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                          Chats
-                        </span>
-                        <span className="flex items-center gap-0.5">
-                          {isRemoteRuntime() ? (
-                            // The desktop window opens the search from the
-                            // title bar's field; a browser draws no title bar.
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label="Search all chats"
-                              title="Search all chats (⌘⇧F / Ctrl+Shift+F)"
-                              onClick={() => setGlobalSearchOpen(true)}>
-                              <Search className="shrink-0" />
-                            </Button>
-                          ) : null}
-                          {/* Before the add controls because it acts on the LIST
-                          the row sits above, where the three after it each add
-                          something to that list. */}
-                          <ChatScopeFilter
-                            scope={chatScope}
-                            onChange={handleShowScope}
-                            window={activityWindow}
-                            preset={activityPreset}
-                            onWindowChange={handleActivityWindow}
+                        {narrowViewport ? null : (
+                          <PanelResizeHandle
+                            edge="right"
+                            label="Resize chat list"
+                            onMouseDown={startListResize}
+                            value={listWidth}
+                            min={listMinWidth}
+                            max={listMaxWidth}
+                            onResize={resizeListTo}
                           />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="New group"
-                            title="New group"
-                            onClick={handleNewGroup}>
-                            <FolderPlus className="shrink-0" />
-                          </Button>
-                          {/*
-                        Beside the +, not inside it. The + is a one-click new
-                        thread and has to stay one; picking up an existing
-                        conversation is a different act with a question attached
-                        to it, so it gets its own control.
-                      */}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Continue a session"
-                            title="Continue a session you already have"
-                            onClick={() => {
-                              setSessionAgent(agentKind);
-                              setSessionPickerOpen(true);
-                            }}>
-                            <History className="shrink-0" />
-                          </Button>
-                          {/* The saved setups hang off the + itself: they are ways
-                          of starting a new chat, so the control that starts one
-                          is where the user is already aiming. A click still
-                          means the plain new thread. */}
-                          <NewChatButton
-                            configs={runConfigs}
-                            projects={projects}
-                            onNewChat={() => {
-                              newChat();
-                              setMobileComposeOpen(true);
-                            }}
-                            onApply={(config) =>
-                              void applyRunConfigToComposer(config)
-                            }
-                            onCreate={() => {
-                              setRunConfigPickerMode('new');
-                              setRunConfigPickerOpen(true);
-                            }}
-                            onManage={() => {
-                              if (onOpenProject) {
-                                onOpenProject(composerProject.projectId);
-                                return;
+                        )}
+                        <ChatListHeader
+                          archived={chatScope === 'archived'}
+                          onLeaveArchive={() => handleShowScope('active')}
+                          leading={
+                            isRemoteRuntime() ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Search all chats"
+                                title="Search all chats (⌘⇧F / Ctrl+Shift+F)"
+                                onClick={() => setGlobalSearchOpen(true)}>
+                                <Search className="shrink-0" />
+                              </Button>
+                            ) : null
+                          }
+                          filterControl={
+                            <ChatScopeFilter
+                              scope={chatScope}
+                              onChange={handleShowScope}
+                              window={activityWindow}
+                              preset={activityPreset}
+                              onWindowChange={handleActivityWindow}
+                            />
+                          }
+                          onNewGroup={handleNewGroup}
+                          onContinueSession={() => {
+                            setSessionAgent(agentKind);
+                            setSessionPickerOpen(true);
+                          }}
+                          filter={listFilter}
+                          onFilter={setListFilter}
+                          needsYouCount={listCounts.needsYou}
+                          workingCount={listCounts.working}
+                          newChat={
+                            <NewChatButton
+                              configs={runConfigs}
+                              projects={projects}
+                              onNewChat={() => {
+                                newChat();
+                                setMobileComposeOpen(true);
+                              }}
+                              onApply={(config) =>
+                                void applyRunConfigToComposer(config)
                               }
-                              setRunConfigPickerMode('list');
-                              setRunConfigPickerOpen(true);
-                            }}
-                          />
-                        </span>
-                      </div>
-                      {/* The list's own actions (listing, groups, pins) report
+                              onCreate={() => {
+                                setRunConfigPickerMode('new');
+                                setRunConfigPickerOpen(true);
+                              }}
+                              onManage={() => {
+                                if (onOpenProject) {
+                                  onOpenProject(composerProject.projectId);
+                                  return;
+                                }
+                                setRunConfigPickerMode('list');
+                                setRunConfigPickerOpen(true);
+                              }}
+                            />
+                          }
+                        />
+                        {/* The list's own actions (listing, groups, pins) report
                       through the shared error, whose strip lives on the
                       composer and thread pages — off screen while a phone
                       shows this page, where a failed listing would otherwise
                       read as "No chats yet". */}
-                      {phoneListPage && error !== null ? (
-                        <ErrorBanner
-                          className="mx-3 mb-2"
-                          message={error}
-                          onDismiss={dismissError}
-                        />
-                      ) : null}
-                      <ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-1 overflow-y-auto p-3 pt-1">
-                        {!runsLoaded && runs.length === 0 ? (
-                          <li className="px-2 py-1.5 text-sm text-muted-foreground">
-                            Loading chats…
-                          </li>
-                        ) : (
-                          <>
-                            {sections.map(
-                              ({ group, system, runs: sectionRuns }) => {
-                                // From the statuses the ROWS are showing, never from
-                                // the daemon column: a header computed from the row
-                                // would contradict its own children in exactly the
-                                // cases that matter (a live turn under a stale
-                                // `completed`, a parked question).
-                                const summary = runGroupSummary(
-                                  sectionRuns.map(sidebarRunStatus),
-                                );
-                                const sectionId = group?.id ?? null;
-                                const sectionKey = system
-                                  ? 'system'
-                                  : (sectionId ?? 'loose');
-                                const isDropTarget =
-                                  !system &&
-                                  drag?.kind === 'run' &&
-                                  dropSectionId === sectionId;
-                                // A long section is folded to its WORKING set — the
-                                // threads that are running or waiting on the user,
-                                // plus the one that is open — and the rest go behind
-                                // "Show all". A group of a hundred finished chats
-                                // otherwise pushed every group below it off the
-                                // screen, so the next group could only be reached by
-                                // scrolling past conversations nobody was returning
-                                // to. The header's count stays the section's TOTAL,
-                                // so what the fold holds back is never in doubt.
-                                // The PINNED band leads the section and the fold is
-                                // computed over what is left. Two reasons it is
-                                // taken out first rather than kept and `keep`-ed
-                                // through: the fold preserves the caller's order, so
-                                // a pinned row would sit wherever activity had put
-                                // it — pinned and third — and `Show all` could
-                                // otherwise hide one, which is the one thing a pin
-                                // is a promise against.
-                                const { pinned, rest } =
-                                  splitPinnedRuns(sectionRuns);
-                                const folded = previewSectionRuns(rest, {
-                                  keep: (run) => {
-                                    if (run.id === activeRunId) {
-                                      return true;
-                                    }
-                                    const status = sidebarRunStatus(run);
-                                    return (
-                                      status === 'running' ||
-                                      status === 'needs-input'
-                                    );
-                                  },
-                                });
-                                const showingAll =
-                                  expandedSections.has(sectionKey);
-                                const rows = [
-                                  ...pinned,
-                                  ...(showingAll ? rest : folded.visible),
-                                ].map((run) => (
-                                  <ChatListItem
-                                    key={run.id}
-                                    runId={run.id}
-                                    active={run.id === activeRunId}
-                                    unseen={unseen.has(run.id)}
-                                    naming={namingRunIds.has(run.id)}
-                                    label={runLabel(run, teamNames)}
-                                    isTeam={
-                                      run.teamId !== null &&
-                                      run.teamId !== undefined
-                                    }
-                                    teamName={
-                                      run.teamId
-                                        ? (teamNames.get(run.teamId) ?? null)
-                                        : null
-                                    }
-                                    chatTeamSize={run.chatTeamSize}
-                                    status={sidebarRunStatus(run)}
-                                    lastMessage={run.lastMessage}
-                                    lastActivityAt={lastActivityOf(run)}
-                                    createdAt={run.createdAt}
-                                    archivedAt={run.archivedAt ?? null}
-                                    activity={activities.get(run.id) ?? null}
-                                    awaiting={
-                                      run.awaiting ??
-                                      (heldRunIds.has(run.id)
-                                        ? 'continue'
-                                        : null)
-                                    }
-                                    monitors={run.monitorsOpen}
-                                    systemKind={systemKindLabelOf(run)}
-                                    agentKind={run.agentKind}
-                                    taskIdentifier={run.taskIdentifier}
-                                    pullRequest={
-                                      rowPullRequestByRun.get(run.id) ?? null
-                                    }
-                                    dragging={
-                                      drag?.kind === 'run' && drag.id === run.id
-                                    }
-                                    onActivate={handleActivateRun}
-                                    onRename={handleRenameRun}
-                                    onDelete={handleDeleteRun}
-                                    // Read off the ROW, never off the scope: under
-                                    // `Show all` both kinds of row are listed
-                                    // together, so a view-wide flag would offer
-                                    // Unarchive on a live thread and Archive on a
-                                    // shelved one, in the same list.
-                                    archived={
-                                      run.archivedAt !== null &&
-                                      run.archivedAt !== undefined
-                                    }
-                                    // Both kinds. It was chats only for a release,
-                                    // which left a finished team run with Delete
-                                    // as its one row action — the thread whose
-                                    // history is most worth keeping had no way off
-                                    // the desk but destroying it.
-                                    onArchive={handleArchiveRun}
-                                    onUnarchive={handleUnarchiveRun}
-                                    // A system chat is not itself analysed.
-                                    onAnalyze={
-                                      !isSystemChat(run)
-                                        ? handleAnalyzeRun
-                                        : undefined
-                                    }
-                                    onReflect={
-                                      !isSystemChat(run) && !isHosted
-                                        ? handleReflectRun
-                                        : undefined
-                                    }
-                                    readLessonsMark={readLessonsMark}
-                                    // Read off the ROW, like `archived` above and
-                                    // for its reason: under `Show all` the band and
-                                    // the rest are one list, so a flag derived from
-                                    // where the row was drawn would offer Unpin to
-                                    // whatever happened to come first.
-                                    pinned={run.pinnedPosition !== null}
-                                    notes={run.notes}
-                                    onSetPinned={handleSetRunPinned}
-                                    color={run.color}
-                                    onSetColor={handleSetRunColor}
-                                    onDragStartRun={handleRunDragStart}
-                                    onDragOverRun={handleRunDragOver}
-                                    onDragEndRun={handleDragEnd}
-                                  />
-                                ));
-                                // Only when the fold is actually holding something
-                                // back — a short section shows every row and needs no
-                                // control saying so. It rides INSIDE the row list so
-                                // it sits against the group's rail, where it reads as
-                                // the end of these chats rather than as a stray
-                                // sidebar action.
-                                const foldRow =
-                                  folded.hidden > 0 ? (
-                                    <li key="fold" className="list-none">
-                                      <button
-                                        type="button"
-                                        data-slot="section-fold"
-                                        className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                                        onClick={() =>
-                                          handleToggleSectionAll(sectionKey)
-                                        }>
-                                        {showingAll
-                                          ? 'Show fewer'
-                                          : `Show all ${sectionRuns.length}`}
-                                      </button>
-                                    </li>
-                                  ) : null;
-                                return (
-                                  // The WHOLE section is the drop zone — its header, its
-                                  // rail, its rows and the space between them. Hanging
-                                  // the target off the header alone left the body of an
-                                  // expanded group inert: a chat dragged into it lit
-                                  // nothing up and landed nowhere, which is the reported
-                                  // "gets selected, but doesn't drag". `dragover`
-                                  // bubbles, so one handler here covers every child and
-                                  // the rows need none of their own.
-                                  <li
-                                    key={group?.id ?? sectionKey}
-                                    data-slot="group-section"
-                                    data-section-id={group?.id ?? sectionKey}
-                                    className={cn(
-                                      // The bottom padding is PERMANENT, not part of
-                                      // the highlight: it is what keeps the colour rail
-                                      // from running flush into the edge below it, and
-                                      // adding it only while a drag hovers would shift
-                                      // every row down at the moment the user is aiming
-                                      // at one.
-                                      'list-none rounded-lg pb-1.5',
-                                      // Soft and NEUTRAL: `muted` rather than `accent`,
-                                      // which is the palette's warm caramel and read as
-                                      // a coloured state rather than as a destination —
-                                      // and a hairline rather than a 2px ring, since a
-                                      // heavy outline on a block this size in a 260px
-                                      // sidebar reads as an error.
-                                      isDropTarget &&
-                                        'bg-muted/70 ring-1 ring-border',
-                                    )}
-                                    onDragOver={(event) => {
-                                      // A system chat belongs to no group, so its
-                                      // section takes no drop.
-                                      if (system) {
-                                        return;
+                        {phoneListPage && error !== null ? (
+                          <ErrorBanner
+                            className="mx-3 mb-2"
+                            message={error}
+                            onDismiss={dismissError}
+                          />
+                        ) : null}
+                        <ul className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0 pb-[10px]">
+                          {!runsLoaded && runs.length === 0 ? (
+                            <li className="px-2 py-1.5 text-sm text-muted-foreground">
+                              Loading chats…
+                            </li>
+                          ) : (
+                            <>
+                              {shownSections.map(
+                                ({ group, system, runs: sectionRuns }) => {
+                                  // From the statuses the ROWS are showing, never from
+                                  // the daemon column: a header computed from the row
+                                  // would contradict its own children in exactly the
+                                  // cases that matter (a live turn under a stale
+                                  // `completed`, a parked question).
+                                  const summary = runGroupSummary(
+                                    sectionRuns.map(sidebarRunStatus),
+                                  );
+                                  const sectionId = group?.id ?? null;
+                                  const sectionKey = system
+                                    ? 'system'
+                                    : (sectionId ?? 'loose');
+                                  const isDropTarget =
+                                    !system &&
+                                    drag?.kind === 'run' &&
+                                    dropSectionId === sectionId;
+                                  // A long section is folded to its WORKING set — the
+                                  // threads that are running or waiting on the user,
+                                  // plus the one that is open — and the rest go behind
+                                  // "Show all". A group of a hundred finished chats
+                                  // otherwise pushed every group below it off the
+                                  // screen, so the next group could only be reached by
+                                  // scrolling past conversations nobody was returning
+                                  // to. The header's count stays the section's TOTAL,
+                                  // so what the fold holds back is never in doubt.
+                                  // The PINNED band leads the section and the fold is
+                                  // computed over what is left. Two reasons it is
+                                  // taken out first rather than kept and `keep`-ed
+                                  // through: the fold preserves the caller's order, so
+                                  // a pinned row would sit wherever activity had put
+                                  // it — pinned and third — and `Show all` could
+                                  // otherwise hide one, which is the one thing a pin
+                                  // is a promise against.
+                                  const { pinned, rest } =
+                                    splitPinnedRuns(sectionRuns);
+                                  const folded = previewSectionRuns(rest, {
+                                    keep: (run) => {
+                                      if (run.id === activeRunId) {
+                                        return true;
                                       }
-                                      // Without preventDefault this is not a drop
-                                      // target at all, and the cursor shows the
-                                      // no-entry glyph over the whole list.
-                                      event.preventDefault();
-                                      if (dragRef.current?.kind === 'run') {
-                                        event.dataTransfer.dropEffect = 'move';
-                                        handleSectionDragOver(sectionId);
-                                      } else if (group !== null) {
-                                        handleGroupDragOver(group.id);
-                                      }
-                                    }}
-                                    onDrop={(event) => {
-                                      if (system) {
-                                        return;
-                                      }
-                                      event.preventDefault();
-                                      handleDropInSection(sectionId);
-                                    }}>
-                                    {group ? (
-                                      <GroupHeader
-                                        group={group}
-                                        summary={summary}
-                                        unseen={sectionRuns.some((run) =>
-                                          unseen.has(run.id),
-                                        )}
-                                        dragging={
-                                          drag?.kind === 'group' &&
-                                          drag.id === group.id
-                                        }
-                                        autoFocusName={
-                                          namingGroupId === group.id
-                                        }
-                                        onNameFocused={clearNamingGroup}
-                                        onToggle={handleToggleGroup}
-                                        onRename={handleRenameGroup}
-                                        onCommand={handleGroupCommand}
-                                        teams={teams}
-                                        onDragStart={handleGroupDragStart}
-                                        onDragEnd={handleDragEnd}
-                                      />
-                                    ) : system ? (
-                                      <p
-                                        data-slot="system-label"
-                                        className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                                        System
-                                      </p>
-                                    ) : groups.length > 0 &&
-                                      sectionRuns.length > 0 ? (
-                                      // Only once a group exists: with none, this label
-                                      // would restate the panel heading directly above
-                                      // it. The loose runs need a name of their own the
-                                      // moment anything sits above them.
-                                      <p
-                                        data-slot="ungrouped-label"
-                                        className="m-0 px-2 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                                        Ungrouped
-                                      </p>
-                                    ) : null}
-                                    {group === null ? (
-                                      <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                                        {rows}
-                                        {foldRow}
-                                      </ul>
-                                    ) : // An EMPTY group draws no rail: the container
-                                    // exists to enclose rows, and with none it rendered
-                                    // as a 4px orphan tick under the header. The
-                                    // section is the drop target either way, so an
-                                    // empty group can still be dropped into.
-                                    group.collapsed ||
-                                      rows.length === 0 ? null : (
-                                      // The group's chats are ENCLOSED: indented, and
-                                      // hung off a rail in the group's own colour, so
-                                      // where one group's threads end and the next
-                                      // begins is visible without counting. Without it
-                                      // an expanded group ran straight into the one
-                                      // below and the whole list read as flat.
-                                      <ul
-                                        data-slot="group-runs"
-                                        className={cn(
-                                          'm-0 ml-3 flex list-none flex-col gap-1 border-l-2 py-1 pl-2',
-                                          GROUP_RAIL_CLASS[group.color],
-                                        )}>
-                                        {rows}
-                                        {foldRow}
-                                      </ul>
-                                    )}
-                                  </li>
-                                );
-                              },
-                            )}
-                            {runs.length === 0 ? (
-                              <li className="px-2 py-1.5 text-sm text-muted-foreground">
-                                {chatScope === 'archived'
-                                  ? 'Nothing archived yet'
-                                  : 'No chats yet'}
-                              </li>
-                            ) : null}
-                            {hasOlderRuns ? (
-                              <li>
-                                <OlderMessagesControl
-                                  slot="older-runs"
-                                  className="px-1"
-                                  loading={loadingOlderRuns}
-                                  onLoad={loadOlderRuns}
-                                  label="Load older chats"
-                                  loadingLabel="Loading older chats…"
-                                />
-                              </li>
-                            ) : null}
-                          </>
-                        )}
-                      </ul>
-                    </aside>
-                  )}
-
-                  {activeRunId === null && isHosted ? (
-                    <section
-                      data-slot="hosted-thread-opening"
-                      className="flex min-h-0 flex-col items-center justify-center gap-3 p-4 text-sm text-muted-foreground">
-                      {error === null ? (
-                        <span role="status" className="flex items-center gap-2">
-                          <Spinner />
-                          Opening the chat…
-                        </span>
-                      ) : (
-                        <ErrorBanner
-                          className="w-full max-w-xl"
-                          message={error}
-                          action={
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="shrink-0"
-                              onClick={() => {
-                                setError(null);
-                                refreshRuns();
-                              }}>
-                              Try again
-                            </Button>
-                          }
-                          onDismiss={() => setError(null)}
-                        />
-                      )}
-                    </section>
-                  ) : activeRunId === null ? (
-                    // The new-run composer — the landing view, one Cursor-style card: the
-                    // task text on top and, inside the same card, the graph/agent it
-                    // targets, the folder it runs in, and the trigger the run starts from
-                    // (a run only starts by firing one), with a round send control.
-                    // Every picker in this card is positioned against the
-                    // WINDOW rather than against its own trigger's wrapper. The
-                    // section scrolls, and a box that scrolls vertically cannot
-                    // keep `overflow-x: visible` — CSS forces both axes
-                    // non-visible together — so it clips a panel on BOTH edges.
-                    // Reported as "окошко заходит за края аппликэйшена, оно
-                    // срезается" against the branch picker, and measured at
-                    // 1000×640: the panel sat at `left: 447, top: 8` inside a
-                    // section whose own box starts at `left: 480, top: 41`, so
-                    // every branch name lost its first characters and the search
-                    // field was cut off the top. Declared HERE, on the container
-                    // that does the clipping, rather than passed through each
-                    // chip — the rule `Dialog` already follows for its scrolling
-                    // body.
-                    <MenuAnchorContext.Provider value="viewport">
-                      <section
-                        className={cn(
-                          'flex min-h-0 flex-col overflow-y-auto',
-                          phoneListPage && 'hidden',
-                        )}>
-                        {mobileBack}
-                        {mobilePanelToggle}
-                        <div
-                          className="flex min-h-0 flex-1 flex-col items-center justify-center"
-                          style={{ padding: START_COLUMN_PAD }}>
-                          {/* Centred in the PANE it lives in — equal air either
-                          side of the card. It briefly carried a margin that
-                          re-centred it on the whole WINDOW instead, derived
-                          from `100vw - 100%`; that reads as shifted left,
-                          because the chrome it compensates for is a column the
-                          eye has already stopped counting as part of the page. */}
-                          <div
-                            className="flex w-full flex-col gap-5"
-                            style={{ maxWidth: START_COLUMN_WIDTH }}>
-                            <h2 className="text-center text-xl font-semibold tracking-tight">
-                              What are we building?
-                            </h2>
-                            <div className="relative">
-                              {skillMenuOpen ? (
-                                <SkillMenu
-                                  skills={skillMatches}
-                                  highlightIndex={highlightedIndex}
-                                  onSelect={pickSkill}
-                                  onHighlight={setSkillHighlight}
-                                />
-                              ) : null}
-                              <ComposerTopRow>
-                                <TargetSelect
-                                  value={target}
-                                  teams={teams}
-                                  cliDetections={cliDetections}
-                                  onChange={changeTarget}
-                                />
-                                <FolderSelect
-                                  folder={folder}
-                                  recentFolders={recentFolders}
-                                  onChoose={chooseFolder}
-                                  onBrowse={() => void pickFolder()}
-                                />
-                                <BranchSelect
-                                  info={git.info}
-                                  switching={git.switching}
-                                  onSwitch={(branch) => {
-                                    void git.switchTo(branch);
-                                  }}
-                                />
-                                {composerProject.source === 'manual' ||
-                                projects.some(
-                                  (project) =>
-                                    project.id === composerProject.projectId,
-                                ) ? (
-                                  <ProjectSelect
-                                    variant="ghost"
-                                    projects={projects}
-                                    value={composerProject.projectId}
-                                    noneLabel="No project"
-                                    aria-label="Project for the new run"
-                                    title="Its instructions go to every agent of the new run"
-                                    onChange={(projectId) => {
-                                      setComposerProject({
-                                        projectId,
-                                        source: 'manual',
-                                      });
-                                      const picked = projects.find(
-                                        (project) => project.id === projectId,
+                                      const status = sidebarRunStatus(run);
+                                      return (
+                                        status === 'running' ||
+                                        status === 'needs-input'
                                       );
-                                      if (picked !== undefined) {
-                                        seedProjectTarget(picked);
+                                    },
+                                  });
+                                  const showingAll =
+                                    expandedSections.has(sectionKey);
+                                  const ungroupedLabel =
+                                    group === null &&
+                                    !system &&
+                                    groups.length > 0 &&
+                                    sectionRuns.length > 0;
+                                  const sectionCollapsed = system
+                                    ? !systemOpen
+                                    : ungroupedLabel && !ungroupedOpen;
+                                  const rows = [
+                                    ...pinned,
+                                    ...(showingAll ? rest : folded.visible),
+                                  ].map((run) => (
+                                    <ChatListItem
+                                      key={run.id}
+                                      runId={run.id}
+                                      active={run.id === activeRunId}
+                                      unseen={unseen.has(run.id)}
+                                      naming={namingRunIds.has(run.id)}
+                                      renameRequest={
+                                        run.id === activeRunId
+                                          ? listRenameRequest
+                                          : 0
                                       }
-                                    }}
+                                      label={runLabel(run, teamNames)}
+                                      isTeam={
+                                        run.teamId !== null &&
+                                        run.teamId !== undefined
+                                      }
+                                      teamName={
+                                        run.teamId
+                                          ? (teamNames.get(run.teamId) ?? null)
+                                          : null
+                                      }
+                                      chatTeamSize={run.chatTeamSize}
+                                      status={sidebarRunStatus(run)}
+                                      lastMessage={run.lastMessage}
+                                      lastActivityAt={lastActivityOf(run)}
+                                      createdAt={run.createdAt}
+                                      archivedAt={run.archivedAt ?? null}
+                                      activity={activities.get(run.id) ?? null}
+                                      awaiting={
+                                        run.awaiting ??
+                                        (heldRunIds.has(run.id)
+                                          ? 'continue'
+                                          : null)
+                                      }
+                                      monitors={run.monitorsOpen}
+                                      systemKind={systemKindLabelOf(run)}
+                                      agentKind={run.agentKind}
+                                      taskIdentifier={run.taskIdentifier}
+                                      pullRequest={
+                                        rowPullRequestByRun.get(run.id) ?? null
+                                      }
+                                      dragging={
+                                        drag?.kind === 'run' &&
+                                        drag.id === run.id
+                                      }
+                                      onActivate={handleActivateRun}
+                                      onRename={handleRenameRun}
+                                      onDelete={handleDeleteRun}
+                                      // Read off the ROW, never off the scope: under
+                                      // `Show all` both kinds of row are listed
+                                      // together, so a view-wide flag would offer
+                                      // Unarchive on a live thread and Archive on a
+                                      // shelved one, in the same list.
+                                      archived={
+                                        run.archivedAt !== null &&
+                                        run.archivedAt !== undefined
+                                      }
+                                      // Both kinds. It was chats only for a release,
+                                      // which left a finished team run with Delete
+                                      // as its one row action — the thread whose
+                                      // history is most worth keeping had no way off
+                                      // the desk but destroying it.
+                                      onArchive={handleArchiveRun}
+                                      onUnarchive={handleUnarchiveRun}
+                                      // A system chat is not itself analysed.
+                                      onAnalyze={
+                                        !isSystemChat(run)
+                                          ? handleAnalyzeRun
+                                          : undefined
+                                      }
+                                      onReflect={
+                                        !isSystemChat(run) && !isHosted
+                                          ? handleReflectRun
+                                          : undefined
+                                      }
+                                      readLessonsMark={readLessonsMark}
+                                      // Read off the ROW, like `archived` above and
+                                      // for its reason: under `Show all` the band and
+                                      // the rest are one list, so a flag derived from
+                                      // where the row was drawn would offer Unpin to
+                                      // whatever happened to come first.
+                                      pinned={run.pinnedPosition !== null}
+                                      notes={run.notes}
+                                      onSetPinned={handleSetRunPinned}
+                                      color={run.color}
+                                      onSetColor={handleSetRunColor}
+                                      onDragStartRun={handleRunDragStart}
+                                      onDragOverRun={handleRunDragOver}
+                                      onDragEndRun={handleDragEnd}
+                                    />
+                                  ));
+                                  // Only when the fold is actually holding something
+                                  // back — a short section shows every row and needs no
+                                  // control saying so. It rides INSIDE the row list so
+                                  // it sits against the group's rail, where it reads as
+                                  // the end of these chats rather than as a stray
+                                  // sidebar action.
+                                  const foldRow =
+                                    folded.hidden > 0 ? (
+                                      <li key="fold" className="list-none">
+                                        <button
+                                          type="button"
+                                          data-slot="section-fold"
+                                          className="w-full cursor-pointer py-[5px] pr-[16px] pl-[38px] text-left text-[12px] text-hint transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground"
+                                          onClick={() =>
+                                            handleToggleSectionAll(sectionKey)
+                                          }>
+                                          {showingAll
+                                            ? 'Show fewer'
+                                            : `Show ${folded.hidden} more`}
+                                        </button>
+                                      </li>
+                                    ) : null;
+                                  return (
+                                    // The WHOLE section is the drop zone — its header, its
+                                    // rail, its rows and the space between them. Hanging
+                                    // the target off the header alone left the body of an
+                                    // expanded group inert: a chat dragged into it lit
+                                    // nothing up and landed nowhere, which is the reported
+                                    // "gets selected, but doesn't drag". `dragover`
+                                    // bubbles, so one handler here covers every child and
+                                    // the rows need none of their own.
+                                    <li
+                                      key={group?.id ?? sectionKey}
+                                      data-slot="group-section"
+                                      data-section-id={group?.id ?? sectionKey}
+                                      className={cn(
+                                        // The bottom padding is PERMANENT, not part of
+                                        // the highlight: it is what keeps the colour rail
+                                        // from running flush into the edge below it, and
+                                        // adding it only while a drag hovers would shift
+                                        // every row down at the moment the user is aiming
+                                        // at one.
+                                        'list-none',
+                                        system &&
+                                          'sticky bottom-0 mt-auto border-t border-border bg-sidebar',
+                                        // Soft and NEUTRAL: `muted` rather than `accent`,
+                                        // which is the palette's warm caramel and read as
+                                        // a coloured state rather than as a destination —
+                                        // and a hairline rather than a 2px ring, since a
+                                        // heavy outline on a block this size in a 260px
+                                        // sidebar reads as an error.
+                                        isDropTarget &&
+                                          'bg-muted/70 ring-1 ring-border',
+                                      )}
+                                      onDragOver={(event) => {
+                                        // A system chat belongs to no group, so its
+                                        // section takes no drop.
+                                        if (system) {
+                                          return;
+                                        }
+                                        // Without preventDefault this is not a drop
+                                        // target at all, and the cursor shows the
+                                        // no-entry glyph over the whole list.
+                                        event.preventDefault();
+                                        if (dragRef.current?.kind === 'run') {
+                                          event.dataTransfer.dropEffect =
+                                            'move';
+                                          handleSectionDragOver(sectionId);
+                                        } else if (group !== null) {
+                                          handleGroupDragOver(group.id);
+                                        }
+                                      }}
+                                      onDrop={(event) => {
+                                        if (system) {
+                                          return;
+                                        }
+                                        event.preventDefault();
+                                        handleDropInSection(sectionId);
+                                      }}>
+                                      {group ? (
+                                        <GroupHeader
+                                          group={group}
+                                          summary={summary}
+                                          unseen={sectionRuns.some((run) =>
+                                            unseen.has(run.id),
+                                          )}
+                                          dragging={
+                                            drag?.kind === 'group' &&
+                                            drag.id === group.id
+                                          }
+                                          autoFocusName={
+                                            namingGroupId === group.id
+                                          }
+                                          onNameFocused={clearNamingGroup}
+                                          onToggle={handleToggleGroup}
+                                          onRename={handleRenameGroup}
+                                          onCommand={handleGroupCommand}
+                                          teams={teams}
+                                          onDragStart={handleGroupDragStart}
+                                          onDragEnd={handleDragEnd}
+                                        />
+                                      ) : system ? (
+                                        <SectionToggle
+                                          slot="system-label"
+                                          open={systemOpen}
+                                          onToggle={() =>
+                                            setSystemOpen((open) => !open)
+                                          }
+                                          icon={
+                                            <ScanSearch
+                                              aria-hidden="true"
+                                              className="size-[14px] shrink-0 text-hint"
+                                            />
+                                          }
+                                          label="System"
+                                          count={sectionRuns.length}
+                                          className="h-[38px] px-[16px]"
+                                        />
+                                      ) : ungroupedLabel ? (
+                                        // Only once a group exists: with none, this label
+                                        // would restate the panel heading directly above
+                                        // it. The loose runs need a name of their own the
+                                        // moment anything sits above them.
+                                        <SectionToggle
+                                          slot="ungrouped-label"
+                                          open={ungroupedOpen}
+                                          onToggle={() =>
+                                            setUngroupedOpen((open) => !open)
+                                          }
+                                          label="Ungrouped"
+                                          count={sectionRuns.length}
+                                          className="mt-[6px] h-[28px] gap-[7px] pr-[10px] pl-[16px] font-semibold"
+                                        />
+                                      ) : null}
+                                      {group === null ? (
+                                        <ul className="m-0 flex list-none flex-col p-0">
+                                          {sectionCollapsed ? null : rows}
+                                          {sectionCollapsed ? null : foldRow}
+                                        </ul>
+                                      ) : // An EMPTY group draws no rail: the container
+                                      // exists to enclose rows, and with none it rendered
+                                      // as a 4px orphan tick under the header. The
+                                      // section is the drop target either way, so an
+                                      // empty group can still be dropped into.
+                                      group.collapsed ||
+                                        rows.length === 0 ? null : (
+                                        // The group's chats are ENCLOSED: indented, and
+                                        // hung off a rail in the group's own colour, so
+                                        // where one group's threads end and the next
+                                        // begins is visible without counting. Without it
+                                        // an expanded group ran straight into the one
+                                        // below and the whole list read as flat.
+                                        <ul
+                                          data-slot="group-runs"
+                                          className="m-0 flex list-none flex-col p-0">
+                                          {rows}
+                                          {foldRow}
+                                        </ul>
+                                      )}
+                                    </li>
+                                  );
+                                },
+                              )}
+                              {runs.length === 0 ? (
+                                <li className="px-[16px] py-[8px] text-[13px] text-muted-foreground">
+                                  {chatScope === 'archived'
+                                    ? 'Nothing archived yet'
+                                    : 'No chats yet'}
+                                </li>
+                              ) : null}
+                              {hasOlderRuns ? (
+                                <li>
+                                  <OlderMessagesControl
+                                    slot="older-runs"
+                                    className="px-1"
+                                    loading={loadingOlderRuns}
+                                    onLoad={loadOlderRuns}
+                                    label="Load older chats"
+                                    loadingLabel="Loading older chats…"
                                   />
-                                ) : null}
-                                {!teamSlug ? (
-                                  // The optional config directory (account / profile)
-                                  // this chat's CLI runs as.
-                                  // Beside the folder because it is the same kind of
-                                  // fact — WHERE the run reads from — and above the text
-                                  // because, like the folder, it is fixed the moment the
-                                  // chat is created. A team's nodes each name their
-                                  // own in its YAML, so the chip is a chat's alone.
-                                  <ConfigDirSelect
-                                    configProfiles={configProfiles.filter(
-                                      (profile) => profile.agent === agentKind,
-                                    )}
-                                    configDir={configDir}
-                                    recentConfigDirs={recentConfigDirs}
-                                    unavailableReason={
-                                      composerConfigDirUnavailableReason
-                                    }
-                                    onChange={(chosen) =>
-                                      chooseConfigDir(agentKind, chosen)
-                                    }
-                                    onBrowse={() => void pickConfigDir()}
-                                  />
-                                ) : null}
-                                {teamSlug && triggers.length > 0 ? (
-                                  <Select
-                                    variant="ghost"
-                                    value={triggerId}
-                                    aria-label="Trigger the run starts from"
-                                    groups={[
-                                      {
-                                        items: triggers.map((entry) => ({
-                                          value: entry.id,
-                                          label: `${entry.name} · ${entry.trigger}`,
-                                          icon: <Zap />,
-                                        })),
-                                      },
-                                    ]}
-                                    onValueChange={setTriggerId}
-                                  />
-                                ) : null}
-                              </ComposerTopRow>
-                              <MessageComposer
-                                attachments={attachments.attachments}
-                                onRemoveAttachment={attachments.remove}
-                                onAttachFiles={fileAttach.attach}
-                                onPasteImages={attachments.addFromClipboard}
-                                text={composerText}
-                                textareaProps={{
-                                  ref: newChatInputRef,
-                                  rows: 4,
-                                  'aria-label': 'Task for the new run',
-                                  className: 'min-h-24',
-                                  placeholder: teamSlug
-                                    ? 'Describe the task for the team…'
-                                    : 'Message the agent…',
-                                  onKeyDown: (event) => {
-                                    if (handleSkillMenuKeys(event)) {
-                                      return;
-                                    }
-                                    if (isComposerSendKey(event)) {
-                                      event.preventDefault();
-                                      void send();
-                                    }
-                                  },
-                                }}
-                                actions={
-                                  <Button
-                                    type="button"
-                                    size="icon"
-                                    className="shrink-0 rounded-full"
-                                    disabled={
-                                      (!hasContent && !attachBusy) || streaming
-                                    }
-                                    // Held while a paste is still being read,
-                                    // with the reason on hover — the follow-up
-                                    // composer's rule, for its reason.
-                                    aria-disabled={attachBusy}
-                                    aria-label={teamSlug ? 'Start run' : 'Send'}
-                                    title={
-                                      attachBusy
-                                        ? attachBusyTitle
-                                        : teamSlug
-                                          ? 'Start run'
-                                          : 'Send'
-                                    }
-                                    onClick={() => void send()}>
-                                    {attachBusy ? (
-                                      <Spinner className="size-4 text-primary-foreground" />
-                                    ) : teamSlug ? (
-                                      <Zap className="size-4 shrink-0" />
-                                    ) : (
-                                      <ArrowUp className="size-4 shrink-0" />
-                                    )}
-                                  </Button>
-                                }>
-                                {/* ONE control for the model and everything it
-                                  can be run with — see `ModelSettingsSelect`.
-                                  Only a single-agent run picks any of it here;
-                                  a team's nodes each name their own in its
-                                  YAML. */}
-                                {!teamSlug ? (
-                                  <ModelSettingsSelect
-                                    configProfiles={configProfiles.filter(
-                                      (profile) => profile.agent === agentKind,
-                                    )}
-                                    agentKind={agentKind}
-                                    models={agentModels}
-                                    loading={agentModelsLoading}
-                                    settingsLoading={modelSettingsLoading}
-                                    model={models[agentKind] ?? null}
-                                    onModelChange={(model) =>
-                                      changeModel(agentKind, model)
-                                    }
-                                    efforts={agentEfforts.efforts}
-                                    effort={efforts[agentKind] ?? null}
-                                    onEffortChange={(effort) =>
-                                      changeEffort(agentKind, effort)
-                                    }
-                                    // The approval posture of the NEXT chat,
-                                    // moved in here from a chip of its own —
-                                    // ASKED FOR as "add auto-approve option to
-                                    // model settings popover instead". A mode
-                                    // this CLI does not honour shows as the
-                                    // "cli default" placeholder rather than a
-                                    // lie: the user may have picked it while
-                                    // another agent was selected.
-                                    approvalCapability={
-                                      composerApprovalCapability
-                                    }
-                                    approval={
-                                      composerApprovalCapability?.modes.includes(
-                                        approvalMode,
-                                      )
-                                        ? approvalMode
-                                        : null
-                                    }
-                                    onApprovalChange={changeApprovalMode}
-                                    windows={agentContextWindows.windows}
-                                    contextWindow={
-                                      contextWindows[agentKind] ?? null
-                                    }
-                                    onContextWindowChange={(size) =>
-                                      changeContextWindow(agentKind, size)
-                                    }
-                                    autoCompactPercent={autoCompactPercent}
-                                    onAutoCompactChange={changeAutoCompact}
-                                    parameters={agentModelParameters.parameters}
-                                    parameterValues={
-                                      modelParameters[agentKind] ??
-                                      NO_PARAMETER_VALUES
-                                    }
-                                    onParameterChange={(id, next) =>
-                                      changeModelParameter(agentKind, id, next)
-                                    }
-                                  />
-                                ) : null}
-                              </MessageComposer>
-                            </div>
-                            {/* The suggestion-chip row that sat here is gone. Both halves of it
-                are now rows in the composer's own menus — folders in the folder
-                chip, teams in the target chip, each searchable — so the
-                chips only restated, below the card, choices the card already
-                offered, and were capped at three besides.
+                                </li>
+                              ) : null}
+                            </>
+                          )}
+                        </ul>
+                      </aside>
+                    )}
 
-                              What stands here now is not that row rebuilt: those chips
-                              wrote a value the app already knew about into a chip, while a
-                              fast action writes the user's OWN sentence into the message. */}
-                            <FastActionBar
-                              actions={fastActions}
-                              onPress={insertFastAction}
-                              onManage={
-                                onOpenSettings
-                                  ? () => onOpenSettings('fast-actions')
-                                  : undefined
-                              }
-                            />
-                            {/* A refused branch switch reports here — the guard says WHY
-                ("uncommitted changes…"), which is the whole point of it, and
-                offers the one thing the app can do about it. */}
-                            {composerNotice ? (
-                              <ErrorBanner
-                                message={composerNotice.message}
-                                tone={composerNotice.tone}
-                                action={
-                                  noticeUseFolder !== null ? (
-                                    // The way out of a branch another worktree
-                                    // holds: git will never check it out twice, so
-                                    // the only route to that branch is the folder
-                                    // that already has it. Same clickable-string
-                                    // shape as Pull below, and the same reasoning —
-                                    // it is the rest of the sentence, not a second
-                                    // control.
+                    {activeRunId === null && isHosted ? (
+                      <section
+                        data-slot="hosted-thread-opening"
+                        className="flex min-h-0 flex-col items-center justify-center gap-3 p-4 text-sm text-muted-foreground">
+                        {error === null ? (
+                          <span
+                            role="status"
+                            className="flex items-center gap-2">
+                            <Spinner />
+                            Opening the chat…
+                          </span>
+                        ) : (
+                          <ErrorBanner
+                            className="w-full max-w-xl"
+                            message={error}
+                            action={
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="shrink-0"
+                                onClick={() => {
+                                  setError(null);
+                                  refreshRuns();
+                                }}>
+                                Try again
+                              </Button>
+                            }
+                            onDismiss={() => setError(null)}
+                          />
+                        )}
+                      </section>
+                    ) : activeRunId === null ? (
+                      <MenuAnchorContext.Provider value="viewport">
+                        <section
+                          className={cn(
+                            'flex min-h-0 flex-col',
+                            phoneListPage && 'hidden',
+                          )}>
+                          <NewChatSetup
+                            phone={narrowViewport}
+                            onBack={narrowViewport ? phoneBack : undefined}
+                            where={
+                              <WherePill
+                                projects={whereProjects}
+                                projectId={
+                                  composerProject.source === 'manual' ||
+                                  projects.some(
+                                    (project) =>
+                                      project.id === composerProject.projectId,
+                                  )
+                                    ? composerProject.projectId
+                                    : null
+                                }
+                                onProjectChange={(projectId) => {
+                                  setComposerProject({
+                                    projectId,
+                                    source: 'manual',
+                                  });
+                                  const picked = projects.find(
+                                    (project) => project.id === projectId,
+                                  );
+                                  if (picked !== undefined) {
+                                    seedProjectTarget(picked);
+                                  }
+                                }}
+                                folder={folder}
+                                recentFolders={recentFolders}
+                                onChooseFolder={chooseFolder}
+                                onBrowseFolder={() => void pickFolder()}
+                                git={git.info}
+                                onSwitchBranch={(branch) => {
+                                  void git.switchTo(branch);
+                                }}
+                                branchSwitching={git.switching}
+                              />
+                            }
+                            composer={
+                              <div className="relative">
+                                {skillMenuOpen ? (
+                                  <SkillMenu
+                                    skills={skillMatches}
+                                    highlightIndex={highlightedIndex}
+                                    onSelect={pickSkill}
+                                    onHighlight={setSkillHighlight}
+                                  />
+                                ) : null}
+                                <MessageComposer
+                                  look={narrowViewport ? 'dock' : 'start'}
+                                  attachments={attachments.attachments}
+                                  onRemoveAttachment={attachments.remove}
+                                  onAttachFiles={fileAttach.attach}
+                                  onPasteImages={attachments.addFromClipboard}
+                                  text={composerText}
+                                  textareaProps={{
+                                    ref: newChatInputRef,
+                                    rows: 2,
+                                    'aria-label': 'Task for the new run',
+                                    placeholder: teamSlug
+                                      ? 'Describe the task for the team…'
+                                      : 'Message the agent…',
+                                    onKeyDown: (event) => {
+                                      if (handleSkillMenuKeys(event)) {
+                                        return;
+                                      }
+                                      if (isComposerSendKey(event)) {
+                                        event.preventDefault();
+                                        void send();
+                                      }
+                                    },
+                                  }}
+                                  actions={
                                     <Button
                                       type="button"
-                                      variant="link"
-                                      size="sm"
-                                      className="shrink-0 p-0 text-xs text-warning underline decoration-warning/40 underline-offset-4 hover:decoration-warning"
-                                      title={`Run this chat in ${noticeUseFolder}`}
-                                      onClick={() => {
-                                        // Only the folder: the branch is already
-                                        // checked out there, so there is nothing
-                                        // left to switch, and `useGitInfo` re-reads
-                                        // on its own when the directory changes.
-                                        chooseFolder(noticeUseFolder);
-                                        git.clearError();
-                                      }}>
-                                      Use that folder
+                                      size="icon"
+                                      className={cn(
+                                        'size-[30px] shrink-0 rounded-[9px] p-0 text-primary-foreground disabled:bg-accent disabled:text-hint disabled:opacity-100',
+                                        narrowViewport &&
+                                          'size-[34px] rounded-[17px]',
+                                      )}
+                                      disabled={
+                                        (!hasContent && !attachBusy) ||
+                                        streaming
+                                      }
+                                      aria-disabled={attachBusy}
+                                      aria-label={
+                                        teamSlug ? 'Start run' : 'Send'
+                                      }
+                                      title={
+                                        attachBusy
+                                          ? attachBusyTitle
+                                          : teamSlug
+                                            ? 'Start run'
+                                            : 'Send'
+                                      }
+                                      onClick={() => void send()}>
+                                      {attachBusy ? (
+                                        <Spinner className="size-4 text-primary-foreground" />
+                                      ) : teamSlug ? (
+                                        <Zap className="size-4 shrink-0" />
+                                      ) : (
+                                        <ArrowUp className="size-4 shrink-0" />
+                                      )}
                                     </Button>
-                                  ) : (
-                                    <GitNoticeOffers
-                                      notice={composerNotice}
-                                      pulling={git.pulling}
-                                      carrying={git.carrying}
-                                      onPull={() => {
-                                        void git.pull();
-                                      }}
-                                      onCarry={() => {
-                                        void git.carry();
-                                      }}
+                                  }>
+                                  <WhoChip
+                                    target={target}
+                                    teams={teams}
+                                    cliDetections={cliDetections}
+                                    onTargetChange={changeTarget}
+                                    firstMessageOf={
+                                      teamSlug
+                                        ? (triggers.find(
+                                            (entry) => entry.id === triggerId,
+                                          )?.name ??
+                                          triggers[0]?.name ??
+                                          null)
+                                        : null
+                                    }
+                                    settings={
+                                      teamSlug
+                                        ? undefined
+                                        : {
+                                            agentKind,
+                                            models: agentModels,
+                                            loading: agentModelsLoading,
+                                            settingsLoading:
+                                              modelSettingsLoading,
+                                            model: models[agentKind] ?? null,
+                                            onModelChange: (model) =>
+                                              changeModel(agentKind, model),
+                                            efforts: agentEfforts.efforts,
+                                            effort: efforts[agentKind] ?? null,
+                                            onEffortChange: (effort) =>
+                                              changeEffort(agentKind, effort),
+                                            approvalCapability:
+                                              composerApprovalCapability,
+                                            approval:
+                                              composerApprovalCapability?.modes.includes(
+                                                approvalMode,
+                                              )
+                                                ? approvalMode
+                                                : null,
+                                            onApprovalChange:
+                                              changeApprovalMode,
+                                            windows:
+                                              agentContextWindows.windows,
+                                            contextWindow:
+                                              contextWindows[agentKind] ?? null,
+                                            onContextWindowChange: (size) =>
+                                              changeContextWindow(
+                                                agentKind,
+                                                size,
+                                              ),
+                                            autoCompactPercent,
+                                            onAutoCompactChange:
+                                              changeAutoCompact,
+                                            parameters:
+                                              agentModelParameters.parameters,
+                                            parameterValues:
+                                              modelParameters[agentKind] ??
+                                              NO_PARAMETER_VALUES,
+                                            onParameterChange: (id, next) =>
+                                              changeModelParameter(
+                                                agentKind,
+                                                id,
+                                                next,
+                                              ),
+                                            configProfiles:
+                                              configProfiles.filter(
+                                                (profile) =>
+                                                  profile.agent === agentKind,
+                                              ),
+                                            configDir,
+                                            recentConfigDirs,
+                                            configDirUnavailableReason:
+                                              composerConfigDirUnavailableReason,
+                                            onConfigDirChange: (chosen) =>
+                                              chooseConfigDir(
+                                                agentKind,
+                                                chosen,
+                                              ),
+                                            onBrowseConfigDir: () =>
+                                              void pickConfigDir(),
+                                          }
+                                    }
+                                  />
+                                  {teamSlug && triggers.length > 1 ? (
+                                    <Select
+                                      variant="ghost"
+                                      value={triggerId}
+                                      aria-label="Trigger the run starts from"
+                                      groups={[
+                                        {
+                                          items: triggers.map((entry) => ({
+                                            value: entry.id,
+                                            label: `${entry.name} · ${entry.trigger}`,
+                                            icon: <Zap />,
+                                          })),
+                                        },
+                                      ]}
+                                      onValueChange={setTriggerId}
                                     />
-                                  )
+                                  ) : null}
+                                </MessageComposer>
+                              </div>
+                            }
+                            fastActions={
+                              <FastActionBar
+                                actions={fastActions}
+                                onPress={insertFastAction}
+                                onManage={
+                                  onOpenSettings
+                                    ? () => onOpenSettings('fast-actions')
+                                    : undefined
                                 }
-                                onDismiss={dismissError}
                               />
-                            ) : null}
-                          </div>
-                        </div>
-                      </section>
-                    </MenuAnchorContext.Provider>
-                  ) : (
-                    <section
-                      ref={measureChatColumn}
-                      className="flex min-h-0 flex-col">
-                      {mobileBack}
-                      {mobilePanelToggle}
-                      {activeRun && hosted?.hideHeader !== true ? (
-                        <ChatHeader
-                          label={runLabel(activeRun, teamNames)}
-                          systemKind={
-                            isHosted ? null : systemKindLabelOf(activeRun)
-                          }
-                          systemSource={systemSourceOf(activeRun)}
-                          actions={
-                            hosted === null ? (
-                              activeSystemKind === null ? null : (
-                                <SystemChatActions
-                                  kind={activeSystemKind}
-                                  onNewAnalysis={() =>
-                                    handleNewAnalysis(activeRun)
+                            }
+                            configurations={
+                              <SavedConfigurations
+                                configs={runConfigs}
+                                teams={teams}
+                                colorOf={(projectId) =>
+                                  whereProjects.find(
+                                    (project) => project.id === projectId,
+                                  )?.color
+                                }
+                                onApply={(config) =>
+                                  void applyRunConfigToComposer(config)
+                                }
+                                onManage={() => {
+                                  setRunConfigPickerMode('list');
+                                  setRunConfigPickerOpen(true);
+                                }}
+                              />
+                            }
+                            notice={
+                              composerNotice ? (
+                                <ErrorBanner
+                                  message={composerNotice.message}
+                                  tone={composerNotice.tone}
+                                  action={
+                                    noticeUseFolder !== null ? (
+                                      // The way out of a branch another worktree
+                                      // holds: git will never check it out twice, so
+                                      // the only route to that branch is the folder
+                                      // that already has it. Same clickable-string
+                                      // shape as Pull below, and the same reasoning —
+                                      // it is the rest of the sentence, not a second
+                                      // control.
+                                      <Button
+                                        type="button"
+                                        variant="link"
+                                        size="sm"
+                                        className="shrink-0 p-0 text-xs text-warning underline decoration-warning/40 underline-offset-4 hover:decoration-warning"
+                                        title={`Run this chat in ${noticeUseFolder}`}
+                                        onClick={() => {
+                                          // Only the folder: the branch is already
+                                          // checked out there, so there is nothing
+                                          // left to switch, and `useGitInfo` re-reads
+                                          // on its own when the directory changes.
+                                          chooseFolder(noticeUseFolder);
+                                          git.clearError();
+                                        }}>
+                                        Use that folder
+                                      </Button>
+                                    ) : (
+                                      <GitNoticeOffers
+                                        notice={composerNotice}
+                                        pulling={git.pulling}
+                                        carrying={git.carrying}
+                                        onPull={() => {
+                                          void git.pull();
+                                        }}
+                                        onCarry={() => {
+                                          void git.carry();
+                                        }}
+                                      />
+                                    )
                                   }
-                                  onStartOver={() => handleStartOver(activeRun)}
+                                  onDismiss={dismissError}
                                 />
+                              ) : null
+                            }
+                          />
+                        </section>
+                      </MenuAnchorContext.Provider>
+                    ) : (
+                      <section
+                        ref={measureChatColumn}
+                        className={
+                          narrowViewport && inspectorOpen
+                            ? 'hidden'
+                            : 'flex min-h-0 flex-col'
+                        }>
+                        {activeRun && hosted?.hideHeader !== true ? (
+                          <BrowserAwareHeader
+                            browserEnabled={browserEnabled}
+                            label={runLabel(activeRun, teamNames)}
+                            systemKind={
+                              isHosted ? null : systemKindLabelOf(activeRun)
+                            }
+                            systemSource={systemSourceOf(activeRun)}
+                            actions={
+                              hosted === null ? (
+                                activeSystemKind === null ? null : (
+                                  <SystemChatActions
+                                    kind={activeSystemKind}
+                                    onNewAnalysis={() =>
+                                      handleNewAnalysis(activeRun)
+                                    }
+                                    onStartOver={() =>
+                                      handleStartOver(activeRun)
+                                    }
+                                  />
+                                )
+                              ) : (
+                                (hosted.headerActions?.({
+                                  discard:
+                                    hosted.discard === undefined
+                                      ? null
+                                      : discardHosted,
+                                }) ?? null)
                               )
-                            ) : (
-                              (hosted.headerActions?.({
-                                discard:
-                                  hosted.discard === undefined
-                                    ? null
-                                    : discardHosted,
-                              }) ?? null)
-                            )
-                          }
-                          isTeam={
-                            activeRun.teamId !== null &&
-                            activeRun.teamId !== undefined
-                          }
-                          agentKind={activeRun.agentKind}
-                          // Where this conversation happens. Beside the agent
-                          // because it is the same kind of fact — fixed for the
-                          // run's life — and after three rejected positions in the
-                          // composer below.
-                          cwd={
-                            hosted?.hideHeaderFolder === true
-                              ? null
-                              : activeRun.cwd
-                          }
-                          worktreeOf={taskWorktreeOf}
-                          // Which profile/account this conversation belongs to, when
-                          // it is not the CLI's default.
-                          configDir={activeRun.configDir}
-                          // And whichever profile the FOLDER pins over that one,
-                          // since the CLI applies its project settings over the
-                          // environment geniro hands it — so the row above is
-                          // what this chat asked for, not necessarily what it got.
-                          configDirPin={activeRun.configDirPin}
-                          status={activeRunStatus}
-                          awaiting={
-                            heldRunIds.has(activeRun.id) ? 'continue' : null
-                          }
-                          lastActivityAt={lastActivityOf(activeRun)}
-                          workedMs={threadTotalsShown.ms}
-                          turnCount={threadTotalsShown.turns}
-                          // The recorded total plus what the running turns
-                          // have spent that no row carries yet.
-                          {...headerSpendOf(
-                            withLiveCost(
-                              {
-                                tokens: null,
-                                costUsd: threadTotals.costUsd,
-                                estimatedCostUsd: threadTotals.estimatedCostUsd,
-                              },
-                              liveRunCost(liveText),
-                            ),
-                          )}
-                          costedTurns={threadTotals.costedTurns}
-                          // Only while the run is actually live. A transcript
-                          // whose last row is a user message describes an open
-                          // turn whether or not one is still running — a daemon
-                          // that died mid-turn leaves exactly that — and a
-                          // counter reading off the rows alone would tick for
-                          // days on a thread nothing is working on. The status
-                          // is the authority on whether work is in flight; the
-                          // rows only say what it started from.
-                          openTurns={openTurnsShown}
-                          // A team's agents work at once, so its clock is the
-                          // UNION of their stretches — summed, it ran two seconds a
-                          // second while a Manager waited on its Engineer.
-                          activeSpans={
-                            activeRun.teamId !== null &&
-                            activeRun.teamId !== undefined
-                              ? threadTotals.activeSpans
-                              : null
-                          }
-                          pausedSpans={threadTotals.pausedSpans ?? undefined}
-                          // The delegate, task and terminal counters that used to
-                          // end this row are chips on the composer shelf now.
-                          // `sidePanelLive` still feeds all three from one place
-                          // — see the `ComposerShelf` below.
-                        />
-                      ) : null}
+                            }
+                            agentKind={activeRun.agentKind}
+                            // Where this conversation happens. Beside the agent
+                            // because it is the same kind of fact — fixed for the
+                            // run's life — and after three rejected positions in the
+                            // composer below.
+                            cwd={
+                              hosted?.hideHeaderFolder === true
+                                ? null
+                                : activeRun.cwd
+                            }
+                            worktreeOf={taskWorktreeOf}
+                            // Which profile/account this conversation belongs to, when
+                            // it is not the CLI's default.
+                            configDir={activeRun.configDir}
+                            // And whichever profile the FOLDER pins over that one,
+                            // since the CLI applies its project settings over the
+                            // environment geniro hands it — so the row above is
+                            // what this chat asked for, not necessarily what it got.
+                            configDirPin={activeRun.configDirPin}
+                            status={activeRunStatus}
+                            awaiting={
+                              heldRunIds.has(activeRun.id)
+                                ? 'continue'
+                                : (activeRun.awaiting ??
+                                  awaitingKindOf(pinnedRequest))
+                            }
+                            lastActivityAt={lastActivityOf(activeRun)}
+                            workedMs={threadTotalsShown.ms}
+                            turnCount={threadTotalsShown.turns}
+                            // The recorded total plus what the running turns
+                            // have spent that no row carries yet.
+                            {...headerSpendOf(
+                              withLiveCost(
+                                {
+                                  tokens: null,
+                                  costUsd: threadTotals.costUsd,
+                                  estimatedCostUsd:
+                                    threadTotals.estimatedCostUsd,
+                                },
+                                liveRunCost(liveText),
+                              ),
+                            )}
+                            costedTurns={threadTotals.costedTurns}
+                            // Only while the run is actually live. A transcript
+                            // whose last row is a user message describes an open
+                            // turn whether or not one is still running — a daemon
+                            // that died mid-turn leaves exactly that — and a
+                            // counter reading off the rows alone would tick for
+                            // days on a thread nothing is working on. The status
+                            // is the authority on whether work is in flight; the
+                            // rows only say what it started from.
+                            openTurns={openTurnsShown}
+                            // A team's agents work at once, so its clock is the
+                            // UNION of their stretches — summed, it ran two seconds a
+                            // second while a Manager waited on its Engineer.
+                            activeSpans={
+                              activeRun.teamId !== null &&
+                              activeRun.teamId !== undefined
+                                ? threadTotals.activeSpans
+                                : null
+                            }
+                            pausedSpans={threadTotals.pausedSpans ?? undefined}
+                            members={agents.map((agent, index) => ({
+                              id: agent.id,
+                              name: agent.name,
+                              colorIndex: index,
+                              working: isWorkingRunStatus(agent.status),
+                            }))}
+                            onOpenAgents={() => openInspector('agents')}
+                            changesCount={chatChanges.summary?.files ?? null}
+                            onOpenChanges={() => openInspector('changes')}
+                            inspectorOpen={inspectorOpen}
+                            onTogglePanel={() =>
+                              toggleInspector(!inspectorOpen)
+                            }
+                            commandsRunning={activeRun.shellsOpen}
+                            monitorsOpen={activeRun.monitorsOpen}
+                            archived={activeRunArchived}
+                            onUnarchive={() =>
+                              handleUnarchiveOpenRun(activeRun.id)
+                            }
+                            onSearch={openChatSearch}
+                            onTimeline={openProgressTimeline}
+                            onWaterfall={() => openAgentsPopup('waterfall')}
+                            onProcesses={() => openAgentsPopup('processes')}
+                            onNotes={() => openNotes(null)}
+                            notesCount={
+                              teamNotes.length > 0 ? teamNotes.length : null
+                            }
+                            onExport={() => handleExportRun(activeRun.id)}
+                            onAnalyze={
+                              isSystemChat(activeRun) || isHosted
+                                ? undefined
+                                : () => handleAnalyzeRun(activeRun.id)
+                            }
+                            analysisMark={analysisMark}
+                            lessonsMark={lessonsMark}
+                            onReflect={
+                              isSystemChat(activeRun) || isHosted
+                                ? undefined
+                                : () => handleReflectRun(activeRun.id)
+                            }
+                            onArchive={() => handleArchiveRun(activeRun.id)}
+                            onOpenProgress={openProgressTimeline}
+                            onOpenContext={() => openInspector('context')}
+                            onBack={
+                              narrowViewport && phoneDetailPage
+                                ? phoneBack
+                                : undefined
+                            }
+                            project={
+                              activeRun.project
+                                ? { name: activeRun.project.name }
+                                : null
+                            }
+                            projectColor={
+                              activeRun.project
+                                ? (whereProjects.find(
+                                    (entry) =>
+                                      entry.id === activeRun.project?.id,
+                                  )?.color ?? null)
+                                : null
+                            }
+                            branch={null}
+                            onRename={
+                              narrowViewport
+                                ? undefined
+                                : () => {
+                                    showList();
+                                    setListRenameRequest((count) => count + 1);
+                                  }
+                            }
+                            onShowList={listCollapsed ? showList : undefined}
+                            terminalOpen={terminalOpen}
+                            onToggleTerminal={
+                              onOpenTerminal === undefined
+                                ? undefined
+                                : openFolderTerminal
+                            }
+                            progressSummary={progressSummaryOf(runGoals)}
+                            contextSummary={contextSummaryOf(chatContext)}
+                            // The delegate, task and terminal counters that used to
+                            // end this row are chips on the composer shelf now.
+                            // `sidePanelLive` still feeds all three from one place
+                            // — see the `ComposerShelf` below.
+                          />
+                        ) : null}
+                        {activeRunId === null || !searchOpen ? null : (
+                          <ThreadFindBar
+                            search={chatSearch}
+                            onClose={closeChatSearch}
+                            onJump={jumpToSeq}
+                          />
+                        )}
 
-                      {/* Stating the x axis is NOT redundant beside `overflow-y-auto`.
+                        {/* Stating the x axis is NOT redundant beside `overflow-y-auto`.
                   CSS resolves a `visible` axis to `auto` whenever the other
                   axis scrolls, so this box was a horizontal scroller by
                   omission — measured at 1100px wide: scrollWidth 759 against
@@ -11221,7 +11663,7 @@ export function Chats({
                   browser that it is inert: at 900px a horizontal wheel gesture
                   and a `scrollIntoView` on the widest descendant both leave
                   `scrollLeft` at 0. */}
-                      {/* `overflow-anchor: none` is what keeps the tail FOLLOWING,
+                        {/* `overflow-anchor: none` is what keeps the tail FOLLOWING,
                   and it is the fix for a reported defect rather than a
                   precaution: "я делаю latest… он какое-то время работает, я
                   отхожу, и он перестаёт это делать", with the reporter's own
@@ -11256,7 +11698,7 @@ export function Chats({
                   the reader's place itself (`scrollTop += ` the height that
                   arrived) — with anchoring on, that adjustment was applied on
                   top of the browser's own. */}
-                      {/* `[&>*:first-child]:mt-auto` bottom-anchors a SHORT
+                        {/* `[&>*:first-child]:mt-auto` bottom-anchors a SHORT
                     conversation: the free space goes above the first row, so a
                     two-message thread sits just over the composer instead of
                     hanging from the top of the pane with the gap below it —
@@ -11269,280 +11711,300 @@ export function Chats({
                     container: in a scrolling flex box, end-justification pushes
                     overflow past the scroll origin, where it cannot be reached
                     by scrolling up. The margin has no such failure mode. */}
-                      <TranscriptContexts
-                        callAnswerPairs={callAnswerPairs}
-                        runOutcomes={activeRunOutcomes}
-                        runStages={activeRun?.stages ?? null}
-                        openTeamNote={
-                          activeRun?.teamId !== null &&
-                          activeRun?.teamId !== undefined
-                            ? openTeamNote
-                            : null
-                        }
-                        openThread={
-                          isHosted
-                            ? (hosted?.onOpenThread ?? null)
-                            : handleActivateRun
-                        }
-                        threadIdentities={hosted?.threadIdentities}
-                        threadDoneNewest={threadDoneNewest}
-                        threadDoneDismissals={threadDoneDismissals}
-                        rowsShownOnCards={shownOnCards}
-                        threadArchived={threadArchived}
-                        threadReports={hosted?.threadReports ?? null}
-                        waitingItems={waitingItems}
-                        openMemory={onOpenMemory ?? null}
-                        openKnowledge={onOpenKnowledge ? openKnowledge : null}
-                        collapseToolSteps={collapseToolSteps}
-                        runActivity={activeActivity}
-                        turnDurations={turnDurations}
-                        revealCallBlock={revealCallBlock}
-                        revealCall={revealCall}
-                        openSubagentDetail={openSubagentDetail}>
-                        <SettingsNoticesScope
-                          enabled={managerChat}
-                          apis={apis}
-                          client={client}
-                          active={active}
-                          manager={hosted?.managerNotices ?? null}
-                          onOpenMemoryConflicts={
-                            hosted?.onOpenMemoryConflicts ?? null
-                          }>
-                          <div
-                            data-slot="transcript"
-                            className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto p-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
-                            {/* A chat opens on its newest 1,000 items, so a long one
+                        <TranscriptContexts
+                          callAnswerPairs={callAnswerPairs}
+                          runOutcomes={activeRunOutcomes}
+                          runStages={activeRun?.stages ?? null}
+                          openTeamNote={
+                            activeRun?.teamId !== null &&
+                            activeRun?.teamId !== undefined
+                              ? openTeamNote
+                              : null
+                          }
+                          openThread={
+                            isHosted
+                              ? (hosted?.onOpenThread ?? null)
+                              : handleActivateRun
+                          }
+                          threadIdentities={hosted?.threadIdentities}
+                          threadDoneNewest={threadDoneNewest}
+                          threadDoneDismissals={threadDoneDismissals}
+                          rowsShownOnCards={shownOnCards}
+                          threadArchived={threadArchived}
+                          threadReports={hosted?.threadReports ?? null}
+                          waitingItems={waitingItems}
+                          openMemory={onOpenMemory ?? null}
+                          openKnowledge={onOpenKnowledge ? openKnowledge : null}
+                          collapseToolSteps={collapseToolSteps}
+                          runActivity={activeActivity}
+                          turnDurations={turnDurations}
+                          revealCallBlock={revealCallBlock}
+                          revealCall={revealCall}
+                          openSubagentDetail={openSubagentDetail}>
+                          <SettingsNoticesScope
+                            enabled={managerChat}
+                            apis={apis}
+                            client={client}
+                            active={active}
+                            manager={hosted?.managerNotices ?? null}
+                            onOpenMemoryConflicts={
+                              hosted?.onOpenMemoryConflicts ?? null
+                            }>
+                            <div
+                              data-slot="transcript"
+                              className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto px-[max(16px,calc((100%_-_720px)/2))] py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
+                              {/* A chat opens on its newest 1,000 items, so a long one
                     begins part-way through itself. SAID, rather than left as a
                     conversation that appears to start mid-sentence — and it is
                     the top row precisely because that is where a reader who has
                     scrolled this far is looking. */}
-                            {/* A BUTTON as well as a caption: scrolling is the only
+                              {/* A BUTTON as well as a caption: scrolling is the only
                     other trigger, and a transcript that does not overflow its
                     pane has no scroll to give. REPORTED as "it cannot load
                     messages" over a team whose newest page folded into ONE
                     call card — "Scroll up" above nothing to scroll. */}
-                            {threadOpening ? (
-                              <div
-                                data-slot="thread-loading"
-                                role="status"
-                                className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
-                                <Spinner />
-                                Loading conversation…
-                              </div>
-                            ) : null}
-                            {hosted !== null &&
-                            !threadOpening &&
-                            transcriptEntries.length === 0 ? (
-                              <p
-                                data-slot="hosted-thread-empty"
-                                className="m-0 text-sm text-muted-foreground">
-                                {hosted.emptyText}
-                              </p>
-                            ) : null}
-                            {hasOlder && !threadOpening ? (
-                              <OlderMessagesControl
-                                slot="older-messages"
-                                className="justify-center"
-                                loading={loadingOlder}
-                                onLoad={() => {
-                                  const scroller =
-                                    transcriptEndRef.current?.parentElement;
-                                  if (scroller) {
-                                    void pageOlderUntilVisible(scroller);
-                                  }
-                                }}
-                              />
-                            ) : null}
-                            {transcriptEntries.map((entry) => {
-                              const key = transcriptEntryKey(entry);
-                              const startSeq = entryStartSeq(entry);
-                              // The seq ANCHOR, which is what makes a search
-                              // hit reachable: `revealSeq` finds the last
-                              // anchor at or below the hit's seq and scrolls
-                              // to it. Here rather than inside
-                              // `TranscriptEntryView`, because that component
-                              // returns a different root per entry kind and
-                              // this is the one place they are all one list.
-                              //
-                              // `empty:hidden` is load-bearing twice over. An
-                              // entry CAN render nothing (`TranscriptItem`
-                              // answers null for ten kinds), and an empty flex
-                              // child would still consume the container's
-                              // `gap-2.5` — a stray 10px wherever one of those
-                              // rows falls. It is also exactly the condition
-                              // `revealSeq`'s `:not(:empty)` filters on, so
-                              // what is skipped and what is invisible cannot
-                              // drift apart.
-                              const wrap = (
-                                children: React.ReactNode,
-                              ): React.JSX.Element => (
-                                <TranscriptRow
-                                  key={key}
-                                  // `flex flex-col` is LOAD-BEARING, not
-                                  // decoration: `align-self` resolves only
-                                  // against a flex parent, and a bare
-                                  // `MessageBubble` relies on it — the
-                                  // `note` variant is `self-center`, which
-                                  // is how the `✓ done · 21s` row at the
-                                  // end of every turn is centred. As a plain
-                                  // block wrapper this displaced every one
-                                  // of them left; a one-child flex column
-                                  // hands the alignment back untouched.
-                                  // `display: contents` would too, and is
-                                  // wrong — it generates no box, so the mark
-                                  // below would not paint and `revealSeq`
-                                  // would have nothing to measure.
-                                  //
-                                  // The landing mark is a WASH, and it was a
-                                  // ring first — reported as not liked, and
-                                  // the reason is visible the moment a user
-                                  // message is the hit: this wrapper spans
-                                  // the transcript's whole width while a
-                                  // bubble is `self-end`, so an OUTLINE
-                                  // draws a box around the empty half and
-                                  // reads as a stray rectangle rather than
-                                  // as "this row". A fill reads as the row
-                                  // either way, which is also why the mark
-                                  // stays on the wrapper rather than moving
-                                  // onto the bubble: a tool group, a card
-                                  // and a `note` are not bubbles and have no
-                                  // one element to tint.
-                                  //
-                                  // The ring was chosen because it is a
-                                  // box-shadow and costs no layout, and that
-                                  // reasoning was right about padding and
-                                  // wrong about the conclusion: `-my-1 py-1`
-                                  // is net ZERO — the padding grows the
-                                  // painted box, the negative margin takes
-                                  // the same amount back off the margin box
-                                  // flex actually lays out — so the wash
-                                  // breathes without moving a single
-                                  // neighbouring row. Both are in the marked
-                                  // arm, so an unmarked row is untouched.
-                                  // Only the colour transitions; the
-                                  // geometry is instant, which is the right
-                                  // way round for a flash.
-                                  className={cn(
-                                    mark?.key === `entry:${startSeq}` &&
-                                      JUMP_MARK_CLASS,
-                                  )}
-                                  {...jumpAnchorProps(
-                                    'transcript',
-                                    startSeq,
-                                    `entry:${startSeq}`,
-                                  )}>
-                                  {children}
-                                </TranscriptRow>
-                              );
-                              if (
-                                entry.type !== 'item' ||
-                                entry.item.kind !== 'approval_request'
-                              ) {
-                                return wrap(
-                                  <TranscriptEntryView
-                                    entry={entry}
-                                    nodes={nodeMeta}
-                                    chatAgentName={activeRun?.agentKind ?? null}
-                                    soloAgent={soloAgent}
-                                    soloNodeId={
-                                      wfNodes.relay ? null : wfNodes.rootId
-                                    }
-                                  />,
-                                );
-                              }
-                              const item = entry.item;
-                              // EVERY open request's card lives above the composer, so
-                              // every one of them leaves a marker here. Keyed on openness
-                              // rather than on the pinned id: keying on the pin gave the
-                              // SECOND open question a fully live card in the scroller,
-                              // which is the failure the pin exists to end. Leaving the
-                              // live card here too would put two sets of buttons over one
-                              // one-shot verdict channel; leaving nothing would silently
-                              // drop a row out of the conversation's order. A question
-                              // placed in the feed draws its one live card here instead.
-                              if (
-                                openRequestId(item) !== null &&
-                                questionPlacements.get(item.id) !== 'feed'
-                              ) {
-                                return wrap(
-                                  <MessageBubble variant="note">
-                                    {pinnedRequest?.id === item.id
-                                      ? '❓ waiting on your answer — the card is pinned below'
-                                      : '❓ waiting on your answer — its card opens below once the pinned one is answered'}
-                                  </MessageBubble>,
-                                );
-                              }
-                              const askerName =
-                                (item.memberId
-                                  ? (nodeMeta.get(item.memberId)?.name ??
-                                    item.memberId)
-                                  : activeRun?.agentKind) ?? 'agent';
-                              const card = (
-                                <div className="w-full">
-                                  {approvalCardFor(item)}
+                              {threadOpening ? (
+                                <div
+                                  data-slot="thread-loading"
+                                  role="status"
+                                  className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
+                                  <Spinner />
+                                  Loading conversation…
                                 </div>
-                              );
-                              // A solo agent's card needs no identity frame either.
-                              return wrap(
-                                soloAgent ? (
-                                  card
-                                ) : (
-                                  <SenderRow
-                                    name={askerName}
-                                    colorKey={item.memberId ?? undefined}
-                                    time={formatClockTime(item.createdAt)}>
-                                    {card}
-                                  </SenderRow>
-                                ),
-                              );
-                            })}
-                            <div ref={transcriptEndRef} />
-                          </div>
-                          {activeRun === null ? null : (
-                            <div className="pointer-events-none relative h-0 w-full overflow-visible">
-                              <div
-                                data-slot="transcript-corner"
-                                className="pointer-events-auto absolute right-4 -bottom-2 flex items-end gap-2">
-                                {hosted?.workingThreads === undefined ||
-                                hosted.workingThreads.length === 0 ? null : (
-                                  <WorkingThreadsCard
-                                    threads={hosted.workingThreads}
-                                    onOpenThread={hosted.onOpenThread}
-                                  />
-                                )}
-                                <WorkingAgentsCard
-                                  key={activeRun.id}
-                                  rows={startedAgents}
-                                  runId={activeRun.id}
-                                  api={chatApi}
-                                  client={client}
-                                  onShowInChat={openCall}
-                                  nodes={nodeMeta}
-                                  chatAgentName={activeRun.agentKind}
-                                  delegateState={runState}
-                                  collapseToolSteps={collapseToolSteps}
-                                  work={startedAgentsWork}
+                              ) : null}
+                              {hosted !== null &&
+                              !threadOpening &&
+                              transcriptEntries.length === 0 ? (
+                                <p
+                                  data-slot="hosted-thread-empty"
+                                  className="m-0 text-sm text-muted-foreground">
+                                  {hosted.emptyText}
+                                </p>
+                              ) : null}
+                              {hasOlder && !threadOpening ? (
+                                <OlderMessagesControl
+                                  slot="older-messages"
+                                  className="justify-center"
+                                  loading={loadingOlder}
+                                  onLoad={() => {
+                                    const scroller =
+                                      transcriptEndRef.current?.parentElement;
+                                    if (scroller) {
+                                      void pageOlderUntilVisible(scroller);
+                                    }
+                                  }}
                                 />
-                              </div>
+                              ) : null}
+                              {groupCallActivity(transcriptEntries).map(
+                                (unit) => {
+                                  if (unit.type === 'call-activity') {
+                                    const callSeq = entryStartSeq(
+                                      unit.blocks[0]!,
+                                    );
+                                    return (
+                                      <TranscriptRow
+                                        key={unit.key}
+                                        className={cn(
+                                          mark?.key === `entry:${callSeq}` &&
+                                            JUMP_MARK_CLASS,
+                                        )}
+                                        {...jumpAnchorProps(
+                                          'transcript',
+                                          callSeq,
+                                          `entry:${callSeq}`,
+                                        )}>
+                                        <CallActivityUnit
+                                          blocks={unit.blocks}
+                                          nodes={nodeMeta}
+                                          chatAgentName={
+                                            activeRun?.agentKind ?? null
+                                          }
+                                        />
+                                      </TranscriptRow>
+                                    );
+                                  }
+                                  const entry = unit.entry;
+                                  const key = transcriptEntryKey(entry);
+                                  const startSeq = entryStartSeq(entry);
+                                  // The seq ANCHOR, which is what makes a search
+                                  // hit reachable: `revealSeq` finds the last
+                                  // anchor at or below the hit's seq and scrolls
+                                  // to it. Here rather than inside
+                                  // `TranscriptEntryView`, because that component
+                                  // returns a different root per entry kind and
+                                  // this is the one place they are all one list.
+                                  //
+                                  // `empty:hidden` is load-bearing twice over. An
+                                  // entry CAN render nothing (`TranscriptItem`
+                                  // answers null for ten kinds), and an empty flex
+                                  // child would still consume the container's
+                                  // `gap-2.5` — a stray 10px wherever one of those
+                                  // rows falls. It is also exactly the condition
+                                  // `revealSeq`'s `:not(:empty)` filters on, so
+                                  // what is skipped and what is invisible cannot
+                                  // drift apart.
+                                  const wrap = (
+                                    children: React.ReactNode,
+                                  ): React.JSX.Element => (
+                                    <TranscriptRow
+                                      key={key}
+                                      // `flex flex-col` is LOAD-BEARING, not
+                                      // decoration: `align-self` resolves only
+                                      // against a flex parent, and a bare
+                                      // `MessageBubble` relies on it — the
+                                      // `note` variant is `self-center`, which
+                                      // is how the `✓ done · 21s` row at the
+                                      // end of every turn is centred. As a plain
+                                      // block wrapper this displaced every one
+                                      // of them left; a one-child flex column
+                                      // hands the alignment back untouched.
+                                      // `display: contents` would too, and is
+                                      // wrong — it generates no box, so the mark
+                                      // below would not paint and `revealSeq`
+                                      // would have nothing to measure.
+                                      //
+                                      // The landing mark is a WASH, and it was a
+                                      // ring first — reported as not liked, and
+                                      // the reason is visible the moment a user
+                                      // message is the hit: this wrapper spans
+                                      // the transcript's whole width while a
+                                      // bubble is `self-end`, so an OUTLINE
+                                      // draws a box around the empty half and
+                                      // reads as a stray rectangle rather than
+                                      // as "this row". A fill reads as the row
+                                      // either way, which is also why the mark
+                                      // stays on the wrapper rather than moving
+                                      // onto the bubble: a tool group, a card
+                                      // and a `note` are not bubbles and have no
+                                      // one element to tint.
+                                      //
+                                      // The ring was chosen because it is a
+                                      // box-shadow and costs no layout, and that
+                                      // reasoning was right about padding and
+                                      // wrong about the conclusion: `-my-1 py-1`
+                                      // is net ZERO — the padding grows the
+                                      // painted box, the negative margin takes
+                                      // the same amount back off the margin box
+                                      // flex actually lays out — so the wash
+                                      // breathes without moving a single
+                                      // neighbouring row. Both are in the marked
+                                      // arm, so an unmarked row is untouched.
+                                      // Only the colour transitions; the
+                                      // geometry is instant, which is the right
+                                      // way round for a flash.
+                                      className={cn(
+                                        mark?.key === `entry:${startSeq}` &&
+                                          JUMP_MARK_CLASS,
+                                      )}
+                                      {...jumpAnchorProps(
+                                        'transcript',
+                                        startSeq,
+                                        `entry:${startSeq}`,
+                                      )}>
+                                      {children}
+                                    </TranscriptRow>
+                                  );
+                                  if (
+                                    entry.type !== 'item' ||
+                                    entry.item.kind !== 'approval_request'
+                                  ) {
+                                    return wrap(
+                                      <TranscriptEntryView
+                                        entry={entry}
+                                        nodes={nodeMeta}
+                                        chatAgentName={
+                                          activeRun?.agentKind ?? null
+                                        }
+                                        soloAgent={soloAgent}
+                                        soloNodeId={
+                                          wfNodes.relay ? null : wfNodes.rootId
+                                        }
+                                      />,
+                                    );
+                                  }
+                                  const item = entry.item;
+                                  // EVERY open request's card lives above the composer, so
+                                  // every one of them leaves a marker here. Keyed on openness
+                                  // rather than on the pinned id: keying on the pin gave the
+                                  // SECOND open question a fully live card in the scroller,
+                                  // which is the failure the pin exists to end. Leaving the
+                                  // live card here too would put two sets of buttons over one
+                                  // one-shot verdict channel; leaving nothing would silently
+                                  // drop a row out of the conversation's order. A question
+                                  // placed in the feed draws its one live card here instead.
+                                  if (
+                                    openRequestId(item) !== null &&
+                                    questionPlacements.get(item.id) !== 'feed'
+                                  ) {
+                                    return wrap(
+                                      <MessageBubble variant="note">
+                                        {waitingNoteOf(
+                                          item,
+                                          pinnedRequest?.id === item.id,
+                                        )}
+                                      </MessageBubble>,
+                                    );
+                                  }
+                                  const askerName =
+                                    (item.memberId
+                                      ? (nodeMeta.get(item.memberId)?.name ??
+                                        item.memberId)
+                                      : activeRun?.agentKind) ?? 'agent';
+                                  const card = (
+                                    <div className="w-full">
+                                      {approvalCardFor(item)}
+                                    </div>
+                                  );
+                                  // A solo agent's card needs no identity frame either.
+                                  return wrap(
+                                    soloAgent ? (
+                                      card
+                                    ) : (
+                                      <SenderRow
+                                        name={askerName}
+                                        colorKey={item.memberId ?? undefined}
+                                        time={formatClockTime(item.createdAt)}>
+                                        {card}
+                                      </SenderRow>
+                                    ),
+                                  );
+                                },
+                              )}
+                              <div ref={transcriptEndRef} />
                             </div>
-                          )}
+                            {activeRun === null ? null : (
+                              <div className="pointer-events-none relative h-0 w-full overflow-visible">
+                                <div
+                                  data-slot="transcript-corner"
+                                  className="pointer-events-auto absolute right-4 -bottom-2 flex items-end gap-2">
+                                  {hosted?.workingThreads === undefined ||
+                                  hosted.workingThreads.length === 0 ? null : (
+                                    <WorkingThreadsCard
+                                      threads={hosted.workingThreads}
+                                      onOpenThread={hosted.onOpenThread}
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            )}
 
-                          {/* Between the scroller and the composer, and drawn OVER
+                            {/* Between the scroller and the composer, and drawn OVER
                   the transcript from a zero-height row — see
                   `jump-to-latest.tsx` for why it cannot take part in the
                   column's sizing. */}
-                          {/* Offered whenever the newest message is not what is on
+                            {/* Offered whenever the newest message is not what is on
                     screen, which is TWO states rather than one. `aboveTail` is
                     the scroll position; `awayFromTail` is a window fetched
                     around a search hit, whose own bottom is somewhere in the
                     middle of the conversation — there the button is the only way
                     back, and it has to FETCH rather than scroll. */}
-                          <JumpToLatest
-                            visible={aboveTail || awayFromTail}
-                            onJump={awayFromTail ? backToTail : jumpToLatest}
-                          />
+                            <JumpToLatest
+                              visible={aboveTail || awayFromTail}
+                              count={arrivedBelowCount}
+                              onJump={awayFromTail ? backToTail : jumpToLatest}
+                            />
 
-                          {/* OUTSIDE the scroller, not `sticky` inside it: a sticky row
+                            {/* OUTSIDE the scroller, not `sticky` inside it: a sticky row
                   still belongs to the scrolled content, so it can be scrolled
                   past and it overlaps the messages it floats above. Here the
                   card is a sibling of the transcript and the composer, which
@@ -11552,47 +12014,48 @@ export function Chats({
                   It sits ABOVE the composer because that is where the answer
                   gets typed — the question and the reply belong on the same
                   edge of the screen. */}
-                          {pinnedRequest ? (
-                            <PinnedRequests
-                              requests={pinnedRequests}
-                              pinnedId={pinnedRequest.id}
-                              renderCard={approvalCardFor}
-                            />
-                          ) : null}
-                        </SettingsNoticesScope>
-                      </TranscriptContexts>
+                            {pinnedRequest ? (
+                              <PinnedRequests
+                                requests={pinnedRequests}
+                                pinnedId={pinnedRequest.id}
+                                renderCard={approvalCardFor}
+                                isQuestion={isQuestionRequest}
+                              />
+                            ) : null}
+                          </SettingsNoticesScope>
+                        </TranscriptContexts>
 
-                      {transcriptError ? (
-                        <ErrorBanner
-                          // Was a full-bleed band with its own rule, drawn that
-                          // way because the strip had no surface to be seen by.
-                          // It has one now, so this is an inset card and the
-                          // rule would be a second separator around it.
-                          className="mx-4 mb-2"
-                          message={transcriptError}
-                          // The run outlived the team it ran: there is nothing to
-                          // retry and nothing to fix, so the only thing left to offer
-                          // is removing the run. It opens the same confirm every other
-                          // delete does — this is a shortcut to that action, not a
-                          // second, quieter way to destroy history.
-                          action={
-                            missingTeam && activeRun ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="shrink-0"
-                                onClick={() => handleDeleteRun(activeRun.id)}>
-                                <Trash2 className="size-3.5 shrink-0" />
-                                Delete this run
-                              </Button>
-                            ) : null
-                          }
-                          onDismiss={dismissError}
-                        />
-                      ) : null}
+                        {transcriptError ? (
+                          <ErrorBanner
+                            // Was a full-bleed band with its own rule, drawn that
+                            // way because the strip had no surface to be seen by.
+                            // It has one now, so this is an inset card and the
+                            // rule would be a second separator around it.
+                            className="mx-4 mb-2"
+                            message={transcriptError}
+                            // The run outlived the team it ran: there is nothing to
+                            // retry and nothing to fix, so the only thing left to offer
+                            // is removing the run. It opens the same confirm every other
+                            // delete does — this is a shortcut to that action, not a
+                            // second, quieter way to destroy history.
+                            action={
+                              missingTeam && activeRun ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="shrink-0"
+                                  onClick={() => handleDeleteRun(activeRun.id)}>
+                                  <Trash2 className="size-3.5 shrink-0" />
+                                  Delete this run
+                                </Button>
+                              ) : null
+                            }
+                            onDismiss={dismissError}
+                          />
+                        ) : null}
 
-                      {/* The ACCOUNT sign-in the transcript's error row started,
+                        {/* The ACCOUNT sign-in the transcript's error row started,
                         pinned here rather than drawn on that row. The row is
                         somewhere in a scrollback the user is free to leave, and
                         this flow needs a place they can still see when the
@@ -11603,703 +12066,12 @@ export function Chats({
 
                         The MCP half of the same controller renders in the dialog
                         it was pressed in; `server` is which one this is. */}
-                      {login.login && login.login.server === null ? (
-                        // `px-4` for the panel's own `-mx-4` to cancel against:
-                        // it is built as a full-bleed band inside a card that
-                        // pads its content, and dropped into an unpadded column
-                        // the negative margin hangs it over both edges.
-                        <div className="shrink-0 px-4">
-                          <CliLoginProgress
-                            session={login.login.session}
-                            onSubmitCode={(code) => void login.submitCode(code)}
-                            onCancel={() => void login.cancel()}
-                            onDismiss={login.dismiss}
-                            error={login.error}
-                          />
-                        </div>
-                      ) : null}
-
-                      {/* No rule above the composer. The card below already has
-                        its own border and its own shadow, so the hairline was
-                        a second edge a few pixels above the first — it read as
-                        a stray line across the pane rather than as the
-                        boundary of anything. The transcript's own scroll and
-                        the card's elevation are what separate the two. */}
-                      <div className="flex flex-col gap-2 p-3">
-                        <WaitingMessagesStrip
-                          messages={waitingMessages.messages}
-                          onDeliver={waitingMessages.deliver}
-                          onRemove={waitingMessages.remove}
-                        />
-                        {/* The queue and the shelf share ONE reserved line. The
-                          shelf keeps its row's height even when it holds no
-                          chip (so a chip coming or going never moves the
-                          transcript), and a queue under it used to leave that
-                          row standing EMPTY between the two — REPORTED as a
-                          permanent gap. So while anything is queued, the chips
-                          ride in the queue's own header line, which is held at
-                          the same height: the reservation is always filled by
-                          something, and a chip still cannot resize it. */}
-                        <QueuedStrip
-                          messages={queued}
-                          paused={
-                            activeRun ? pausedQueues.has(activeRun.id) : false
-                          }
-                          turnInFlight={streaming}
-                          // Only a running turn's ending releases the head; with
-                          // none — after Stop, or a send that failed — nothing
-                          // will until the user does.
-                          advancing={streaming}
-                          postingIds={postingIds}
-                          steerUnavailableReason={steerUnavailableReason}
-                          steerInterrupts={steerInterrupts}
-                          steerStatus={steerStatus}
-                          onEdit={messageQueue.edit}
-                          onRemove={messageQueue.remove}
-                          onReorder={messageQueue.reorder}
-                          onSteer={(id) => void messageQueue.steer(id)}
-                          onTogglePause={messageQueue.togglePause}
-                          leading={(control) =>
-                            renderComposerShelf(true, control)
-                          }
-                        />
-                        {queued.length === 0
-                          ? renderComposerShelf(false)
-                          : null}
-
-                        {/* The SAME composer card as the new-run screen, with the run's
-                fixed choices (agent/graph, folder, trigger) as inactive
-                chips — a run's identity can't change after creation. */}
-                        <div className="relative">
-                          {skillMenuOpen ? (
-                            <SkillMenu
-                              skills={skillMatches}
-                              highlightIndex={highlightedIndex}
-                              onSelect={pickSkill}
-                              onHighlight={setSkillHighlight}
-                            />
-                          ) : null}
-                          {/* There is NO top row on an open run any more, and the
-                    last chip to leave it was the team's trigger — it is
-                    inside the card now, in the slot the model chip holds on a
-                    chat (see `ComposerBottomRow` below). REPORTED as "i see
-                    request - manual trigger here. We should not have it there.
-                    It should be in textarea, in same place where model suppose
-                    to be": one lone chip on a band of its own, between the
-                    shelf's chips and the card, read as a third row of chrome
-                    over a composer a team run cannot even type into.
-
-                    Every chip that used to live here went the same way and for
-                    the same reason. This row states what is still to be DECIDED
-                    about the run, and a run's identity is decided at creation:
-                    approval, model and effort are live per-turn controls and sit
-                    inside the card; the FOLDER, the agent and the profile are
-                    fixed for the run's life and belong to the header's identity
-                    line (see `chat-header.tsx`'s `cwd` prop for the three
-                    positions tried in this composer first, and why a fact that
-                    changes nothing kept looking wrong on a band of its own). The
-                    branch chip is gone outright: it was read-only anyway, and
-                    naming live repo state under a transcript whose turns all run
-                    against the tree the run STARTED on only invited a switch the
-                    control could not perform. */}
-                          <MessageComposer
-                            attachments={attachments.attachments}
-                            onRemoveAttachment={attachments.remove}
-                            onAttachFiles={fileAttach.attach}
-                            onPasteImages={attachments.addFromClipboard}
-                            // Only between turns of a live chat: a running turn is
-                            // re-warming the cache as it goes, and an archived
-                            // chat takes no next message to warn about.
-                            notice={
-                              activeRun &&
-                              !streaming &&
-                              !activeRunArchived &&
-                              !activeRun.teamId ? (
-                                <PromptCacheNotice
-                                  expiresAt={activeRun.promptCacheExpiresAt}
-                                  ttlMs={activeRun.promptCacheTtlMs}
-                                  ttlReason={activeRun.promptCacheTtlReason}
-                                  contextTokens={activeRun.contextTokens}
-                                />
-                              ) : null
-                            }
-                            text={composerText}
-                            textareaProps={{
-                              rows: 2,
-                              'aria-label':
-                                hosted?.composerLabel ?? 'Message the agent',
-                              disabled: activeRunArchived,
-                              placeholder:
-                                hosted !== null && !streaming
-                                  ? hosted.composerPlaceholder
-                                  : followUpPlaceholder({
-                                      archived: activeRunArchived,
-                                      working: streaming && !activeRunHeld,
-                                      team: Boolean(activeRun?.teamId),
-                                      narrow: narrowViewport,
-                                      lead: relayLeadName,
-                                    }),
-                              onKeyDown: (event) => {
-                                if (handleSkillMenuKeys(event)) {
-                                  return;
-                                }
-                                if (isComposerSendKey(event)) {
-                                  event.preventDefault();
-                                  void sendFollowUp();
-                                }
-                              },
-                            }}
-                            actions={
-                              <>
-                                {/* The run's FOLDER is not here any more — it is
-                          INSIDE the card, at its top right (see that chip for
-                          the two positions it held before this one). It led the
-                          actions for a while, on the reading that a cwd fixed
-                          at creation is a caption on the button that dispatches
-                          the work rather than a picker among live ones; it is a
-                          caption on the MESSAGE now, which answers the same
-                          observation without putting the one user-data label on
-                          a line that may never wrap.
-
-                          The run's config directory is NOT repeated here.
-                          It is in the header, beside the agent, because it is
-                          the same kind of fact — fixed for the run's life, and
-                          about what the conversation IS rather than where this
-                          message goes. Two chips for one fact only invited them
-                          to disagree. */}
-                                {/* Drawn while idle always (disabled when
-                                    empty), and while a turn runs only once
-                                    there is something to send — beside Stop. */}
-                                {!streaming || hasContent || attachBusy ? (
-                                  <Button
-                                    type="button"
-                                    size="icon"
-                                    className="rounded-full"
-                                    // It QUEUES while a turn is running, and the
-                                    // label says so: a message sent into the
-                                    // turn in flight leaves no moment at which
-                                    // the user can still edit or withdraw it.
-                                    // Mid-turn delivery is the strip's own
-                                    // "send now", one click away.
-                                    //
-                                    // …EXCEPT while the turn is merely held for
-                                    // background work, where there is no turn in
-                                    // flight to redirect — and it QUEUES with no
-                                    // turn at all when earlier messages are still
-                                    // waiting. `composerButton` is the one reading
-                                    // of all of it, the send path's own.
-                                    aria-label={composerButton?.label ?? 'Send'}
-                                    // A paste still being read: `aria-disabled`
-                                    // rather than `disabled`, because the reason
-                                    // is the hover sentence and a disabled button
-                                    // never shows one.
-                                    aria-disabled={attachBusy}
-                                    disabled={!hasContent && !attachBusy}
-                                    title={
-                                      attachBusy
-                                        ? attachBusyTitle
-                                        : (composerButton?.title ?? 'Send')
-                                    }
-                                    onClick={() => void sendFollowUp()}>
-                                    {/* NOT the ArrowUp that Send uses when it
-                                      queues. The one thing the user has to
-                                      understand before clicking is that this
-                                      does not reach the agent, and an identical
-                                      glyph left that to the hover title. Clock
-                                      is what the strip above already marks a
-                                      waiting message with, so the button and its
-                                      result read as the same thing. */}
-                                    {attachBusy ? (
-                                      <Spinner className="size-4 text-primary-foreground" />
-                                    ) : composerButton?.label === 'Queue' ? (
-                                      <Clock className="size-4 shrink-0" />
-                                    ) : (
-                                      <ArrowUp className="size-4 shrink-0" />
-                                    )}
-                                  </Button>
-                                ) : null}
-                                {streaming ? (
-                                  <Button
-                                    type="button"
-                                    // Red, not outline: Stop ABORTS the turn the user
-                                    // is watching, and the one control in the composer
-                                    // that destroys work should not read the same as
-                                    // the pickers beside it.
-                                    variant="destructive"
-                                    size="icon"
-                                    className="rounded-full"
-                                    aria-label="Stop"
-                                    title="Stop the current turn"
-                                    onClick={() => void cancel()}>
-                                    <Square className="size-3.5 shrink-0" />
-                                  </Button>
-                                ) : null}
-                              </>
-                            }>
-                            {activeRun &&
-                            activeRun.teamId === null &&
-                            activeRun.agentKind ? (
-                              /* How THIS turn thinks — the two settings that sit
-                        below the text, beside the actions, rather than above
-                        with the run's identity.
-
-                        A running turn's argv is fixed at spawn and no adapter
-                        can mutate it in flight, so a change made now takes
-                        effect on the NEXT turn — which both chips say while a
-                        turn streams, because a control that silently did
-                        nothing for the thing you are watching would be worse
-                        than one that announces the delay. */
-                              <>
-                                <ModelSettingsSelect
-                                  configProfiles={configProfiles.filter(
-                                    (profile) =>
-                                      profile.agent === activeRun.agentKind,
-                                  )}
-                                  agentKind={activeRun.agentKind}
-                                  models={agentModels}
-                                  loading={agentModelsLoading}
-                                  settingsLoading={modelSettingsLoading}
-                                  model={activeRun.model}
-                                  nextTurnOnly={streaming}
-                                  onModelChange={(model) =>
-                                    void changeRunSettings({ model })
-                                  }
-                                  efforts={agentEfforts.efforts}
-                                  effort={activeRun.effort}
-                                  onEffortChange={(effort) =>
-                                    void changeRunSettings({ effort })
-                                  }
-                                  // Approval rides the same popover as the rest
-                                  // now. Unlike model and effort it does NOT
-                                  // wait for the next turn — the CLI accepts a
-                                  // mode change on a turn already in flight —
-                                  // which is why the trigger's `nextTurnOnly`
-                                  // wording stays about the model settings and
-                                  // this row is simply always live.
-                                  approvalCapability={approvalCapabilityFor(
-                                    activeRun.agentKind,
-                                  )}
-                                  approval={activeRun.approval}
-                                  onApprovalChange={(approval) =>
-                                    void changeRunSettings({ approval })
-                                  }
-                                  windows={agentContextWindows.windows}
-                                  contextWindow={activeRun.contextWindow}
-                                  // The window the AGENT reported for this
-                                  // thread — the ring's own denominator, so the
-                                  // panel and the meter beside it cannot state
-                                  // two different windows for one model.
-                                  windowTokens={chatContext.window}
-                                  onContextWindowChange={(contextWindow) =>
-                                    void changeRunSettings({ contextWindow })
-                                  }
-                                  autoCompactPercent={
-                                    activeRun.autoCompactPercent
-                                  }
-                                  onAutoCompactChange={(percent) =>
-                                    void changeRunSettings({
-                                      autoCompactPercent: percent,
-                                    })
-                                  }
-                                  parameters={agentModelParameters.parameters}
-                                  parameterValues={activeRun.modelParameters}
-                                  sessionStarted={activeRun.sessionStarted}
-                                  onParameterChange={(id, next) =>
-                                    void changeRunSettings({
-                                      modelParameters: withModelParameter(
-                                        activeRun.modelParameters,
-                                        id,
-                                        next,
-                                      ),
-                                    })
-                                  }
-                                  // WHICH ACCOUNT the next turns run as — a row
-                                  // of this panel now rather than a chip beside
-                                  // it, ASKED FOR as "давай еще Default profile
-                                  // тоже засунем в Opus Submenu". It is here at
-                                  // all, rather than stated in the header,
-                                  // because it CHANGES something: the report
-                                  // that made it live was "I wanna have ability
-                                  // to dynamically change config directory for
-                                  // current claude threads to have an ability
-                                  // continue thread with other account".
-                                  //
-                                  // It carries no `nextTurnOnly`: the daemon
-                                  // REFUSES the change mid-turn rather than
-                                  // deferring it, because switching profiles
-                                  // moves the CLI's own conversation and retires
-                                  // the run's process — neither safe underneath
-                                  // a turn writing into the profile being left.
-                                  // The refusal arrives as the daemon's own
-                                  // sentence through `changeRunSettings`.
-                                  //
-                                  // This chat's OWN profile, which is what the
-                                  // turn runs as. Two releases said otherwise on
-                                  // the strength of an override MEASUREMENT says
-                                  // does not exist — a folder's
-                                  // `.claude/settings.local.json`
-                                  // `env.CLAUDE_CONFIG_DIR` neither outranks
-                                  // what geniro sets nor applies when it sets
-                                  // nothing (the three readings are in the
-                                  // `Profile` row of `chat-header.tsx`). The
-                                  // report behind that ("Its again showing
-                                  // different account plan", `Plan limits ·
-                                  // TEAM` under a chip reading `-personal`) had
-                                  // no override in it either: a directory
-                                  // decides which credentials, settings, MCP
-                                  // servers and history a turn uses, while the
-                                  // PLAN comes from whatever account those
-                                  // credentials are. Probing both of the
-                                  // reporter's profiles returned
-                                  // `subscription_type: "team"` with the same
-                                  // five-hour bucket at the same 65%. A
-                                  // directory is not a subscription.
-                                  configDir={activeRun.configDir}
-                                  recentConfigDirs={
-                                    recentConfigDirsByAgent[
-                                      activeRun.agentKind
-                                    ] ?? EMPTY_RECENT_CONFIG_DIRS
-                                  }
-                                  configDirUnavailableReason={configDirReasonFor(
-                                    activeRun.agentKind,
-                                  )}
-                                  onConfigDirChange={changeRunConfigDir}
-                                  onBrowseConfigDir={() =>
-                                    void pickRunConfigDir()
-                                  }
-                                />
-                                {/* The context readout, DIRECTLY after the effort
-                          chip rather than over beside Send.
-
-                          It reads as one of this turn's settings, because that
-                          is what it is about: model, effort and how much room
-                          is left are the three facts describing the request
-                          you are composing. Pinned to the actions it sat
-                          against the one control that destroys work (Stop),
-                          separated from everything it belongs with, and its
-                          readout panel opened against the send button. Here it
-                          also wraps with the chips instead of squeezing the
-                          actions. */}
-                                <ContextMeter
-                                  // The row's `gap-x-0.5` is 2px because every
-                                  // OTHER child of it is a chip carrying `px-2`
-                                  // inside its own box — so two chips read as
-                                  // 18px apart while their fills sit 2px apart.
-                                  // The ring carries no padding at all, so that
-                                  // same gap put it 2px from the model chip's
-                                  // edge and it read as stuck to it. `ml-1.5`
-                                  // makes 8px in total: the ring stands off the
-                                  // chip by exactly the chip's own inner
-                                  // padding, so it is as far from that box as
-                                  // the word inside it is. A margin here rather
-                                  // than a wider row gap, which would space the
-                                  // chips from each other as well and undo the
-                                  // one-line rule above.
-                                  className="ml-1.5"
-                                  // The expanded readout is about ONE agent's
-                                  // window, so it is offered for a chat and not
-                                  // for a team run, whose nodes each hold one
-                                  // of their own.
-                                  runId={activeRun.teamId ? null : activeRun.id}
-                                  contextTokens={chatContext.tokens}
-                                  contextWindowTokens={chatContext.window}
-                                  contextEstimated={chatContext.estimated}
-                                  awaitingReading={awaitingReading}
-                                  // Whether the readout has to keep itself
-                                  // current. The BADGE reading, not the run
-                                  // row — the same authority the header and
-                                  // the sidebar use, so a panel that keeps
-                                  // re-reading and a chat that says it is
-                                  // running cannot disagree about whether
-                                  // anything is happening.
-                                  live={isWorkingRunStatus(activeRunStatus)}
-                                  runningCost={liveRunCost(liveText)}
-                                  // Opens UPWARD. This row sits at the bottom of the
-                                  // composer, inside the app shell's
-                                  // `overflow-hidden` main — roughly 20px below a
-                                  // panel that is 50-68px tall — so a downward
-                                  // readout is clipped, and the ring shows no figures
-                                  // of its own to fall back on.
-                                  side="top"
-                                />
-                              </>
-                            ) : activeRun?.teamId &&
-                              wfNodes.triggers.length > 0 ? (
-                              /* A team run's one fact of this kind, in the
-                        slot the model chip holds on a chat. It is a STATIC
-                        chip, not a picker: a run's trigger is decided when the
-                        run is created and there is nothing here to change —
-                        which is exactly why it had no business on the row above,
-                        where every other chip was a decision still open.
-
-                        This slot is otherwise empty for a team run (its
-                        nodes each carry their own model, effort and approval in
-                        the graph), so the chip costs the row nothing and the
-                        band above the card goes away entirely. */
-                              <>
-                                <Chip>
-                                  <Zap />
-                                  <span className="max-w-52 truncate">
-                                    {`${wfNodes.triggers[0]!.name} · ${wfNodes.triggers[0]!.trigger}`}
-                                  </span>
-                                </Chip>
-                                {/* The run-level ring, drawn from the ROOT
-                          agent — the node the user prompted. `chatContext`
-                          resolves it and answers nulls where the graph names no
-                          single root, so this draws nothing rather than a
-                          figure about no particular node.
-
-                          Its full breakdown is the ROOT node's, asked by node:
-                          a team run holds one process per node, so the run
-                          alone names no agent. REPORTED as "i cant see full
-                          context info for team" while this was withheld. */}
-                                {chatContext.tokens === null ? null : (
-                                  <ContextMeter
-                                    className="ml-1.5"
-                                    runId={
-                                      runLead === null ? null : activeRun.id
-                                    }
-                                    memberId={runLead}
-                                    contextTokens={chatContext.tokens}
-                                    contextWindowTokens={chatContext.window}
-                                    contextEstimated={chatContext.estimated}
-                                    live={isWorkingRunStatus(activeRunStatus)}
-                                    runningCost={
-                                      runLead === null
-                                        ? null
-                                        : liveNodeCost(liveText, runLead)
-                                    }
-                                    side="top"
-                                  />
-                                )}
-                              </>
-                            ) : null}
-                          </MessageComposer>
-                        </div>
-                      </div>
-                    </section>
-                  )}
-
-                  {browserEnabled ? (
-                    <BrowserColumn
-                      key={activeRunId}
-                      narrow={narrowViewport}
-                      chatTitle={
-                        activeRun ? runLabel(activeRun, teamNames) : 'Chat'
-                      }
-                    />
-                  ) : null}
-
-                  {showAgentsPanel || showPanelDrawer ? (
-                    /* ONE panel, two hosts — a grid column at `sm` and wider,
-                     a right-edge drawer below it. A second call site would
-                     mean this prop list twice, which is how one host comes
-                     to be handed a reading the other has. */
-                    <PanelHost
-                      drawer={showPanelDrawer}
-                      open={mobilePanelOpen}
-                      onClose={() => setMobilePanelOpen(false)}>
-                      <AgentsPanel
-                        // Remounted per run ON PURPOSE. The panel keys its open-MCP set by
-                        // agent id, and every single-agent chat's agent carries the same
-                        // sentinel — so without this the list stayed open across a chat
-                        // switch and the gate stayed raised, dialling the NEW folder's MCP
-                        // servers unprompted. That is the very defect the disclosure exists
-                        // to prevent, merely moved to the second chat.
-                        key={activeRun?.id ?? 'no-run'}
-                        pluginBlocks={
-                          activeRun ? (
-                            <PluginBlocks
-                              blocks={pluginBlocks}
-                              api={apis.plugins}
-                              runId={activeRun.id}
-                              onAsk={(text) =>
-                                setInput((current) =>
-                                  appendDraft(current, text),
-                                )
-                              }
-                              onOpenSettings={
-                                onOpenSettings
-                                  ? () => onOpenSettings('plugins')
-                                  : undefined
-                              }
-                            />
-                          ) : null
-                        }
-                        agents={agents}
-                        departedMembers={activeRun?.departedMembers}
-                        nodes={nodeMeta}
-                        // Both act on the WHOLE conversation, which is what the
-                        // panel's own control row is already for — and being on
-                        // its rail is what keeps them reachable with the column
-                        // folded.
-                        onSearch={openChatSearch}
-                        timeline={timelinePanel}
-                        artifacts={artifacts}
-                        publishedArtifacts={publishedArtifacts}
-                        threadPullRequests={openedByActiveThread}
-                        pullRequestOutcomes={pullRequestOutcomes}
-                        workflows={runWorkflows}
-                        onRevealWorkflow={revealWorkflow}
-                        goals={runGoals}
-                        onOpenProgress={openProgressGoals}
-                        stages={
-                          activeRun?.stages
-                            ? {
-                                progress: activeRun.stages,
-                                definitions: runStageDefinitions,
-                                archived: activeRun.archivedAt !== null,
-                                onMove: (moveTeamRunStageDto) =>
-                                  teamApi.moveTeamRunStage({
-                                    runId: activeRun.id,
-                                    moveTeamRunStageDto,
-                                  }),
-                              }
-                            : undefined
-                        }
-                        tasksByAgent={tasksByAgent}
-                        shellsByAgent={shellsByAgent}
-                        workByAgent={workByAgent}
-                        // The SAME guarded list the header counts — keyed per
-                        // agent by `scanTurns`, so each card adds the turn in
-                        // flight that belongs to it.
-                        openTurns={openTurnsShown}
-                        browserRunId={
-                          browserEnabled && activeRun ? activeRun.id : null
-                        }
-                        onOpenShell={setOpenShell}
-                        onKillShell={handleKillShell}
-                        leftRunningOf={sidePanelLive.shellsLeftRunning}
-                        // Withheld for a run with no working directory, and where
-                        // no terminal panel hosts it — the panel itself never
-                        // sees the path.
-                        onOpenFolderTerminal={
-                          activeRun?.cwd && onOpenTerminal
-                            ? openFolderTerminal
-                            : undefined
-                        }
-                        // The panel is per-OPEN-run, so the control is only ever
-                        // about the thread on screen — which is also why the handler
-                        // is bound to that run's id here rather than the panel being
-                        // handed one to look up.
-                        onExportChat={
-                          activeRun
-                            ? () => handleExportRun(activeRun.id)
-                            : undefined
-                        }
-                        onAnalyzeThread={
-                          activeRun && !isSystemChat(activeRun) && !isHosted
-                            ? () => handleAnalyzeRun(activeRun.id)
-                            : undefined
-                        }
-                        analysisMark={analysisMark}
-                        onReflectLessons={
-                          activeRun && !isSystemChat(activeRun) && !isHosted
-                            ? () => handleReflectRun(activeRun.id)
-                            : undefined
-                        }
-                        lessonsMark={lessonsMark}
-                        terminalReasons={terminalReasons}
-                        // In the drawer the panel owns no column, so it drops
-                        // the stored width, the resize handle and the fold —
-                        // see `fill` in `agents-panel.tsx`.
-                        fill={showPanelDrawer}
-                        // A team run's readouts are asked per NODE, each
-                        // holding its own process; a chat's is its one agent's.
-                        metricsRunId={activeRun?.id ?? null}
-                        metricsByNode={Boolean(activeRun?.teamId)}
-                        waterfall={activeRun ? runWaterfall : undefined}
-                        processes={activeRun ? runProcesses : undefined}
-                        onPopupChange={setPanelPopup}
-                        popupRequest={
-                          processesRequest !== null &&
-                          processesRequest === activeRun?.id
-                            ? 'processes'
-                            : null
-                        }
-                        onPopupRequestHandled={onProcessesOpened}
-                        notes={
-                          activeRun
-                            ? {
-                                written:
-                                  hasThreadNotes(activeRun.notes) ||
-                                  teamNotes.length > 0,
-                                onOpen: () => setNotesView({ selected: null }),
-                              }
-                            : undefined
-                        }
-                        // The HOVER half of the same resolution the button acts on.
-                        // Never passed until now, so the hint it feeds — the invocation,
-                        // selectable, with a copy control — could not open on this
-                        // screen at all: `OpenInCliButton` treats a missing resolver as
-                        // "nothing to show" and stays silent. That copyable line is the
-                        // documented way out for anyone whose terminal geniro cannot
-                        // launch (a remote host, an open tmux pane), and it was
-                        // unreachable.
-                        onResolveHandoff={resolveHandoff}
-                        onSetPoolMember={
-                          activeRun?.teamId ? setOwnPoolMember : undefined
-                        }
-                        // The HOVER half of the same resolution the button acts on.
-                        // Never passed until now, so the hint it feeds — the invocation,
-                        // selectable, with a copy control — could not open on this
-                        // screen at all: `OpenInCliButton` treats a missing resolver as
-                        // "nothing to show" and stays silent. That copyable line is the
-                        // documented way out for anyone whose terminal geniro cannot
-                        // launch (a remote host, an open tmux pane), and it was
-                        // unreachable.
-                        mcpByScope={mcp.byScope}
-                        mcpLoading={mcp.loading}
-                        onRefreshMcp={mcp.refresh}
-                        onSetMcpEnabled={mcp.setEnabled}
-                        onAddMcpPluginServer={mcp.addPluginServer}
-                        // The profile the dialog's rows came from, written at
-                        // USER scope — so the builder's node dialog, a pool
-                        // member's and this one all add to the same file.
-                        mcpConfigActionsFor={(scope) =>
-                          mcpConfigActions(agentsApi, scope)
-                        }
-                        onSignInMcp={(scope, server) => {
-                          void signInToMcpServer(scope, server);
-                        }}
-                        // Busy for the WHOLE flow, which is two windows end to end.
-                        // The first is before the panel below can exist: the daemon
-                        // holds its first reply until the CLI prints a URL —
-                        // measured at 4001ms in the running app — and until then
-                        // there is no session to render, which is the reported
-                        // "I press Sign In and there is no loader, nothing".
-                        //
-                        // The second is longer and was not covered: `mcp login`
-                        // EXITS as soon as it has handed the browser the challenge,
-                        // so `starting` clears while the user is still authorizing
-                        // — measured at 15–20s on a real connector, during which
-                        // the row offered a live Sign in button. Pressing it again
-                        // there opens a second challenge and invalidates the first,
-                        // which is the one thing this control must not invite. The
-                        // panel is on screen for exactly that stretch, so its own
-                        // server is what marks the row busy; it comes down when the
-                        // listing says the server is authorized.
-                        mcpSigningIn={
-                          login.starting?.server ?? login.login?.server ?? null
-                        }
-                        mcpLoginServer={
-                          login.login?.server ??
-                          // A refusal never becomes a session, so without this
-                          // the dialog has nothing to place and the press reads
-                          // as doing nothing. The row it was pressed on is
-                          // where the sentence belongs.
-                          (login.error !== null
-                            ? (login.errorTarget?.server ?? null)
-                            : null)
-                        }
-                        mcpLoginPanel={
-                          // The SERVER half of the one controller. An account
-                          // sign-in shares its lifecycle but not its home: it is
-                          // started from a failed turn in the transcript and shown
-                          // there (see the band above the composer), so routing it
-                          // here would put the progress inside a dialog the user
-                          // never opened.
-                          login.login && login.login.server !== null ? (
+                        {login.login && login.login.server === null ? (
+                          // `px-4` for the panel's own `-mx-4` to cancel against:
+                          // it is built as a full-bleed band inside a card that
+                          // pads its content, and dropped into an unpadded column
+                          // the negative margin hangs it over both edges.
+                          <div className="shrink-0 px-4">
                             <CliLoginProgress
                               session={login.login.session}
                               onSubmitCode={(code) =>
@@ -12308,268 +12080,784 @@ export function Chats({
                               onCancel={() => void login.cancel()}
                               onDismiss={login.dismiss}
                               error={login.error}
-                              // Among rows rather than across the foot of a card,
-                              // so it does not cancel padding it is not inside —
-                              // the negative margin took the pasted-code field off
-                              // the dialog's edge, which is the second half of the
-                              // reported "broken UI".
-                              variant="inline"
-                              // The one SERVER sign-in in the app — this branch is
-                              // already gated on `server !== null`. It is what
-                              // stops a clean exit reading as "Sign-in finished"
-                              // over a row that still says needs sign-in.
-                              scope="server"
                             />
-                          ) : login.error !== null &&
-                            login.errorTarget?.server !== null &&
-                            login.errorTarget?.server !== undefined ? (
-                            // The refusal itself, on the row it was pressed
-                            // on. `CliLoginProgress` needs a session and there
-                            // is none, so the sentence is the whole panel.
-                            <ErrorBanner
-                              message={login.error}
-                              onDismiss={login.dismiss}
-                            />
-                          ) : null
-                        }
-                        mcpToggleError={mcp.toggleError}
-                        onDismissMcpToggleError={mcp.dismissToggleError}
-                        onMcpOpenChange={(open) =>
-                          setMcpOpenRunId(open ? (activeRun?.id ?? null) : null)
-                        }
-                        onOpenThread={(agent, thread) =>
-                          void openThreadTerminal(agent, thread)
-                        }
-                        onOpenSubagent={openSubagentById}
-                      />
-                    </PanelHost>
-                  ) : null}
+                          </div>
+                        ) : null}
 
-                  <Dialog
-                    open={detailSubagent !== null}
-                    onClose={() => setDetailSubagentId(null)}
-                    title={
-                      // The category prefix is dropped for a delegate that has no
-                      // name of its own, because the fallback title already opens
-                      // with it — reported as the title reading
-                      // `Sub-agent · sub-agent`, which names nothing twice.
-                      detailSubagent
-                        ? subagentNamed(detailSubagent)
-                          ? `Sub-agent · ${subagentTitle(detailSubagent)}`
-                          : subagentTitle(detailSubagent)
-                        : 'Sub-agent'
-                    }
-                    className="max-w-2xl">
-                    {detailSubagent ? (
-                      // The dialog is a SIBLING subtree of the transcript, so it
-                      // inherits none of the transcript's providers. Without this it
-                      // read the context default (`false`) and drew a pulsing "is
-                      // working…" for a delegate the block behind it correctly
-                      // showed as stopped — the original bug, surviving on the new
-                      // surface.
-                      <SubagentDetail
-                        block={detailSubagent}
-                        nodes={nodeMeta}
-                        chatAgentName={activeRun?.agentKind ?? null}
+                        {/* No rule above the composer. The card below already has
+                        its own border and its own shadow, so the hairline was
+                        a second edge a few pixels above the first — it read as
+                        a stray line across the pane rather than as the
+                        boundary of anything. The transcript's own scroll and
+                        the card's elevation are what separate the two. */}
+                        <div
+                          className={`flex flex-col gap-2 py-3 ${DOCK_COLUMN_GUTTER}`}>
+                          <WaitingMessagesStrip
+                            messages={waitingMessages.messages}
+                            onDeliver={waitingMessages.deliver}
+                            onRemove={waitingMessages.remove}
+                          />
+                          {/* The queue and the shelf share ONE reserved line. The
+                          shelf keeps its row's height even when it holds no
+                          chip (so a chip coming or going never moves the
+                          transcript), and a queue under it used to leave that
+                          row standing EMPTY between the two — REPORTED as a
+                          permanent gap. So while anything is queued, the chips
+                          ride in the queue's own header line, which is held at
+                          the same height: the reservation is always filled by
+                          something, and a chip still cannot resize it. */}
+                          <QueuedStrip
+                            messages={queued}
+                            paused={
+                              activeRun ? pausedQueues.has(activeRun.id) : false
+                            }
+                            turnInFlight={streaming}
+                            // Only a running turn's ending releases the head; with
+                            // none — after Stop, or a send that failed — nothing
+                            // will until the user does.
+                            advancing={streaming}
+                            postingIds={postingIds}
+                            steerUnavailableReason={steerUnavailableReason}
+                            steerInterrupts={steerInterrupts}
+                            steerStatus={steerStatus}
+                            onEdit={messageQueue.edit}
+                            onRemove={messageQueue.remove}
+                            onReorder={messageQueue.reorder}
+                            onSteer={(id) => void messageQueue.steer(id)}
+                            onTogglePause={messageQueue.togglePause}
+                            leading={(control) =>
+                              renderComposerShelf(true, control)
+                            }
+                          />
+                          {queued.length === 0
+                            ? renderComposerShelf(false)
+                            : null}
+
+                          {activeRunArchived ? (
+                            <ArchivedBar
+                              onUnarchive={() =>
+                                activeRun === null
+                                  ? undefined
+                                  : handleUnarchiveOpenRun(activeRun.id)
+                              }
+                            />
+                          ) : (
+                            <div className="relative">
+                              {skillMenuOpen ? (
+                                <SkillMenu
+                                  skills={skillMatches}
+                                  highlightIndex={highlightedIndex}
+                                  onSelect={pickSkill}
+                                  onHighlight={setSkillHighlight}
+                                />
+                              ) : null}
+                              <MessageComposer
+                                look={
+                                  pinnedRequest !== null ? 'line' : 'thread'
+                                }
+                                attachments={attachments.attachments}
+                                onRemoveAttachment={attachments.remove}
+                                onAttachFiles={fileAttach.attach}
+                                onPasteImages={attachments.addFromClipboard}
+                                notice={
+                                  activeRun &&
+                                  !streaming &&
+                                  !activeRun.teamId ? (
+                                    <PromptCacheNotice
+                                      expiresAt={activeRun.promptCacheExpiresAt}
+                                      ttlMs={activeRun.promptCacheTtlMs}
+                                      ttlReason={activeRun.promptCacheTtlReason}
+                                      contextTokens={activeRun.contextTokens}
+                                    />
+                                  ) : null
+                                }
+
+                                fastActions={
+                                  hosted === null && !streaming ? (
+                                    <FastActionsButton
+                                      actions={fastActions}
+                                      onPress={insertFastAction}
+                                      onManage={
+                                        onOpenSettings
+                                          ? () => onOpenSettings('fast-actions')
+                                          : undefined
+                                      }
+                                    />
+                                  ) : null
+                                }
+                                text={composerText}
+                                textareaProps={{
+                                  rows: pinnedRequest !== null ? 1 : 2,
+                                  'aria-label':
+                                    hosted?.composerLabel ??
+                                    'Message the agent',
+                                  placeholder:
+                                    pinnedRequest !== null
+                                      ? questionWaitingPlaceholder(
+                                          narrowViewport,
+                                          !isQuestionRequest(pinnedRequest),
+                                        )
+                                      : hosted !== null && !streaming
+                                        ? hosted.composerPlaceholder
+                                        : followUpPlaceholder({
+                                            archived: false,
+                                            working:
+                                              streaming && !activeRunHeld,
+                                            team: Boolean(activeRun?.teamId),
+                                            narrow: narrowViewport,
+                                            lead: relayLeadName,
+                                          }),
+                                  onKeyDown: (event) => {
+                                    if (handleSkillMenuKeys(event)) {
+                                      return;
+                                    }
+                                    if (isComposerSendKey(event)) {
+                                      event.preventDefault();
+                                      void sendFollowUp();
+                                    }
+                                  },
+                                }}
+                                actions={
+                                  <>
+                                    {!streaming || hasContent || attachBusy ? (
+                                      composerButton?.label === 'Queue' &&
+                                      !attachBusy ? (
+                                        <SplitButton
+                                          value="queue"
+                                          label="Queue"
+                                          title={composerButton.title}
+                                          menuLabel="More ways to send"
+                                          disabled={!hasContent}
+                                          groups={[
+                                            {
+                                              items: [
+                                                {
+                                                  value: 'send-now',
+                                                  label: 'Send now',
+                                                  icon: <ArrowUp />,
+                                                },
+                                              ],
+                                            },
+                                          ]}
+                                          onClick={() => void sendFollowUp()}
+                                          onSelect={() =>
+                                            void sendFollowUp(true)
+                                          }>
+                                          Queue
+                                        </SplitButton>
+                                      ) : (
+                                        <SendButton
+                                          label={
+                                            composerButton?.label ?? 'Send'
+                                          }
+                                          title={
+                                            attachBusy
+                                              ? attachBusyTitle
+                                              : (composerButton?.title ??
+                                                'Send')
+                                          }
+                                          disabled={!hasContent && !attachBusy}
+                                          busy={attachBusy}
+                                          onClick={() => void sendFollowUp()}
+                                        />
+                                      )
+                                    ) : null}
+                                    {streaming ? (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-[28px] shrink-0 rounded-[8px] bg-destructive-soft p-0 text-destructive is-hover:bg-destructive-soft is-hover:text-destructive"
+                                        aria-label="Stop"
+                                        title="Stop the current turn"
+                                        onClick={() => void cancel()}>
+                                        <Square className="size-[12px] shrink-0 fill-current" />
+                                      </Button>
+                                    ) : null}
+                                  </>
+                                }>
+                                {activeRun &&
+                                activeRun.teamId === null &&
+                                activeRun.agentKind ? (
+                                  <>
+                                    <WhoChip
+                                      settings={{
+                                        configProfiles: configProfiles.filter(
+                                          (profile) =>
+                                            profile.agent ===
+                                            activeRun.agentKind,
+                                        ),
+                                        agentKind: activeRun.agentKind,
+                                        models: agentModels,
+                                        loading: agentModelsLoading,
+                                        settingsLoading: modelSettingsLoading,
+                                        model: activeRun.model,
+                                        nextTurnOnly: streaming,
+                                        onModelChange: (model) =>
+                                          void changeRunSettings({ model }),
+                                        efforts: agentEfforts.efforts,
+                                        effort: activeRun.effort,
+                                        onEffortChange: (effort) =>
+                                          void changeRunSettings({ effort }),
+                                        approvalCapability:
+                                          approvalCapabilityFor(
+                                            activeRun.agentKind,
+                                          ),
+                                        approval: activeRun.approval,
+                                        onApprovalChange: (approval) =>
+                                          void changeRunSettings({ approval }),
+                                        windows: agentContextWindows.windows,
+                                        contextWindow: activeRun.contextWindow,
+                                        windowTokens: chatContext.window,
+                                        onContextWindowChange: (
+                                          contextWindow,
+                                        ) =>
+                                          void changeRunSettings({
+                                            contextWindow,
+                                          }),
+                                        autoCompactPercent:
+                                          activeRun.autoCompactPercent,
+                                        onAutoCompactChange: (percent) =>
+                                          void changeRunSettings({
+                                            autoCompactPercent: percent,
+                                          }),
+                                        parameters:
+                                          agentModelParameters.parameters,
+                                        parameterValues:
+                                          activeRun.modelParameters,
+                                        sessionStarted:
+                                          activeRun.sessionStarted,
+                                        onParameterChange: (id, next) =>
+                                          void changeRunSettings({
+                                            modelParameters: withModelParameter(
+                                              activeRun.modelParameters,
+                                              id,
+                                              next,
+                                            ),
+                                          }),
+                                        configDir: activeRun.configDir,
+                                        recentConfigDirs:
+                                          recentConfigDirsByAgent[
+                                            activeRun.agentKind
+                                          ] ?? EMPTY_RECENT_CONFIG_DIRS,
+                                        configDirUnavailableReason:
+                                          configDirReasonFor(
+                                            activeRun.agentKind,
+                                          ),
+                                        onConfigDirChange: changeRunConfigDir,
+                                        onBrowseConfigDir: () =>
+                                          void pickRunConfigDir(),
+                                      }}
+                                    />
+                                    <ContextMeter
+                                      className="ml-1.5"
+                                      withFigures
+                                      runId={
+                                        activeRun.teamId ? null : activeRun.id
+                                      }
+                                      contextTokens={chatContext.tokens}
+                                      contextWindowTokens={chatContext.window}
+                                      contextEstimated={chatContext.estimated}
+                                      awaitingReading={awaitingReading}
+                                      live={isWorkingRunStatus(activeRunStatus)}
+                                      runningCost={liveRunCost(liveText)}
+                                      side="top"
+                                    />
+                                  </>
+                                ) : activeRun?.teamId &&
+                                  wfNodes.triggers.length > 0 ? (
+                                  <>
+                                    <WhoChip
+                                      who={
+                                        relayLeadName ??
+                                        wfNodes.triggers[0]!.name
+                                      }
+                                    />
+                                    <Chip>
+                                      <Zap />
+                                      <span className="max-w-52 truncate">
+                                        {`${wfNodes.triggers[0]!.name} · ${wfNodes.triggers[0]!.trigger}`}
+                                      </span>
+                                    </Chip>
+                                    {chatContext.tokens === null ? null : (
+                                      <ContextMeter
+                                        className="ml-1.5"
+                                        withFigures
+                                        runId={
+                                          runLead === null ? null : activeRun.id
+                                        }
+                                        memberId={runLead}
+                                        contextTokens={chatContext.tokens}
+                                        contextWindowTokens={chatContext.window}
+                                        contextEstimated={chatContext.estimated}
+                                        live={isWorkingRunStatus(
+                                          activeRunStatus,
+                                        )}
+                                        runningCost={
+                                          runLead === null
+                                            ? null
+                                            : liveNodeCost(liveText, runLead)
+                                        }
+                                        side="top"
+                                      />
+                                    )}
+                                  </>
+                                ) : null}
+                              </MessageComposer>
+                              {chatContext.tokens !== null &&
+                              chatContext.window !== null &&
+                              chatContext.window > 0 ? (
+                                <AutoCompactHint
+                                  fraction={
+                                    chatContext.tokens / chatContext.window
+                                  }
+                                  autoCompactPercent={
+                                    activeRun?.teamId
+                                      ? null
+                                      : (activeRun?.autoCompactPercent ?? null)
+                                  }
+                                />
+                              ) : null}
+                            </div>
+                          )}
+                        </div>
+                      </section>
+                    )}
+
+                    {browserEnabled ? (
+                      <BrowserColumn
+                        key={activeRunId}
+                        narrow={narrowViewport}
+                        chatTitle={
+                          activeRun ? runLabel(activeRun, teamNames) : 'Chat'
+                        }
                       />
                     ) : null}
-                  </Dialog>
 
-                  <ShellOutputDialog
-                    shell={openShell}
-                    onClose={() => setOpenShell(null)}
-                    load={loadShellOutput}
-                  />
+                    {inspectorOpen && activeRun && runGoals !== undefined ? (
+                      <InspectorContextReading
+                        runId={activeRun.id}
+                        memberId={contextMemberId}
+                        shown={inspectorTab === 'context'}
+                        live={isWorkingRunStatus(activeRunStatus)}
+                        runningCost={
+                          activeRun.teamId
+                            ? contextMemberId === null
+                              ? null
+                              : liveNodeCost(liveText, contextMemberId)
+                            : liveRunCost(liveText)
+                        }>
+                        {(contextReading) => (
+                          <ThreadInspector
+                            key={activeRun.id}
+                            tab={inspectorTab}
+                            onTabChange={openInspector}
+                            placement={inspectorPlacement}
+                            title={runLabel(activeRun, teamNames)}
+                            onClose={() => toggleInspector(false)}
+                            agents={{
+                              agents,
+                              departedMembers: activeRun.departedMembers,
+                              nodes: nodeMeta,
+                              artifacts,
+                              publishedArtifacts,
+                              workflows: runWorkflows,
+                              onRevealWorkflow: revealWorkflow,
+                              timeline: timelinePanel,
+                              tasksByAgent,
+                              shellsByAgent,
+                              workByAgent,
+                              openTurns: openTurnsShown,
+                              onOpenShell: setOpenShell,
+                              onKillShell: handleKillShell,
+                              leftRunningOf: sidePanelLive.shellsLeftRunning,
+                              pluginBlocks: (
+                                <PluginBlocks
+                                  blocks={pluginBlocks}
+                                  api={apis.plugins}
+                                  runId={activeRun.id}
+                                  onAsk={(text) =>
+                                    setInput((current) =>
+                                      appendDraft(current, text),
+                                    )
+                                  }
+                                  onOpenSettings={
+                                    onOpenSettings
+                                      ? () => onOpenSettings('plugins')
+                                      : undefined
+                                  }
+                                />
+                              ),
+                              terminalReasons,
+                              metricsRunId: activeRun.id,
+                              metricsByNode: Boolean(activeRun.teamId),
+                              waterfall: runWaterfall,
+                              waterfallSubtitle: runLabel(activeRun, teamNames),
+                              processes: runProcesses,
+                              onPopupChange: setPanelPopup,
+                              popupRequest: agentsPopupRequestShown,
+                              onPopupRequestHandled: () => {
+                                setAgentsPopupRequest(null);
+                                onProcessesOpened?.();
+                              },
+                              mcpByScope: mcp.byScope,
+                              mcpLoading: mcp.loading,
+                              onRefreshMcp: mcp.refresh,
+                              onSetMcpEnabled: mcp.setEnabled,
+                              onAddMcpPluginServer: mcp.addPluginServer,
+                              mcpConfigActionsFor: (scope) =>
+                                mcpConfigActions(agentsApi, scope),
+                              onSignInMcp: (scope, server) => {
+                                void signInToMcpServer(scope, server);
+                              },
+                              mcpSigningIn:
+                                login.starting?.server ??
+                                login.login?.server ??
+                                null,
+                              mcpLoginServer:
+                                login.login?.server ??
+                                (login.error !== null
+                                  ? (login.errorTarget?.server ?? null)
+                                  : null),
+                              mcpLoginPanel:
+                                login.login && login.login.server !== null ? (
+                                  <CliLoginProgress
+                                    session={login.login.session}
+                                    onSubmitCode={(code) =>
+                                      void login.submitCode(code)
+                                    }
+                                    onCancel={() => void login.cancel()}
+                                    onDismiss={login.dismiss}
+                                    error={login.error}
+                                    variant="inline"
+                                    scope="server"
+                                  />
+                                ) : login.error !== null &&
+                                  login.errorTarget?.server !== null &&
+                                  login.errorTarget?.server !== undefined ? (
+                                  <ErrorBanner
+                                    message={login.error}
+                                    onDismiss={login.dismiss}
+                                  />
+                                ) : null,
+                              mcpToggleError: mcp.toggleError,
+                              onDismissMcpToggleError: mcp.dismissToggleError,
+                              onMcpOpenChange: (open) =>
+                                setMcpOpenRunId(open ? activeRun.id : null),
+                              onOpenAgentTerminal:
+                                onOpenAgentTerminal === undefined
+                                  ? undefined
+                                  : openAgentTerminal,
+                              workFolder: activeRun.cwd,
+                              onOpenThread: (agent, thread) =>
+                                void openThreadTerminal(agent, thread),
+                              onOpenSubagent: openSubagentById,
+                              onMessageMember: messageMember,
+                              activityByAgent,
+                              onResolveHandoff: resolveHandoff,
+                              onSetPoolMember: activeRun.teamId
+                                ? setOwnPoolMember
+                                : undefined,
+                            }}
+                            progress={{
+                              goals: runGoals,
+                              stages: activeRun.stages
+                                ? {
+                                    progress: activeRun.stages,
+                                    definitions: runStageDefinitions,
+                                    archived: activeRun.archivedAt !== null,
+                                    onMove: (moveTeamRunStageDto) =>
+                                      teamApi.moveTeamRunStage({
+                                        runId: activeRun.id,
+                                        moveTeamRunStageDto,
+                                      }),
+                                  }
+                                : undefined,
+                              agentName: shelfAgentName,
+                              timeline: {
+                                timeline,
+                                inProgress: isWorkingRunStatus(activeRunStatus),
+                                onJump: jumpFromProgress,
+                              },
+                            }}
+                            changes={{
+                              summary: chatChanges.summary,
+                              truncated: chatChanges.truncated,
+                              files: chatChanges.changes,
+                              onReview: openChatChanges,
+                              unsentComments: review.comments.filter(
+                                (comment) => comment.status === 'draft',
+                              ).length,
+                              folder: activeRun.cwd,
+                              pullRequests: openedByActiveThread,
+                              pullRequestOutcomes,
+                            }}
+                            context={{
+                              ...contextReading,
+                              members: contextMembers,
+                              compaction: {
+                                onCompactNow:
+                                  activeRun.teamId || activeRun.archivedAt
+                                    ? undefined
+                                    : compactNow,
+                                last: lastCompaction,
+                              },
+                            }}
+                            notes={{
+                              threadNotes: {
+                                runId: activeRun.id,
+                                value: activeRun.notes,
+                                onSave: (text) =>
+                                  handleSetRunNotes(activeRun.id, text),
+                              },
+                              teamNotes,
+                              agentName: shelfAgentName,
+                              initialSelected: notesSelected,
+                              onJump: jumpToSeq,
+                            }}
+                          />
+                        )}
+                      </InspectorContextReading>
+                    ) : null}
 
-                  <ConfirmDialog
-                    open={subagentCancelAsk !== null}
-                    title="Send now and stop the sub-agents?"
-                    confirmLabel="Stop them and send"
-                    busyLabel="Sending…"
-                    onCancel={() => answerCancelAsk(false)}
-                    onConfirm={() => answerCancelAsk(true)}>
-                    {subagentCancelAsk?.detail ??
-                      'Sending this now cancels the sub-agents still running, and whatever they have not finished is lost.'}{' '}
-                    Keep it queued and it goes out when this turn ends.
-                  </ConfirmDialog>
+                    <Dialog
+                      open={detailSubagent !== null}
+                      onClose={() => setDetailSubagentId(null)}
+                      title={
+                        // The category prefix is dropped for a delegate that has no
+                        // name of its own, because the fallback title already opens
+                        // with it — reported as the title reading
+                        // `Sub-agent · sub-agent`, which names nothing twice.
+                        detailSubagent
+                          ? subagentNamed(detailSubagent)
+                            ? `Sub-agent · ${subagentTitle(detailSubagent)}`
+                            : subagentTitle(detailSubagent)
+                          : 'Sub-agent'
+                      }
+                      className="max-w-2xl">
+                      {detailSubagent ? (
+                        // The dialog is a SIBLING subtree of the transcript, so it
+                        // inherits none of the transcript's providers. Without this it
+                        // read the context default (`false`) and drew a pulsing "is
+                        // working…" for a delegate the block behind it correctly
+                        // showed as stopped — the original bug, surviving on the new
+                        // surface.
+                        <SubagentDetail
+                          block={detailSubagent}
+                          nodes={nodeMeta}
+                          chatAgentName={activeRun?.agentKind ?? null}
+                        />
+                      ) : null}
+                    </Dialog>
 
-                  {archiveFlow.dialog}
+                    <CallConversationDialog
+                      row={callPopup?.row ?? null}
+                      target={callPopup?.target ?? null}
+                      onClose={closeCallPopup}
+                      runId={activeRunId ?? ''}
+                      api={chatApi}
+                      client={client}
+                      nodes={nodeMeta}
+                      chatAgentName={activeRun?.agentKind ?? null}
+                      delegateState={runState}
+                      collapseToolSteps={collapseToolSteps}
+                      onShowInChat={showCallPopupInChat}
+                    />
 
-                  <ConfirmDialog
-                    open={deleting !== null}
-                    busy={deleteBusy}
-                    error={deleteError}
-                    title={deleting?.teamId ? 'Delete run' : 'Delete chat'}
-                    confirmLabel="Delete"
-                    busyLabel="Deleting…"
-                    onCancel={() => setDeleting(null)}
-                    onConfirm={() => void confirmDelete()}>
-                    <>
-                      Delete{' '}
-                      <strong>
-                        {deleting ? runLabel(deleting, teamNames) : ''}
-                      </strong>
-                      ? Its transcript, attachments and any live terminal go
-                      with it, and so does the agent’s own saved copy of the
-                      conversation — except one you imported from your terminal,
-                      which stays there. This cannot be undone — unlike
-                      archiving, nothing is kept. Its token and cost totals stay
-                      on the Stats page.
-                      {deleting?.teamId
-                        ? ' The team itself stays in your library.'
-                        : ''}
-                    </>
-                  </ConfirmDialog>
+                    <ShellOutputDialog
+                      shell={openShell}
+                      onClose={() => setOpenShell(null)}
+                      load={loadShellOutput}
+                      onStop={
+                        openShell === null
+                          ? undefined
+                          : () => handleKillShell(openShell)
+                      }
+                    />
 
-                  <ConfirmDialog
-                    open={deletingGroup !== null}
-                    busy={deleteGroupBusy}
-                    error={deleteGroupError}
-                    title="Delete group"
-                    confirmLabel="Delete group"
-                    busyLabel="Deleting…"
-                    onCancel={() => setDeletingGroup(null)}
-                    onConfirm={() => void confirmDeleteGroup()}>
-                    <>
-                      Delete the group <strong>{deletingGroup?.name}</strong>?
-                      {/* What is NOT deleted is the whole point, and it is said
+                    <ConfirmDialog
+                      open={subagentCancelAsk !== null}
+                      title="Send now and stop the sub-agents?"
+                      confirmLabel="Stop them and send"
+                      busyLabel="Sending…"
+                      onCancel={() => answerCancelAsk(false)}
+                      onConfirm={() => answerCancelAsk(true)}>
+                      {subagentCancelAsk?.detail ??
+                        'Sending this now cancels the sub-agents still running, and whatever they have not finished is lost.'}{' '}
+                      Keep it queued and it goes out when this turn ends.
+                    </ConfirmDialog>
+
+                    {archiveFlow.dialog}
+
+                    <ConfirmDialog
+                      open={deleting !== null}
+                      busy={deleteBusy}
+                      error={deleteError}
+                      title={deleting?.teamId ? 'Delete run' : 'Delete chat'}
+                      confirmLabel="Delete"
+                      busyLabel="Deleting…"
+                      onCancel={() => setDeleting(null)}
+                      onConfirm={() => void confirmDelete()}>
+                      <>
+                        Delete{' '}
+                        <strong>
+                          {deleting ? runLabel(deleting, teamNames) : ''}
+                        </strong>
+                        ? Its transcript, attachments and any live terminal go
+                        with it, and so does the agent’s own saved copy of the
+                        conversation — except one you imported from your
+                        terminal, which stays there. This cannot be undone —
+                        unlike archiving, nothing is kept. Its token and cost
+                        totals stay on the Stats page.
+                        {deleting?.teamId
+                          ? ' The team itself stays in your library.'
+                          : ''}
+                      </>
+                    </ConfirmDialog>
+
+                    <ConfirmDialog
+                      open={deletingGroup !== null}
+                      busy={deleteGroupBusy}
+                      error={deleteGroupError}
+                      title="Delete group"
+                      confirmLabel="Delete group"
+                      busyLabel="Deleting…"
+                      onCancel={() => setDeletingGroup(null)}
+                      onConfirm={() => void confirmDeleteGroup()}>
+                      <>
+                        Delete the group <strong>{deletingGroup?.name}</strong>?
+                        {/* What is NOT deleted is the whole point, and it is said
                       first: "delete" reads as final, and the chats are the
                       thing a user would be afraid of losing. */}
-                      <span className="mt-2 block">
-                        {deletingGroupCount === 0
-                          ? 'It holds no chats.'
-                          : `Its ${deletingGroupCount} ${deletingGroupCount === 1 ? 'chat is' : 'chats are'} kept — they move to Ungrouped with all their history.`}{' '}
-                        Only the group itself is removed.
-                      </span>
-                    </>
-                  </ConfirmDialog>
-                  <RunConfigPicker
-                    open={runConfigPickerOpen}
-                    openTo={runConfigPickerMode}
-                    configs={runConfigs}
-                    agentsApi={agentsApi}
-                    teams={teams}
-                    projects={projects}
-                    cliDetections={cliDetections}
-                    recentFolders={recentFolders}
-                    // Asked about the CONFIGURATION's own agent, not the
-                    // composer's — a saved setup routinely names a different CLI.
-                    recentConfigDirsFor={(kind) =>
-                      recentConfigDirsByAgent[kind] ?? []
-                    }
-                    configProfilesFor={(kind) =>
-                      configProfiles.filter((profile) => profile.agent === kind)
-                    }
-                    approvalCapabilityFor={approvalCapabilityFor}
-                    configDirReasonFor={configDirReasonFor}
-                    captureCurrent={captureCurrentRunConfig}
-                    onApply={(config) => void applyRunConfigToComposer(config)}
-                    onSave={saveRunConfig}
-                    onDelete={deleteRunConfig}
-                    onReorder={reorderRunConfigs}
-                    onClose={() => setRunConfigPickerOpen(false)}
-                  />
-                  <AnalyzeThreadDialog
-                    subject={analysisSetup?.subject ?? null}
-                    replaces={analysisSetup?.replaces ?? false}
-                    sourceLabel={analysisSetup?.label ?? ''}
-                    chatApi={chatApi}
-                    agentsApi={agentsApi}
-                    cliDetections={cliDetections}
-                    composerSetup={{
-                      agent: agentKind,
-                      configDir: configDirs[agentKind] ?? null,
-                      model: models[agentKind] ?? null,
-                      effort: efforts[agentKind] ?? null,
-                      contextWindow: contextWindows[agentKind] ?? null,
-                      autoCompactPercent,
-                      modelParameters: modelParameters[agentKind] ?? {},
-                      // Never the composer's mode: an analysis starts on auto.
-                      approval: null,
-                    }}
-                    recentConfigDirsFor={(kind) =>
-                      recentConfigDirsByAgent[kind] ?? []
-                    }
-                    configProfilesFor={(kind) =>
-                      configProfiles.filter((profile) => profile.agent === kind)
-                    }
-                    configDirReasonFor={configDirReasonFor}
-                    approvalCapabilityFor={approvalCapabilityFor}
-                    runSettings={currentRunSettings}
-                    onClose={() => setAnalysisSetup(null)}
-                    onStarted={(run) => {
-                      setAnalysisSetup(null);
-                      setAnalysisGeneration((n) => n + 1);
-                      handleActivateRun(run.id);
-                    }}
-                  />
-                  <GlobalChatSearchDialog
-                    open={globalSearchOpen}
-                    chatApi={chatApi}
-                    embeddingsApi={apis.embeddings}
-                    onClose={() => setGlobalSearchOpen(false)}
-                    onJump={openGlobalSearchHit}
-                  />
-                  <SessionPicker
-                    open={sessionPickerOpen}
-                    agent={sessionAgent}
-                    onAgentChange={setSessionAgent}
-                    profiles={sessionProfileDirs}
-                    query={sessionQuery}
-                    onQueryChange={setSessionQuery}
-                    listing={sessionListing}
-                    loading={sessionsLoading}
-                    error={sessionsError}
-                    busyId={resumingSessionId}
-                    onClose={() => setSessionPickerOpen(false)}
-                    onResume={(row) => void resumeSession(row)}
-                  />
-                  {/* Beside the session picker because they are the same kind of
-                    surface — a search whose answer is a place to go — and the
-                    two must not grow different ideas of what one looks like.
-                    Rendered only with a thread open: without one there is no
-                    conversation to search. */}
-                  {activeRunId === null ? null : (
-                    <ChatSearchDialog
-                      open={searchOpen}
-                      search={chatSearch}
-                      onClose={closeChatSearch}
-                      onJump={jumpToHit}
+                        <span className="mt-2 block">
+                          {deletingGroupCount === 0
+                            ? 'It holds no chats.'
+                            : `Its ${deletingGroupCount} ${deletingGroupCount === 1 ? 'chat is' : 'chats are'} kept — they move to Ungrouped with all their history.`}{' '}
+                          Only the group itself is removed.
+                        </span>
+                      </>
+                    </ConfirmDialog>
+                    <RunConfigPicker
+                      open={runConfigPickerOpen}
+                      openTo={runConfigPickerMode}
+                      configs={runConfigs}
+                      agentsApi={agentsApi}
+                      teams={teams}
+                      projects={projects}
+                      cliDetections={cliDetections}
+                      recentFolders={recentFolders}
+                      // Asked about the CONFIGURATION's own agent, not the
+                      // composer's — a saved setup routinely names a different CLI.
+                      recentConfigDirsFor={(kind) =>
+                        recentConfigDirsByAgent[kind] ?? []
+                      }
+                      configProfilesFor={(kind) =>
+                        configProfiles.filter(
+                          (profile) => profile.agent === kind,
+                        )
+                      }
+                      approvalCapabilityFor={approvalCapabilityFor}
+                      configDirReasonFor={configDirReasonFor}
+                      captureCurrent={captureCurrentRunConfig}
+                      onApply={(config) =>
+                        void applyRunConfigToComposer(config)
+                      }
+                      onSave={saveRunConfig}
+                      onDelete={deleteRunConfig}
+                      onReorder={reorderRunConfigs}
+                      onClose={() => setRunConfigPickerOpen(false)}
                     />
-                  )}
-                  {/* Mounted only while OPEN — but it no longer READS: the header
+                    <AnalyzeThreadDialog
+                      subject={analysisSetup?.subject ?? null}
+                      replaces={analysisSetup?.replaces ?? false}
+                      sourceLabel={analysisSetup?.label ?? ''}
+                      chatApi={chatApi}
+                      agentsApi={agentsApi}
+                      cliDetections={cliDetections}
+                      composerSetup={{
+                        agent: agentKind,
+                        configDir: configDirs[agentKind] ?? null,
+                        model: models[agentKind] ?? null,
+                        effort: efforts[agentKind] ?? null,
+                        contextWindow: contextWindows[agentKind] ?? null,
+                        autoCompactPercent,
+                        modelParameters: modelParameters[agentKind] ?? {},
+                        // Never the composer's mode: an analysis starts on auto.
+                        approval: null,
+                      }}
+                      recentConfigDirsFor={(kind) =>
+                        recentConfigDirsByAgent[kind] ?? []
+                      }
+                      configProfilesFor={(kind) =>
+                        configProfiles.filter(
+                          (profile) => profile.agent === kind,
+                        )
+                      }
+                      configDirReasonFor={configDirReasonFor}
+                      approvalCapabilityFor={approvalCapabilityFor}
+                      runSettings={currentRunSettings}
+                      onClose={() => setAnalysisSetup(null)}
+                      onStarted={(run) => {
+                        setAnalysisSetup(null);
+                        setAnalysisGeneration((n) => n + 1);
+                        handleActivateRun(run.id);
+                      }}
+                    />
+                    <GlobalChatSearchDialog
+                      open={globalSearchOpen}
+                      chatApi={chatApi}
+                      embeddingsApi={apis.embeddings}
+                      onClose={() => setGlobalSearchOpen(false)}
+                      onJump={openGlobalSearchHit}
+                    />
+                    <SessionPicker
+                      open={sessionPickerOpen}
+                      agent={sessionAgent}
+                      onAgentChange={setSessionAgent}
+                      profiles={sessionProfileDirs}
+                      query={sessionQuery}
+                      onQueryChange={setSessionQuery}
+                      listing={sessionListing}
+                      loading={sessionsLoading}
+                      error={sessionsError}
+                      busyId={resumingSessionId}
+                      onClose={() => setSessionPickerOpen(false)}
+                      onResume={(row) => void resumeSession(row)}
+                    />
+                    {/* Mounted only while OPEN — but it no longer READS: the header
                     chip states the same figures, so one `useChatChanges` feeds
                     both and the two cannot disagree about a folder they are
                     describing at the same instant. Opening still asks for a
                     fresh read (`refresh(true)`, past the freshness floor), which
                     is the behaviour the dialog documented for itself. */}
-                  {changesOpen && activeRun ? (
-                    <ChangesReviewDialog
-                      open
-                      folder={activeRun.cwd ?? ''}
-                      threadId={activeRun.id}
-                      startSha={activeRun.startSha}
-                      baseSha={chatChanges.baseSha}
-                      review={review}
-                      readFileLines={
-                        isRemoteRuntime()
-                          ? undefined
-                          : (request) => window.geniro.readFileLines(request)
-                      }
-                      focusComment={reviewFocus}
-                      changes={chatChanges.changes}
-                      elsewhere={chatChanges.elsewhere}
-                      truncated={chatChanges.truncated}
-                      unavailableReason={chatChanges.unavailableReason}
-                      movedOffStart={chatChanges.movedOffStart}
-                      upstreamBase={chatChanges.upstreamBase}
-                      error={chatChanges.error}
-                      loading={chatChanges.loading}
-                      onRefresh={readChangesNow}
-                      onClose={closeChatChanges}
-                    />
-                  ) : null}
-                </BrowserGrid>
+                    {changesOpen && activeRun ? (
+                      <ChangesReviewDialog
+                        open
+                        folder={activeRun.cwd ?? ''}
+                        threadId={activeRun.id}
+                        startSha={activeRun.startSha}
+                        baseSha={chatChanges.baseSha}
+                        review={review}
+                        readFileLines={
+                          isRemoteRuntime()
+                            ? undefined
+                            : (request) => window.geniro.readFileLines(request)
+                        }
+                        focusComment={reviewFocus}
+                        changes={chatChanges.changes}
+                        elsewhere={chatChanges.elsewhere}
+                        truncated={chatChanges.truncated}
+                        unavailableReason={chatChanges.unavailableReason}
+                        movedOffStart={chatChanges.movedOffStart}
+                        upstreamBase={chatChanges.upstreamBase}
+                        error={chatChanges.error}
+                        loading={chatChanges.loading}
+                        onRefresh={readChangesNow}
+                        onClose={closeChatChanges}
+                      />
+                    ) : null}
+                  </BrowserGrid>
+                </CallDetailHostContext.Provider>
               </LocalImageLoaderContext.Provider>
             </ChatMetricsLoaderContext.Provider>
           </AttachmentLoaderContext.Provider>

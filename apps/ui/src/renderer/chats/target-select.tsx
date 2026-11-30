@@ -1,7 +1,7 @@
 import { UsersRound as TeamIcon } from 'lucide-react';
 import { useContext } from 'react';
 
-import type { CliDetection } from '../../shared/contracts';
+import type { CliDetection, CliKind } from '../../shared/contracts';
 import { CLI_KINDS } from '../../shared/contracts';
 import {
   agentIconName,
@@ -11,10 +11,27 @@ import {
 import { AgentGlyph } from '../components/agent-glyph';
 import { Select } from '../components/ui/select';
 
+/**
+ * Whether a target picker refuses an agent: a CLI this machine cannot run is
+ * shown, disabled, never hidden — and the current target is never refused, since
+ * a configuration already on it would otherwise have a picker that cannot display
+ * its own value.
+ */
+export function isTargetRefused(
+  cliDetections: readonly CliDetection[] | null,
+  kind: CliKind,
+  value: string,
+): boolean {
+  const detected = cliDetections?.find((d) => d.kind === kind);
+  return detected !== undefined && !detected.found && kind !== value;
+}
+
 /** The teams a target picker can offer, by the two fields it shows. */
 export interface TargetTeam {
   slug: string;
   name: string;
+  /** Members in the team, when the caller counts them. */
+  memberCount?: number;
 }
 
 /**
@@ -70,9 +87,7 @@ export function TargetSelect({
           // target is never refused — a configuration already on it would
           // otherwise have a picker that cannot display its own value.
           items: CLI_KINDS.map((kind) => {
-            const detected = cliDetections?.find((d) => d.kind === kind);
-            const missing =
-              detected !== undefined && !detected.found && kind !== value;
+            const missing = isTargetRefused(cliDetections, kind, value);
             return {
               // The VALUE stays the wire name. The closed chip reads its label
               // off the matching row, so it names the agent as the menu does.

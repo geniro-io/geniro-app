@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { memoryEntry } from '../__fixtures__/memories';
-import { PUBLISHED_IDENTITIES } from '../__tests__/agent-identities';
 import { AgentIdentityContext } from '../agent-identity';
 import type { DaemonApis } from '../daemon-api';
 import { TeamMemoryPanel } from './team-memory-panel';

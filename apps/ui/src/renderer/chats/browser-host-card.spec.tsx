@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { openReceipt } from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
 import {
   BrowserHostCard,
@@ -55,7 +56,10 @@ describe('the new-host card', () => {
       ),
     );
     expect(container.textContent).toContain(
-      'QA wants to open staging.acme.dev in the browser',
+      'QA wants to open staging.acme.dev',
+    );
+    expect(container.textContent).toContain(
+      'First visit to this site in this chat.',
     );
     expect(container.textContent).toContain('https://staging.acme.dev/login');
   });
@@ -121,9 +125,10 @@ describe('the new-host card', () => {
         />,
       ),
     );
+    openReceipt(container!);
     expect(container.textContent).toContain('✓ approved');
     expect(container.textContent).toContain('Allow for this session');
-    expect(container.querySelectorAll('button')).toHaveLength(0);
+    expect(container!.querySelectorAll('[data-slot="button"]')).toHaveLength(0);
   });
 
   it('holds both approving buttons behind a hazard acknowledgement', () => {
@@ -169,7 +174,7 @@ describe('an approval row for browser_host', () => {
     expect(container.querySelector('[data-slot="browser-host-card"]')).toBe(
       null,
     );
-    expect(container.textContent).toContain('Agent asks to run a tool');
+    expect(container.textContent).toContain('Agent wants to run a tool');
     expect(button('Approve')).toBeDefined();
     expect(button('Deny')).toBeDefined();
   });

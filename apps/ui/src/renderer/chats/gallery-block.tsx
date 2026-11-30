@@ -1,13 +1,22 @@
-import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ImageOff,
+  Images,
+} from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 
+import {
+  TranscriptCard,
+  TranscriptCardHeader,
+} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import {
   ImageViewer,
   ZOOMABLE_TRIGGER_CLASS,
 } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
-import { SectionLabel } from './block-shell';
 import type { GallerySpec } from './gallery-payload';
 import { LocalImageLoaderContext, refusalFor } from './local-image-loader';
 import { useThreadFlag } from './thread-ui-memory';
@@ -136,7 +145,7 @@ function useGalleryImages(
             setResolved((prev) =>
               new Map(prev).set(path, {
                 kind: 'failed',
-                reason: 'could not be read',
+                reason: 'Could not be read',
               }),
             );
           }
@@ -216,10 +225,7 @@ export function GalleryCard({
   const scroll = useStripScroll(stripRef, open);
 
   const count = gallery.images.length;
-  const heading = [
-    gallery.title ?? 'Images',
-    `${count} ${count === 1 ? 'image' : 'images'}`,
-  ].join(' · ');
+  const heading = gallery.title ?? 'Images';
 
   const active = viewing === null ? null : (gallery.images[viewing] ?? null);
   const activeTile = active === null ? undefined : resolved.get(active.path);
@@ -241,42 +247,51 @@ export function GalleryCard({
     place >= 0 && place < viewable.length - 1 ? viewable[place + 1] : undefined;
 
   return (
-    <div data-slot="gallery-card" data-open={open} className="min-w-0">
-      <SectionLabel>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="flex min-w-0 items-center gap-1">
-          <ChevronRight
-            aria-hidden="true"
-            className={cn('size-3 transition-transform', open && 'rotate-90')}
-          />
-          {heading}
-        </button>
-      </SectionLabel>
+    <TranscriptCard
+      data-slot="gallery-card"
+      data-open={open}
+      className="min-w-0">
+      <TranscriptCardHeader
+        icon={<Images aria-hidden="true" />}
+        title={heading}
+        meta={`${count} ${count === 1 ? 'picture' : 'pictures'}`}
+        aside={
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${open ? 'Fold' : 'Unfold'} ${heading}`}
+            onClick={() => setOpen((v) => !v)}
+            className="flex size-[24px] items-center justify-center rounded-md text-hint focus-outline">
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                'size-[14px] transition-transform duration-fast ease-standard',
+                open && 'rotate-180',
+              )}
+            />
+          </button>
+        }
+      />
       {open ? (
         <div className="relative">
           <ul
             ref={stripRef}
             data-slot="gallery-strip"
-            // Fixed-width cards in one row: each card carries a description of
-            // its own, so a set grows sideways rather than into a wall in the
-            // transcript, and the next card peeking in at the edge says there
-            // is more.
-            className="scroll-x-visible m-0 flex list-none snap-x snap-mandatory gap-3 overflow-x-auto p-0 pb-2">
+            // Fixed-width cards in one row: a set grows sideways rather than
+            // into a wall in the transcript, and the next card peeking in at
+            // the edge says there is more.
+            className="scroll-x-visible m-0 flex list-none snap-x snap-mandatory gap-[8px] overflow-x-auto px-[12px] pb-[12px]">
             {gallery.images.map((image, index) => {
               const tile = resolved.get(image.path);
               const name = image.caption ?? image.source ?? image.path;
+              const failed = tile?.kind === 'failed' ? tile : null;
               return (
-                // `w-56` sets the picture's height too (4:3), which the
-                // scroll arrows' `top-21` centres on.
                 <li
                   key={`${image.path}-${index}`}
-                  className="m-0 w-56 shrink-0 snap-start">
+                  className="m-0 w-[156px] shrink-0 snap-start">
                   <figure
                     data-slot="gallery-item"
-                    className="m-0 flex h-full flex-col overflow-hidden rounded-lg border border-border bg-card">
+                    className="m-0 flex flex-col">
                     <button
                       type="button"
                       data-slot="gallery-tile"
@@ -289,10 +304,7 @@ export function GalleryCard({
                       title={name}
                       onClick={() => setViewing(index)}
                       className={cn(
-                        'block w-full overflow-hidden border-b border-border',
-                        // The trigger's own look comes from the primitive, so
-                        // this opener cannot drift from the three that use
-                        // `ZoomableImage` directly.
+                        'block h-[98px] w-full overflow-hidden rounded-lg bg-window',
                         ZOOMABLE_TRIGGER_CLASS,
                         tile?.kind === 'ready' || 'cursor-default',
                       )}>
@@ -301,38 +313,56 @@ export function GalleryCard({
                           data-slot="gallery-image"
                           src={tile.url}
                           alt={image.caption ?? ''}
-                          className="aspect-4/3 w-full object-cover"
+                          className="size-full object-cover"
                         />
+                      ) : failed !== null ? (
+                        <span
+                          data-slot="gallery-tile-placeholder"
+                          className="flex size-full items-center justify-center bg-destructive-soft text-destructive">
+                          <ImageOff
+                            aria-hidden="true"
+                            className="size-[16px]"
+                          />
+                        </span>
                       ) : (
                         <span
                           data-slot="gallery-tile-placeholder"
-                          className="flex aspect-4/3 w-full items-center justify-center gap-1 bg-muted px-2 text-center text-[11px] text-muted-foreground">
+                          className="flex size-full items-center justify-center text-[11px] text-hint">
                           {tile === undefined && !loaderMissing ? (
                             'loading…'
+                          ) : loaderMissing ? (
+                            'no image loader'
                           ) : (
-                            <>
-                              <ImageOff aria-hidden="true" className="size-3" />
-                              {tile?.reason ?? 'no image loader'}
-                            </>
+                            <ImageOff
+                              aria-hidden="true"
+                              className="size-[16px]"
+                            />
                           )}
                         </span>
                       )}
                     </button>
                     {image.caption === null &&
-                    image.description === null ? null : (
-                      <figcaption className="flex min-w-0 flex-col gap-1 px-2.5 pt-2 pb-2.5">
-                        {image.caption === null ? null : (
+                    image.description === null &&
+                    failed === null ? null : (
+                      <figcaption className="flex min-w-0 flex-col">
+                        {image.caption === null && failed === null ? null : (
                           <p
                             data-slot="gallery-caption"
-                            className="m-0 line-clamp-2 text-xs font-medium text-foreground"
-                            title={image.caption}>
-                            {image.caption}
+                            className="m-0 mt-[6px] line-clamp-2 text-[12.5px] font-medium break-words text-foreground"
+                            title={image.caption ?? name}>
+                            {image.caption ?? name}
                           </p>
                         )}
-                        {image.description === null ? null : (
+                        {failed !== null ? (
+                          <p
+                            data-slot="gallery-failure"
+                            className="m-0 text-[12px] text-destructive">
+                            {failed.reason}
+                          </p>
+                        ) : image.description === null ? null : (
                           <p
                             data-slot="gallery-description"
-                            className="m-0 line-clamp-4 text-[11px] leading-snug whitespace-pre-line text-muted-foreground"
+                            className="m-0 line-clamp-3 text-[12px] leading-snug whitespace-pre-line text-muted-foreground"
                             title={image.description}>
                             {image.description}
                           </p>
@@ -351,7 +381,7 @@ export function GalleryCard({
               size="icon"
               aria-label="Scroll the gallery back"
               onClick={() => scroll.step(-1)}
-              className="absolute top-21 left-2 -translate-y-1/2 rounded-full opacity-90 shadow-panel-sm hover:opacity-100">
+              className="absolute top-[49px] left-[16px] -translate-y-1/2 rounded-full opacity-90 shadow-panel-sm hover:opacity-100">
               <ChevronLeft className="size-4" />
             </Button>
           ) : null}
@@ -362,7 +392,7 @@ export function GalleryCard({
               size="icon"
               aria-label="Scroll the gallery forward"
               onClick={() => scroll.step(1)}
-              className="absolute top-21 right-2 -translate-y-1/2 rounded-full opacity-90 shadow-panel-sm hover:opacity-100">
+              className="absolute top-[49px] right-[16px] -translate-y-1/2 rounded-full opacity-90 shadow-panel-sm hover:opacity-100">
               <ChevronRight className="size-4" />
             </Button>
           ) : null}
@@ -392,6 +422,6 @@ export function GalleryCard({
           }
         />
       ) : null}
-    </div>
+    </TranscriptCard>
   );
 }

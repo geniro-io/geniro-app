@@ -1,4 +1,4 @@
-import { GitFork, HelpCircle, Route, ZoomIn, ZoomOut } from 'lucide-react';
+import { HelpCircle, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
@@ -17,6 +17,7 @@ import { ModelPrice } from '../components/model-price';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { usePersistedFlag } from '../components/use-persisted-flag';
@@ -110,14 +111,11 @@ const CURVE_HEIGHT = 200;
 /** Where the critical-path switch remembers itself. */
 const CRITICAL_PATH_KEY = 'geniro.waterfall.criticalPath';
 
-/** Where the call-links switch remembers itself. */
-const CALL_LINKS_KEY = 'geniro.waterfall.callLinks';
-
 /** Where the choice of the lanes over the sequence diagram remembers itself. */
 const LANES_KEY = 'geniro.waterfall.lanes';
 
 /** The lanes open a little wider than the card, so the calls read apart. */
-const START_SCALE = 2;
+const START_SCALE = 1;
 
 /**
  * What Recharts hands the curve's tooltip.
@@ -221,10 +219,13 @@ export function RunWaterfallDialog({
   onClose,
   data,
   onJump,
+  subtitle,
 }: {
   open: boolean;
   onClose: () => void;
   data: RunWaterfallDto;
+  /** The chat's title, beside the dialog's own. */
+  subtitle?: string;
   /**
    * Open a transcript row by seq — the detail panel's "Open in chat". The
    * dialog closes first, so the row lands in front of the reader.
@@ -242,7 +243,6 @@ export function RunWaterfallDialog({
   const [selected, setSelected] = useState<WaterfallMark | null>(null);
   const [focus, setFocus] = useState<string | null | undefined>(undefined);
   const [critical, setCritical] = usePersistedFlag(CRITICAL_PATH_KEY, false);
-  const [links, setLinks] = usePersistedFlag(CALL_LINKS_KEY, true);
   const [asLanes, setAsLanes] = usePersistedFlag(LANES_KEY, false);
   const [scale, setScale] = useState(START_SCALE);
   // Where focus lands as the view opens. Its first control is the `?` beside
@@ -327,131 +327,211 @@ export function RunWaterfallDialog({
     setSelected(sameMark(selected, insight.target) ? null : insight.target);
   };
 
+  const headerControls = (
+    <div className="flex min-w-0 flex-1 items-center gap-[12px]">
+      <span className="shrink-0">Where the run went</span>
+      {subtitle === undefined ? null : (
+        <span
+          data-slot="waterfall-subtitle"
+          className="min-w-0 truncate text-[12.5px] font-normal text-hint">
+          {subtitle}
+        </span>
+      )}
+      <div className="ml-auto flex shrink-0 items-center gap-[12px]">
+        <SegmentedControl
+          ariaLabel="Draw the run as"
+          size="sm"
+          options={[
+            { id: 'calls', label: 'Calls' },
+            { id: 'lanes', label: 'Lanes' },
+          ]}
+          value={asLanes ? 'lanes' : 'calls'}
+          onSelect={(id) => setAsLanes(id === 'lanes')}
+        />
+
+        <span aria-hidden="true" className="h-[16px] w-px bg-border" />
+        <div data-slot="waterfall-scale" className="flex items-center gap-0.5">
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Zoom out"
+            title="Zoom out (⌘ or Ctrl + scroll)"
+            disabled={scale <= GANTT_SCALES[0]}
+            onClick={() => setScale(stepScale(scale, -1))}>
+            <ZoomOut aria-hidden="true" className="size-3.5" />
+          </Button>
+          <button
+            type="button"
+            className="min-w-10 rounded-control px-1 text-xs tabular-nums text-muted-foreground hover:text-foreground"
+            title="Fit the lanes to the card"
+            onClick={() => setScale(1)}>
+            {scale}×
+          </button>
+          <Button
+            ref={startRef}
+            size="icon"
+            variant="ghost"
+            aria-label="Zoom in"
+            title="Zoom in (⌘ or Ctrl + scroll)"
+            disabled={scale >= Math.max(...GANTT_SCALES)}
+            onClick={() => setScale(stepScale(scale, 1))}>
+            <ZoomIn aria-hidden="true" className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="Where the run went"
+      title={headerControls}
       viewer
+      flush
       initialFocus={startRef}
-      className="h-[92vh] w-[min(96vw,84rem)] max-w-none">
-      <div className="flex flex-col gap-5">
-        <Headline data={data} span={span} />
-
-        {insights.length === 0 ? null : (
-          <Insights
-            insights={insights}
-            selected={selected}
-            critical={critical}
-            onPick={pick}
-          />
-        )}
-
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
-          <div className="flex min-w-0 flex-col gap-6">
-            <Section title="Who worked when, and what it cost">
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  ref={startRef}
-                  size="sm"
-                  variant={critical ? 'secondary' : 'ghost'}
-                  aria-pressed={critical}
-                  onClick={() => setCritical(!critical)}>
-                  <Route aria-hidden="true" className="size-3.5" />
-                  Critical path
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!zoomed}
-                  onClick={() => setZoom(null)}>
-                  Show the whole run
-                </Button>
-                <SegmentedControl
-                  ariaLabel="Draw the run as"
-                  size="sm"
-                  options={[
-                    { id: 'calls', label: 'Calls' },
-                    { id: 'lanes', label: 'Lanes' },
-                  ]}
-                  value={asLanes ? 'lanes' : 'calls'}
-                  onSelect={(id) => setAsLanes(id === 'lanes')}
-                />
-                {asLanes ? (
-                  <Button
-                    size="sm"
-                    variant={links ? 'secondary' : 'ghost'}
-                    aria-pressed={links}
-                    title="Draw every call as a line from the agent that made it to the one that answered"
-                    onClick={() => setLinks(!links)}>
-                    <GitFork aria-hidden="true" className="size-3.5" />
-                    Links
-                  </Button>
-                ) : null}
-                {focus === undefined ? null : (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setFocus(undefined)}>
-                    Every agent
-                  </Button>
-                )}
-                <div
-                  data-slot="waterfall-scale"
-                  className="ml-auto flex items-center gap-0.5 rounded-control border border-border p-0.5">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Zoom out"
-                    title="Zoom out (⌘ or Ctrl + scroll)"
-                    disabled={scale <= GANTT_SCALES[0]}
-                    onClick={() => setScale(stepScale(scale, -1))}>
-                    <ZoomOut aria-hidden="true" className="size-3.5" />
-                  </Button>
-                  <button
-                    type="button"
-                    className="min-w-10 rounded-control px-1 text-xs tabular-nums text-muted-foreground hover:text-foreground"
-                    title="Fit the lanes to the card"
-                    onClick={() => setScale(1)}>
-                    {scale}×
-                  </button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Zoom in"
-                    title="Zoom in (⌘ or Ctrl + scroll)"
-                    disabled={scale >= Math.max(...GANTT_SCALES)}
-                    onClick={() => setScale(stepScale(scale, 1))}>
-                    <ZoomIn aria-hidden="true" className="size-3.5" />
-                  </Button>
-                </div>
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {zoomed
-                    ? `${formatDuration(view.from - full.from)} – ${formatDuration(view.to - full.from)} of ${formatDuration(span)}`
-                    : 'the whole run'}
-                </span>
-              </div>
-              <WaterfallOverview
-                data={data}
-                full={full}
-                window={view}
-                onWindow={zoomTo}
+      className={cn(
+        'w-[min(96vw,84rem)] max-w-none',
+        asLanes ? 'max-h-[92vh]' : 'h-[92vh]',
+      )}>
+      <Headline data={data} span={span} />
+      {asLanes ? (
+        <>
+          <div className="flex flex-col gap-[12px] px-[18px] pt-[12px]">
+            {insights.length === 0 ? null : (
+              <Insights
+                insights={insights}
+                selected={selected}
+                critical={critical}
+                onPick={pick}
               />
-              {asLanes ? (
-                <Gantt
+            )}
+            <div className="flex flex-col gap-[6px]">
+              <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-hint">
+                <span>Who worked when, and what it cost</span>
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  {zoomed ? (
+                    <>
+                      <span className="tabular-nums">
+                        {`${formatDuration(view.from - full.from)} – ${formatDuration(view.to - full.from)} of ${formatDuration(span)}`}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setZoom(null)}>
+                        Show the whole run
+                      </Button>
+                    </>
+                  ) : null}
+                  {focus === undefined ? null : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setFocus(undefined)}>
+                      Every agent
+                    </Button>
+                  )}
+                  <Select
+                    variant="ghost"
+                    aria-label="Which work to mark"
+                    value={critical ? 'critical' : 'everything'}
+                    groups={[
+                      {
+                        items: [
+                          { value: 'critical', label: 'Critical path' },
+                          { value: 'everything', label: 'Everything' },
+                        ],
+                      },
+                    ]}
+                    onValueChange={(next) => setCritical(next === 'critical')}
+                  />
+                </div>
+              </div>
+              <Gantt
+                data={data}
+                runFrom={full.from}
+                window={view}
+                selected={selected}
+                onSelect={setSelected}
+                focus={focus}
+                onFocus={setFocus}
+                critical={critical}
+                scale={scale}
+                onScale={setScale}
+              />
+            </div>
+          </div>
+          <div className="pb-[14px]">
+            <Breakdown
+              data={data}
+              view={view}
+              zoomed={zoomed}
+              focus={focus}
+              onFocus={setFocus}
+              compact
+            />
+          </div>
+          {data.partialReason === null ? null : (
+            <p className="px-[18px] pb-[14px] text-xs text-muted-foreground">
+              {data.partialReason}
+            </p>
+          )}
+        </>
+      ) : (
+        <div className="flex flex-col gap-5 px-[16px] pt-[12px] pb-[14px]">
+          {insights.length === 0 ? null : (
+            <Insights
+              insights={insights}
+              selected={selected}
+              critical={critical}
+              onPick={pick}
+            />
+          )}
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_17rem]">
+            <div className="flex min-w-0 flex-col gap-6">
+              <Section title="Who worked when, and what it cost">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    variant="ghost"
+                    aria-label="Which work to mark"
+                    value={critical ? 'critical' : 'everything'}
+                    groups={[
+                      {
+                        items: [
+                          { value: 'critical', label: 'Critical path' },
+                          { value: 'everything', label: 'Everything' },
+                        ],
+                      },
+                    ]}
+                    onValueChange={(next) => setCritical(next === 'critical')}
+                  />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!zoomed}
+                    onClick={() => setZoom(null)}>
+                    Show the whole run
+                  </Button>
+                  {focus === undefined ? null : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setFocus(undefined)}>
+                      Every agent
+                    </Button>
+                  )}
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {zoomed
+                      ? `${formatDuration(view.from - full.from)} – ${formatDuration(view.to - full.from)} of ${formatDuration(span)}`
+                      : 'the whole run'}
+                  </span>
+                </div>
+                <WaterfallOverview
                   data={data}
-                  runFrom={full.from}
+                  full={full}
                   window={view}
-                  selected={selected}
-                  onSelect={setSelected}
-                  focus={focus}
-                  onFocus={setFocus}
-                  critical={critical}
-                  scale={scale}
-                  onScale={setScale}
-                  links={links}
+                  onWindow={zoomTo}
                 />
-              ) : (
                 <SequenceDiagram
                   data={data}
                   runFrom={full.from}
@@ -463,80 +543,81 @@ export function RunWaterfallDialog({
                   critical={critical}
                   scale={scale}
                 />
-              )}
-              <Legend critical={critical} links={links} sequence={!asLanes} />
-            </Section>
-
-            <Section title="Where the time and money went">
-              <Breakdown
-                data={data}
-                view={view}
-                zoomed={zoomed}
-                focus={focus}
-                onFocus={setFocus}
-              />
-            </Section>
-
-            <Section title="How the money added up">
-              {spend.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  no turn on this run reported a price
-                </p>
-              ) : (
-                <SpendCurve
-                  points={spend}
-                  span={span}
-                  highlight={
-                    zoomed
-                      ? { from: view.from - full.from, to: view.to - full.from }
-                      : null
-                  }
-                />
-              )}
-            </Section>
-
-            <Section title="The most expensive turns">
-              {expensive.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  {zoomed || focus !== undefined
-                    ? 'no priced turn ended in what is shown'
-                    : 'no turn on this run reported a price'}
-                </p>
-              ) : (
-                <TopTurns
+                <Legend />
+              </Section>
+              <Section title="Where the time and money went">
+                <Breakdown
                   data={data}
-                  turns={expensive}
-                  selected={selected}
-                  onSelect={setSelected}
+                  view={view}
+                  zoomed={zoomed}
+                  focus={focus}
+                  onFocus={setFocus}
                 />
-              )}
-            </Section>
+              </Section>
 
-            {data.partialReason === null ? null : (
-              <p className="text-xs text-muted-foreground">
-                {data.partialReason}
-              </p>
-            )}
-          </div>
-
-          <aside className="min-w-0 rounded-xl border border-border bg-card p-4 lg:sticky lg:top-0 lg:self-start">
-            <WaterfallDetail
-              data={data}
-              runFrom={full.from}
-              selected={selected}
-              onJump={
-                onJump === undefined
-                  ? undefined
-                  : (seq) => {
-                      onClose();
-                      onJump(seq);
+              <Section title="How the money added up">
+                {spend.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    no turn on this run reported a price
+                  </p>
+                ) : (
+                  <SpendCurve
+                    points={spend}
+                    span={span}
+                    highlight={
+                      zoomed
+                        ? {
+                            from: view.from - full.from,
+                            to: view.to - full.from,
+                          }
+                        : null
                     }
-              }
-              onZoom={zoomTo}
-            />
-          </aside>
+                  />
+                )}
+              </Section>
+
+              <Section title="The most expensive turns">
+                {expensive.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    {zoomed || focus !== undefined
+                      ? 'no priced turn ended in what is shown'
+                      : 'no turn on this run reported a price'}
+                  </p>
+                ) : (
+                  <TopTurns
+                    data={data}
+                    turns={expensive}
+                    selected={selected}
+                    onSelect={setSelected}
+                  />
+                )}
+              </Section>
+
+              {data.partialReason === null ? null : (
+                <p className="text-xs text-muted-foreground">
+                  {data.partialReason}
+                </p>
+              )}
+            </div>
+            <aside className="min-w-0 rounded-card bg-card p-4 lg:sticky lg:top-0 lg:self-start">
+              <WaterfallDetail
+                data={data}
+                runFrom={full.from}
+                selected={selected}
+                onJump={
+                  onJump === undefined
+                    ? undefined
+                    : (seq) => {
+                        onClose();
+                        onJump(seq);
+                      }
+                }
+                onZoom={zoomTo}
+              />
+            </aside>
+          </div>
         </div>
-      </div>
+      )}
     </Dialog>
   );
 }
@@ -550,9 +631,7 @@ function Section({
 }): React.JSX.Element {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {title}
-      </h3>
+      <h3 className="m-0 text-[12px] font-normal text-hint">{title}</h3>
       {children}
     </section>
   );
@@ -590,9 +669,10 @@ function Headline({
   const parallel =
     data.totals.workedMs === null ? null : data.totals.workedMs / span;
   return (
-    <StatGrid className="grid-cols-2 sm:grid-cols-4 xl:grid-cols-7">
+    <StatGrid className="grid-cols-2 rounded-none border-0 shadow-none sm:grid-cols-4 md:grid-cols-7">
       <StatCell
-        label="spent"
+        size="compact"
+        label="Spent"
         help={<FigureHelp label="spent" />}
         value={
           data.totals.costUsd === null
@@ -613,12 +693,14 @@ function Headline({
         }
       />
       <StatCell
-        label="wall clock"
+        size="compact"
+        label="Wall clock"
         help={<FigureHelp label="wall clock" />}
         value={formatDuration(span)}
       />
       <StatCell
-        label="agent time"
+        size="compact"
+        label="Agent time"
         help={<FigureHelp label="agent time" />}
         value={
           data.totals.workedMs === null
@@ -627,12 +709,14 @@ function Headline({
         }
       />
       <StatCell
-        label="parallel"
+        size="compact"
+        label="Parallel"
         help={<FigureHelp label="parallel" />}
         value={parallel === null ? NOT_MEASURED : `${parallel.toFixed(1)}×`}
       />
       <StatCell
-        label="waited on you"
+        size="compact"
+        label="Waited on you"
         help={<FigureHelp label="waited on you" />}
         value={
           data.waitedOnUserMs === null
@@ -646,12 +730,14 @@ function Headline({
         }
       />
       <StatCell
-        label="turns"
+        size="compact"
+        label="Turns"
         help={<FigureHelp label="turns" />}
         value={formatCount(turnsTaken)}
       />
       <StatCell
-        label="tools"
+        size="compact"
+        label="Tools"
         help={<FigureHelp label="tools" />}
         value={formatCount(tools)}
         hint={toolsTitle(tools, delegateTools)}
@@ -729,7 +815,7 @@ function Insights({
     <ul
       aria-label="What stands out"
       data-slot="waterfall-insights"
-      className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3">
+      className="m-0 grid list-none gap-[8px] p-0 sm:grid-cols-2">
       {insights.map((insight) => {
         const active =
           insight.target === null
@@ -742,25 +828,18 @@ function Insights({
               aria-pressed={active}
               onClick={() => onPick(insight)}
               className={cn(
-                'flex h-full w-full cursor-pointer items-start gap-2 rounded-lg border border-border bg-card px-3 py-2 text-left transition-colors hover:border-ring focus-visible:outline-2 focus-visible:outline-ring',
-                active && 'border-ring bg-muted/40',
+                'flex h-full w-full cursor-pointer flex-col gap-[2px] rounded-[9px] px-[12px] py-[8px] text-left transition-colors duration-fast focus-outline',
+                insight.tone === 'danger' &&
+                  'bg-destructive-soft hover:bg-[color-mix(in_srgb,var(--destructive)_20%,transparent)]',
+                insight.tone !== 'danger' &&
+                  'bg-attention-soft hover:bg-[color-mix(in_srgb,var(--attention)_20%,transparent)]',
+                active && 'ring-1 ring-inset ring-border',
               )}>
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'mt-1 size-2 shrink-0 rounded-[2px]',
-                  insight.tone === 'danger' && 'bg-destructive',
-                  insight.tone === 'warning' && 'bg-warning',
-                  insight.tone === 'neutral' && 'bg-muted-foreground',
-                )}
-              />
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-xs font-medium text-foreground">
-                  {insight.title}
-                </span>
-                <span className="text-[11px] leading-snug text-muted-foreground">
-                  {insight.detail}
-                </span>
+              <span className="text-[12.5px] font-medium text-foreground">
+                {insight.title}
+              </span>
+              <span className="text-[12px] leading-snug text-muted-foreground">
+                {insight.detail}
               </span>
             </button>
           </li>
@@ -770,148 +849,55 @@ function Insights({
   );
 }
 
-function Legend({
-  critical,
-  links,
-  sequence,
-}: {
-  critical: boolean;
-  links: boolean;
-  sequence: boolean;
-}): React.JSX.Element {
-  if (sequence) {
-    return (
-      <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
-        <LegendRow
-          mark={
-            <span className="h-3.5 w-1.5 rounded-[2px] bg-foreground/70" />
-          }>
-          a turn of the agent in that column
-        </LegendRow>
-        <LegendRow
-          mark={
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 18 10"
-              className="h-2.5 w-[18px]">
-              <circle cx="2" cy="5" r="2" fill="currentColor" />
-              <path
-                d="M2,5 H15 M12,2 L15,5 L12,8"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          }>
-          a call, at the moment it was made, named and timed
-        </LegendRow>
-        <LegendRow
-          mark={
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 18 10"
-              className="h-2.5 w-[18px]">
-              <path
-                d="M16,5 H3 M6,2 L3,5 L6,8"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeDasharray="3 3"
-                strokeLinecap="round"
-              />
-            </svg>
-          }>
-          the answer to a call its caller waited on
-        </LegendRow>
-        <LegendRow
-          mark={<span className="h-3.5 w-1 rounded-[2px] bg-warning" />}>
-          waiting on you
-        </LegendRow>
-        <LegendRow
-          mark={<span className="text-[10px] tabular-nums">⋯ 8h</span>}>
-          a long stretch with nothing in it, drawn short
-        </LegendRow>
-      </div>
-    );
-  }
+function Legend(): React.JSX.Element {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
-      {links ? (
-        <>
-          <LegendRow
-            mark={
-              <svg aria-hidden="true" viewBox="0 0 16 10" className="h-2.5 w-4">
-                <path
-                  d="M1,1 C1,6 15,4 15,9"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                />
-              </svg>
-            }>
-            a call, from the agent that made it to the one that answered
-          </LegendRow>
-          <LegendRow
-            mark={
-              <svg aria-hidden="true" viewBox="0 0 16 10" className="h-2.5 w-4">
-                <path
-                  d="M1,9 C1,4 15,6 15,1"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeDasharray="3 2"
-                />
-              </svg>
-            }>
-            its answer coming back
-          </LegendRow>
-        </>
-      ) : null}
       <LegendRow
-        mark={
-          <span className="relative h-2.5 w-4 overflow-hidden rounded-[3px] bg-foreground/70">
-            <span className="absolute bottom-0 left-0 h-[2px] w-2/3 bg-background/60" />
-          </span>
-        }>
-        a turn — the stripe along its floor is how full the context was
+        mark={<span className="h-3.5 w-1.5 rounded-[2px] bg-foreground/70" />}>
+        a turn of the agent in that column
       </LegendRow>
       <LegendRow
         mark={
-          <span className="h-2.5 w-4 rounded-[3px] bg-[repeating-linear-gradient(135deg,var(--color-muted-foreground)_0_2px,transparent_2px_5px)] ring-1 ring-muted-foreground/60 ring-inset" />
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 18 10"
+            className="h-2.5 w-[18px]">
+            <circle cx="2" cy="5" r="2" fill="currentColor" />
+            <path
+              d="M2,5 H15 M12,2 L15,5 L12,8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
         }>
-        waiting on an agent it called
+        a call, at the moment it was made, named and timed
       </LegendRow>
       <LegendRow
         mark={
-          <span className="h-2.5 w-4 rounded-[3px] border border-foreground/60 bg-foreground/10" />
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 18 10"
+            className="h-2.5 w-[18px]">
+            <path
+              d="M16,5 H3 M6,2 L3,5 L6,8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeDasharray="3 3"
+              strokeLinecap="round"
+            />
+          </svg>
         }>
-        a call to another agent, named and coloured by who it went to
+        the answer to a call its caller waited on
       </LegendRow>
-      <LegendRow
-        mark={
-          <span className="h-2.5 w-4 rounded-[3px] border border-dashed border-foreground/60" />
-        }>
-        working for whoever called it
-      </LegendRow>
-      <LegendRow
-        mark={
-          <span className="h-1.5 w-4 rounded-[2px] bg-muted-foreground/50" />
-        }>
-        a sub-agent
-      </LegendRow>
-      <LegendRow
-        mark={
-          <span className="h-3 w-4 rounded-[3px] border border-warning bg-warning/25" />
-        }>
+      <LegendRow mark={<span className="h-3.5 w-1 rounded-[2px] bg-warning" />}>
         waiting on you
       </LegendRow>
-      {critical ? (
-        <LegendRow
-          mark={<span className="h-[3px] w-4 rounded-full bg-primary" />}>
-          the critical path — what set the wall clock
-        </LegendRow>
-      ) : null}
+      <LegendRow mark={<span className="text-[10px] tabular-nums">⋯ 8h</span>}>
+        a long stretch with nothing in it, drawn short
+      </LegendRow>
     </div>
   );
 }
@@ -948,12 +934,15 @@ function Breakdown({
   zoomed,
   focus,
   onFocus,
+  compact = false,
 }: {
   data: RunWaterfallDto;
   view: ClockWindow;
   zoomed: boolean;
   focus: string | null | undefined;
   onFocus: (memberId: string | null | undefined) => void;
+  /** The reference's six-column table, with the tabs and no scope line by default. */
+  compact?: boolean;
 }): React.JSX.Element {
   const [tab, setTab] = useState<BreakdownTab>('agent');
   const scope = [
@@ -963,8 +952,12 @@ function Breakdown({
     .filter(Boolean)
     .join(' · ');
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className={cn('flex flex-col', compact ? 'gap-[6px]' : 'gap-2')}>
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-2',
+          compact && 'px-[18px]',
+        )}>
         <SegmentedControl
           ariaLabel="Fold the run by"
           size="sm"
@@ -976,11 +969,13 @@ function Breakdown({
           value={tab}
           onSelect={setTab}
         />
-        <span className="ml-auto text-[11px] text-muted-foreground">
-          {tab === 'tool' && zoomed
-            ? `${focus === undefined ? '' : `only ${focus ?? 'agent'} · `}tool counts always cover the whole run`
-            : scope}
-        </span>
+        {compact && !zoomed && focus === undefined ? null : (
+          <span className="ml-auto text-[11px] text-muted-foreground">
+            {tab === 'tool' && zoomed
+              ? `${focus === undefined ? '' : `only ${focus ?? 'agent'} · `}tool counts always cover the whole run`
+              : scope}
+          </span>
+        )}
       </div>
       {tab === 'tool' ? (
         <ToolTable data={data} focus={focus} />
@@ -991,6 +986,7 @@ function Breakdown({
           by={tab}
           focus={focus}
           onFocus={onFocus}
+          compact={compact}
         />
       )}
       {tab === 'tool' || !zoomed ? null : (
@@ -1019,14 +1015,16 @@ function FoldTable({
   by,
   focus,
   onFocus,
+  compact,
 }: {
   data: RunWaterfallDto;
   rows: readonly BreakdownRow[];
   by: BreakdownBy;
   focus: string | null | undefined;
   onFocus: (memberId: string | null | undefined) => void;
+  compact: boolean;
 }): React.JSX.Element {
-  const showCallees = by === 'agent' && data.calls.length > 0;
+  const showCallees = by === 'agent' && data.calls.length > 0 && !compact;
   const sorted = [...rows].sort(
     (a, b) => (b.costUsd ?? -1) - (a.costUsd ?? -1) || b.workedMs - a.workedMs,
   );
@@ -1039,20 +1037,26 @@ function FoldTable({
     );
   }
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full min-w-[40rem] table-fixed border-collapse text-xs">
+    <div className="overflow-x-auto">
+      <table
+        className={cn(
+          'w-full table-fixed border-collapse text-[13px]',
+          compact
+            ? '[&_td]:h-auto [&_td]:px-[18px] [&_td]:py-[7px] [&_td]:text-[12.5px] [&_th]:px-[18px] [&_th]:py-[7px] [&_th]:text-[11.5px] [&_th]:font-normal'
+            : 'min-w-[40rem]',
+        )}>
         <colgroup>
-          <col className="w-[22%]" />
-          <col className="w-[8%]" />
-          <col className="w-[11%]" />
-          <col className="w-[19%]" />
+          <col className={compact ? 'w-[28%]' : 'w-[22%]'} />
+          <col className={compact ? 'w-[12%]' : 'w-[8%]'} />
+          <col className={compact ? 'w-[16%]' : 'w-[11%]'} />
+          <col className={compact ? 'w-[16%]' : 'w-[19%]'} />
           {showCallees ? <col className="w-[12%]" /> : null}
-          <col className="w-[10%]" />
-          <col className="w-[10%]" />
-          <col className="w-[8%]" />
+          <col className={compact ? 'w-[16%]' : 'w-[10%]'} />
+          {compact ? null : <col className="w-[10%]" />}
+          <col className={compact ? 'w-[12%]' : 'w-[8%]'} />
         </colgroup>
         <thead>
-          <tr className="border-b border-border bg-muted/30 text-[10px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
+          <tr className="border-b border-border text-[12px] whitespace-nowrap text-hint first-letter:uppercase [&>th]:first-letter:uppercase">
             <th className="h-8 px-3 text-left font-medium">{by}</th>
             <th className="h-8 px-3 text-right font-medium">turns</th>
             <th className="h-8 px-3 text-right font-medium">in turns</th>
@@ -1065,11 +1069,13 @@ function FoldTable({
               </th>
             ) : null}
             <th className="h-8 px-3 text-right font-medium">cache read</th>
-            <th
-              className="h-8 px-3 text-right font-medium whitespace-nowrap"
-              title="The fullest the context window got after any of its turns">
-              context
-            </th>
+            {compact ? null : (
+              <th
+                className="h-8 px-3 text-right font-medium whitespace-nowrap"
+                title="The fullest the context window got after any of its turns">
+                context
+              </th>
+            )}
             <th className="h-8 px-3 text-right font-medium">failed</th>
           </tr>
         </thead>
@@ -1133,10 +1139,12 @@ function FoldTable({
                 </td>
                 <td className="h-9 px-3">
                   <span className="flex items-center justify-end gap-2">
-                    <ShareBar
-                      fraction={(row.costUsd ?? 0) / peak}
-                      className="w-12"
-                    />
+                    {compact ? null : (
+                      <ShareBar
+                        fraction={(row.costUsd ?? 0) / peak}
+                        className="w-12"
+                      />
+                    )}
                     <span
                       className="font-medium tabular-nums text-foreground"
                       title={costEstimateTitle(
@@ -1178,17 +1186,19 @@ function FoldTable({
                     ? NOT_MEASURED
                     : formatPercent(row.cacheShare)}
                 </td>
-                <td
-                  className={cn(
-                    'h-9 px-3 text-right tabular-nums text-muted-foreground',
-                    row.peakContext !== null &&
-                      row.peakContext >= CONTEXT_PRESSURE &&
-                      'text-warning',
-                  )}>
-                  {row.peakContext === null
-                    ? NOT_MEASURED
-                    : formatPercent(row.peakContext * 100)}
-                </td>
+                {compact ? null : (
+                  <td
+                    className={cn(
+                      'h-9 px-3 text-right tabular-nums text-muted-foreground',
+                      row.peakContext !== null &&
+                        row.peakContext >= CONTEXT_PRESSURE &&
+                        'text-warning',
+                    )}>
+                    {row.peakContext === null
+                      ? NOT_MEASURED
+                      : formatPercent(row.peakContext * 100)}
+                  </td>
+                )}
                 <td
                   className={cn(
                     'h-9 px-3 text-right tabular-nums text-muted-foreground',

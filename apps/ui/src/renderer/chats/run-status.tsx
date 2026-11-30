@@ -495,25 +495,3 @@ export function RunStatusLabel({
     </span>
   );
 }
-
-/**
- * The glyph and its word together — the readout the chat header and the team
- * dock both draw. Props the caller names (a `data-slot`, say) go on the span.
- */
-export function RunStatusBadge({
-  status,
-  className,
-  ...spanProps
-}: {
-  status: RunStatusKind;
-  className?: string;
-} & React.HTMLAttributes<HTMLSpanElement>): React.JSX.Element {
-  return (
-    <span
-      {...spanProps}
-      className={cn('flex shrink-0 items-center gap-1 text-xs', className)}>
-      <RunStatusIcon status={status} />
-      <RunStatusLabel status={status} />
-    </span>
-  );
-}

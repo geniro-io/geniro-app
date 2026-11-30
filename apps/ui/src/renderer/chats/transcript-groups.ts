@@ -2017,6 +2017,46 @@ export function collectSubagentBlocks(
  * panel re-deriving the claiming rules the fold already applied. A callee can
  * itself call, so blocks nested inside a block are collected too.
  */
+/**
+ * One thing a turn draws: a single entry, or a run of adjacent call cards drawn
+ * as ONE team activity block (a block per call would stack them).
+ */
+export type TranscriptRenderUnit =
+  | { type: 'entry'; entry: TranscriptEntry }
+  | { type: 'call-activity'; key: string; blocks: CallBlockEntry[] };
+
+/**
+ * The entries of a list as render units: every run of adjacent call cards is one
+ * {@link TranscriptRenderUnit} of type `call-activity`, keyed by its first call.
+ */
+export function groupCallActivity(
+  entries: readonly TranscriptEntry[],
+): TranscriptRenderUnit[] {
+  const units: TranscriptRenderUnit[] = [];
+  let run: CallBlockEntry[] = [];
+  const flush = (): void => {
+    const [first] = run;
+    if (first !== undefined) {
+      units.push({
+        type: 'call-activity',
+        key: `call-activity:${first.id}`,
+        blocks: run,
+      });
+      run = [];
+    }
+  };
+  for (const entry of entries) {
+    if (entry.type === 'call-block') {
+      run.push(entry);
+      continue;
+    }
+    flush();
+    units.push({ type: 'entry', entry });
+  }
+  flush();
+  return units;
+}
+
 export function collectCallBlocks(
   entries: readonly TranscriptEntry[],
 ): CallBlockEntry[] {
@@ -5087,6 +5127,8 @@ export function withLiveText(
    */
   daemonOpenCalls: ReadonlyMap<string, string> = new Map(),
   memberWaits: ReadonlyMap<string, MemberCallWait> = new Map(),
+  /** The run's `holdingFor`: background work its turn is held on. */
+  holdingFor: number | null = null,
 ): TranscriptEntry[] {
   if (liveText.size === 0 && workingAgents.size === 0) {
     return blocks as TranscriptEntry[];
@@ -5277,6 +5319,9 @@ export function withLiveText(
         payload: {
           live: 'working',
           ...(since === null ? {} : { workingSince: since }),
+          ...(holdingFor === null || holdingFor <= 0
+            ? {}
+            : { heldFor: holdingFor }),
           // This turn's running token bill, formatted at the FOLD because that
           // is where the live state is in hand — the row's own renderer holds a
           // payload and no live plane. Omitted entirely when nothing reported,

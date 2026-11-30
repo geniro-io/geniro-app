@@ -1061,7 +1061,7 @@ describe('CommandCenter — archiving a finished thread', () => {
     await settle();
 
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      'Archive chat',
+      'Archive this chat?',
     );
     expect(estimateLessons).toHaveBeenCalledWith({ runId: 'run-d' });
 

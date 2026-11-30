@@ -1203,7 +1203,7 @@ export const RAIL_WIDTH = 64;
  * beside the two rail widths' users because it is the same kind of fact and
  * moving it would be a rename for its own sake.
  */
-export const CHAT_LIST_WIDTH = 260;
+export const CHAT_LIST_WIDTH = 280;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // System notifications (a banner outside the app, for a thread nobody is
@@ -1769,7 +1769,16 @@ export interface PullRequestInfo {
   added: number | null;
   removed: number | null;
   changedFiles: number | null;
+  /**
+   * The checks on the head commit: passing, running or failing. Null is NOT
+   * MEASURED or no checks at all, and never a pass; a row without the key reads
+   * the same. A surface draws the row without the checks mark for a null.
+   */
+  checks?: PullRequestChecks | null;
 }
+
+/** The checks of a pull request's head commit, folded from GitHub's own states. */
+export type PullRequestChecks = 'passing' | 'running' | 'failing';
 
 /**
  * The pull requests on a folder's checked-out branch, newest first.

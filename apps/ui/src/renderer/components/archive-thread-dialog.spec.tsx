@@ -233,15 +233,15 @@ describe('stillRunningLines — named background processes', () => {
 describe('archiveDialogCopy', () => {
   it('asks to archive a settled chat', () => {
     expect(archiveDialogCopy(SETTLED)).toEqual({
-      title: 'Archive chat',
+      title: 'Archive this chat?',
       confirmLabel: 'Archive',
     });
   });
 
-  it('names the cancel when the chat is running', () => {
+  it('keeps the same copy when the chat is running', () => {
     expect(archiveDialogCopy(RUNNING_CHAT)).toEqual({
-      title: 'Archive a running chat',
-      confirmLabel: 'Cancel turn & archive',
+      title: 'Archive this chat?',
+      confirmLabel: 'Archive',
     });
   });
 
@@ -266,15 +266,15 @@ describe('archiveDialogCopy', () => {
     });
   });
 
-  it('says a settled chat with background work is stopped, without calling it running', () => {
+  it('gives a settled chat with background work the same copy', () => {
     expect(
       archiveDialogCopy({ ...SETTLED, work: { ...IDLE, subagents: 1 } }),
-    ).toEqual({ title: 'Archive chat', confirmLabel: 'Stop & archive' });
+    ).toEqual({ title: 'Archive this chat?', confirmLabel: 'Archive' });
   });
 
   it('falls back to the chat copy with no target', () => {
     expect(archiveDialogCopy(null)).toEqual({
-      title: 'Archive chat',
+      title: 'Archive this chat?',
       confirmLabel: 'Archive',
     });
   });
@@ -352,15 +352,25 @@ describe('ArchiveThreadDialog', () => {
     ].map((item) => item.textContent ?? '');
   }
 
-  it('lists the turn a running chat stops', () => {
+  it('says the turn a running chat stops, in the sentence under the title', () => {
     renderDialog({ target: RUNNING_CHAT });
 
-    expect(document.body.textContent).toContain('Archive a running chat');
-    expect(stillRunning()).toEqual(['Its turn']);
+    expect(document.body.textContent).toContain('Archive this chat?');
+    expect(
+      document.querySelector('[data-slot="archive-still-running"]'),
+    ).toBeNull();
     expect(document.body.textContent).toContain(
-      'Archiving stops all of it first',
+      'Its turn stops and its processes end',
     );
-    expect(button('Cancel turn & archive')).toBeTruthy();
+    expect(button('Archive')).toBeTruthy();
+  });
+
+  it('lists the background work a running chat still holds', () => {
+    renderDialog({
+      target: { ...RUNNING_CHAT, work: { ...RUNNING_CHAT.work, commands: 1 } },
+    });
+
+    expect(stillRunning()).toEqual(['1 background command']);
   });
 
   it('names the members a running team run has working', () => {
@@ -428,9 +438,7 @@ describe('ArchiveThreadDialog', () => {
 
     renderDialog({ lessons: LESSONS });
     expect(checkbox()).not.toBeNull();
-    expect(document.body.textContent).toContain(
-      'Extract lessons from this thread',
-    );
+    expect(document.body.textContent).toContain('Extract lessons first');
   });
 
   it('lays the box and its title on one centred grid row, with the hint alone under the title', () => {
@@ -445,7 +453,7 @@ describe('ArchiveThreadDialog', () => {
     const [box, title, hint] = [...row.children];
     expect(box).toBe(checkbox());
     expect(box!.className).not.toContain('mt-0.5');
-    expect(title!.textContent).toBe('Extract lessons from this thread');
+    expect(title!.textContent).toBe('Extract lessons first');
     expect(hint!.getAttribute('data-slot')).toBe('archive-lessons-typical');
     expect(hint!.className).toContain('col-start-2');
     expect(row.children).toHaveLength(3);
@@ -461,7 +469,7 @@ describe('ArchiveThreadDialog', () => {
       row.querySelector('[data-slot="archive-lessons-typical"]')?.textContent,
     ).toBe('Usually ~$0.13 and ~2m on Haiku 5.5');
     expect(row.textContent).toBe(
-      'Extract lessons from this threadUsually ~$0.13 and ~2m on Haiku 5.5',
+      'Extract lessons firstUsually ~$0.13 and ~2m on Haiku 5.5',
     );
     expect(document.body.textContent).not.toContain('$0.21');
   });
@@ -581,7 +589,7 @@ describe('useArchiveThread', () => {
     await openDialog();
 
     expect(estimateLessons).toHaveBeenCalledWith({ runId: 'run-1' });
-    expect(document.body.textContent).toContain('Archive chat');
+    expect(document.body.textContent).toContain('Archive this chat?');
   });
 
   it('archives with reflection when the thread has signals and the lessons box stays on', async () => {

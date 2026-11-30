@@ -131,7 +131,7 @@ describe('RunningShellChips', () => {
     expect(panel!.style.top).toBe('');
   });
 
-  it('hands the whole command back when a row is opened', async () => {
+  it('hands the whole command back when its Output is opened', async () => {
     const { el, opened } = render([shell({ id: 'c9' })]);
     await act(async () => {
       el.querySelector('[data-slot="running-shells"] button')!.dispatchEvent(
@@ -139,8 +139,8 @@ describe('RunningShellChips', () => {
       );
     });
 
-    const row = [...document.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('pnpm build'),
+    const row = document.querySelector<HTMLButtonElement>(
+      '[data-slot="shell-output"]',
     )!;
     await act(async () => {
       row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -667,7 +667,7 @@ describe('every shelf chip', () => {
     // shelf row rather than on its own trigger renders 15px medium beside 12px
     // neighbours. That was REPORTED once already, of these very counters in the
     // header ("давай сделаем меньше вот эти циферки"), and the fix travelled
-    // with them: `SHELF_CHIP_CLASS` carries `text-[11px]` and `HoverPopover` puts
+    // with them: `SHELF_CHIP_CLASS` carries `text-[12px]` and `HoverPopover` puts
     // it on the button itself.
     //
     // Classes, not `getComputedStyle` — jsdom loads no stylesheet, so every
@@ -682,7 +682,7 @@ describe('every shelf chip', () => {
     const triggers = [...el.querySelectorAll<HTMLElement>('button')];
     expect(triggers).toHaveLength(2);
     for (const trigger of triggers) {
-      expect(trigger.className).toContain('text-[11px]');
+      expect(trigger.className).toContain('text-[12px]');
     }
   });
 });
@@ -756,7 +756,7 @@ describe('the shelf — separate chips, one per kind', () => {
     ).toHaveLength(0);
   });
 
-  it('keeps the chips SEPARATE — each its own card, with gaps', () => {
+  it('keeps the chips SEPARATE — each its own pill, with gaps', () => {
     // The whole row was joined into one segmented bar for a moment and that was
     // rejected on sight: "but chips still should be separate, as before. What i
     // told - ts only for prs". Touching is a claim that two things are one, and
@@ -799,7 +799,7 @@ describe('the shelf — separate chips, one per kind', () => {
     expect(shelf.className).not.toContain('shadow-panel-sm');
     for (const chip of el.querySelectorAll<HTMLElement>('button')) {
       expect(chip.className).toContain('rounded-md');
-      expect(chip.className).toContain('shadow-panel-sm');
+      expect(chip.className).toContain('bg-card');
       // And the card's radius still beats HoverPopover's own `rounded-full`,
       // or a counter would fill as a lozenge inside its own chip.
       expect(chip.className).not.toContain('rounded-full');
@@ -837,7 +837,7 @@ describe('the shelf — separate chips, one per kind', () => {
     for (const chip of status.querySelectorAll<HTMLElement>('button')) {
       // The row's height and padding, but no card: the counters read as a
       // status bar beside the content chips, not as more cards.
-      expect(chip.className).toContain('h-[22px]');
+      expect(chip.className).toContain('h-[24px]');
       expect(chip.className).toContain('px-1.5');
       expect(chip.className).toContain('rounded-md');
       expect(chip.className).not.toContain('shadow-panel-sm');
@@ -846,7 +846,7 @@ describe('the shelf — separate chips, one per kind', () => {
     }
   });
 
-  it('keeps a lone pull request a short card: its mark, number and acceptance', () => {
+  it('keeps a lone pull request a short pill: its mark, number and acceptance', () => {
     const el = mount(
       <ComposerShelf>
         <ThreadPullRequestChips
@@ -872,7 +872,7 @@ describe('the shelf — separate chips, one per kind', () => {
       '[data-slot="pull-request-chip"]',
     )!;
     expect(chip.className).toContain('rounded-md');
-    expect(chip.className).toContain('shadow-panel-sm');
+    expect(chip.className).toContain('bg-card');
     expect(
       chip.querySelector('[data-slot="pull-request-outcome"]'),
     ).not.toBeNull();
@@ -881,7 +881,7 @@ describe('the shelf — separate chips, one per kind', () => {
     expect(chip.getAttribute('title')).toContain('pull request 1');
   });
 
-  it('collapses several pull requests into ONE card that counts them', () => {
+  it('collapses several pull requests into ONE pill that counts them', () => {
     const el = mount(
       <ComposerShelf>
         <ThreadPullRequestChips results={[pr(1), pr(2), pr(3), pr(4)]} />
@@ -893,9 +893,9 @@ describe('the shelf — separate chips, one per kind', () => {
     const trigger = el.querySelector<HTMLElement>(
       '[data-slot="thread-pull-requests"] button',
     )!;
-    expect(trigger.textContent).toBe('PR4');
+    expect(trigger.textContent).toBe('4 pull requests');
     expect(trigger.querySelector('svg')).not.toBeNull();
-    expect(trigger.className).toContain('shadow-panel-sm');
+    expect(trigger.className).toContain('bg-card');
     expect(trigger.className).not.toContain('rounded-full');
   });
 

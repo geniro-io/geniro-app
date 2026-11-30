@@ -44,6 +44,7 @@ export function SideSheet({
   width = 360,
   placement = 'over',
   scrim = false,
+  hideTitle = false,
   resizeHandle,
   phoneBar,
   className,
@@ -76,6 +77,11 @@ export function SideSheet({
   width?: number;
   placement?: 'over' | 'beside';
   scrim?: boolean;
+  /**
+   * Draws no title in the header row; the title stays the sheet's accessible
+   * name. For a sheet whose own tabs already say what it is.
+   */
+  hideTitle?: boolean;
   resizeHandle?: React.ReactNode;
   /** The phone page's back bar: what Back returns to, and a line under it. */
   phoneBar?: { title: React.ReactNode; sub?: React.ReactNode };
@@ -192,14 +198,18 @@ export function SideSheet({
           )}>
           {lead}
           <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
-            <div
-              data-slot="side-sheet-title"
-              className={cn(
-                'min-w-0 truncate',
-                rich ? 'text-[16px] font-semibold' : 'type-page-header',
-              )}>
-              {title}
-            </div>
+            {hideTitle ? (
+              <span className="sr-only">{title}</span>
+            ) : (
+              <div
+                data-slot="side-sheet-title"
+                className={cn(
+                  'min-w-0 truncate',
+                  rich ? 'text-[16px] font-semibold' : 'type-page-header',
+                )}>
+                {title}
+              </div>
+            )}
             {sub === undefined ? null : (
               <div className="min-w-0 truncate text-[12.5px] text-muted-foreground">
                 {sub}

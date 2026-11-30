@@ -430,8 +430,10 @@ describe('standalone transcript rows', () => {
       );
     });
 
-    expect(container.querySelector('[data-slot="sender-row"]')).not.toBeNull();
-    expect(container.textContent).toContain('You');
+    const frame = container.querySelector('[data-slot="user-message"]');
+    expect(frame).not.toBeNull();
+    expect(frame?.className).toContain('items-end');
+    expect(container.textContent).not.toContain('You');
   });
 
   it.each([true, false])(
@@ -605,6 +607,21 @@ describe('TurnBlock reasoning', () => {
     });
 
     const row = container.querySelector('[data-role="reasoning"]');
+    expect(row?.querySelector('[data-slot="thought-for"]')?.textContent).toBe(
+      'Thought for 12s',
+    );
+  });
+
+  it('draws a settled thought on the summary line, not under it', () => {
+    renderReasoning('Weighing the two fixes before touching the daemon.', {
+      thoughtMs: 12_400,
+    });
+
+    const row = container.querySelector('[data-role="reasoning"]');
+    const siblings = Array.from(row?.children ?? []);
+    expect(
+      siblings.some((el) => el.getAttribute('data-slot') === 'thought-for'),
+    ).toBe(false);
     expect(row?.querySelector('[data-slot="thought-for"]')?.textContent).toBe(
       'Thought for 12s',
     );

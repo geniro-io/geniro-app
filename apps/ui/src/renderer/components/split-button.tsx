@@ -21,6 +21,8 @@ export function SplitButton({
   onSelect,
   onMenuOpen,
   variant = 'default',
+  label,
+  title,
   className,
 }: {
   children: React.ReactNode;
@@ -37,6 +39,10 @@ export function SplitButton({
   onMenuOpen?: () => void;
   /** The primary ink, or the chips tone of a second action. */
   variant?: 'default' | 'secondary';
+  /** The labelled half's accessible name, when its text is not enough. */
+  label?: string;
+  /** The labelled half's hover sentence. */
+  title?: string;
   className?: string;
 }): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
@@ -52,6 +58,8 @@ export function SplitButton({
         variant={variant}
         className="min-w-0 rounded-r-none pr-[10px]"
         disabled={disabled}
+        aria-label={label}
+        title={title}
         onClick={onClick}>
         <span className="truncate">{children}</span>
       </Button>

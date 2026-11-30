@@ -1,3 +1,4 @@
+import { Pause } from 'lucide-react';
 import { createContext, useContext, useEffect, useState } from 'react';
 
 import { Spinner } from '../components/ui/spinner';
@@ -151,11 +152,11 @@ export function ThoughtFor({
     return null;
   }
   return (
-    <div
+    <span
       data-slot="thought-for"
-      className="text-muted-foreground mt-1.5 text-xs not-italic">
+      className="shrink-0 text-[12.5px] text-muted-foreground not-italic">
       Thought for {formatElapsed(ms)}
-    </div>
+    </span>
   );
 }
 
@@ -168,6 +169,12 @@ export function thoughtMsOf(payload: unknown): number | null {
     }
   }
   return null;
+}
+
+/** The `Thought for …` lead of a settled reasoning row, or null under a second. */
+export function thoughtLeadOf(payload: unknown): React.JSX.Element | null {
+  const ms = thoughtMsOf(payload);
+  return ms === null || ms < 1_000 ? null : <ThoughtFor ms={ms} />;
 }
 
 /**
@@ -218,24 +225,27 @@ export function ThinkingRow({
     );
   }
   return (
-    <MessageBubble variant="reasoning" role="thinking">
+    <MessageBubble variant="reasoning">
+      {/* The state line the durable row does not need: this text is still
+          being written, and without the spinner and the clock a stretch that
+          goes quiet is indistinguishable from one that finished. */}
+      <div className="flex min-w-0 items-center gap-[7px] text-[12.5px] text-foreground">
+        <Spinner className="text-info" />
+        <span>
+          <span key={word} className="live-word">
+            {word}
+          </span>{' '}
+          <span className="text-hint">{elapsed}</span>
+        </span>
+      </div>
       {/* BOUNDED and following its own tail — see `ThinkingScroller`. A cursor
           stretch runs to thousands of words, and unbounded it pushed the
           answer, the tool rows and the composer off the screen while it was
           still being written. */}
-      <ThinkingScroller text={text} />
-      {/* The state line the durable row does not need: this text is still
-          being written, and without the spinner and the clock a stretch that
-          goes quiet is indistinguishable from one that finished. */}
-      <div className="text-muted-foreground mt-1.5 flex items-center gap-1.5 text-xs not-italic">
-        <Spinner />
-        <span>
-          <span key={word} className="live-word">
-            {word}…
-          </span>{' '}
-          · {elapsed}
-        </span>
-      </div>
+      <ThinkingScroller
+        text={text}
+        className="mt-1 border-l-2 border-border pl-3"
+      />
     </MessageBubble>
   );
 }
@@ -297,6 +307,7 @@ export function WorkingRow({
   spend = null,
   writing = null,
   waiting = null,
+  held = null,
 }: {
   /** Epoch ms this agent last showed something, or null if it never has. */
   since?: number | null;
@@ -308,6 +319,12 @@ export function WorkingRow({
    */
   writing?: { tool: string; bytes: number } | null;
   waiting?: AwaitedCall | null;
+  /**
+   * Background work the turn is held on (the run's `holdingFor`), or null. A
+   * held turn draws a pause glyph in place of the spinner, since it is waiting
+   * on something it started rather than working.
+   */
+  held?: number | null;
 }): React.JSX.Element {
   const [mountedAt] = useState(() => Date.now());
   const runActivity = useContext(RunActivityContext);
@@ -328,14 +345,20 @@ export function WorkingRow({
   // A call being written outranks the daemon's activity: that phrase names a
   // tool that already RAN, while this is the work happening now, and its byte
   // count is the one figure on the row that shows the model still producing.
+  const heldPhrase =
+    held !== null && held > 0
+      ? `Waiting for ${held} background ${held === 1 ? 'task' : 'tasks'}`
+      : null;
   const phrase =
     writing !== null
       ? `Writing ${writing.tool}`
       : waiting !== null
         ? awaitingPhrase(waiting)
-        : activity;
+        : (heldPhrase ?? activity);
+  const paused = writing === null && (waiting !== null || heldPhrase !== null);
   return (
     <LiveRow
+      paused={paused}
       text={phrase ?? `${word}…`}
       // Named only when the row IS the word, so the fade is played on a change
       // of vocabulary and never on a tool name the daemon happened to update.
@@ -347,7 +370,7 @@ export function WorkingRow({
   );
 }
 
-interface AwaitedCall {
+export interface AwaitedCall {
   callee: string | null;
   callId: string;
   more: number;
@@ -399,9 +422,12 @@ function LiveRow({
   progress = null,
   elapsed,
   spend = null,
+  paused = false,
 }: {
   /** What is happening — arbitrary length, so this is the half that gives way. */
   text: string;
+  /** Waiting on background work or a call rather than working: a pause glyph, no spinner. */
+  paused?: boolean;
   /**
    * The rotating word, when {@link text} IS one — the key the fade is played
    * on.
@@ -434,11 +460,18 @@ function LiveRow({
     // bubble is otherwise shrink-to-fit, against which a percentage max-width
     // resolves to nothing at all.
     <MessageBubble variant="live" className="live-row-in w-full">
-      {/* No italic: the row it must look like is the plain note beside it
-          ("✓ done · $1.3306"), and an italic of its own made it a different
+      {/* No italic: the row it must look like is the plain turn ending beside
+          it ("Done · $1.3306"), and an italic of its own made it a different
           kind of thing. The spinner is the only difference the state earns. */}
-      <div className="flex min-w-0 items-center justify-start gap-1.5">
-        <Spinner />
+      <div className="flex min-w-0 items-center justify-start gap-[7px]">
+        {paused ? (
+          <Pause
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+        ) : (
+          <Spinner className="text-info" />
+        )}
         <span
           // Half the row was the cap while the row was CENTRED, where the
           // phrase had the clock and the spend crowding it from both sides.
@@ -458,7 +491,7 @@ function LiveRow({
             · {progress}
           </span>
         )}
-        <span className="shrink-0">· {elapsed}</span>
+        <span className="shrink-0 text-hint">{elapsed}</span>
         {/* AFTER the clock, and `shrink-0` like it: the phrase is the only
             part of this row allowed to give way, so a long activity name
             truncates rather than pushing the figures off. */}

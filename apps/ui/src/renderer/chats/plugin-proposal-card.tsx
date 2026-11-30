@@ -1,7 +1,11 @@
 import { Puzzle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import { Card } from '../components/ui/card';
+import {
+  TranscriptCard,
+  TranscriptCardBody,
+  TranscriptCardHeader,
+} from '../components/transcript-card';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { SurfaceBody } from './a2ui-components';
@@ -15,7 +19,7 @@ import {
 } from './plugin-surface';
 import { HazardWarning, useHazardGate } from './text-hazard-gate';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import { VerdictFooter } from './verdict-footer';
+import { AnsweredReceipt, VerdictFooter } from './verdict-footer';
 
 export interface PluginCard {
   summary: string;
@@ -115,6 +119,7 @@ function Row({
 export function PluginProposalCard({
   card,
   verdict,
+  verdictTime = null,
   answer,
   outcome,
   expired,
@@ -122,6 +127,8 @@ export function PluginProposalCard({
 }: {
   card: PluginCard;
   verdict: boolean | null;
+  /** The verdict row's time, drawn on the receipt. */
+  verdictTime?: string | null;
   answer: string | null;
   outcome: unknown;
   expired: boolean;
@@ -153,114 +160,116 @@ export function PluginProposalCard({
         {verdict ? '✓ Saved' : '✗ Rejected'}
       </p>
     );
-  return (
-    <Card
+  const frame = (
+    <TranscriptCard
       data-slot="plugin-proposal-card"
-      className="flex flex-col gap-2.5 border-attention/40 p-3">
-      <div className="flex items-center gap-2">
-        <Puzzle aria-hidden className="size-4 shrink-0 text-attention" />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">
-          {card.oldText === null
+      needsYou={verdict === null && !expired}>
+      <TranscriptCardHeader
+        icon={<Puzzle aria-hidden />}
+        title={
+          card.oldText === null
             ? `Save plugin “${card.name}”?`
-            : `Save changes to plugin “${card.name}”?`}
-        </span>
-        <Tag className="shrink-0">{SAVE_PLUGIN}</Tag>
-      </div>
-      {card.summary === '' ? null : (
-        <p className="m-0 text-xs text-muted-foreground">{card.summary}</p>
-      )}
-      <HazardWarning hazards={gate.hazards} subject="this plugin" />
-      <div className="flex flex-col gap-1.5">
-        <Row label="Runs">
-          <code className="font-mono break-all whitespace-pre-wrap">
-            {long && !showCommand
-              ? `${card.command.slice(0, COMMAND_PREVIEW_CHARS)}…`
-              : card.command}
-          </code>
-          {long ? (
-            <button
-              type="button"
-              className="ml-1 text-primary hover:underline"
-              onClick={() => setShowCommand((current) => !current)}>
-              {showCommand ? 'Hide command' : 'Show command'}
-            </button>
-          ) : null}
-        </Row>
-        <Row label="In folder">
-          the open chat’s folder, stopped after {card.timeoutSeconds} s
-        </Row>
-        <Row label="Shown in">
-          {card.folders.length === 0 ? (
-            'every chat'
-          ) : (
-            <ul className="m-0 flex list-none flex-col p-0">
-              {card.folders.map((folder) => (
-                <li key={folder} title={folder}>
-                  chats under{' '}
-                  <code className="font-mono break-all">
-                    {shortenPath(folder)}
-                  </code>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Row>
-        <Row label="Refresh">
-          on open, every {card.refreshMinutes} min while visible, ↻
-        </Row>
-        {card.buttons.length === 0 ? null : (
-          <Row label="Buttons">
-            <ul className="m-0 flex list-none flex-col gap-1 p-0">
-              {card.buttons.map((button) => (
-                <li key={button.id} className="flex flex-col">
-                  <span>
-                    <span className="font-medium">{button.id}</span>{' '}
-                    <span
-                      className={cn(
-                        button.confirm
-                          ? 'text-muted-foreground'
-                          : 'text-warning',
-                      )}>
-                      {button.confirm ? '· asks first' : '· runs at once'}
-                    </span>
-                  </span>
-                  <code className="font-mono break-all whitespace-pre-wrap text-muted-foreground">
-                    {button.command}
-                  </code>
-                </li>
-              ))}
-            </ul>
-          </Row>
+            : `Save changes to plugin “${card.name}”?`
+        }
+        meta={<Tag>{SAVE_PLUGIN}</Tag>}
+      />
+      <TranscriptCardBody className="flex min-w-0 flex-col gap-[10px]">
+        {card.summary === '' ? null : (
+          <p className="m-0 text-xs text-muted-foreground">{card.summary}</p>
         )}
-      </div>
-      {card.sample === null ? null : (
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">Preview</span>
-          <div
-            data-slot="plugin-preview"
-            className="max-h-64 overflow-auto rounded-md border border-border p-2">
-            <SurfaceBody
-              surface={surface}
-              state={pluginSurfaceState(
-                surface,
-                card.sample,
-                { kind: 'idle' },
-                () => undefined,
-              )}
-              inert
-              opensLink={opensPluginLink}
-            />
-          </div>
+        <HazardWarning hazards={gate.hazards} subject="this plugin" />
+        <div className="flex flex-col gap-1.5">
+          <Row label="Runs">
+            <code className="font-mono break-all whitespace-pre-wrap">
+              {long && !showCommand
+                ? `${card.command.slice(0, COMMAND_PREVIEW_CHARS)}…`
+                : card.command}
+            </code>
+            {long ? (
+              <button
+                type="button"
+                className="ml-1 text-primary hover:underline"
+                onClick={() => setShowCommand((current) => !current)}>
+                {showCommand ? 'Hide command' : 'Show command'}
+              </button>
+            ) : null}
+          </Row>
+          <Row label="In folder">
+            the open chat’s folder, stopped after {card.timeoutSeconds} s
+          </Row>
+          <Row label="Shown in">
+            {card.folders.length === 0 ? (
+              'every chat'
+            ) : (
+              <ul className="m-0 flex list-none flex-col p-0">
+                {card.folders.map((folder) => (
+                  <li key={folder} title={folder}>
+                    chats under{' '}
+                    <code className="font-mono break-all">
+                      {shortenPath(folder)}
+                    </code>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Row>
+          <Row label="Refresh">
+            on open, every {card.refreshMinutes} min while visible, ↻
+          </Row>
+          {card.buttons.length === 0 ? null : (
+            <Row label="Buttons">
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {card.buttons.map((button) => (
+                  <li key={button.id} className="flex flex-col">
+                    <span>
+                      <span className="font-medium">{button.id}</span>{' '}
+                      <span
+                        className={cn(
+                          button.confirm
+                            ? 'text-muted-foreground'
+                            : 'text-warning',
+                        )}>
+                        {button.confirm ? '· asks first' : '· runs at once'}
+                      </span>
+                    </span>
+                    <code className="font-mono break-all whitespace-pre-wrap text-muted-foreground">
+                      {button.command}
+                    </code>
+                  </li>
+                ))}
+              </ul>
+            </Row>
+          )}
         </div>
-      )}
-      {card.oldText === null ? null : (
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">What changes</span>
-          <div className="max-h-48 overflow-auto">
-            <DiffView oldText={card.oldText} newText={card.newText} />
+        {card.sample === null ? null : (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Preview</span>
+            <div
+              data-slot="plugin-preview"
+              className="max-h-64 overflow-auto rounded-md border border-border p-2">
+              <SurfaceBody
+                surface={surface}
+                state={pluginSurfaceState(
+                  surface,
+                  card.sample,
+                  { kind: 'idle' },
+                  () => undefined,
+                )}
+                inert
+                opensLink={opensPluginLink}
+              />
+            </div>
           </div>
-        </div>
-      )}
+        )}
+        {card.oldText === null ? null : (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">What changes</span>
+            <div className="max-h-48 overflow-auto">
+              <DiffView oldText={card.oldText} newText={card.newText} />
+            </div>
+          </div>
+        )}
+      </TranscriptCardBody>
       <VerdictFooter
         verdict={verdict}
         expired={expired}
@@ -269,6 +278,18 @@ export function PluginProposalCard({
         respond={respond}
         verdictLine={verdictLine}
       />
-    </Card>
+    </TranscriptCard>
+  );
+  if (verdict === null) {
+    return frame;
+  }
+  return (
+    <AnsweredReceipt
+      outcome={verdict}
+      verb={verdict ? 'You approved' : 'You denied'}
+      time={verdictTime}
+      detail={card.name}>
+      {frame}
+    </AnsweredReceipt>
   );
 }

@@ -40,6 +40,8 @@ afterEach(() => {
   container.remove();
 });
 
+let framed = false;
+
 async function render(
   artifact: PublishedArtifact = ARTIFACT,
   latest = true,
@@ -54,7 +56,11 @@ async function render(
         value={(a, options) =>
           `http://127.0.0.1:1/a?v=${a.version}${options?.raw === true ? '&raw=1' : ''}`
         }>
-        <ArtifactCard artifact={artifact} latest={latest} />
+        <ArtifactCard
+          artifact={artifact}
+          latest={latest}
+          labelledFullScreen={framed}
+        />
       </ArtifactUrlContext.Provider>,
     );
   });
@@ -230,6 +236,13 @@ describe('ArtifactCard — saving the page as a file', () => {
 });
 
 describe('ArtifactCard', () => {
+  beforeEach(() => {
+    framed = true;
+  });
+  afterEach(() => {
+    framed = false;
+  });
+
   it('names the page', async () => {
     await render();
     expect(container.textContent).toContain('Migration plan');
@@ -283,9 +296,17 @@ describe('ArtifactCard', () => {
     const frame = inlineFrame();
     expect(frame).not.toBeNull();
 
-    for (const label of [/Save .* as an HTML file/, /full screen/i]) {
-      expect(button(label).closest('div')?.contains(frame)).toBe(true);
-    }
+    expect(
+      button(/Save .* as an HTML file/)
+        .closest('div')
+        ?.contains(frame),
+    ).toBe(true);
+    const fullScreenControls = [...container.querySelectorAll('button')].filter(
+      (b) => /full screen/i.test(b.getAttribute('aria-label') ?? ''),
+    );
+    expect(
+      fullScreenControls.some((b) => b.closest('div')?.contains(frame)),
+    ).toBe(true);
   });
 
   it('gives them back to the heading when the card is folded', async () => {
@@ -355,6 +376,13 @@ describe('ArtifactCard', () => {
 });
 
 describe('ArtifactCard — on a touch screen', () => {
+  beforeEach(() => {
+    framed = true;
+  });
+  afterEach(() => {
+    framed = false;
+  });
+
   function stubTouch(touch: boolean): void {
     vi.stubGlobal(
       'matchMedia',
@@ -412,6 +440,24 @@ describe('ArtifactCard — on a touch screen', () => {
     expect(
       container.querySelector('[data-slot="artifact-frame-clip"]'),
     ).toBeNull();
-    expect(openFullScreen()).toBeUndefined();
+  });
+});
+
+describe('ArtifactCard — preview', () => {
+  it('draws the page as a thumbnail, with no live frame in the transcript', async () => {
+    await render();
+    expect(
+      container.querySelector('[data-slot="artifact-preview"]'),
+    ).not.toBeNull();
+    expect(inlineFrame()).toBeNull();
+  });
+
+  it('opens the page full-screen from Open', async () => {
+    await render();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => {
+      button(/^Open Migration plan full screen$/).click();
+    });
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
   });
 });

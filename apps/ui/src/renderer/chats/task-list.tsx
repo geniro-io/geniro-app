@@ -1,5 +1,4 @@
 import {
-  ChevronRight,
   Circle,
   CircleCheck,
   CircleDashed,
@@ -18,8 +17,8 @@ import {
   taskProgress,
   type TaskStatus,
 } from './task-payload';
-import { useThreadOverride } from './thread-ui-memory';
 import { taskCardIsLive, type TaskListEntry } from './transcript-groups';
+import { WorkFoldCard } from './work-fold-card';
 
 /**
  * The agent's own task list, rendered.
@@ -46,7 +45,7 @@ const STATUS_ICON: Record<
 const STATUS_CLASS: Record<TaskStatus, string> = {
   completed: 'text-success',
   in_progress: 'text-info',
-  pending: 'text-muted-foreground',
+  pending: 'text-hint',
 };
 
 /**
@@ -76,24 +75,20 @@ function TaskRow({
       : task.status === 'in_progress' && !live
         ? STALLED_ICON
         : STATUS_ICON[task.status];
-  const tone =
-    task.status === null ? 'text-muted-foreground' : STATUS_CLASS[task.status];
+  const tone = task.status === null ? 'text-hint' : STATUS_CLASS[task.status];
   return (
     <li
       // The row's own state, on the element. It is what {@link TaskScrollRows}
       // finds the row to follow by — and it is not derivable from the outside,
       // since the drawn state folds `live` into the payload's own status.
       data-task-status={task.status ?? 'unknown'}
-      className="flex items-start gap-2 text-xs leading-relaxed">
-      <Icon
-        aria-hidden="true"
-        className={cn('mt-0.5 size-3.5 shrink-0', tone)}
-      />
+      className="flex min-h-[26px] items-center gap-[9px] text-[13px]">
+      <Icon aria-hidden="true" className={cn('size-[14px] shrink-0', tone)} />
       <span
         className={cn(
           'min-w-0 break-words',
-          task.status === 'completed' && 'text-muted-foreground line-through',
-          task.status === 'in_progress' && 'font-medium text-foreground',
+          task.status === 'completed' && 'text-hint line-through',
+          task.status === 'in_progress' && 'font-semibold text-foreground',
         )}>
         {/* The present-continuous label when the CLI sends one and the task is
             the one running — which is what the agent's own UI shows there. Only
@@ -125,7 +120,7 @@ export function TaskRows({
   className?: string;
 }): React.JSX.Element {
   return (
-    <ul className={cn('m-0 flex list-none flex-col gap-1 p-0', className)}>
+    <ul className={cn('m-0 flex list-none flex-col gap-0 p-0', className)}>
       {tasks.map((task) => (
         <TaskRow key={task.id} task={task} live={live} />
       ))}
@@ -352,59 +347,29 @@ export function TaskListCard({
   entry: TaskListEntry;
 }): React.JSX.Element | null {
   const runSettledAt = useContext(RunSettledContext);
-  const [override, setOverride] = useThreadOverride(`tasks:${entry.id}`);
   if (entry.tasks.length === 0) {
     return null;
   }
   const { done, total, current } = taskProgress(entry.tasks);
   const live = taskCardIsLive(entry, runSettledAt);
-  const open = override ?? entry.latest;
   // What the list was DOING at this point in the conversation — the whole value
   // of a collapsed card, and the reason it is not simply hidden.
   const currentLabel =
     current === null ? null : (current.activeForm ?? current.title);
   return (
-    <div
+    <WorkFoldCard
       data-slot="task-list-card"
-      // Stated on the element because it is not derivable from the outside: the
-      // rule reads a context value and the card's own place in the thread, so a
-      // test (and anyone with the inspector open) has no other way to see which
-      // way it went.
       data-live={live}
-      data-open={open}
-      className="min-w-0">
-      <SectionLabel>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOverride(!open)}
-          className="flex w-full items-center gap-1.5 text-left uppercase transition-colors hover:text-foreground">
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              'size-3 shrink-0 transition-transform',
-              open && 'rotate-90',
-            )}
-          />
-          <TaskIcon />
-          Task list
-          <span className="shrink-0">
-            · <TaskCount done={done} total={total} />
-          </span>
-          {!open && currentLabel !== null ? (
-            <span
-              data-slot="task-list-current"
-              className="min-w-0 truncate normal-case">
-              · {currentLabel}
-            </span>
-          ) : null}
-        </button>
-      </SectionLabel>
-      {open ? (
-        <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5">
-          <TaskRows tasks={entry.tasks} live={live} />
-        </div>
-      ) : null}
-    </div>
+      icon={<TaskIcon className="size-[14px]" />}
+      title="Tasks"
+      meta={`${done} of ${total}`}
+      toggleLabel="Show the task list"
+      toggleTitle={currentLabel ?? undefined}
+      memoryKey={`tasks:${entry.id}`}
+      defaultOpen={entry.latest}>
+      <div className="px-[12px] pb-[12px]">
+        <TaskRows tasks={entry.tasks} live={live} />
+      </div>
+    </WorkFoldCard>
   );
 }

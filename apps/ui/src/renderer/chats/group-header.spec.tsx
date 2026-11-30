@@ -177,10 +177,10 @@ describe('GroupHeader options menu', () => {
     );
   });
 
-  it('draws the busy spinner when a thread in the group is running', () => {
+  it('draws the sky spinner on a COLLAPSED group with a thread running', () => {
     const el = render(
       <GroupHeader
-        group={GROUP}
+        group={{ ...GROUP, collapsed: true }}
         summary={{ count: 3, busy: true, needsInput: false }}
         onToggle={() => {}}
         onRename={() => Promise.resolve()}
@@ -188,15 +188,13 @@ describe('GroupHeader options menu', () => {
         teams={[]}
       />,
     );
-    expect(el.querySelector('[data-slot="group-busy"]')).not.toBeNull();
+    const spinner = el.querySelector('[data-slot="group-busy"]')!;
+    expect(spinner.getAttribute('class')).toContain('text-info');
+    expect(spinner.getAttribute('class')).toContain('animate-spin');
     expect(el.querySelector('[data-slot="group-needs-input"]')).toBeNull();
   });
 
-  it('draws the needs-input glyph ahead of the busy spinner when both are true', () => {
-    // `needsInput` outranks `busy` in the header's own ternary (both live on
-    // the summary independently — see `runGroupSummary`), so a group with a
-    // parked question AND a running thread must read as "needs you" rather
-    // than merely "working".
+  it('draws nothing of the sort while the group is open — its rows carry their own', () => {
     const el = render(
       <GroupHeader
         group={GROUP}
@@ -207,8 +205,28 @@ describe('GroupHeader options menu', () => {
         teams={[]}
       />,
     );
-    expect(el.querySelector('[data-slot="group-needs-input"]')).not.toBeNull();
     expect(el.querySelector('[data-slot="group-busy"]')).toBeNull();
+    expect(el.querySelector('[data-slot="group-needs-input"]')).toBeNull();
+  });
+
+  it('draws the 6px attention dot after the spinner when both are true', () => {
+    const el = render(
+      <GroupHeader
+        group={{ ...GROUP, collapsed: true }}
+        summary={{ count: 3, busy: true, needsInput: true }}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={() => {}}
+        teams={[]}
+      />,
+    );
+    const spinner = el.querySelector('[data-slot="group-busy"]')!;
+    const dot = el.querySelector('[data-slot="group-needs-input"]')!;
+    expect(dot.getAttribute('class')).toContain('size-[6px]');
+    expect(dot.getAttribute('class')).toContain('bg-attention');
+    expect(
+      spinner.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('toggles the fold on a press of the row', () => {

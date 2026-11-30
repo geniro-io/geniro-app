@@ -1,11 +1,15 @@
-import { ChevronRight, Globe, ImageOff } from 'lucide-react';
+import { Camera, ImageOff } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
 
+import {
+  TranscriptCard,
+  TranscriptCardBody,
+  TranscriptCardHeader,
+} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { ZoomableImage } from '../components/ui/image-viewer';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
-import { SectionLabel } from './block-shell';
 import { useBrowserPane } from './browser/browser-pane-context';
 import { readBrowserScreenshot } from './browser-screenshot-payload';
 import { RunSettledContext } from './live-row';
@@ -82,8 +86,7 @@ export function BrowserScreenshotCard({
   const [open, setOpen] = useThreadFlag(memoryKey, true);
   const { image, loaderMissing } = useScreenshotImage(shot.path, open);
   const pane = useBrowserPane();
-  const caption =
-    shot.tab === null ? 'Screenshot' : `Screenshot of ${shot.tab}`;
+  const caption = 'Screenshot';
   const note =
     status === 'stopped'
       ? 'no result'
@@ -93,7 +96,7 @@ export function BrowserScreenshotCard({
   let body: React.ReactNode;
   if (status === 'running') {
     body = (
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
         Taking a screenshot… <Spinner />
       </span>
     );
@@ -114,15 +117,15 @@ export function BrowserScreenshotCard({
         alt={caption}
         title={caption}
         imgSlot="browser-screenshot-image"
-        className="block max-w-full overflow-hidden rounded-lg border border-border"
-        imgClassName="block max-h-80 w-auto max-w-full object-contain"
+        className="block w-full overflow-hidden rounded-lg bg-window"
+        imgClassName="block max-h-80 w-full object-contain"
       />
     );
   } else {
     body = (
       <span
         data-slot="browser-screenshot-placeholder"
-        className="flex h-24 w-48 items-center justify-center gap-1 rounded-lg border border-border bg-muted px-2 text-center text-[11px] text-muted-foreground">
+        className="flex h-[110px] w-full items-center justify-center gap-1 rounded-lg bg-window px-2 text-center text-[12px] text-muted-foreground">
         {image === null && !loaderMissing ? (
           'loading…'
         ) : (
@@ -135,38 +138,34 @@ export function BrowserScreenshotCard({
     );
   }
   return (
-    <div
+    <TranscriptCard
       data-slot="browser-screenshot-card"
       data-open={open}
       className="min-w-0">
-      <SectionLabel>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="flex min-w-0 items-center gap-1">
-          <ChevronRight
-            aria-hidden="true"
-            className={cn('size-3 transition-transform', open && 'rotate-90')}
-          />
-          {caption}
-        </button>
-      </SectionLabel>
-      {open ? (
-        <div className="flex min-w-0 flex-col items-start gap-1.5">
-          {body}
-          {pane === null ? null : (
+      <TranscriptCardHeader
+        icon={<Camera aria-hidden="true" />}
+        title={
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            className="min-w-0 truncate text-left focus-outline">
+            {caption}
+          </button>
+        }
+        aside={
+          pane === null ? null : (
             <Button
               type="button"
-              variant="ghost"
+              variant="secondary"
               size="sm"
               onClick={() => pane.openPane(shot.tab)}>
-              <Globe aria-hidden="true" />
-              Show in browser
+              Open
             </Button>
-          )}
-        </div>
-      ) : null}
-    </div>
+          )
+        }
+      />
+      {open ? <TranscriptCardBody>{body}</TranscriptCardBody> : null}
+    </TranscriptCard>
   );
 }

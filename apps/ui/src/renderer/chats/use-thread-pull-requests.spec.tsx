@@ -208,7 +208,7 @@ describe('ThreadPullRequestChips', () => {
     expect(
       container.querySelectorAll('[data-slot="pull-request-chip"]'),
     ).toHaveLength(0);
-    expect(trigger()?.textContent).toBe('PR3');
+    expect(trigger()?.textContent).toBe('3 pull requests');
     expect(trigger()?.title).toBe('Pull requests · 2 open of 3');
   });
 

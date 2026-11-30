@@ -10,7 +10,7 @@ description: "Chats page — the transcript window, a team run's own flow, ancho
 
 - Run state (`useRunState`, `GET /v1/chats/:runId/state`).
 - Spend (`useChatTotals`, and the nodes route for teams).
-- The timeline (read only while the Progress window shows its Timeline tab, `use-chat-timeline.ts`'s `enabled`), artifacts list, task-list words (`withDurableTaskLists`), shells (`withDurableShells`), delegates (`withDurableDelegates`), and node liveness (`withDurableNodeStatus`).
+- The timeline (read only while the inspector's Progress tab is shown, `use-chat-timeline.ts`'s `enabled`), artifacts list, task-list words (`withDurableTaskLists`), shells (`withDurableShells`), delegates (`withDurableDelegates`), and node liveness (`withDurableNodeStatus`).
 - Worked time and tool count, which take the daemon's figure alone where it has one. A call card's clock is the daemon's `callFigures[].clock`, continued over the rows above its `throughSeq` (`chats/call-clock.ts`, twin of the daemon's `utils/call-clock.ts`): the call's open time, its waits on its own monitors and calls included and its waits on the user left out, so it runs while the card says `waiting` and is never replaced when a turn lands.
 - In each case the turn in flight is added on top (`withLiveCost`, `openTurns`).
 
@@ -36,11 +36,11 @@ Anchors and run state:
 - A call row whose card is not in the fold yet (a live row ahead of its asked-for start) is drawn nowhere, never as its callee's block in the run's own flow (`isUnplacedCallRow`); only `UNCLAIMABLE_KINDS` stay in that flow.
 - `useRunState` re-reads on open, reconnect, a structural row or a status announce, never on an activity phrase. The window supplies details; the daemon decides what has ENDED: a shell, delegate or call the page reads as running that began at or before the read's `throughSeq` and that the read says is over, is over (`withoutDaemonEndedShells`, `applyDaemonReadings` in `durable-transcript.ts`, `callEndedPerDaemon`). The same read carries each delegate's whole-run tool count, which `applyDaemonReadings` lays on its card with the delegate's rows above `throughSeq` added. The open turns' unanswered calls (`openToolCalls`) are folded in with the page, so a foreground command shows while the reader is elsewhere. Open requests off the tail are the daemon's too.
 
-Jumps (search, global search, timeline, the working-agents card) — `chats/use-transcript-jump.ts`, DOM contract in `chats/jump-target.ts`:
+Jumps (the find bar, global search, timeline, a call row) — `chats/use-transcript-jump.ts`, DOM contract in `chats/jump-target.ts`:
 
 - Every row a jump can land on carries its seq (`data-transcript-seq` / `data-row-seq` / `data-call-seq`), a second row it draws (`data-seq-also`, a tool row's result) and a page-unique `data-jump-key`; the mark is matched on the key, never the seq (a turn and its first row share one). The anchor drawing the hit wins, innermost first; only without one, the nearest start below it.
 - The folds a row is drawn inside (tool group, tool row, long reasoning, sub-agent block, call card) are found from the transcript's STRUCTURE (`chats/jump-folds.ts`), never from seq ranges — interleaved delegates span each other's seqs. They are opened through thread memory, then the row is landed on.
-- A row filed under a call is located (one-row read), the window paged to its card, the card and every card around it opened and read back to the row (`loadThrough`), then the row is marked inside the card.
+- A row filed under a call is located (one-row read) and the window paged to its outermost card. A call's card shows only the callee's last messages, so the jump opens that call's whole-conversation popup (`call-conversation-dialog.tsx`, `CallJumps.showInConversation`) on the row: the popup reads its own call's pages through `loadThrough`, reads each card inside it back to the row and opens them, lands with its own `useTranscriptJump` (`contained`, `landOn`) and marks the row there with `JumpMarkContext`. The card in the transcript is left as it was.
 
 One home for each concern:
 

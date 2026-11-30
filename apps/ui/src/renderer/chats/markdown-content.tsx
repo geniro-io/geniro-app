@@ -28,7 +28,7 @@ import { TranscriptLink } from './transcript-link';
  */
 function readFence(
   node: HastNode | undefined,
-): { code: string; language: string | null } | null {
+): { code: string; language: string | null; label: string | null } | null {
   const child = node?.children?.length === 1 ? node.children[0] : undefined;
   if (child?.tagName !== 'code') {
     return null;
@@ -45,7 +45,11 @@ function readFence(
     .map((text) => text.value ?? '')
     .join('')
     .replace(/\n$/, '');
-  return { code, language: languageForFence(language) };
+  return {
+    code,
+    language: languageForFence(language),
+    label: language ?? null,
+  };
 }
 
 /**
@@ -182,7 +186,7 @@ const COMPONENTS: Components = {
   // paragraph ran straight out of the pane. Ugly mid-token wrapping is the
   // right trade here: the alternative was text the reader could not see.
   code: ({ children }) => (
-    <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.9em] break-all">
+    <code className="rounded-[4px] bg-accent px-[5px] py-[1px] font-mono text-[12.5px] break-all">
       {children}
     </code>
   ),
@@ -201,7 +205,12 @@ const COMPONENTS: Components = {
     // a <pre> inside a <pre> is invalid, so this wrapper only adds the margin.
     return (
       <div className="not-first:mt-2">
-        <CodeBlock code={fence.code} language={fence.language} />
+        <CodeBlock
+          code={fence.code}
+          language={fence.language}
+          header
+          languageLabel={fence.label}
+        />
       </div>
     );
   },
@@ -325,7 +334,10 @@ export const MarkdownContent = memo(function MarkdownContent({
     // markdown that happened to be code or a link and left plain prose, which
     // is what a USER's own message is made of.
     <div
-      className={cn('min-w-0 text-sm leading-relaxed break-words', className)}>
+      className={cn(
+        'min-w-0 text-[14px] leading-[1.6] break-words',
+        className,
+      )}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[markdownImageBlocks]}

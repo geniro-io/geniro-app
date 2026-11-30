@@ -258,7 +258,7 @@ describe('ThreadEventCard', () => {
 });
 
 describe('ThreadEventRow', () => {
-  it('draws each received message as a card of its own', () => {
+  it('draws each received message as one quiet line of its own', () => {
     const el = render(
       <ThreadEventRow
         row={{
@@ -284,20 +284,22 @@ describe('ThreadEventRow', () => {
         }}
       />,
     );
-    const cards = el.querySelectorAll<HTMLElement>(
-      '[data-slot="thread-event-card"]',
+    expect(el.querySelector('[data-slot="thread-event-card"]')).toBeNull();
+    const lines = el.querySelectorAll<HTMLElement>(
+      '[data-slot="thread-event-line"]',
     );
-    expect([...cards].map((c) => c.dataset.run)).toEqual([
+    expect([...lines].map((line) => line.dataset.run)).toEqual([
       'r-pelican',
       'r-otter',
     ]);
-    expect(cards[1]?.textContent).toContain('Backend Engineer');
-    expect(
-      cards[1]?.querySelector('[data-slot="thread-event-reply-to"]'),
-    ).not.toBeNull();
-    expect(
-      cards[0]?.querySelector('[data-slot="thread-event-reply-to"]'),
-    ).toBeNull();
+    expect(lines[0]?.textContent).toBe('From “Pelican” — hi there');
+    expect(lines[1]?.textContent).toBe(
+      'From “Otter” · Backend Engineer — the migration is in',
+    );
+    expect(lines[1]?.getAttribute('title')).toContain(
+      'In reply to your message: status?',
+    );
+    expect(lines[0]?.getAttribute('title')).toBe('hi there');
   });
 
   it('shows a sent message with its text and what became of it', () => {

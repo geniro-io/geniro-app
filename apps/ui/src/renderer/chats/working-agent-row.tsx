@@ -18,61 +18,48 @@ const STATE_LOOK: Record<
     tone: StatusTone;
     hollow?: boolean;
     pill: string;
-    rail: string;
   }
 > = {
   working: {
     word: 'working',
     tone: 'ok',
     pill: 'bg-success/15 text-success',
-    rail: 'border-success/50',
   },
   waiting: {
     word: 'waiting',
     tone: 'ok',
     hollow: true,
     pill: 'bg-accent text-muted-foreground',
-    rail: 'border-success/30',
   },
   queued: {
     word: 'queued',
     tone: 'unknown',
     hollow: true,
     pill: 'bg-accent text-muted-foreground',
-    rail: 'border-border',
   },
   quiet: {
     word: 'gone quiet',
     tone: 'warn',
     pill: 'bg-warning/15 text-warning',
-    rail: 'border-warning/50',
   },
   finished: {
     word: 'finished',
     tone: 'unknown',
     pill: 'bg-accent text-muted-foreground',
-    rail: 'border-border',
   },
   failed: {
     word: 'failed',
     tone: 'bad',
     pill: 'bg-destructive/15 text-destructive',
-    rail: 'border-destructive/50',
   },
   stopped: {
     word: 'stopped',
     tone: 'unknown',
     pill: 'bg-accent text-muted-foreground',
-    rail: 'border-border',
   },
 };
 
-/** The colour of the line a conversation's messages hang on. */
-export function workingAgentRailClass(state: WorkingAgentState): string {
-  return STATE_LOOK[state].rail;
-}
-
-export function WorkingAgentStateDot({
+function WorkingAgentStateDot({
   state,
   className,
 }: {
@@ -96,7 +83,7 @@ export function WorkingAgentStateDot({
  * The daemon's clock for the conversation, the one its card reads; only a live
  * call the daemon has no clock for yet is timed from its own start.
  */
-export function WorkingAgentElapsed({
+function WorkingAgentElapsed({
   row,
 }: {
   row: WorkingAgentRow;
@@ -148,31 +135,6 @@ function WorkingAgentStateLine({
         <span className="truncate">from {row.caller}</span>
       )}
     </span>
-  );
-}
-
-/** One current run under its agent's name: where it stands, for how long, and what for. */
-export function WorkingAgentRunFacts({
-  row,
-}: {
-  row: WorkingAgentRow;
-}): React.JSX.Element {
-  return (
-    <div
-      data-slot="working-agent-run"
-      className="flex min-w-0 flex-col gap-1.5">
-      <span className="flex min-w-0 items-center gap-2">
-        <WorkingAgentStateLine row={row} />
-        <WorkingAgentElapsed row={row} />
-      </span>
-      {row.title === null ? null : (
-        <span
-          data-slot="working-agent-run-title"
-          className="line-clamp-2 text-[13px] leading-snug font-medium break-words text-foreground">
-          {row.title}
-        </span>
-      )}
-    </div>
   );
 }
 

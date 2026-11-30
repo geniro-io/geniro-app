@@ -1,16 +1,15 @@
 import { ShieldAlert } from 'lucide-react';
 import { memo } from 'react';
 
-import { Button } from '../components/ui/button';
+import { Tag, type TagHue } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { RUNS_UNASKED_LABEL } from '../teams/member-schema';
 import type { DiffMarker, DiffRow } from './team-proposal-payload';
-import { useThreadFlag } from './thread-ui-memory';
 
-const MARKER: Record<DiffMarker, { glyph: string; word: string }> = {
-  changed: { glyph: '~', word: 'changed' },
-  added: { glyph: '+', word: 'added' },
-  removed: { glyph: '−', word: 'removed' },
+const MARKER: Record<DiffMarker, { hue: TagHue; word: string }> = {
+  changed: { hue: 'neutral', word: 'changed' },
+  added: { hue: 'green', word: 'added' },
+  removed: { hue: 'crimson', word: 'removed' },
 };
 
 /** A value short enough to read inline, `before → after`. */
@@ -124,73 +123,64 @@ function EntryFields({ row }: { row: DiffRow }): React.JSX.Element {
 }
 
 /**
- * What a replacement changes against the saved team, one line per change,
- * every change that makes an agent run tools unasked first and tinted — the
- * ones a reader skimming the list must still see.
- *
- * Folds, open by default, remembered per thread under `memoryKey`.
+ * What a replacement changes against the saved team, one line per change: a
+ * tag for what happened, then the change in words. Every change that makes an
+ * agent run tools unasked comes first and is tinted — the ones a reader
+ * skimming the list must still see.
  */
 export const TeamDiffList = memo(function TeamDiffList({
   rows,
-  memoryKey,
 }: {
   /** In display order — `diffRows` puts the unasked ones first. */
   rows: readonly DiffRow[];
+  /** Kept for callers that still pass it; the card's header folds the list. */
   memoryKey?: string;
 }): React.JSX.Element {
-  const [open, setOpen] = useThreadFlag(memoryKey, true);
   if (rows.length === 0) {
     return (
-      <p data-slot="team-diff" className="m-0 text-xs text-muted-foreground">
+      <p
+        data-slot="team-diff"
+        className="m-0 px-[12px] pb-[10px] text-[12.5px] text-muted-foreground">
         Identical to the saved team
       </p>
     );
   }
   const label = `${rows.length} ${rows.length === 1 ? 'change' : 'changes'}`;
   return (
-    <div data-slot="team-diff" className="flex flex-col items-start gap-1">
-      <Button
-        type="button"
-        variant="link"
-        className="p-0 text-xs max-sm:min-h-11"
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}>
-        {label}
-      </Button>
-      {open ? (
-        <ul
-          aria-label={label}
-          className="m-0 flex max-h-96 w-full list-none flex-col gap-0.5 overflow-auto p-0">
-          {rows.map((row) => (
-            <li
-              key={row.key}
-              data-to-auto={row.toAuto || undefined}
-              className={cn(
-                'flex items-start gap-1.5 rounded-sm px-1.5 py-0.5 text-xs break-words',
-                row.toAuto && 'border-l-2 border-warning bg-warning/10',
-              )}>
-              <span
-                aria-hidden="true"
-                className="w-3 shrink-0 font-mono text-muted-foreground">
-                {MARKER[row.marker].glyph}
+    <ul
+      data-slot="team-diff"
+      aria-label={label}
+      className="m-0 flex max-h-96 w-full list-none flex-col overflow-auto px-[12px] pb-[10px] text-[12.5px]">
+      {rows.map((row) => (
+        <li
+          key={row.key}
+          data-to-auto={row.toAuto || undefined}
+          className={cn(
+            'flex items-baseline gap-[8px] rounded-sm py-[3px] break-words text-foreground',
+            row.toAuto && 'bg-warning/10 px-[6px]',
+          )}>
+          <Tag
+            variant="kind"
+            hue={MARKER[row.marker].hue}
+            data-slot="team-diff-marker"
+            className="h-[18px] shrink-0 rounded-sm px-[5px] text-[11px] leading-[17px] font-medium">
+            {MARKER[row.marker].word}
+          </Tag>
+          <span className="min-w-0 flex-1">
+            {rowText(row)}
+            {row.detail !== null && !inline(row.detail) ? (
+              <ValueChange detail={row.detail} />
+            ) : null}
+            {row.toAuto ? (
+              <span className="ml-1 inline-flex items-center gap-0.5 font-medium text-warning">
+                <ShieldAlert aria-hidden="true" className="size-3" />
+                {RUNS_UNASKED_LABEL.toLowerCase()}
               </span>
-              <span className="min-w-0 flex-1">
-                {rowText(row)}
-                {row.detail !== null && !inline(row.detail) ? (
-                  <ValueChange detail={row.detail} />
-                ) : null}
-                {row.toAuto ? (
-                  <span className="ml-1 inline-flex items-center gap-0.5 font-medium text-warning">
-                    <ShieldAlert aria-hidden="true" className="size-3" />
-                    {RUNS_UNASKED_LABEL.toLowerCase()}
-                  </span>
-                ) : null}
-                {row.entry.length > 0 ? <EntryFields row={row} /> : null}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
+            ) : null}
+            {row.entry.length > 0 ? <EntryFields row={row} /> : null}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 });

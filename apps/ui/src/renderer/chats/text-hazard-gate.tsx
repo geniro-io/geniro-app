@@ -65,13 +65,17 @@ export function HazardWarning({
     <div
       data-slot="hazard-warning"
       className={cn(
-        'flex flex-col gap-1 rounded-md border px-2.5 py-2 text-xs',
-        hazards.gates
-          ? 'border-destructive/30 bg-destructive/10 text-destructive'
-          : 'border-warning/30 bg-warning/10 text-warning',
+        'flex flex-col gap-[4px] rounded-lg px-[10px] py-[7px] text-[12.5px] text-foreground',
+        hazards.gates ? 'bg-destructive-soft' : 'bg-warning-soft',
       )}>
-      <div className="flex items-center gap-1.5 font-medium">
-        <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+      <div className="flex items-center gap-[8px]">
+        <TriangleAlert
+          aria-hidden="true"
+          className={cn(
+            'size-[14px] shrink-0',
+            hazards.gates ? 'text-destructive' : 'text-warning',
+          )}
+        />
         <span>
           {hazards.gates
             ? `Hidden or reordering characters in ${subject}`
@@ -86,7 +90,7 @@ export function HazardWarning({
           character yields two hits at two offsets. The row carries no
           offset, so both would render as the identical sentence and read
           as two separate hazards. */}
-      <div className="flex flex-col gap-0.5 pl-5">
+      <div className="flex flex-col gap-[2px] pl-[22px]">
         {[
           ...new Map(
             hazards.hits.map((hit) => [`${hit.class}-${hit.codePoint}`, hit]),

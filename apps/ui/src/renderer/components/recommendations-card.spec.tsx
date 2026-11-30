@@ -45,11 +45,14 @@ function render(node: React.ReactNode): HTMLElement {
   return document.body;
 }
 
-function button(el: HTMLElement, name: string): HTMLButtonElement {
-  const found = [...el.querySelectorAll('button')].find(
-    (b) =>
-      b.textContent?.includes(name) ||
-      b.getAttribute('aria-label')?.startsWith(name),
+const APPLY = /^Apply( \d+)? selected$/;
+
+function button(el: HTMLElement, name: string | RegExp): HTMLButtonElement {
+  const found = [...el.querySelectorAll('button')].find((b) =>
+    name instanceof RegExp
+      ? name.test(b.textContent ?? '')
+      : b.textContent?.includes(name) ||
+        b.getAttribute('aria-label')?.startsWith(name),
   );
   if (!found) {
     throw new Error(`no button "${name}"`);
@@ -88,7 +91,7 @@ function projectionRows(el: HTMLElement): string[] {
 }
 
 describe('RecommendationsCard', () => {
-  it('counts the selection and its savings live, and applies only what was ticked', () => {
+  it('counts the selection on its Apply button, and applies only what was ticked', () => {
     const onApply = vi.fn();
     const el = render(
       <RecommendationsCard
@@ -102,15 +105,15 @@ describe('RecommendationsCard', () => {
         onApply={onApply}
       />,
     );
-    expect(footer(el)).toContain('0 of 4 selected');
-    expect(button(el, 'Apply selected').disabled).toBe(true);
+    expect(footer(el)).toContain('Apply selected');
+    expect(button(el, APPLY).disabled).toBe(true);
 
     click(button(el, 'W-1'));
     click(button(el, 'R-1'));
 
-    expect(footer(el)).toContain('2 of 4 selected');
+    expect(footer(el)).toContain('Apply 2 selected');
     expect(projection(el)).toContain('with the 2 selected');
-    click(button(el, 'Apply selected'));
+    click(button(el, APPLY));
     expect(onApply).toHaveBeenCalledWith(['W-1', 'R-1']);
   });
 
@@ -165,7 +168,7 @@ describe('RecommendationsCard', () => {
       expect([pressed('K-1'), pressed('P-1')]).toEqual(['false', 'false']);
     });
 
-    it('applies both sides, and names on each row what it moves with', () => {
+    it('applies both sides, and names on each row, in its tooltip, what it moves with', () => {
       const onApply = vi.fn();
       const el = render(
         <RecommendationsCard
@@ -181,13 +184,11 @@ describe('RecommendationsCard', () => {
       );
 
       act(() => tick(el, 'K-1').click());
-      click(button(el, 'Apply selected'));
+      click(button(el, APPLY));
 
       expect(onApply).toHaveBeenCalledWith(['K-1', 'P-1']);
-      const moves = [
-        ...el.querySelectorAll('[data-slot="recommendation-move"]'),
-      ].map((badge) => badge.textContent);
-      expect(moves).toEqual(['moves with K-1', 'moves with P-1']);
+      expect(button(el, 'K-1').title).toContain('moves with P-1');
+      expect(button(el, 'P-1').title).toContain('moves with K-1');
     });
 
     it('draws the knowledge group, naming the document where the location would stand', () => {
@@ -398,7 +399,7 @@ describe('RecommendationsCard', () => {
 
     const headings = [...el.querySelectorAll('h4')].map((h) => h.textContent);
     expect(headings).toEqual([
-      'Team',
+      'Team instructions',
       'Project instructions',
       'Project overlay',
     ]);
@@ -422,15 +423,12 @@ describe('RecommendationsCard', () => {
         outcomes={{}}
       />,
     );
-    const tag = (id: string): HTMLElement | null =>
-      el.querySelector(
-        `[data-id="${id}"] [data-slot="recommendation-territory"]`,
-      );
+    const facts = (id: string): string[] => button(el, id).title.split(' · ');
 
-    expect(tag('R-1')?.textContent).toBe('process');
-    expect(tag('R-1')?.title).toContain('How the agents work');
-    expect(tag('R-2')?.textContent).toBe('domain');
-    expect(tag('R-2')?.title).toContain('What the work itself needs to know');
+    expect(facts('R-1')[0]).toMatch(/^process: How the agents work/);
+    expect(facts('R-2')[0]).toMatch(
+      /^domain: What the work itself needs to know/,
+    );
   });
 
   it('closes the estimate once, whether or not the agent ended it with a period', () => {
@@ -565,15 +563,12 @@ describe('RecommendationsCard', () => {
     );
     const row = el.querySelector('[data-id="W-1"]')!;
 
-    expect(
-      row.querySelector('[data-slot="recommendation-time"]')?.textContent,
-    ).toBe('+4m/run');
-    expect(
-      row.querySelector('[data-slot="recommendation-cost"]')?.textContent,
-    ).toBe('+$0.50/run');
-    expect(
-      row.querySelector('[data-slot="recommendation-expected"]')?.textContent,
-    ).toBe('A QA pass catches the failures before review');
+    const facts = row.querySelector('button')?.title ?? '';
+    expect(facts.split(' · ')).toContain('+4m/run');
+    expect(facts.split(' · ')).toContain('+$0.50/run');
+    expect(facts.split(' · ')).toContain(
+      'A QA pass catches the failures before review',
+    );
     expect(projectionRows(el)).toEqual([
       expect.stringContaining('42m→46m+4m · +10%'),
       expect.stringContaining('$3.10→$3.60+$0.50 · +16%'),
@@ -721,7 +716,7 @@ describe('RecommendationsCard', () => {
         .querySelector('[data-id="W-2"] button[aria-pressed]')
         ?.getAttribute('aria-pressed'),
     ).toBe('true');
-    expect(footer(el)).toContain('1 of 4 selected');
+    expect(footer(el)).toContain('Apply 1 selected');
   });
 
   it("projects a plain chat's wall time from its timing, and a saving with no measured cost as a bare change", () => {
@@ -863,7 +858,7 @@ describe('RecommendationsCard', () => {
         .querySelector('[data-id="W-1"] button[aria-pressed]')
         ?.getAttribute('aria-pressed'),
     ).toBe('true');
-    expect(footer(el)).toContain('1 of 4 selected');
+    expect(footer(el)).toContain('Apply 1 selected');
     expect(reviewer.textContent).toContain('Reading the full diff again');
   });
 
@@ -1064,7 +1059,7 @@ describe('RecommendationsCard', () => {
     )!;
 
     expect(headings).toEqual([
-      'Team',
+      'Team instructions',
       'Repository',
       'Your agent instructions',
       'Other repositories',
@@ -1077,8 +1072,8 @@ describe('RecommendationsCard', () => {
     expect(row.textContent).toContain('/Users/dev/Projects/billing-service');
 
     click(button(el, 'X-1'));
-    expect(footer(el)).toContain('1 of 5 selected');
-    click(button(el, 'Apply selected'));
+    expect(footer(el)).toContain('Apply 1 selected');
+    click(button(el, APPLY));
     expect(onApply).toHaveBeenCalledWith(['X-1']);
   });
 });
@@ -1148,7 +1143,7 @@ describe('RecommendationsCard with system actions', () => {
     const el = systemCard(vi.fn<OnAction>());
 
     expect(el.querySelector('[data-slot="split-button"]')).not.toBeNull();
-    expect(el.textContent).not.toContain('Apply selected');
+    expect(el.textContent).not.toMatch(/Apply( \d+)? selected/);
     expect(splitMain(el).textContent).toBe('Create cards');
   });
 
@@ -1378,5 +1373,44 @@ describe('systemOutcomeOf', () => {
     ['skipped', 'filed QB-3'],
   ] as const)('reads %s %s as no filing', (status, note) => {
     expect(systemOutcomeOf({ status, note })).toBeNull();
+  });
+});
+
+describe('RecommendationsCard in a plain thread', () => {
+  it('heads its card Analysis of this thread, with the count of its recommendations', () => {
+    const el = render(
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={null}
+        team={false}
+        items={[recommendation('R-1'), recommendation('R-2')]}
+        applied={null}
+        outcomes={{}}
+        onApply={vi.fn()}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="recommendations-card"]')?.textContent,
+    ).toContain('Analysis of this thread2 recommendations');
+  });
+
+  it('offers one Apply in its footer, with no Select all or Clear', () => {
+    const el = render(
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={null}
+        team={false}
+        items={[recommendation('R-1')]}
+        applied={null}
+        outcomes={{}}
+        onApply={vi.fn()}
+      />,
+    );
+    const labels = [
+      ...el.querySelectorAll('[data-slot="recommendations-footer"] button'),
+    ].map((button) => button.textContent);
+    expect(labels).toEqual(['Apply selected']);
   });
 });

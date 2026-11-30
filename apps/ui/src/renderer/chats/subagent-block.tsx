@@ -1,7 +1,6 @@
 import { Bot, Maximize2 } from 'lucide-react';
 import { memo, useContext, useEffect } from 'react';
 
-import { MemberAvatar } from '../components/member-avatar';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { formatExactUsd, formatTokens } from './agent-activity';
@@ -12,7 +11,6 @@ import {
   type BlockStatus,
   BlockStatusIcon,
   blockStatusLabel,
-  BlockTitle,
 } from './block-shell';
 import { formatElapsed, WorkingRow } from './live-row';
 import { OlderMessagesControl } from './older-messages-control';
@@ -641,6 +639,13 @@ function DelegateWindow({
  * {@link TranscriptEntryView} pass, so a delegate's messages, tool groups and
  * reasoning look the way they look anywhere else.
  */
+/** A sub-agent's clock in its state mark, drawn once it has run for a moment. */
+function clockOf(block: SubagentBlockEntry): string | null {
+  return (block.durationMs ?? 0) > 0 && block.durationMs !== null
+    ? formatElapsed(block.durationMs)
+    : null;
+}
+
 export const SubagentBlock = memo(function SubagentBlock({
   block,
   nodes,
@@ -664,7 +669,7 @@ export const SubagentBlock = memo(function SubagentBlock({
     <div data-role="subagent-block" data-subagent={block.id} className="w-full">
       <BlockShell
         eyebrow="Sub-agent"
-        eyebrowIcon={<Bot aria-hidden="true" className="size-3" />}
+        eyebrowIcon={<Bot aria-hidden="true" />}
         status={status}
         statusTitle={
           untracked ? untrackedExplanation(block.processEnded) : undefined
@@ -676,62 +681,17 @@ export const SubagentBlock = memo(function SubagentBlock({
           cardSummary !== null ? (
             <span data-slot="subagent-card-summary">{cardSummary}</span>
           ) : untracked ? (
-            <span data-slot="subagent-untracked-summary">
+            <span
+              data-slot="subagent-untracked-summary"
+              className="text-warning">
               {untrackedSummary(block.processEnded)}
             </span>
           ) : undefined
         }
         toggleLabel={`Show ${title}'s conversation`}
-        header={
-          <>
-            {/* `sm` — a 20px disc rather than 32px. At the old size the avatar
-                set the height of the whole header, so a closed delegate was a
-                44px band for one line of text. It is still the thing that tells
-                two parallel delegates apart at a glance, which is why it is
-                shrunk rather than dropped. */}
-            <MemberAvatar name={title} colorKey={block.id} size={20} />
-            <BlockTitle>{title}</BlockTitle>
-            {/* Every fact about the delegate as ONE run of text with middots,
-                not a span per fact that the header's `gap-2` pushes apart. They
-                answer one question — what this delegate is and what it did —
-                and spaced out they read as unrelated chips.
-
-                Interleaved from a LIST rather than by a separator condition per
-                pair: at three facts that was already three conditions naming
-                each other, and adding the tokens and the duration would have
-                made it six, each of which is a place for a leading or doubled
-                middot to appear on some combination nobody thought to check. */}
-            {/* SHRINKABLE, and capped, which the title's own `flex-1 basis-0`
-                cannot do for itself: every other child of this row is
-                unshrinkable, so an unshrinkable fact run left `BlockTitle` the
-                only thing that could give way — and the name is the one thing
-                that tells two parallel delegates apart, so it was the first to
-                go. The run has grown to six facts, and past the cap it clips
-                its own tail (the task progress, which the card's
-                `overflow-hidden` was clipping anyway) instead of taking the
-                name with it. */}
-            {/* WHAT KIND of delegate, and nothing else.
-                The run used to carry six facts — kind, model, tools, cost,
-                tokens, duration, task progress — and REPORTED as breaking the
-                header, because on a card this narrow they do not fit one line
-                and the only thing that could give way was the delegate's own
-                name. Every measured figure has moved to `SubagentMetaChips` in
-                `headerAction`, which is outside this shrinkable run entirely;
-                the model went with them, as asked. What stays is the one fact
-                that IDENTIFIES this delegate rather than measuring it.
-
-                A real KIND still wins. The MODEL is the fallback for a row
-                with no kind — an untyped delegation still names a model, and
-                that is the only identity such a row has left; the model is
-                otherwise held back for `headerAction`'s popover alone, so this
-                is deliberately the one place it is shown unhovered. */}
-            {(block.kind ?? block.model) && block.label ? (
-              <span className="flex min-w-0 shrink items-center gap-1 overflow-hidden text-[10px] text-muted-foreground">
-                {block.kind ?? block.model}
-              </span>
-            ) : null}
-          </>
-        }
+        title={title}
+        meta={block.kind ?? block.model ?? undefined}
+        statusTime={clockOf(block)}
         // A real <button>, and it sits BESIDE the disclosure rather than
         // inside it: interactive content nested in a <button> is invalid HTML
         // whatever role it carries, and a control there also swallows presses

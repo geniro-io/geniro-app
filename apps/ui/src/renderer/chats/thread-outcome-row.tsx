@@ -1,36 +1,42 @@
-import { Flag } from 'lucide-react';
+import { Target } from 'lucide-react';
 
+import { EventRow } from '../components/transcript-card';
 import { OUTCOME_LABEL } from './goals-list';
-import { MarkdownContent } from './markdown-content';
-import { MessageBubble } from './message-bubble';
 import type { ThreadOutcomePayload } from './thread-outcome-payload';
 
 /**
- * How the thread ended, as an agent recorded it (`record_outcome`), drawn in its
- * flow. The newest such row is the thread's outcome; the agents panel names it.
+ * How the thread ended, as an agent recorded it (`record_outcome`), as one
+ * quiet event line in its flow: the goal's verdict, its summary, the time. The
+ * newest such row is the thread's outcome; the agents panel names it.
  */
 export function ThreadOutcomeRow({
   outcome,
   author,
+  time = null,
 }: {
   outcome: ThreadOutcomePayload;
   /** The recording agent's name, or null when the row is drawn under it already. */
   author: string | null;
+  /** The row's clock time, `HH:MM`. */
+  time?: string | null;
 }): React.JSX.Element {
+  const verdict =
+    outcome.kind === 'success'
+      ? 'Goal closed'
+      : `Goal ${OUTCOME_LABEL[outcome.kind].toLowerCase()}`;
   return (
-    <MessageBubble variant="tool" className="text-foreground">
-      <div
-        data-slot="thread-outcome-row"
-        className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <Flag aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
-          <span className="font-medium text-foreground">
-            Outcome: {OUTCOME_LABEL[outcome.kind]}
-          </span>
-          {author === null ? null : <span>· {author}</span>}
-        </span>
-        <MarkdownContent content={outcome.summary} />
-      </div>
-    </MessageBubble>
+    <EventRow
+      data-slot="thread-outcome-row"
+      icon={<Target aria-hidden="true" />}
+      time={time}>
+      <b>{verdict}</b>
+      {outcome.summary === '' ? null : <> — {outcome.summary}</>}
+      {author === null ? null : (
+        <>
+          {' · '}
+          {author}
+        </>
+      )}
+    </EventRow>
   );
 }

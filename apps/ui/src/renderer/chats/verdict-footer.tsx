@@ -1,10 +1,22 @@
+import {
+  ReceiptRow,
+  TranscriptCardFooter,
+} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
+import { formatClockTime } from './relative-time';
 import { HazardAck, type useHazardGate } from './text-hazard-gate';
+import { useThreadOverride } from './thread-ui-memory';
+
+/** The phone's full-width 40px press; a no-op above the phone breakpoint. */
+export const PHONE_BUTTON_CLASS =
+  'max-sm:h-touch max-sm:flex-1 max-sm:rounded-[11px] max-sm:px-[16px] max-sm:text-[15px]';
 
 /**
- * The verdict footer of an approval card: the hazard tick, Approve and Deny,
- * and the verdict line once the call is answered. A permission card and a
- * thread message share it, so Approve is gated the same way on both.
+ * The verdict footer of an approval card: the hazard tick, Approve, the
+ * agent's own options and Deny, and the verdict line once the call is answered.
+ * A permission card and a thread message share it, so Approve is gated the same
+ * way on both. Approve is the one filled button; the options are tonal; the
+ * refusal is quiet danger text at the far end of the row.
  */
 export function VerdictFooter({
   verdict,
@@ -13,6 +25,7 @@ export function VerdictFooter({
   gate,
   respond,
   optionButtons,
+  detailsButton,
   notes,
   verdictLine,
 }: {
@@ -28,6 +41,8 @@ export function VerdictFooter({
    * the call run is gated on the hazard tick exactly as Approve is.
    */
   optionButtons?: React.ReactNode;
+  /** A control about the card's own content (Show raw), drawn in the answer row beside Deny. */
+  detailsButton?: React.ReactNode;
   /** Remarks drawn under the answer row. */
   notes?: React.ReactNode;
   /** The verdict line, drawn once the call is answered. */
@@ -35,19 +50,25 @@ export function VerdictFooter({
 }): React.JSX.Element {
   if (expired && verdict === null) {
     return (
-      <p className="text-xs text-muted-foreground">
-        ⏱ expired — the turn ended before an answer
-      </p>
+      <TranscriptCardFooter>
+        <p className="m-0 text-[12px] text-hint">
+          ⏱ expired — the turn ended before an answer
+        </p>
+      </TranscriptCardFooter>
     );
   }
   if (sending) {
-    return <p className="text-xs text-muted-foreground">Sending…</p>;
+    return (
+      <TranscriptCardFooter>
+        <p className="m-0 text-[12px] text-hint">Sending…</p>
+      </TranscriptCardFooter>
+    );
   }
   if (verdict !== null) {
-    return <>{verdictLine}</>;
+    return <TranscriptCardFooter>{verdictLine}</TranscriptCardFooter>;
   }
   return (
-    <div className="flex flex-col gap-2">
+    <TranscriptCardFooter className="flex-col items-stretch">
       {/* Deny is never gated here — refusing a suspicious call must stay
           one click, on the same rule the question card's arity warning
           follows: only the button that COMMITS needs a second thought. */}
@@ -58,19 +79,66 @@ export function VerdictFooter({
           onCheckedChange={gate.setAcknowledged}
         />
       ) : null}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-[8px]">
         <Button
           type="button"
+          className={PHONE_BUTTON_CLASS}
           disabled={gate.blocksApprove}
           onClick={() => respond(true)}>
           Approve
         </Button>
-        {optionButtons}
-        <Button type="button" variant="outline" onClick={() => respond(false)}>
+        {optionButtons === undefined ? null : (
+          <div className="flex items-center gap-[8px] max-sm:order-2 max-sm:basis-full max-sm:justify-center">
+            {optionButtons}
+          </div>
+        )}
+        {detailsButton}
+        <Button
+          type="button"
+          variant="destructive"
+          className={`${PHONE_BUTTON_CLASS} ml-auto max-sm:order-1 max-sm:bg-accent max-sm:text-foreground`}
+          onClick={() => respond(false)}>
           Deny
         </Button>
       </div>
       {notes}
-    </div>
+    </TranscriptCardFooter>
+  );
+}
+
+/**
+ * A card the user has answered, drawn as its receipt: one line — "You approved ·
+ * pnpm db:migrate" — that opens onto the card as it was. Closed until pressed.
+ */
+export function AnsweredReceipt({
+  outcome,
+  verb,
+  detail,
+  time,
+  memoryKey,
+  children,
+}: {
+  outcome: boolean;
+  /** "You approved", "You answered", "You declined", "You denied". */
+  verb: string;
+  detail: string | null;
+  /** The verdict's time (ISO), drawn at the receipt's right end. */
+  time?: string | null;
+  /** Where the reader's press is remembered within the thread; absent, it is kept by the card alone. */
+  memoryKey?: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const [pressed, setPressed] = useThreadOverride(memoryKey);
+  const open = pressed ?? false;
+  return (
+    <ReceiptRow
+      outcome={outcome ? 'yes' : 'no'}
+      verb={verb}
+      detail={detail}
+      time={time ? formatClockTime(time) : undefined}
+      open={open}
+      onToggle={() => setPressed(!open)}>
+      {children}
+    </ReceiptRow>
   );
 }

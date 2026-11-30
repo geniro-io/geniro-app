@@ -583,6 +583,8 @@ export function writeChat(
     items: SeedItem[];
     /** A team run: the team it ran, and the rows its members keep through `SeedItem.memberId`. */
     team?: TeamRunSpec;
+    /** The CLI of a single-agent chat; Claude when none is named. */
+    agentKind?: AgentKind;
     extra?: Partial<Pick<Run, 'commandCenter' | 'pendingQuestion'>>;
   },
 ): void {
@@ -593,7 +595,7 @@ export function writeChat(
     status: spec.status ?? 'completed',
     title: spec.title,
     cwd: spec.cwd,
-    agentKind: spec.team ? null : AgentKind.Claude,
+    agentKind: spec.team ? null : (spec.agentKind ?? AgentKind.Claude),
     approval: spec.team ? null : 'ask',
     teamId: spec.team?.teamId ?? null,
     teamSnapshot: spec.team?.snapshot ?? null,

@@ -1,6 +1,7 @@
 import { FolderOpen } from 'lucide-react';
 
 import type { ProfileColor } from '../../shared/contracts';
+import type { MenuGroup } from '../components/ui/menu';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 
@@ -8,8 +9,8 @@ import { cn } from '../components/ui/utils';
  * Sentinel values for the two ACTION rows. A path is always absolute, so no
  * real directory can collide with either.
  */
-const BROWSE = 'browse';
-const CLEAR = 'clear';
+export const DIRECTORY_BROWSE = 'browse';
+export const DIRECTORY_CLEAR = 'clear';
 
 /** The trailing segment of an absolute path — the chip's compact label. */
 export function folderName(path: string): string {
@@ -43,6 +44,154 @@ export function shortenPath(path: string, segments = PATH_SEGMENTS): string {
     return path;
   }
   return `…/${parts.slice(-segments).join('/')}`;
+}
+
+export interface DirectoryNamed {
+  label: string;
+  entries: ReadonlyMap<string, { name: string; accent?: ProfileColor }>;
+}
+
+/**
+ * The directory menu's groups: the named directories, the recents, and the two
+ * action rows. The same rows whichever surface opens them.
+ */
+export function directoryMenuGroups({
+  value,
+  recents,
+  named,
+  clearLabel,
+  browseLabel,
+  icon,
+  formatPath = shortenPath,
+}: {
+  value: string | null;
+  recents: string[];
+  named?: DirectoryNamed;
+  clearLabel?: string;
+  browseLabel: string;
+  icon: React.ReactNode;
+  /** How a row shows its directory — the leaf and the path, shortened by default. */
+  formatPath?: (path: string) => string;
+}): MenuGroup[] {
+  // The current directory leads the list even if it is not among the persisted
+  // recents yet (the very first pick), so the menu always shows the checkmark.
+  // A NAMED directory is excluded: it has its own row above, and listing it
+  // twice would offer one account as two rows, one by name and one by path.
+  const rows = (
+    value && !recents.includes(value) ? [value, ...recents] : recents
+  ).filter((path) => !named?.entries.has(path));
+
+  /**
+   * Whether rows are drawn NAME-over-PATH — a short identifier on the first
+   * line, the directory it stands for on the second.
+   *
+   * Keyed on the picker HAVING a named group rather than on that group being
+   * non-empty, so a user's rows do not change shape the moment they save their
+   * first configuration. It is what the two-line row is FOR: a list that can
+   * hold both named and unnamed directories is the list where a one-line row
+   * has to choose between saying which account and saying which directory.
+   *
+   * The folder picker passes no `named` at all (`folder-select.tsx`) and is
+   * therefore untouched — it lists directories that never carry a name, so a
+   * second line there would state the same path twice.
+   */
+  const nameOverPath = named !== undefined;
+
+  /**
+   * The row that sets the value back to null — for the config picker, the CLI's
+   * own account.
+   *
+   * NOT an `action` row, which is what it used to be, and that was the visible
+   * half of what got reported about it. An action renders without a checkmark
+   * column (`menu.tsx`), so the one row that is CURRENT whenever nothing is
+   * picked was the one row that could never say so — a menu on its default
+   * value marked none of its rows. It also had no icon while every row around
+   * it did, so its label started where their glyphs were.
+   *
+   * Being a choice rather than an action also makes it filterable, which is
+   * right: typing `def` should find it.
+   */
+  const clearRow =
+    clearLabel === undefined
+      ? []
+      : [
+          {
+            value: DIRECTORY_CLEAR,
+            label: clearLabel,
+            icon,
+            // Stated rather than derived. `Menu` marks a row by comparing its
+            // value to the picker's, and this row's value is a SENTINEL — it
+            // can never equal the `null` it stands for, so the default
+            // comparison would leave it unmarked exactly when it is current.
+            checked: value === null,
+          },
+        ];
+
+  return [
+    // FIRST, and unconditional on the recents: a directory the user took
+    // the trouble to name is the one they mean to pick. The CLEAR row
+    // LEADS them, because it is the same kind of thing — for this picker it
+    // is the CLI's own account, a peer of the named ones and not of the
+    // browse row it used to sit beside.
+    ...(named && named.entries.size > 0
+      ? [
+          {
+            label: named.label,
+            items: [
+              ...clearRow,
+              ...[...named.entries].map(([path, entry]) => ({
+                value: path,
+                label: entry.name,
+                // The name says which ACCOUNT, the line under it says which
+                // DIRECTORY. Shortened rather than whole: the sub-label
+                // truncates, and CSS eats the tail — which for a path is
+                // the only part that identifies it — while `shortenPath`
+                // gives up the head, which is what the rows share. The
+                // untouched path stays on the tooltip.
+                subLabel: formatPath(path),
+                title: path,
+                icon,
+                accent: entry.accent,
+              })),
+            ],
+          },
+        ]
+      : []),
+    ...(rows.length > 0
+      ? [
+          {
+            label: 'Recents',
+            items: rows.map((path) => ({
+              value: path,
+              // With the path on the line below, the LEAF is enough to lead
+              // with — and it is the same shape a named row leads with, so
+              // an unnamed recent and a saved configuration stop reading as
+              // two kinds of row. Without a line below it is NOT enough:
+              // two checkouts of one repo are both "geniro-app" and would
+              // be indistinguishable, which is why the one-line form still
+              // says the path.
+              label: nameOverPath ? folderName(path) : formatPath(path),
+              ...(nameOverPath ? { subLabel: formatPath(path) } : {}),
+              title: path,
+              icon,
+            })),
+          },
+        ]
+      : []),
+    {
+      items: [
+        // Only when there was no named group to lead — otherwise it is
+        // already up there.
+        ...(named && named.entries.size > 0 ? [] : clearRow),
+        {
+          value: DIRECTORY_BROWSE,
+          label: browseLabel,
+          icon: <FolderOpen />,
+          action: true,
+        },
+      ],
+    },
+  ];
 }
 
 /**
@@ -104,10 +253,7 @@ export function DirectorySelect({
    * colour MEANS stays the caller's. The group `label` comes with the entries
    * so there is no state where rows exist under no heading.
    */
-  named?: {
-    label: string;
-    entries: ReadonlyMap<string, { name: string; accent?: ProfileColor }>;
-  };
+  named?: DirectoryNamed;
   disabled?: boolean;
   /** A recents pick, or null from the clear row. */
   onChange: (directory: string | null) => void;
@@ -117,60 +263,6 @@ export function DirectorySelect({
   title: string;
   className?: string;
 }): React.JSX.Element {
-  // The current directory leads the list even if it is not among the persisted
-  // recents yet (the very first pick), so the menu always shows the checkmark.
-  // A NAMED directory is excluded: it has its own row above, and listing it
-  // twice would offer one account as two rows, one by name and one by path.
-  const rows = (
-    value && !recents.includes(value) ? [value, ...recents] : recents
-  ).filter((path) => !named?.entries.has(path));
-
-  /**
-   * Whether rows are drawn NAME-over-PATH — a short identifier on the first
-   * line, the directory it stands for on the second.
-   *
-   * Keyed on the picker HAVING a named group rather than on that group being
-   * non-empty, so a user's rows do not change shape the moment they save their
-   * first configuration. It is what the two-line row is FOR: a list that can
-   * hold both named and unnamed directories is the list where a one-line row
-   * has to choose between saying which account and saying which directory.
-   *
-   * The folder picker passes no `named` at all (`folder-select.tsx`) and is
-   * therefore untouched — it lists directories that never carry a name, so a
-   * second line there would state the same path twice.
-   */
-  const nameOverPath = named !== undefined;
-
-  /**
-   * The row that sets the value back to null — for the config picker, the CLI's
-   * own account.
-   *
-   * NOT an `action` row, which is what it used to be, and that was the visible
-   * half of what got reported about it. An action renders without a checkmark
-   * column (`menu.tsx`), so the one row that is CURRENT whenever nothing is
-   * picked was the one row that could never say so — a menu on its default
-   * value marked none of its rows. It also had no icon while every row around
-   * it did, so its label started where their glyphs were.
-   *
-   * Being a choice rather than an action also makes it filterable, which is
-   * right: typing `def` should find it.
-   */
-  const clearRow =
-    clearLabel === undefined
-      ? []
-      : [
-          {
-            value: CLEAR,
-            label: clearLabel,
-            icon,
-            // Stated rather than derived. `Menu` marks a row by comparing its
-            // value to the picker's, and this row's value is a SENTINEL — it
-            // can never equal the `null` it stands for, so the default
-            // comparison would leave it unmarked exactly when it is current.
-            checked: value === null,
-          },
-        ];
-
   return (
     <Select
       variant="ghost"
@@ -204,77 +296,20 @@ export function DirectorySelect({
       className={cn('max-w-52', className)}
       flexible
       leadingIcon={icon}
-      groups={[
-        // FIRST, and unconditional on the recents: a directory the user took
-        // the trouble to name is the one they mean to pick. The CLEAR row
-        // LEADS them, because it is the same kind of thing — for this picker it
-        // is the CLI's own account, a peer of the named ones and not of the
-        // browse row it used to sit beside.
-        ...(named && named.entries.size > 0
-          ? [
-              {
-                label: named.label,
-                items: [
-                  ...clearRow,
-                  ...[...named.entries].map(([path, entry]) => ({
-                    value: path,
-                    label: entry.name,
-                    // The name says which ACCOUNT, the line under it says which
-                    // DIRECTORY. Shortened rather than whole: the sub-label
-                    // truncates, and CSS eats the tail — which for a path is
-                    // the only part that identifies it — while `shortenPath`
-                    // gives up the head, which is what the rows share. The
-                    // untouched path stays on the tooltip.
-                    subLabel: shortenPath(path),
-                    title: path,
-                    icon,
-                    accent: entry.accent,
-                  })),
-                ],
-              },
-            ]
-          : []),
-        ...(rows.length > 0
-          ? [
-              {
-                label: 'Recents',
-                items: rows.map((path) => ({
-                  value: path,
-                  // With the path on the line below, the LEAF is enough to lead
-                  // with — and it is the same shape a named row leads with, so
-                  // an unnamed recent and a saved configuration stop reading as
-                  // two kinds of row. Without a line below it is NOT enough:
-                  // two checkouts of one repo are both "geniro-app" and would
-                  // be indistinguishable, which is why the one-line form still
-                  // says the path.
-                  label: nameOverPath ? folderName(path) : shortenPath(path),
-                  ...(nameOverPath ? { subLabel: shortenPath(path) } : {}),
-                  title: path,
-                  icon,
-                })),
-              },
-            ]
-          : []),
-        {
-          items: [
-            // Only when there was no named group to lead — otherwise it is
-            // already up there.
-            ...(named && named.entries.size > 0 ? [] : clearRow),
-            {
-              value: BROWSE,
-              label: browseLabel,
-              icon: <FolderOpen />,
-              action: true,
-            },
-          ],
-        },
-      ]}
+      groups={directoryMenuGroups({
+        value,
+        recents,
+        named,
+        clearLabel,
+        browseLabel,
+        icon,
+      })}
       onValueChange={(next) => {
-        if (next === BROWSE) {
+        if (next === DIRECTORY_BROWSE) {
           onBrowse();
           return;
         }
-        onChange(next === CLEAR ? null : next);
+        onChange(next === DIRECTORY_CLEAR ? null : next);
       }}
     />
   );

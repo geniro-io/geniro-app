@@ -1,0 +1,240 @@
+import { Check, ChevronDown, X } from 'lucide-react';
+import type * as React from 'react';
+
+import { AttentionBar } from './attention-bar';
+import { Row, RowText } from './ui/row';
+import { cn } from './ui/utils';
+
+/**
+ * The one block of the transcript: a tonal ground, radius 10, no border. A card
+ * that needs the user carries the straight attention bar and an attention kind
+ * icon; a docked one (pinned above the composer) adds a hairline ring.
+ */
+export function TranscriptCard({
+  needsYou = false,
+  docked = false,
+  className,
+  children,
+  ...props
+}: {
+  needsYou?: boolean;
+  docked?: boolean;
+} & React.ComponentProps<'div'>): React.JSX.Element {
+  return (
+    <div
+      data-slot="transcript-card"
+      data-needs-you={needsYou ? '' : undefined}
+      className={cn(
+        'group/card relative min-w-0 overflow-hidden rounded-card bg-card text-[13px] text-foreground',
+        docked && 'shadow-[0_0_0_1px_var(--border)]',
+        className,
+      )}
+      {...props}>
+      {needsYou ? <AttentionBar inset="card" /> : null}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A card's header row, 36px: kind icon, title, a muted meta, and whatever the
+ * card puts at the right (a count, a state, Open and a menu).
+ */
+export function TranscriptCardHeader({
+  icon,
+  title,
+  meta,
+  aside,
+  className,
+}: {
+  icon?: React.ReactNode;
+  title: React.ReactNode;
+  meta?: React.ReactNode;
+  aside?: React.ReactNode;
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <Row
+      gap={2}
+      data-slot="transcript-card-header"
+      className={cn(
+        'min-h-[36px] pr-[10px] pl-[12px] text-[13px]',
+        'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
+        className,
+      )}>
+      {icon === undefined ? null : (
+        <span
+          data-slot="card-kind-icon"
+          className="flex shrink-0 items-center text-muted-foreground [&_svg]:size-[14px]">
+          {icon}
+        </span>
+      )}
+      <RowText className="font-medium">{title}</RowText>
+      {meta === undefined || meta === null ? null : (
+        <span className="shrink-0 text-[12px] whitespace-nowrap text-hint">
+          {meta}
+        </span>
+      )}
+      {aside === undefined || aside === null ? null : (
+        <Row
+          gap={2}
+          className="ml-auto shrink-0 pl-[8px] text-[12px] whitespace-nowrap text-hint">
+          {aside}
+        </Row>
+      )}
+    </Row>
+  );
+}
+
+/** A card's body: 12px at the sides and the bottom. */
+export function TranscriptCardBody({
+  className,
+  ...props
+}: React.ComponentProps<'div'>): React.JSX.Element {
+  return (
+    <div
+      data-slot="transcript-card-body"
+      className={cn('px-[12px] pb-[12px]', className)}
+      {...props}
+    />
+  );
+}
+
+/** A card's action row: buttons 8px apart, a refusal pushed to the right. */
+export function TranscriptCardFooter({
+  className,
+  ...props
+}: React.ComponentProps<'div'>): React.JSX.Element {
+  return (
+    <div
+      data-slot="transcript-card-footer"
+      className={cn(
+        'flex flex-wrap items-center gap-[8px] px-[12px] pb-[12px]',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/**
+ * An event in the transcript — a milestone, a memory write, a team note, a
+ * goal: one quiet line, icon, what happened, the time. Never a card.
+ */
+export function EventRow({
+  icon,
+  children,
+  time,
+  className,
+  ...props
+}: {
+  icon: React.ReactNode;
+  time?: React.ReactNode;
+} & Omit<React.ComponentProps<'div'>, 'children'> & {
+    children: React.ReactNode;
+  }): React.JSX.Element {
+  return (
+    <Row
+      gap={2}
+      data-slot="event-row"
+      className={cn(
+        'min-h-[24px] text-[12.5px] text-muted-foreground [&_b]:font-medium [&_b]:text-foreground',
+        className,
+      )}
+      {...props}>
+      <span className="flex shrink-0 items-center text-hint [&_svg]:size-[14px]">
+        {icon}
+      </span>
+      <RowText>{children}</RowText>
+      {time === undefined || time === null ? null : (
+        <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
+          {time}
+        </span>
+      )}
+    </Row>
+  );
+}
+
+/**
+ * What a card that needed the user collapses to once answered: one line —
+ * "You approved · pnpm db:migrate · 15:31" — with a glyph in the outcome's
+ * colour, expandable to the card as it was.
+ */
+export function ReceiptRow({
+  outcome,
+  verb,
+  detail,
+  time,
+  open,
+  onToggle,
+  children,
+  className,
+}: {
+  outcome: 'yes' | 'no';
+  /** "You approved", "You answered", "You declined". */
+  verb: string;
+  detail?: React.ReactNode;
+  time?: React.ReactNode;
+  open?: boolean;
+  onToggle?: () => void;
+  /** The answered card, drawn under the line while open. */
+  children?: React.ReactNode;
+  className?: string;
+}): React.JSX.Element {
+  const line = (
+    <>
+      <span
+        data-slot="receipt-glyph"
+        className={cn(
+          'flex shrink-0 items-center [&_svg]:size-[14px]',
+          outcome === 'yes' ? 'text-success' : 'text-destructive',
+        )}>
+        {outcome === 'yes' ? (
+          <Check aria-hidden="true" />
+        ) : (
+          <X aria-hidden="true" />
+        )}
+      </span>
+      <span className="shrink-0 font-medium text-foreground">{verb}</span>
+      {detail === undefined || detail === null ? null : (
+        <RowText>{detail}</RowText>
+      )}
+      {time === undefined || time === null ? null : (
+        <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
+          {time}
+        </span>
+      )}
+      {onToggle === undefined ? null : (
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            'size-[14px] shrink-0 text-hint transition-transform duration-fast ease-standard',
+            open !== true && '-rotate-90',
+          )}
+        />
+      )}
+    </>
+  );
+  return (
+    <div data-slot="receipt" className={cn('min-w-0', className)}>
+      {onToggle === undefined ? (
+        <Row
+          gap={2}
+          className="min-h-[24px] text-[12.5px] text-muted-foreground">
+          {line}
+        </Row>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open === true}
+          onClick={onToggle}
+          className="flex min-h-[24px] w-full min-w-0 cursor-pointer items-center gap-[8px] rounded-md text-left text-[12.5px] text-muted-foreground focus-outline">
+          {line}
+        </button>
+      )}
+      {open === true && children !== undefined ? (
+        <div className="mt-[6px]">{children}</div>
+      ) : null}
+    </div>
+  );
+}

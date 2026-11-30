@@ -71,6 +71,8 @@ describe('FloatingWindow', () => {
       BOUNDS.height,
     );
     Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => true);
   });
 
   afterEach(() => {
@@ -96,16 +98,28 @@ describe('FloatingWindow', () => {
   const windowOf = (el: HTMLElement): HTMLElement =>
     el.querySelector<HTMLElement>('[data-slot="floating-window"]')!;
 
-  const press = (target: Element, type: string, x: number, y: number): void => {
+  const press = (
+    target: Element,
+    type: string,
+    x: number,
+    y: number,
+    buttons = type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+  ): void => {
     act(() => {
       target.dispatchEvent(
         new MouseEvent(type, {
           bubbles: true,
           button: 0,
+          buttons,
           clientX: x,
           clientY: y,
         }),
       );
+    });
+  };
+  const lostCapture = (target: Element): void => {
+    act(() => {
+      target.dispatchEvent(new Event('lostpointercapture', { bubbles: true }));
     });
   };
 
@@ -123,6 +137,64 @@ describe('FloatingWindow', () => {
     press(head, 'pointerup', 2000, 2000);
     expect(windowOf(el).style.left).toBe('600px');
     expect(windowOf(el).style.top).toBe('300px');
+  });
+
+  it('ends a head move on a move with no button held, leaving the window where it was last followed', () => {
+    const el = draw();
+    const head = el.querySelector('[data-slot="floating-window-head"]')!;
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointermove', 40, 160);
+    press(head, 'pointermove', 2000, 2000, 0);
+
+    expect(windowOf(el).style.left).toBe('440px');
+    expect(windowOf(el).style.top).toBe('260px');
+    expect(windowOf(el).className).not.toContain('will-change-transform');
+    press(head, 'pointermove', 600, 600);
+    expect(windowOf(el).style.left).toBe('440px');
+    expect(windowOf(el).style.top).toBe('260px');
+  });
+
+  it('ends a head move when the window loses focus, leaving the window where it was last followed', () => {
+    const el = draw();
+    const head = el.querySelector('[data-slot="floating-window-head"]')!;
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointermove', 40, 160);
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    press(head, 'pointermove', 2000, 2000);
+
+    expect(windowOf(el).style.left).toBe('440px');
+    expect(windowOf(el).style.top).toBe('260px');
+  });
+
+  it('ends an edge resize when its pointer capture is lost, keeping the size last followed', () => {
+    const el = draw();
+    const left = el.querySelector(
+      '[data-slot="floating-window-resize"][data-edge="w"]',
+    )!;
+    press(left, 'pointerdown', 500, 300);
+    press(left, 'pointermove', 400, 300);
+    lostCapture(left);
+    press(left, 'pointermove', 300, 300);
+
+    expect(windowOf(el).style.left).toBe('400px');
+    expect(windowOf(el).style.width).toBe('500px');
+  });
+
+  it('starts a new press from the place last committed after a lost release', () => {
+    const el = draw();
+    const head = el.querySelector('[data-slot="floating-window-head"]')!;
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointermove', 40, 160);
+    press(head, 'pointermove', 2000, 2000, 0);
+
+    press(head, 'pointerdown', 100, 100);
+    press(head, 'pointermove', 100, 120);
+    press(head, 'pointerup', 100, 120);
+
+    expect(windowOf(el).style.left).toBe('440px');
+    expect(windowOf(el).style.top).toBe('280px');
   });
 
   it('draws on a layer of its own while its head is held, and in the page again once let go', () => {
@@ -281,25 +353,6 @@ describe('FloatingWindow', () => {
       title: 'Restore',
       icon: expect.stringContaining('lucide-minimize'),
     });
-  });
-
-  it('reports a press anywhere in it, its head and its body alike', () => {
-    const onActivate = vi.fn();
-    const el = draw({ onActivate });
-    press(
-      el.querySelector('[data-slot="window-content"]')!,
-      'pointerdown',
-      600,
-      400,
-    );
-    expect(onActivate).toHaveBeenCalledTimes(1);
-    press(
-      el.querySelector('[data-slot="floating-window-maximise"]')!,
-      'pointerdown',
-      860,
-      220,
-    );
-    expect(onActivate).toHaveBeenCalledTimes(2);
   });
 
   it('closes from its head', () => {

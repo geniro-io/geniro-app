@@ -1401,11 +1401,14 @@ describe('Chats — searching one conversation', () => {
     query: string,
   ): Promise<HTMLButtonElement[]> {
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          'button[aria-label="Search this conversation"]',
-        )
-        ?.click();
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'f',
+          code: 'KeyF',
+          metaKey: true,
+          bubbles: true,
+        }),
+      );
     });
     const field = document.querySelector<HTMLInputElement>(
       'input[aria-label="Search this conversation"]',
@@ -1419,7 +1422,7 @@ describe('Chats — searching one conversation', () => {
     });
     return [
       ...document.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="search-snippet"]',
+        '[data-slot="thread-find-bar"] li > button',
       ),
     ].map((snippet) => snippet.closest('button')!);
   }
@@ -1669,18 +1672,20 @@ describe('Chats — searching one conversation', () => {
     await clickRun(container, 'My chat');
     expect(api.readChatTimeline).not.toHaveBeenCalled();
 
-    const openTimeline = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Thread timeline"]',
-    );
-    expect(openTimeline).not.toBe(null);
+    const progressTab = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="thread-inspector"] button',
+      ),
+    ].find((button) => button.textContent?.startsWith('Progress'));
+    expect(progressTab).not.toBe(undefined);
     await act(async () => {
-      openTimeline!.click();
+      progressTab!.click();
     });
     expect(api.readChatTimeline).toHaveBeenCalled();
     expect(
-      document.body.querySelector<HTMLElement>('[data-slot="progress-dialog"]')
+      document.querySelector<HTMLElement>('[data-slot="thread-inspector-tab"]')
         ?.dataset.tab,
-    ).toBe('timeline');
+    ).toBe('progress');
 
     const rows = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>(
@@ -1698,7 +1703,7 @@ describe('Chats — searching one conversation', () => {
         .click();
     });
 
-    expect(document.body.querySelector('[data-slot="progress-dialog"]')).toBe(
+    expect(document.querySelector('[data-slot="thread-inspector"]')).not.toBe(
       null,
     );
     expect(
@@ -1709,14 +1714,15 @@ describe('Chats — searching one conversation', () => {
     ).not.toContain('bg-accent/60');
   });
 
-  it('opens the Progress window on Timeline from the shelf chip and on Goals from the panel’s Goals row', async () => {
+  it('opens the inspector on its Progress tab from the shelf chip, and shuts it with its close button', async () => {
     api.listRunItems.mockResolvedValue([msg(900, 'user', 'the first ask')]);
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
     const shownTab = (): string | undefined =>
-      document.body.querySelector<HTMLElement>('[data-slot="progress-dialog"]')
-        ?.dataset.tab;
+      document.body.querySelector<HTMLElement>(
+        '[data-slot="thread-inspector-tab"]',
+      )?.dataset.tab;
 
     const chip = container.querySelector<HTMLButtonElement>(
       '[data-slot="progress-chip"]',
@@ -1725,23 +1731,18 @@ describe('Chats — searching one conversation', () => {
     await act(async () => {
       chip!.click();
     });
-    expect(shownTab()).toBe('timeline');
+    expect(shownTab()).toBe('progress');
 
     await act(async () => {
       document.body
-        .querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Close thread inspector"]',
+        )
         ?.click();
     });
-    expect(shownTab()).toBeUndefined();
-
-    const goalsRow = [
-      ...container.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.title === "Open the thread's progress");
-    expect(goalsRow).not.toBe(undefined);
-    await act(async () => {
-      goalsRow!.click();
-    });
-    expect(shownTab()).toBe('goals');
+    expect(document.querySelector('[data-slot="thread-inspector"]')).toBe(
+      null,
+    );
   });
 
   it('keeps the seq anchor a FLEX parent, so a bubble stays where it belongs', async () => {

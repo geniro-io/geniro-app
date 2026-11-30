@@ -106,8 +106,92 @@ describe('SideSheet', () => {
       </SideSheet>,
     );
 
-    const aside = el.querySelector('[data-slot="side-sheet"]');
-    expect(aside?.classList.contains('w-[420px]')).toBe(true);
-    expect(aside?.classList.contains('w-[360px]')).toBe(false);
+    const aside = el.querySelector<HTMLElement>('[data-slot="side-sheet"]');
+    expect(aside?.style.width).toBe('420px');
+  });
+
+  it('slides over the page by default and stands in its row when beside', () => {
+    const over = render(
+      <SideSheet open onClose={() => {}} title="Planner">
+        <p>body</p>
+      </SideSheet>,
+    );
+    const overAside = over.querySelector('[data-slot="side-sheet"]')!;
+    expect(overAside.classList.contains('absolute')).toBe(true);
+
+    act(() => {
+      root?.unmount();
+    });
+    container?.remove();
+
+    const beside = render(
+      <SideSheet open placement="beside" onClose={() => {}} title="Tess">
+        <p>body</p>
+      </SideSheet>,
+    );
+    const besideAside = beside.querySelector('[data-slot="side-sheet"]')!;
+    expect(besideAside.classList.contains('absolute')).toBe(false);
+    expect(besideAside.classList.contains('shrink-0')).toBe(true);
+  });
+
+  it('draws a member head, its banner and a docked footer', () => {
+    const el = render(
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="Tess"
+        lead={<span data-testid="lead" />}
+        sub="cursor · gpt-5 · QA"
+        actions={<button type="button">More</button>}
+        banner={<div data-testid="banner" />}
+        footer={<div data-testid="footer" />}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const head = el.querySelector('[data-slot="side-sheet-head"]')!;
+    expect(head.querySelector('[data-testid="lead"]')).not.toBeNull();
+    expect(head.textContent).toContain('cursor · gpt-5 · QA');
+    expect(head.textContent).toContain('More');
+    expect(el.querySelector('[data-testid="banner"]')).not.toBeNull();
+    expect(
+      el
+        .querySelector('[data-slot="side-sheet-footer"]')
+        ?.querySelector('[data-testid="footer"]'),
+    ).not.toBeNull();
+  });
+
+  it('draws the phone back bar only for a sheet that is a page on a phone', () => {
+    const plain = render(
+      <SideSheet open onClose={() => {}} title="Planner">
+        <p>body</p>
+      </SideSheet>,
+    );
+    expect(
+      plain.querySelector('[data-slot="side-sheet-phone-bar"]'),
+    ).toBeNull();
+
+    act(() => {
+      root?.unmount();
+    });
+    container?.remove();
+
+    const onClose = vi.fn();
+    const page = render(
+      <SideSheet
+        open
+        onClose={onClose}
+        title="Tess"
+        phoneBar={{ title: 'Dev Team' }}>
+        <p>body</p>
+      </SideSheet>,
+    );
+    const bar = page.querySelector('[data-slot="side-sheet-phone-bar"]')!;
+    expect(bar.textContent).toContain('Dev Team');
+    act(() => {
+      bar
+        .querySelector<HTMLButtonElement>('button[aria-label="Back"]')!
+        .click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

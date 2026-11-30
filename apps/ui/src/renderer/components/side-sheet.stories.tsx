@@ -2,8 +2,10 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
 import { ThemePair } from '../__stories__/sheet';
+import { MemberAvatar } from './member-avatar';
 import { SideSheet } from './side-sheet';
 import { TabStrip, type TabStripTab } from './tab-strip';
+import { Button } from './ui/button';
 import { Select, type SelectGroup } from './ui/select';
 
 type PlannerTab = 'role' | 'instructions' | 'tools' | 'stats';
@@ -119,6 +121,67 @@ export const WithScrim: Story = {
   render: () => (
     <ThemePair>
       <PlannerSheet scrim />
+    </ThemePair>
+  ),
+};
+
+type MemberTab = 'role' | 'model' | 'tools' | 'results';
+
+const MEMBER_TABS: TabStripTab<MemberTab>[] = [
+  { id: 'role', label: 'Role' },
+  { id: 'model', label: 'Model' },
+  { id: 'tools', label: 'Tools' },
+  { id: 'results', label: 'Results' },
+];
+
+function MemberSheet(): React.JSX.Element {
+  const [tab, setTab] = useState<MemberTab>('role');
+  return (
+    <div className="flex h-[420px] w-[560px] overflow-hidden bg-background">
+      <div className="min-w-0 flex-1 p-4 text-[13px] text-muted-foreground">
+        The page narrows; the sheet stands beside it.
+      </div>
+      <SideSheet
+        open
+        placement="beside"
+        width={420}
+        onClose={() => {}}
+        title="Tess"
+        lead={<MemberAvatar name="Tess" colorKey="tess" size={40} />}
+        sub="cursor · gpt-5 · QA"
+        phoneBar={{ title: 'Dev Team' }}
+        banner={
+          <div className="rounded-[9px] bg-attention-soft px-[12px] py-[9px] text-[12.5px]">
+            Not signed in to cursor
+          </div>
+        }
+        tabs={
+          <TabStrip
+            tabs={MEMBER_TABS}
+            value={tab}
+            onSelect={setTab}
+            label="Member sections"
+            idPrefix="member"
+          />
+        }
+        footer={
+          <Button type="button" variant="ghost">
+            Restore team settings
+          </Button>
+        }>
+        <div className="rounded-lg bg-card p-2.5 text-[13px] leading-[1.5]">
+          QA — writes and runs the tests
+        </div>
+      </SideSheet>
+    </div>
+  );
+}
+
+/** A member's sheet beside the page: avatar head, a pinned problem, four tabs and a docked footer. */
+export const Beside: Story = {
+  render: () => (
+    <ThemePair>
+      <MemberSheet />
     </ThemePair>
   ),
 };

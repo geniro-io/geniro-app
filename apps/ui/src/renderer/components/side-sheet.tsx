@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { ChevronLeft, X } from 'lucide-react';
 import * as React from 'react';
 
 import { Button } from './ui/button';
@@ -8,33 +8,67 @@ import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 
 /**
- * The sheet that slides over a page from its right edge: the side columns'
- * ground with a hairline at its left, a header (14/600 title and ×), optional
- * tabs under it, then its content. 360 or 420 wide. It slides in the panel
- * step over the page, which never moves under it; `scrim` dims the page (a
- * tablet) and closes on a press there. Escape closes it.
+ * The sheet at a page's right edge: the side columns' ground with a hairline
+ * at its left, a head, optional tabs under it, its content, and an optional
+ * footer docked at the bottom.
  *
- * It is placed against its nearest positioned ancestor, so the screen that
+ * The head is the title (14/600) and ×, or — given `lead` — a member's or a
+ * task's head: the lead (an avatar), the title over a `sub` line, the
+ * `actions` and ×. `banner` is a problem pinned under the head.
+ *
+ * `placement="over"` slides over the page, which never moves under it;
+ * `scrim` dims the page (a tablet) and closes on a press there.
+ * `placement="beside"` stands in the page's row: the page narrows and its
+ * columns keep their width. `resizeHandle` sits on its left edge. Below `sm`
+ * a `phoneBar` makes it a full-screen page with a "‹ title" bar carrying the
+ * actions. Escape closes it.
+ *
+ * Over is placed against its nearest positioned ancestor, so the screen that
  * owns it decides the area it covers.
  */
 export function SideSheet({
   open,
   onClose,
   title,
+  lead,
+  sub,
+  actions,
+  banner,
   tabs,
+  footer,
   width = 360,
+  placement = 'over',
   scrim = false,
+  resizeHandle,
+  phoneBar,
   className,
+  bodyClassName,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: React.ReactNode;
-  /** A `TabStrip` under the header. */
+  /** A member's avatar or a task's mark before the title. */
+  lead?: React.ReactNode;
+  /** One line under the title (`cursor · gpt-5 · QA`). */
+  sub?: React.ReactNode;
+  /** Controls before × (a ⋯ menu, the main action). */
+  actions?: React.ReactNode;
+  /** A problem pinned under the head. */
+  banner?: React.ReactNode;
+  /** A `TabStrip` under the head. */
   tabs?: React.ReactNode;
-  width?: 360 | 420;
+  /** Docked under the scrolling content (a follow-up field, Restore). */
+  footer?: React.ReactNode;
+  /** 360 or 420; a resizable sheet passes the width it is dragged to. */
+  width?: number;
+  placement?: 'over' | 'beside';
   scrim?: boolean;
+  resizeHandle?: React.ReactNode;
+  /** The phone page's back bar: what Back returns to, and a line under it. */
+  phoneBar?: { title: React.ReactNode; sub?: React.ReactNode };
   className?: string;
+  bodyClassName?: string;
   children: React.ReactNode;
 }): React.JSX.Element | null {
   const { mounted, leaving } = usePresence(open, PANEL_EXIT_MS);
@@ -53,6 +87,9 @@ export function SideSheet({
     return null;
   }
 
+  const rich = lead !== undefined || sub !== undefined;
+  const page = phoneBar !== undefined;
+
   return (
     <>
       {scrim ? (
@@ -69,34 +106,104 @@ export function SideSheet({
       <aside
         aria-label={typeof title === 'string' ? title : undefined}
         data-slot="side-sheet"
+        data-placement={placement}
         data-state={leaving ? 'closed' : 'open'}
+        style={{ width }}
         className={cn(
-          'absolute inset-y-0 right-0 z-40 flex max-w-full flex-col border-l border-border bg-sidebar text-foreground',
-          width === 420 ? 'w-[420px]' : 'w-[360px]',
+          'flex max-w-full flex-col border-l border-border bg-sidebar text-foreground',
+          placement === 'over'
+            ? 'absolute inset-y-0 right-0 z-40'
+            : 'relative h-full min-h-0 shrink-0',
           leaving ? 'animate-sheet-out-right' : 'animate-sheet-in-right',
+          page &&
+            'max-sm:fixed max-sm:inset-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background',
           className,
         )}>
-        <div className="flex shrink-0 items-center gap-[8px] pt-[14px] pr-[12px] pb-[10px] pl-[16px]">
+        {resizeHandle}
+        {page ? (
           <div
-            data-slot="side-sheet-title"
-            className="min-w-0 flex-1 truncate type-page-header">
-            {title}
+            data-slot="side-sheet-phone-bar"
+            className="hidden h-[52px] shrink-0 items-center gap-[6px] pr-[8px] pl-[4px] max-sm:flex">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Back"
+              className="size-touch"
+              onClick={onClose}>
+              <ChevronLeft className="size-[20px]" />
+            </Button>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[15px] font-semibold">
+                {phoneBar.title}
+              </span>
+              {phoneBar.sub === undefined ? null : (
+                <span className="truncate text-[12px] text-muted-foreground">
+                  {phoneBar.sub}
+                </span>
+              )}
+            </div>
+            {actions}
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Close"
-            onClick={onClose}>
-            <X className="size-[16px]" />
-          </Button>
+        ) : null}
+        <div
+          data-slot="side-sheet-head"
+          className={cn(
+            'flex shrink-0 items-center gap-[12px] pt-[14px] pr-[12px] pb-[10px] pl-[16px]',
+            !rich && 'gap-[8px]',
+          )}>
+          {lead}
+          <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
+            <div
+              data-slot="side-sheet-title"
+              className={cn(
+                'min-w-0 truncate',
+                rich ? 'text-[16px] font-semibold' : 'type-page-header',
+              )}>
+              {title}
+            </div>
+            {sub === undefined ? null : (
+              <div className="min-w-0 truncate text-[12.5px] text-muted-foreground">
+                {sub}
+              </div>
+            )}
+          </div>
+          <div
+            className={cn(
+              'flex shrink-0 items-center gap-[4px]',
+              page && 'max-sm:hidden',
+            )}>
+            {actions}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Close"
+              onClick={onClose}>
+              <X className="size-[16px]" />
+            </Button>
+          </div>
         </div>
+        {banner === undefined ? null : (
+          <div className="shrink-0 px-[16px] pb-[10px]">{banner}</div>
+        )}
         {tabs === undefined ? null : (
           <div className="shrink-0 px-[16px]">{tabs}</div>
         )}
-        <div className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[16px] pt-[12px] pb-[14px]">
+        <div
+          className={cn(
+            'flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[16px] pt-[12px] pb-[14px]',
+            bodyClassName,
+          )}>
           {children}
         </div>
+        {footer === undefined ? null : (
+          <div
+            data-slot="side-sheet-footer"
+            className="shrink-0 border-t border-border px-[12px] py-[10px]">
+            {footer}
+          </div>
+        )}
       </aside>
     </>
   );

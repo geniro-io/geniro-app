@@ -534,7 +534,7 @@ export function Tasks({
   return (
     <div className="relative flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[20px] max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-[8px] max-sm:py-[10px] max-sm:pl-[16px]">
+        <header className="flex h-page-header shrink-0 items-center gap-[6px] border-b border-border pr-[14px] pl-[20px] max-sm:h-[52px] max-sm:gap-[4px] max-sm:border-b-0 max-sm:pr-[10px] max-sm:pl-[18px]">
           <ProjectPicker
             projects={board.projects}
             selectedProjectId={board.selectedProjectId}
@@ -577,7 +577,9 @@ export function Tasks({
                   void board.rearmAutopilot();
                 }}
               />
-              <RunningTasks running={board.queue?.running ?? null} />
+              <div className="contents max-sm:hidden">
+                <RunningTasks running={board.queue?.running ?? null} />
+              </div>
             </>
           ) : (
             board.projects.filter(autopilotIsPaused).map((project) => (
@@ -595,26 +597,30 @@ export function Tasks({
             ))
           )}
           {board.projects.length === 0 ? null : (
-            <div className="ml-auto flex shrink-0 items-center gap-[6px]">
+            <div className="ml-auto flex shrink-0 items-center gap-[6px] max-sm:gap-[4px]">
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-foreground"
+                className="text-foreground max-sm:size-[36px] max-sm:rounded-full max-sm:px-0"
                 onClick={() => {
                   setLabelsOpen(true);
                 }}>
-                <Tag className="size-[14px]" aria-hidden />
-                Labels
+                <Tag className="size-[14px] max-sm:size-[18px]" aria-hidden />
+                <span className="max-sm:sr-only">Labels</span>
               </Button>
               {projectId === null ? null : (
                 <Button
                   size="sm"
+                  className="max-sm:size-[36px] max-sm:rounded-full max-sm:px-0"
                   onClick={() => {
                     setNewTaskStatus(null);
                     setNewTaskOpen(true);
                   }}>
-                  <Plus className="size-[14px]" aria-hidden />
-                  New task
+                  <Plus
+                    className="size-[14px] max-sm:size-[18px]"
+                    aria-hidden
+                  />
+                  <span className="max-sm:sr-only">New task</span>
                 </Button>
               )}
             </div>

@@ -133,7 +133,7 @@ export function BoardColumn({
       </header>
       <div
         data-slot="task-column-cards"
-        className="-m-[2px] flex min-h-0 flex-1 flex-col gap-[8px] overflow-y-auto p-[2px]">
+        className="flex min-h-0 flex-1 flex-col gap-[8px] overflow-y-auto">
         {tasks.map((task) => (
           <div key={task.id} className="flex flex-col gap-[8px]">
             {dropBeforeTaskId === task.id ? <DropLine /> : null}

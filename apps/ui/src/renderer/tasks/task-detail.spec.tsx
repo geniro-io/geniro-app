@@ -390,6 +390,23 @@ describe('the header row', () => {
       ),
     ).toEqual(['Run task', 'More actions', 'Close']);
   });
+
+  it('has one ⋯ button, which opens its menu and closes it on a second press', () => {
+    detail();
+
+    expect(
+      document.body.querySelectorAll('button[aria-label="More actions"]'),
+    ).toHaveLength(1);
+    act(() => {
+      moreButton().click();
+    });
+    expect(menuRow('Open in a popup')).not.toBeNull();
+
+    act(() => {
+      moreButton().click();
+    });
+    expect(menuRow('Open in a popup')).toBeNull();
+  });
 });
 
 describe('priority and due date', () => {

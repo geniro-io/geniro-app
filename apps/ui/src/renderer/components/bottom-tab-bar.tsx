@@ -68,7 +68,10 @@ export function BottomTabBar({
               active ? 'text-foreground' : 'text-hint',
             )}>
             <NavWarning marked={warning !== undefined}>
-              <Icon aria-hidden="true" className="size-[22px] shrink-0" />
+              <Icon
+                aria-hidden="true"
+                className={cn('size-[22px] shrink-0', active && 'text-primary')}
+              />
             </NavWarning>
             <span aria-hidden="true" className="max-w-full truncate px-[2px]">
               {item.shortLabel}

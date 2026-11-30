@@ -74,7 +74,7 @@ export function ActionNotice({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       className={cn(
-        'flex max-w-[420px] animate-notice-in items-center gap-[10px] rounded-card bg-accent py-[7px] pr-[7px] pl-[12px] text-foreground shadow-[0_0_0_1px_var(--border),0_8px_20px_rgb(0_0_0/0.25)]',
+        'flex max-w-[420px] animate-notice-in items-center gap-[10px] rounded-card bg-accent py-[7px] pr-[7px] pl-[12px] text-foreground shadow-[0_0_0_1px_var(--border),0_12px_32px_rgb(0_0_0/0.3)]',
         className,
       )}>
       <span

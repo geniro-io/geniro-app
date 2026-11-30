@@ -146,7 +146,10 @@ function NavButton({
           : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
       )}>
       <NavWarning marked={warning !== undefined} surface="window">
-        <Icon aria-hidden="true" className="size-[18px] shrink-0" />
+        <Icon
+          aria-hidden="true"
+          className={cn('size-[18px] shrink-0', active && 'text-primary')}
+        />
       </NavWarning>
       {/* Wider than the 54px item in the system font ("Knowledge"): it may
           spill into the rail's 5px margins, never be cut. */}

@@ -98,6 +98,21 @@ describe('NavRail', () => {
     expect(other.classList.contains('bg-accent')).toBe(false);
   });
 
+  it('draws only the current destination’s icon in the primary ink', () => {
+    const el = rail('stats');
+
+    expect(
+      byName(el, 'Stats')
+        .querySelector('svg')
+        ?.classList.contains('text-primary'),
+    ).toBe(true);
+    expect(
+      byName(el, 'Chats')
+        .querySelector('svg')
+        ?.classList.contains('text-primary'),
+    ).toBe(false);
+  });
+
   it('draws a count beside its destination and says so in its name', () => {
     const el = rail('stats', { counts: { chats: 3 } });
     const chats = byName(el, 'Chats, 3 waiting');

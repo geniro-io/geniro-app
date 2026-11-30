@@ -181,6 +181,18 @@ describe('TitleBar', () => {
     expect(field?.parentElement?.dataset.slot).toBe('titlebar');
   });
 
+  it('fills the search field with the raised block tone, never the window’s own', () => {
+    const classes = (
+      searchField(bar({ onOpenSearch: () => undefined }))?.getAttribute(
+        'class',
+      ) ?? ''
+    ).split(/\s+/);
+
+    expect(classes).toContain('bg-card');
+    expect(classes).not.toContain('bg-accent');
+    expect(classes).not.toContain('bg-window');
+  });
+
   it('shows the ⌘K keycap beside the field’s placeholder', () => {
     const field = searchField(bar({ onOpenSearch: () => undefined }));
 

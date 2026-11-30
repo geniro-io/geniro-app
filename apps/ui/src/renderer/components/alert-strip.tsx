@@ -43,6 +43,8 @@ interface StripActions {
 
 const NO_REASON = 'Nothing on this machine is answering yet.';
 
+const ON_TINT_FILL = 'bg-card';
+
 function controlClass(wrap: boolean): string {
   return wrap
     ? 'h-[30px] px-[10px] text-[13px]'
@@ -163,7 +165,7 @@ function ConnectionRow({
           type="button"
           variant="secondary"
           size="sm"
-          className={controlClass(actions.wrap)}
+          className={cn(controlClass(actions.wrap), ON_TINT_FILL)}
           disabled={connection.retrying}
           onClick={() => connection.onRetry()}>
           <RefreshCw
@@ -200,7 +202,7 @@ function AlertRow({
       headline={line.headline}
       culprit={line.culprit}
       wrap={actions.wrap}
-      actions={<AlertActions alert={alert} actions={actions} />}
+      actions={<AlertActions alert={alert} actions={actions} onTint />}
       trailing={
         <>
           {behind.length === 0 ? null : (
@@ -272,13 +274,17 @@ function StripRow({
 function AlertActions({
   alert,
   actions,
+  onTint = false,
   onDone,
 }: {
   alert: ResourceAlert;
   actions: StripActions;
+  /** Drawn on the strip's tint, where a secondary button takes the raised fill. */
+  onTint?: boolean;
   onDone?: () => void;
 }): React.JSX.Element {
   const control = controlClass(actions.wrap);
+  const secondary = cn(control, onTint && ON_TINT_FILL);
   const runId = alert.runId;
   const openStorage = actions.onOpenStorage;
   return (
@@ -288,7 +294,7 @@ function AlertActions({
           type="button"
           variant="secondary"
           size="sm"
-          className={control}
+          className={secondary}
           onClick={() => {
             onDone?.();
             actions.onOpenProcesses(runId);
@@ -314,7 +320,7 @@ function AlertActions({
           type="button"
           variant="secondary"
           size="sm"
-          className={control}
+          className={secondary}
           onClick={() => {
             onDone?.();
             openStorage();
@@ -363,7 +369,7 @@ function MoreAlerts({
         type="button"
         variant="secondary"
         size="sm"
-        className="h-[20px] gap-[4px] rounded-pill px-[7px] text-[11.5px] font-medium"
+        className="h-[20px] gap-[4px] rounded-pill bg-card px-[7px] text-[11.5px] font-medium"
         aria-label={count === 1 ? '1 more alert' : `${count} more alerts`}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}>

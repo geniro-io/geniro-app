@@ -89,6 +89,16 @@ describe('BottomTabBar', () => {
     ]);
   });
 
+  it('draws only the current tab’s icon in the primary ink', () => {
+    const inked = tabs(render('tasks'))
+      .filter((tab) =>
+        tab.querySelector('svg')?.classList.contains('text-primary'),
+      )
+      .map((tab) => tab.getAttribute('aria-label'));
+
+    expect(inked).toEqual(['Tasks']);
+  });
+
   it('marks More as the current tab on each view it holds', () => {
     for (const view of [
       'projects',

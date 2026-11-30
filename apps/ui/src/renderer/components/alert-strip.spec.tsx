@@ -308,6 +308,35 @@ describe('AlertStrip', () => {
     ).toBe(true);
   });
 
+  it('raises the line’s secondary buttons and its N more chip off the tint, and leaves those in the list alone', () => {
+    render({
+      alerts: [
+        alert('a1'),
+        alert('a2', { runId: 'r2', title: 'Landing polish' }),
+      ],
+    });
+    const onLine = [...row().querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Open processes'),
+    );
+
+    expect(onLine?.classList.contains('bg-card')).toBe(true);
+    expect(chip().classList.contains('bg-card')).toBe(true);
+
+    act(() => chip().click());
+    const inList = [
+      ...document.querySelectorAll('[data-slot="alert-strip-item"] button'),
+    ].find((b) => b.textContent?.includes('Open processes'));
+
+    expect(inList).toBeDefined();
+    expect(inList?.classList.contains('bg-card')).toBe(false);
+  });
+
+  it('raises Retry off the connection tint', () => {
+    render({ connection: connection({ reason: 'connect ECONNREFUSED' }) });
+
+    expect(button('Retry')?.classList.contains('bg-card')).toBe(true);
+  });
+
   it('dismisses an alert from the list and holds its Stop while another runs', () => {
     render({
       alerts: [

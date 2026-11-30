@@ -31,7 +31,6 @@ import { BottomTabBar } from './components/bottom-tab-bar';
 import { EmptyState } from './components/empty-state';
 import { MorePage } from './components/more-page';
 import { type AppView, NavRail } from './components/nav-rail';
-import { PageHeader } from './components/page-header';
 import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
 import { cn } from './components/ui/utils';
@@ -1075,14 +1074,6 @@ export function App(): React.JSX.Element {
                             ? 'hidden'
                             : 'max-sm:flex max-sm:flex-col',
                         )}>
-                        {/* The board has no page header of its own yet, and a
-                        phone has no title bar to name it. */}
-                        {narrowViewport ? (
-                          <PageHeader
-                            title="Tasks"
-                            column="pr-[10px] pl-[18px]"
-                          />
-                        ) : null}
                         <div className="h-full max-sm:h-auto max-sm:min-h-0 max-sm:flex-1">
                           {tasksMounted ? (
                             <Tasks
@@ -1117,6 +1108,7 @@ export function App(): React.JSX.Element {
                             request={projectRequest}
                             onRequestHandled={() => setProjectRequest(null)}
                             onProjectShown={setShownProjectId}
+                            onBackToMore={() => setView('more')}
                             onOpenBoard={(projectId) => {
                               setBoardProjectRequest(projectId);
                               setView('tasks');

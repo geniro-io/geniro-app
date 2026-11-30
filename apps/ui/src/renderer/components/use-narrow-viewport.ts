@@ -16,6 +16,9 @@ import { useMediaQuery } from './use-media-query';
  * class targeting the same property, so no breakpoint variant could ever
  * override it).
  */
+/** Below `lg`: where a page's side panel stands over the page instead of beside it. */
+export const TABLET_MAX_WIDTH_PX = 1023;
+
 export function useNarrowViewport(maxWidthPx = 639): boolean {
   return useMediaQuery(`(max-width: ${maxWidthPx}px)`);
 }

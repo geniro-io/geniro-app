@@ -106,6 +106,16 @@ const row = (name: string): HTMLElement => {
   return label?.parentElement as HTMLElement;
 };
 
+/** Opens a chip's own panel: the chip is the trigger, found by its name. */
+const openChip = (name: string): void => {
+  const chip = document.body.querySelector(
+    `[aria-label="${name}"]`,
+  ) as HTMLButtonElement;
+  act(() => {
+    chip.click();
+  });
+};
+
 const submit = (): void => {
   const button = [...document.body.querySelectorAll('button')].find(
     (node) => node.textContent === 'Add task',
@@ -116,26 +126,24 @@ const submit = (): void => {
 };
 
 describe('the properties a draft carries', () => {
-  it('draws the panel’s own property rows', () => {
+  it('draws the card’s properties as one row of chips', () => {
     // The report in one assertion: the dialog was a title, a description and a
     // folder path, so a card could not be given a status, a priority, a due
     // date, labels or an agent until it existed. Named rows, because the names
     // ARE the form — `PropertyRow` renders each one beside its control.
     open();
 
-    const names = [
-      ...document.body.querySelectorAll('[data-slot="new-task"] span'),
-    ].map((node) => node.textContent);
-    expect(names).toEqual(
-      expect.arrayContaining([
-        'Status',
-        'Priority',
-        'Due',
-        'Labels',
-        'Agent',
-        'Folder',
-      ]),
-    );
+    const chips = document.body.querySelector(
+      '[data-slot="task-property-chips"]',
+    ) as HTMLElement;
+    expect(
+      [...chips.querySelectorAll('[aria-label]')].map((node) =>
+        node.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Status', 'Priority', 'Due', 'Labels', 'Attach']);
+    expect(
+      document.body.querySelector('button[aria-label="Runs as"]'),
+    ).not.toBeNull();
   });
 
   it('starts in the column whose + was pressed', () => {
@@ -147,16 +155,17 @@ describe('the properties a draft carries', () => {
     expect(trigger.textContent).toContain('In review');
   });
 
-  it('shows the project’s agent as inherited, and sends none of its own', () => {
+  it('shows the project’s agent, and sends none of its own', () => {
     // A draft that names nothing inherits, exactly as a saved card does — so
-    // the row states the project's answer with the `project` tag, and create
-    // is sent no `agentKind`, which is what makes the project the default.
+    // the row states the project's answer, and create is sent no `agentKind`,
+    // which is what makes the project the default. The group's own hint says
+    // "from the project", so the row carries no tag of its own.
     const { onCreate } = open();
 
-    // The ROW, not the page: `project` also tags the inherited folder a few
-    // rows down, so a body-wide search would pass with the Agent row blank.
+    // The ROW, not the page: the composer's own chips say more elsewhere.
+    openChip('Runs as');
     expect(row('Agent').textContent).toContain('claude');
-    expect(row('Agent').textContent).toContain('project');
+    expect(row('Agent').textContent).not.toContain('project');
 
     typeTitle('Inherits everything');
     submit();
@@ -195,6 +204,11 @@ describe('the properties a draft carries', () => {
       await Promise.resolve();
     });
 
+    openChip('Runs as');
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     const trigger = document.body.querySelector(
       '[aria-label="Config directory for this task"]',
     ) as HTMLButtonElement;
@@ -298,6 +312,7 @@ describe('the properties a draft carries', () => {
     open({ onClose });
     typeTitle('Half a thought');
 
+    openChip('Labels');
     const addLabel = [...document.body.querySelectorAll('button')].find(
       (node) => node.textContent?.trim() === 'Label',
     ) as HTMLButtonElement;
@@ -417,14 +432,19 @@ describe('what a draft stages for the card it becomes', () => {
     });
     const { onCreate } = open();
 
-    const attach = [...document.body.querySelectorAll('button')].find(
-      (node) => node.textContent === 'Attach files',
-    ) as HTMLButtonElement;
+    openChip('Attach');
+    const attach = [
+      ...document.body.querySelectorAll(
+        '[data-slot="task-attachments"] button',
+      ),
+    ].find((node) => node.textContent === 'Attach') as HTMLButtonElement;
     await act(async () => {
       attach.click();
     });
 
-    expect(row('Files').textContent).toContain('spec.pdf');
+    expect(
+      document.body.querySelector('[data-slot="task-attachment"]')?.textContent,
+    ).toContain('spec.pdf');
 
     typeTitle('With a file');
     submit();
@@ -459,6 +479,7 @@ describe('what a draft stages for the card it becomes', () => {
     root = createRoot(container);
     render(true);
 
+    openChip('Attach');
     const upload = document.body.querySelector(
       '[data-slot="task-attachments-upload"]',
     ) as HTMLInputElement;
@@ -476,7 +497,10 @@ describe('what a draft stages for the card it becomes', () => {
 
     render(false);
     render(true);
-    expect(row('Files').textContent).not.toContain('phone.png');
+    openChip('Attach');
+    expect(
+      document.body.querySelector('[data-slot="task-attachments-list"]'),
+    ).toBeNull();
     typeTitle('Second');
     submit();
 

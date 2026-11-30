@@ -33,17 +33,36 @@ export function LessonsOverrideControl({
     disabled && disabledReason !== undefined ? disabledReason : inheritedLabel;
   return (
     <SettingRow label="Lessons" hint={hint}>
-      <SegmentedControl
-        ariaLabel="Lessons"
-        options={CHOICES}
+      <LessonsChoiceControl
         value={value}
+        onChange={onChange}
         disabled={disabled}
-        onSelect={(next) => {
-          if (next !== value) {
-            onChange(next);
-          }
-        }}
       />
     </SettingRow>
+  );
+}
+
+/** The three choices alone, for a caller whose own row carries the label and the hint. */
+export function LessonsChoiceControl({
+  value,
+  onChange,
+  disabled = false,
+}: {
+  value: LessonsChoice;
+  onChange: (next: LessonsChoice) => void;
+  disabled?: boolean;
+}): React.JSX.Element {
+  return (
+    <SegmentedControl
+      ariaLabel="Lessons"
+      options={CHOICES}
+      value={value}
+      disabled={disabled}
+      onSelect={(next) => {
+        if (next !== value) {
+          onChange(next);
+        }
+      }}
+    />
   );
 }

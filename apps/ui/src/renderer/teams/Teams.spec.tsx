@@ -157,6 +157,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       listTeamOverlays,
     },
     memories: { listMemories },
+    projects: { listProjects: vi.fn(async () => []) },
     knowledge: { knowledgeCounts },
     chats: withHistoryPages({
       readRunState: vi.fn(async () => emptyRunState()),
@@ -219,6 +220,7 @@ function fakeClient(): DaemonClient {
     onLiveText: () => () => {},
     onDisconnect: () => () => {},
     onReconnect: () => () => {},
+    onProjectsChanged: () => () => {},
     onVerdictAck: () => () => {},
     onUsageRecorded: () => () => {},
     onMemoryChanged: () => () => {},
@@ -538,15 +540,20 @@ async function pickOption(label: string): Promise<void> {
   });
 }
 
-/** Open a member's card, showing it in the member sheet. */
-async function selectMember(id: string): Promise<void> {
-  const row =
-    container
-      .querySelector(`[data-slot="member-card"][data-member-id="${id}"]`)
-      ?.closest('li')
-      ?.querySelector<HTMLButtonElement>(':scope > button') ?? null;
-  if (row === null) {
-    throw new Error(`no member ${id}`);
+/** The Members list's row presses, each labelled `Open <name>`. */
+const memberRowPresses = (): HTMLButtonElement[] => [
+  ...container.querySelectorAll<HTMLButtonElement>(
+    '[data-slot="member-row"] > button',
+  ),
+];
+
+/** Open a member's row, showing it in the member sheet. */
+async function selectMember(name: string): Promise<void> {
+  const row = memberRowPresses().find(
+    (button) => button.getAttribute('aria-label') === `Open ${name}`,
+  );
+  if (row === undefined) {
+    throw new Error(`no member ${name}`);
   }
   await act(async () => {
     row.click();
@@ -592,20 +599,79 @@ async function openBuilder(): Promise<void> {
   await press('Open Dev Team');
 }
 
+/** The save state's word, the one cell that is not inert. */
 const statusLine = (): string =>
-  container.querySelector('[role="status"]')?.textContent?.trim() ?? '';
+  container
+    .querySelector('[data-slot="save-state"] > span:not([aria-hidden])')
+    ?.textContent?.trim() ?? '';
 
-const memberIds = (): (string | undefined)[] =>
-  [...container.querySelectorAll<HTMLElement>('[data-slot="member-card"]')].map(
-    (card) => card.dataset.memberId,
+/** A member's row in the Members list, by its name as shown. */
+const memberRowOf = (name: string): HTMLElement | null =>
+  memberRowPresses().find(
+    (button) => button.getAttribute('aria-label') === `Open ${name}`,
+  )?.parentElement ?? null;
+
+/** Pick a row of a member's ⋯ menu, by its label. */
+async function pickMemberAction(name: string, label: string): Promise<void> {
+  await press(`More actions for ${name}`);
+  const row = [
+    ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((option) => option.textContent?.includes(label));
+  if (row === undefined) {
+    throw new Error(`no member action ${label}`);
+  }
+  await act(async () => {
+    row.click();
+  });
+}
+
+/** Open the first instruction block, unless it is open. */
+async function openBlock(): Promise<void> {
+  if (container.querySelector('[aria-label="Shut block"]') !== null) {
+    return;
+  }
+  const collapsed = container.querySelector<HTMLButtonElement>(
+    '[data-slot="block-card"] button',
   );
+  if (collapsed === null) {
+    throw new Error('no block to open');
+  }
+  await act(async () => {
+    collapsed.click();
+  });
+}
+
+/** The count beside the Stages title, or null when it draws none. */
+const stagesCount = (): string | null =>
+  container.querySelector(
+    '[data-slot="settings-group"][aria-label="Stages"] > header > span.tabular-nums',
+  )?.textContent ?? null;
+
+/** The names the Members list shows, in order. */
+const memberNames = (): (string | undefined)[] =>
+  memberRowPresses().map((button) =>
+    button.getAttribute('aria-label')?.replace(/^Open /, ''),
+  );
+
+/** The builder's header crumb: back to the team library. */
+async function backToTeams(): Promise<void> {
+  const crumb = container.querySelector<HTMLButtonElement>(
+    '[data-slot="page-header-parent"]',
+  );
+  if (crumb === null) {
+    throw new Error('no crumb back to the teams');
+  }
+  await act(async () => {
+    crumb.click();
+  });
+}
 
 const savedRequests = (): SaveRequest[] =>
   saveTeam.mock.calls.map(([request]) => request as SaveRequest);
 
 /** Whether the builder (rather than the library grid) is on screen. */
 const inBuilder = (): boolean =>
-  container.querySelector('[aria-label="Back to teams"]') !== null;
+  container.querySelector('[data-slot="page-header-parent"]') !== null;
 
 const lastSaved = (): Team => savedRequests().at(-1)!.saveTeamDto.team;
 
@@ -948,7 +1014,7 @@ describe('Teams — reloading after the agent edits the file', () => {
 
     await endTurn();
 
-    expect(memberIds()).toEqual(['lead', 'qa']);
+    expect(memberNames()).toEqual(['Lead', 'QA']);
     expect(document.body.textContent).toContain(
       'Reloaded — the agent changed this team',
     );
@@ -972,16 +1038,14 @@ describe('Teams — edits made while the chat agent works', () => {
     await wait(900);
 
     expect(saveTeam).not.toHaveBeenCalled();
-    expect(statusLine()).toContain(
-      'the team builder chat is editing this team',
-    );
+    expect(statusLine()).toContain('The builder chat is changing this team');
 
     // The agent changed nothing on disk — its turn was a question and an
     // answer — so the editor keeps the user's edit and autosave writes it.
     await endTurn();
     await wait(900);
 
-    expect(memberIds()).toEqual(['lead', 'member-1']);
+    expect(memberNames()).toEqual(['Lead', 'Member 2']);
     expect(savedRequests()).toHaveLength(1);
     expect(lastSaved().members.map((m) => m.id)).toEqual(['lead', 'member-1']);
   });
@@ -1009,7 +1073,7 @@ describe('Teams — edits made while the chat agent works', () => {
     );
     const restore = [
       ...document.body.querySelectorAll<HTMLButtonElement>('button'),
-    ].find((button) => button.textContent?.trim() === 'Restore this version');
+    ].find((button) => button.textContent?.trim() === 'Restore #1');
     expect(restore?.disabled).toBe(true);
   });
 
@@ -1018,7 +1082,7 @@ describe('Teams — edits made while the chat agent works', () => {
     await startTurn();
     await edit();
 
-    await press('Back to teams');
+    await backToTeams();
 
     expect(inBuilder()).toBe(true);
     expect(document.body.textContent).toContain('Leave without saving?');
@@ -1041,7 +1105,7 @@ describe('Teams — leaving the builder', () => {
     await openBuilder();
     await edit();
 
-    await press('Back to teams');
+    await backToTeams();
 
     expect(inBuilder()).toBe(true);
     expect(document.body.textContent).toContain('the disk is full');
@@ -1084,7 +1148,7 @@ describe('Teams — leaving the builder', () => {
     await openBuilder();
     await edit();
 
-    await press('Back to teams');
+    await backToTeams();
     await wait(0);
 
     expect(inBuilder()).toBe(false);
@@ -1105,13 +1169,7 @@ describe('Teams — leaving the builder', () => {
     expect(saveTeam).toHaveBeenCalledTimes(1);
 
     await edit();
-    await act(async () => {
-      [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          '[aria-label="Back to teams"]',
-        ),
-      ][0]!.click();
-    });
+    await backToTeams();
     expect(inBuilder()).toBe(true);
 
     await act(async () => {
@@ -1192,7 +1250,7 @@ describe('Teams — an answer that arrives after the builder moved on', () => {
     getTeam.mockImplementationOnce(async () => reread.promise);
 
     await endTurn();
-    await press('Back to teams');
+    await backToTeams();
     await press('Open Beta');
     await act(async () => {
       reread.resolve({
@@ -1204,7 +1262,7 @@ describe('Teams — an answer that arrives after the builder moved on', () => {
       });
     });
 
-    expect(memberIds()).toEqual(['b-lead']);
+    expect(memberNames()).toEqual(['Lead']);
   });
 });
 
@@ -1242,7 +1300,7 @@ describe('Teams — the members', () => {
     await press('Add member');
     await wait(900);
 
-    expect(memberIds()).toEqual(['lead', 'qa', 'member-1']);
+    expect(memberNames()).toEqual(['Lead', 'QA', 'Member 3']);
     expect(
       container.querySelector<HTMLInputElement>('#member-name')!.value,
     ).toBe('Member 3');
@@ -1257,15 +1315,15 @@ describe('Teams — the members', () => {
   it('removes a member from every block audience and stage, and hands its first message on', async () => {
     await openBuilder();
 
-    await selectMember('qa');
-    await press('Remove member');
+    await selectMember('QA');
+    await pickMemberAction('QA', 'Remove member');
     expect(document.body.textContent).toContain(
       'It is responsible for the stages Plan, Build. It handles the first message',
     );
     await press('Remove');
     await wait(900);
 
-    expect(memberIds()).toEqual(['lead']);
+    expect(memberNames()).toEqual(['Lead']);
     expect(container.querySelector('[data-slot="member-sheet"]')).toBeNull();
     const saved = lastSaved();
     expect(saved.members.map((m) => m.id)).toEqual(['lead']);
@@ -1287,20 +1345,18 @@ describe('Teams — the members', () => {
     }));
     await openBuilder();
 
-    await selectMember('lead');
-    expect(
-      [...container.querySelectorAll('button')].some(
-        (button) => button.textContent?.trim() === 'Remove member',
-      ),
-    ).toBe(false);
-    expect(document.body.textContent).toContain(
-      'A team keeps at least one member.',
-    );
+    await selectMember('Lead');
+    await press('More actions for Lead');
+    const remove = [
+      ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ].find((option) => option.textContent?.includes('Remove member'));
+    expect(remove?.disabled).toBe(true);
+    expect(remove?.textContent).toContain('A team keeps at least one member.');
   });
 
   it('edits a member’s name, public role and private instructions', async () => {
     await openBuilder();
-    await selectMember('qa');
+    await selectMember('QA');
 
     await type(container.querySelector('#member-name'), 'Tester');
     await type(container.querySelector('#member-role'), 'Tests changes.');
@@ -1313,10 +1369,7 @@ describe('Teams — the members', () => {
       role: 'Tests changes.',
       instructions: 'Be thorough.',
     });
-    expect(memberIds()).toEqual(['lead', 'qa']);
-    expect(
-      container.querySelector('[data-member-id="qa"]')!.textContent,
-    ).toContain('Tester');
+    expect(memberNames()).toEqual(['Lead', 'Tester']);
   });
 });
 
@@ -1333,11 +1386,9 @@ describe('Teams — who handles the first message', () => {
 
   it('hands the trigger to the member picked', async () => {
     await openBuilder();
-    const handles = (id: string): boolean =>
-      container.querySelector(
-        `[data-slot="member-card"][data-member-id="${id}"] [aria-label="handles the first message"]`,
-      ) !== null;
-    expect(handles('lead')).toBe(true);
+    const handles = (name: string): boolean =>
+      memberRowOf(name)?.textContent?.includes('first message') ?? false;
+    expect(handles('Lead')).toBe(true);
 
     await press('First message goes to Lead');
     await pickOption('QA');
@@ -1346,7 +1397,7 @@ describe('Teams — who handles the first message', () => {
     expect(lastSaved().triggers).toEqual([
       { kind: 'first-message', member: 'qa' },
     ]);
-    expect(handles('qa')).toBe(true);
+    expect(handles('QA')).toBe(true);
     expect(handles('lead')).toBe(false);
   });
 });
@@ -1355,7 +1406,7 @@ describe('Teams — the team mode', () => {
   it('hides the lead mode while the team has no stages, saying who runs every job', async () => {
     await openBuilder();
 
-    expect(container.querySelector('[aria-label="Team mode"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Who leads"]')).toBeNull();
     expect(
       container.querySelector('[data-slot="stages-empty"]')?.textContent,
     ).toContain('No stages yet — Lead runs every job');
@@ -1378,19 +1429,24 @@ describe('Teams — the team mode', () => {
     }));
     await openBuilder();
 
-    await press('Team mode');
-    const options = [
-      ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    const modeButtons = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Who leads"] button',
+      ),
     ];
-    const relay = options.find((option) =>
-      option.textContent?.includes('Relay'),
+    const relay = modeButtons.find((button) =>
+      button.textContent?.includes('Relay'),
     );
     expect(relay?.disabled).toBe(false);
     expect(
-      options.find((option) => option.textContent?.includes('One lead'))
+      modeButtons.find((button) => button.textContent?.includes('One lead'))
         ?.disabled,
     ).toBe(false);
-    expect(document.querySelector('[data-slot="relay-note"]')).toBeNull();
+    expect(
+      container
+        .querySelector('[data-slot="settings-group"][aria-label="Stages"] h2')
+        ?.getAttribute('title'),
+    ).toContain('One lead: the member that takes your first message');
 
     await act(async () => {
       relay!.click();
@@ -1399,7 +1455,9 @@ describe('Teams — the team mode', () => {
 
     expect(lastSaved().mode).toBe('relay');
     expect(
-      document.querySelector('[data-slot="relay-note"]')?.textContent,
+      container
+        .querySelector('[data-slot="settings-group"][aria-label="Stages"] h2')
+        ?.getAttribute('title'),
     ).toContain('your messages go to whoever leads now');
   });
 });
@@ -1450,7 +1508,8 @@ describe('Teams — instruction blocks', () => {
     await wait(900);
     expect(lastSaved().instructionBlocks).toHaveLength(1);
 
-    await press('Remove block block-1');
+    await openBlock();
+    await press('Delete block');
     await wait(900);
 
     expect(lastSaved().instructionBlocks).toEqual([]);
@@ -1460,14 +1519,16 @@ describe('Teams — instruction blocks', () => {
 describe('Teams — a team the daemon would refuse', () => {
   it('holds autosave while a member has no name, says why, and saves once it has one', async () => {
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
 
     await type(container.querySelector('#member-name'), '');
     await wait(900);
 
     expect(saveTeam).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('A member needs a name.');
-    expect(statusLine()).toBe('Not saved yet — fix the problems listed first');
+    expect(document.body.textContent).toContain(
+      'Not saved until this is fixed',
+    );
 
     await type(container.querySelector('#member-name'), 'Boss');
     await wait(900);
@@ -1498,10 +1559,10 @@ describe('Teams — a team the daemon would refuse', () => {
 
   it('asks before leaving over edits held back for a problem', async () => {
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     await type(container.querySelector('#member-name'), '');
 
-    await press('Back to teams');
+    await backToTeams();
 
     expect(inBuilder()).toBe(true);
     expect(document.body.textContent).toContain(
@@ -1551,7 +1612,7 @@ describe('Teams — a member’s CLI', () => {
 
   it('is switched in its settings, starting it from the new CLI’s defaults — and the next member added starts on it', async () => {
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     await press('CLI for this member');
     await pickOption('Codex');
     await press('Add member');
@@ -1599,10 +1660,10 @@ describe('Teams — a member’s profile', () => {
         }),
     });
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     await press('Agent config directory for this member');
     await pickOption('Choose config directory');
-    await selectMember('qa');
+    await selectMember('QA');
     await act(async () => {
       pickFolder('/profiles/picked');
     });
@@ -1632,7 +1693,7 @@ describe('Teams — a member’s profile', () => {
       });
     });
     await paint(true);
-    await selectMember('lead');
+    await selectMember('Lead');
     await press('Agent config directory for this member');
 
     const rows = [
@@ -1682,7 +1743,7 @@ describe('Teams — a member’s MCP switches', () => {
 
   async function openMemberMcp(): Promise<void> {
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     // The listing is debounced behind a selection.
     await wait(700);
     await press('MCP servers');
@@ -1722,7 +1783,7 @@ describe('Teams — a member’s MCP switches', () => {
       ],
     }));
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     await wait(700);
 
     await press('Only picked');
@@ -1738,7 +1799,7 @@ describe('Teams — a member’s MCP switches', () => {
 
   it('offers no allow list for a CLI whose capability is absent', async () => {
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     await wait(700);
     expect(
       [...document.body.querySelectorAll('button')].some(
@@ -1798,16 +1859,12 @@ describe('Teams — a team’s stages', () => {
   it('counts the stages in their section, and offers to add them when there are none', async () => {
     opens(STAGES);
     await openBuilder();
-    expect(
-      container.querySelector('[data-slot="team-stages-count"]')!.textContent,
-    ).toBe('Stages · 2');
+    expect(stagesCount()).toBe('2');
 
     opens(undefined);
-    await press('Back to teams');
+    await backToTeams();
     await press('Open Dev Team');
-    expect(
-      container.querySelector('[data-slot="team-stages-count"]')!.textContent,
-    ).toBe('Stages');
+    expect(stagesCount()).toBeNull();
     expect(
       [...container.querySelectorAll('button')].some(
         (button) => button.textContent?.trim() === 'Add stages',
@@ -1968,7 +2025,7 @@ describe('Teams — a member’s always-on instruction size', () => {
 
   async function selectManager(): Promise<void> {
     await openBuilder();
-    await selectMember('manager');
+    await selectMember('Manager');
     // The measurement is debounced behind a change.
     await wait(700);
   }
@@ -1984,7 +2041,11 @@ describe('Teams — a member’s always-on instruction size', () => {
     ).toEqual(['lead', 'manager']);
     const card = container.querySelector('[data-slot="instruction-size"]');
     expect(card?.textContent).toContain('~603 tokens');
-    expect(card?.textContent).toContain('2,412 characters');
+    expect(card?.textContent).toContain('every turn');
+    expect(card?.querySelector('[title="2,412 characters"]')).not.toBeNull();
+    await act(async () => {
+      card?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+    });
     // A block's row is named by the block's own title.
     expect(card?.textContent).toContain('Team Settings4~1');
   });
@@ -2076,7 +2137,7 @@ describe('Teams — a member’s always-on instruction size', () => {
       container.querySelector(
         '[data-block-id="settings"] [data-slot="block-tokens"]',
       )?.textContent,
-    ).toBe('~1.5k tokens');
+    ).toBe('~1.5k');
     const totals = container.querySelector(
       '[data-slot="team-instruction-sizes"]',
     );
@@ -2087,6 +2148,21 @@ describe('Teams — a member’s always-on instruction size', () => {
     expect(totals?.textContent).toContain('Manager');
     expect(totals?.textContent).toContain('~603');
     expect(totals?.textContent).toContain('~1.2k');
+  });
+
+  it('says how many members carry a block once the block is open', async () => {
+    await openBuilder();
+    await wait(700);
+
+    const block = () =>
+      container.querySelector<HTMLElement>('[data-block-id="settings"]');
+    expect(block()?.textContent).not.toContain('carried by');
+    await act(async () => {
+      block()
+        ?.querySelector<HTMLButtonElement>('button[aria-expanded]')
+        ?.click();
+    });
+    expect(block()?.textContent).toContain('carried by 1 member');
   });
 
   it('asks nothing on another tab while no member is selected', async () => {
@@ -2307,14 +2383,15 @@ describe('Teams — the builder header', () => {
     await openBuilder();
 
     const header = container.querySelector(
-      'button[aria-label="Back to teams"]',
+      '[data-slot="page-header-parent"]',
     )!.parentElement!;
-    const labels = [...header.querySelectorAll('button')].map(
-      (button) => button.getAttribute('aria-label') ?? button.textContent,
-    );
+    const labels = [...header.querySelectorAll('button')]
+      .filter((button) => button.closest('[inert]') === null)
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent);
 
     expect(labels).toEqual([
-      'Back to teams',
+      'Back to Teams',
+      'Teams',
       'Change with chat',
       'Team actions',
     ]);
@@ -2360,7 +2437,7 @@ describe('Teams — the builder header', () => {
     await menuRow('Analyze & improve…');
     expect(document.body.textContent).toContain('Analyze team');
 
-    await press('Back to teams');
+    await backToTeams();
     await press('Open Dev Team');
 
     expect(document.body.textContent).not.toContain('Analyze team');
@@ -2404,7 +2481,7 @@ describe('Teams — the builder header', () => {
     await menuRow('Versions…');
 
     expect(readTeamVersions).toHaveBeenCalledWith({ slug: 'dev-team' });
-    expect(document.body.textContent).toContain('Versions of');
+    expect(document.body.textContent).toContain('0 runs · 0 versions');
     expect(document.body.textContent).toContain("This team hasn't run yet");
   });
 
@@ -2439,7 +2516,7 @@ describe('Teams — the builder header', () => {
 
     await menuRow('Versions…');
     await press('Show version 5d06e8b7');
-    await press('Restore this version');
+    await press('Restore #1');
     await act(async () => confirmInDialog('Restore').click());
 
     expect(restoreTeamVersion).toHaveBeenCalledWith({
@@ -2450,7 +2527,9 @@ describe('Teams — the builder header', () => {
       },
     });
     expect(getTeam.mock.calls.length).toBe(readsBefore + 1);
-    expect(container.querySelector('footer')?.textContent).toContain(
+    expect(
+      container.querySelector('[data-slot="team-notice"]')?.textContent,
+    ).toContain(
       'Restored version #1. The team it replaced is backed up at .backups/dev-team.2026-10-27T10-00-00.yaml.',
     );
   });
@@ -2466,13 +2545,15 @@ describe('Teams — the builder header', () => {
 
     await menuRow('Versions…');
     await press('Show version 5d06e8b7');
-    await press('Restore this version');
+    await press('Restore #1');
     await act(async () => confirmInDialog('Restore').click());
 
     expect(document.body.querySelector('[role="alert"]')).not.toBeNull();
-    expect(document.body.textContent).toContain(
-      'This team changed outside the builder',
-    );
+    expect(
+      container
+        .querySelector('[data-slot="save-state"]')
+        ?.getAttribute('data-state'),
+    ).toBe('changed-elsewhere');
   });
 
   it('does not delete on the menu row alone — it asks first', async () => {
@@ -2568,7 +2649,8 @@ describe('Teams — the knowledge question of a delete', () => {
     );
     listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
     await paint(true);
-    await press('Delete Dev Team');
+    await press('Actions for Dev Team');
+    await press('Delete team');
 
     expect(deleteConfirm().disabled).toBe(true);
     await act(async () => {
@@ -2588,11 +2670,13 @@ describe('Teams — the knowledge question of a delete', () => {
       summary('other', 'Other'),
     ]);
     await paint(true);
-    await press('Delete Dev Team');
+    await press('Actions for Dev Team');
+    await press('Delete team');
     await press('Delete');
     expect(document.body.textContent).toContain('guide-2');
 
-    await press('Delete Other');
+    await press('Actions for Other');
+    await press('Delete team');
 
     const dialog = document.body.querySelector('[role="dialog"]');
     expect(dialog?.textContent).not.toContain('guide-2');
@@ -2674,7 +2758,8 @@ describe('Teams — the knowledge question of a delete from the library', () => 
   it('deletes from the library with the knowledge fate picked', async () => {
     knowledgeCounts.mockResolvedValue(countOfDev);
     await paint(true);
-    await press('Delete Dev Team');
+    await press('Actions for Dev Team');
+    await press('Delete team');
 
     expect(document.body.textContent).toContain('Its 2 knowledge documents:');
     await press('Delete them too');
@@ -2690,10 +2775,12 @@ describe('Teams — the knowledge question of a delete from the library', () => 
   it('takes the library choice back to Move them to Global when reopened', async () => {
     knowledgeCounts.mockResolvedValue(countOfDev);
     await paint(true);
-    await press('Delete Dev Team');
+    await press('Actions for Dev Team');
+    await press('Delete team');
     await press('Delete them too');
     await press('Cancel');
-    await press('Delete Dev Team');
+    await press('Actions for Dev Team');
+    await press('Delete team');
     await press('Delete');
 
     expect(deleteTeam).toHaveBeenCalledWith({
@@ -2808,7 +2895,7 @@ describe('Teams — a team another screen asked to open', () => {
     await openBuilder();
     await edit();
     await wait(900);
-    const membersBefore = memberIds();
+    const membersBefore = memberNames();
     listTeams.mockImplementation(async () => [
       summary('dev-team', 'Dev Team'),
       SAVED,
@@ -2822,7 +2909,7 @@ describe('Teams — a team another screen asked to open', () => {
 
     // The held edit is still in the editor, behind the leave question.
     expect(document.body.textContent).toContain('Leave without saving?');
-    expect(memberIds()).toEqual(membersBefore);
+    expect(memberNames()).toEqual(membersBefore);
     expect(getTeam).not.toHaveBeenCalledWith({ slug: 'review-pair' });
 
     await press('Discard changes');
@@ -2849,7 +2936,7 @@ describe('Teams — a team another screen asked to open', () => {
     await openBuilder();
     await menuRow('Versions…');
     await press('Show version 5d06e8b7');
-    await press('Restore this version');
+    await press('Restore #1');
     await act(async () => confirmInDialog('Restore').click());
     expect(restoreTeamVersion).toHaveBeenCalled();
     listTeams.mockImplementation(async () => [
@@ -3008,9 +3095,11 @@ describe('Teams — a save over a file changed outside the builder', () => {
 
     expect(savedRequests()).toHaveLength(1);
     expect(savedRequests()[0]!.saveTeamDto.baseHash).toBe('loaded-1');
-    expect(document.body.textContent).toContain(
-      'This team changed outside the builder',
-    );
+    expect(
+      container
+        .querySelector('[data-slot="save-state"]')
+        ?.getAttribute('data-state'),
+    ).toBe('changed-elsewhere');
 
     await edit();
     await wait(900);
@@ -3079,7 +3168,7 @@ describe('Teams — the team page', () => {
     expect(document.getElementById(describedBy)?.textContent).toBe(
       'Choose who receives the first message',
     );
-    await selectMember('qa');
+    await selectMember('QA');
     await type(
       container.querySelector<HTMLInputElement>('#member-name'),
       'QA lead',
@@ -3105,7 +3194,7 @@ describe('Teams — the team page', () => {
 
   it('saves the face picked in the member sheet, and draws it on the member card', async () => {
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     await press('Change Lead’s avatar');
     await press('Emoji');
     await press('🦉');
@@ -3115,16 +3204,14 @@ describe('Teams — the team page', () => {
       expect.objectContaining({ kind: 'emoji', value: '🦉' }),
     );
     expect(
-      container.querySelector(
-        '[data-slot="member-card"][data-member-id="lead"] [data-slot="avatar"]',
-      )?.textContent,
+      memberRowOf('Lead')?.querySelector('[data-slot="avatar"]')?.textContent,
     ).toBe('🦉');
   });
 
   it('uploads a picture chosen in the member sheet, cropped, and saves the stored picture as the face', async () => {
     const drawImage = stubPictureDrawing();
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     await press('Change Lead’s avatar');
     await press('Picture');
     await choosePictureFile();
@@ -3161,7 +3248,7 @@ describe('Teams — the team page', () => {
       ),
     );
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     await press('Change Lead’s avatar');
     await press('Picture');
     await choosePictureFile();
@@ -3191,42 +3278,42 @@ describe('Teams — the team page', () => {
     ];
     expect(sheets()).toEqual([]);
 
-    await selectMember('lead');
+    await selectMember('Lead');
     expect(sheets().map((sheet) => sheet.dataset.memberId)).toEqual(['lead']);
 
-    await selectMember('qa');
+    await selectMember('QA');
     expect(sheets().map((sheet) => sheet.dataset.memberId)).toEqual(['qa']);
     expect(
       container.querySelector<HTMLInputElement>('#member-name')!.value,
     ).toBe('QA');
 
-    await press('Close member');
+    await press('Close');
     expect(sheets()).toEqual([]);
   });
 
   it('leaves the open member sheet untransformed, so its fixed menus are placed against the window', async () => {
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     const sheet = container.querySelector<HTMLElement>(
-      '[data-slot="member-sheet"]',
+      '[data-slot="side-sheet"]',
     )!;
-    await vi.waitFor(() => expect(sheet.className).toContain('opacity-100'));
-    expect(sheet.classList).toContain('translate-none');
+    expect(sheet.className).toContain('animate-sheet-in-right');
     expect(sheet.className).not.toMatch(/(^|\s)translate-[xy]-/);
   });
 
   it('closes the member sheet on Escape', async () => {
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
+    await wait(300);
     expect(container.querySelector('[data-slot="member-sheet"]')).toBeNull();
   });
 
   it('closes only the avatar picker on Escape, keeping the member sheet open', async () => {
     await openBuilder();
-    await selectMember('lead');
+    await selectMember('Lead');
     await press('Change Lead’s avatar');
     expect(
       document.querySelector('[data-slot="avatar-picker"]'),
@@ -3307,22 +3394,15 @@ describe('Teams — the team page', () => {
       slug: 'dev-team',
       probe: 'true',
     });
-    const card = container
-      .querySelector<HTMLElement>(
-        '[data-slot="member-card"][data-member-id="lead"]',
-      )!
-      .closest('li')!;
-    const badge = card.querySelector<HTMLButtonElement>(
-      '[data-slot="member-problems"] button',
-    )!;
-    expect(badge.getAttribute('aria-label')).toContain(
+    expect(
+      memberRowOf('Lead')?.querySelector('[data-slot="warn-pill"]')
+        ?.textContent,
+    ).toContain('Choose profile');
+
+    await selectMember('Lead');
+    expect(document.body.textContent).toContain(
       'The profile folder set for this member no longer exists.',
     );
-    expect(card.textContent).not.toContain('Choose profile');
-
-    await act(async () => {
-      badge.click();
-    });
     const fix = [...document.querySelectorAll('button')].find(
       (button) => button.textContent === 'Choose profile',
     )!;

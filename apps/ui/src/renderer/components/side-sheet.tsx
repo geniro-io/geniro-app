@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { ChevronLeft, X } from 'lucide-react';
 import * as React from 'react';
 
 import { Button } from './ui/button';
@@ -6,41 +6,87 @@ import { pushEscapeLayer } from './ui/escape-layers';
 import { PANEL_EXIT_MS, usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
+import { useNarrowViewport } from './use-narrow-viewport';
 
 /**
- * The sheet that slides over a page from its right edge: the side columns'
- * ground with a hairline at its left, a header (14/600 title and ×), optional
- * tabs under it, then its content. 360 or 420 wide. It slides in the panel
- * step over the page, which never moves under it; `scrim` dims the page (a
- * tablet) and closes on a press there. Escape closes it.
+ * The sheet at a page's right edge: the side columns' ground with a hairline
+ * at its left, a head, optional tabs under it, its content, and an optional
+ * footer docked at the bottom.
  *
- * It is placed against its nearest positioned ancestor, so the screen that
+ * The head is the title (14/600) and ×, or — given `lead` — a member's or a
+ * task's head: the lead (an avatar), the title over a `sub` line, the
+ * `actions` and ×. `banner` is a problem pinned under the head.
+ *
+ * `placement="over"` slides over the page, which never moves under it;
+ * `scrim` dims the page (a tablet) and closes on a press there.
+ * `placement="beside"` stands in the page's row: the page narrows and its
+ * columns keep their width. `resizeHandle` sits on its left edge. Below `sm`
+ * a `phoneBar` makes it a full-screen page with a "‹ title" bar carrying the
+ * actions. Escape closes it. `actions` is mounted once, in the row the
+ * width shows (phone bar, top bar or head), so a ref or a menu inside it has
+ * one owner.
+ *
+ * Over is placed against its nearest positioned ancestor, so the screen that
  * owns it decides the area it covers.
  */
 export function SideSheet({
   open,
   onClose,
   title,
+  label,
+  lead,
+  sub,
+  actions,
+  banner,
   tabs,
+  footer,
+  topBar,
   width = 360,
+  placement = 'over',
   scrim = false,
   hideTitle = false,
+  resizeHandle,
+  phoneBar,
   className,
+  bodyClassName,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: React.ReactNode;
-  /** A `TabStrip` under the header. */
+  /** The accessible name when the title is a node rather than text. */
+  label?: string;
+  /** A member's avatar or a task's mark before the title. */
+  lead?: React.ReactNode;
+  /** One line under the title (`cursor · gpt-5 · QA`). */
+  sub?: React.ReactNode;
+  /** Controls before × (a ⋯ menu, the main action). */
+  actions?: React.ReactNode;
+  /** A problem pinned under the head. */
+  banner?: React.ReactNode;
+  /** A `TabStrip` under the head. */
   tabs?: React.ReactNode;
-  width?: 360 | 420;
+  /** Docked under the scrolling content (a follow-up field, Restore). */
+  footer?: React.ReactNode;
+  /**
+   * A row above the title (a task's mark and status): it carries the actions
+   * and ×, and the title with its `sub` goes on a line of its own under it.
+   */
+  topBar?: React.ReactNode;
+  /** 360 or 420; a resizable sheet passes the width it is dragged to. */
+  width?: number;
+  placement?: 'over' | 'beside';
   scrim?: boolean;
   /**
    * Draws no title in the header row; the title stays the sheet's accessible
    * name. For a sheet whose own tabs already say what it is.
    */
   hideTitle?: boolean;
+  resizeHandle?: React.ReactNode;
+  /** The phone page's back bar: what Back returns to, and a line under it. */
+  phoneBar?: { title: React.ReactNode; sub?: React.ReactNode };
   className?: string;
+  bodyClassName?: string;
   children: React.ReactNode;
 }): React.JSX.Element | null {
   const { mounted, leaving } = usePresence(open, PANEL_EXIT_MS);
@@ -55,9 +101,15 @@ export function SideSheet({
     return pushEscapeLayer({ close });
   }, [open, close]);
 
+  const narrow = useNarrowViewport();
+
   if (!mounted) {
     return null;
   }
+
+  const rich = lead !== undefined || sub !== undefined;
+  const page = phoneBar !== undefined;
+  const asPage = page && narrow;
 
   return (
     <>
@@ -68,48 +120,139 @@ export function SideSheet({
           onClick={onClose}
           className={cn(
             'absolute inset-0 z-30 bg-overlay',
-            leaving ? 'animate-fade-out' : 'animate-fade-in',
+            leaving && 'animate-fade-out',
           )}
         />
       ) : null}
       <aside
-        aria-label={typeof title === 'string' ? title : undefined}
+        aria-label={typeof title === 'string' ? title : label}
         data-slot="side-sheet"
+        data-placement={placement}
         data-state={leaving ? 'closed' : 'open'}
+        style={{ width }}
         className={cn(
-          'absolute inset-y-0 right-0 z-40 flex max-w-full flex-col border-l border-border bg-sidebar text-foreground',
-          width === 420 ? 'w-[420px]' : 'w-[360px]',
+          'flex max-w-full flex-col border-l border-border bg-sidebar text-foreground',
+          placement === 'over'
+            ? 'absolute inset-y-0 right-0 z-40'
+            : 'relative h-full min-h-0 shrink-0',
           leaving ? 'animate-sheet-out-right' : 'animate-sheet-in-right',
+          page &&
+            'max-sm:fixed max-sm:inset-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background',
           className,
         )}>
-        <div className="flex shrink-0 items-center gap-[8px] pt-[14px] pr-[12px] pb-[10px] pl-[16px]">
-          {hideTitle ? (
-            <>
-              <span className="sr-only">{title}</span>
-              <span className="flex-1" />
-            </>
-          ) : (
-            <div
-              data-slot="side-sheet-title"
-              className="min-w-0 flex-1 truncate type-page-header">
-              {title}
+        {resizeHandle}
+        {page ? (
+          <div
+            data-slot="side-sheet-phone-bar"
+            className="hidden h-[52px] shrink-0 items-center gap-[6px] pr-[8px] pl-[4px] max-sm:flex">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Back"
+              className="size-touch"
+              onClick={onClose}>
+              <ChevronLeft className="size-[20px]" />
+            </Button>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[15px] font-semibold">
+                {phoneBar.title}
+              </span>
+              {phoneBar.sub === undefined ? null : (
+                <span className="truncate text-[12px] text-muted-foreground">
+                  {phoneBar.sub}
+                </span>
+              )}
             </div>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Close"
-            onClick={onClose}>
-            <X className="size-[16px]" />
-          </Button>
+            {asPage ? actions : null}
+          </div>
+        ) : null}
+        {topBar === undefined ? null : (
+          <div
+            data-slot="side-sheet-top-bar"
+            className={cn(
+              'flex shrink-0 items-center gap-[8px] pt-[12px] pr-[12px] pl-[16px]',
+              page && 'max-sm:hidden',
+            )}>
+            <div className="flex min-w-0 flex-1 items-center gap-[8px]">
+              {topBar}
+            </div>
+            <div className="flex shrink-0 items-center gap-[4px]">
+              {asPage ? null : actions}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close"
+                onClick={onClose}>
+                <X className="size-[16px]" />
+              </Button>
+            </div>
+          </div>
+        )}
+        <div
+          data-slot="side-sheet-head"
+          className={cn(
+            'flex shrink-0 items-center gap-[12px] pt-[14px] pr-[12px] pb-[10px] pl-[16px]',
+            !rich && 'gap-[8px]',
+          )}>
+          {lead}
+          <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
+            {hideTitle ? (
+              <span className="sr-only">{title}</span>
+            ) : (
+              <div
+                data-slot="side-sheet-title"
+                className={cn(
+                  'min-w-0 truncate',
+                  rich ? 'text-[16px] font-semibold' : 'type-page-header',
+                )}>
+                {title}
+              </div>
+            )}
+            {sub === undefined ? null : (
+              <div className="min-w-0 truncate text-[12.5px] text-muted-foreground">
+                {sub}
+              </div>
+            )}
+          </div>
+          <div
+            className={cn(
+              'flex shrink-0 items-center gap-[4px]',
+              page && 'max-sm:hidden',
+              topBar !== undefined && 'hidden',
+            )}>
+            {topBar === undefined && !asPage ? actions : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Close"
+              onClick={onClose}>
+              <X className="size-[16px]" />
+            </Button>
+          </div>
         </div>
+        {banner === undefined ? null : (
+          <div className="shrink-0 px-[16px] pb-[10px]">{banner}</div>
+        )}
         {tabs === undefined ? null : (
           <div className="shrink-0 px-[16px]">{tabs}</div>
         )}
-        <div className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[16px] pt-[12px] pb-[14px]">
+        <div
+          className={cn(
+            'flex min-h-0 flex-1 flex-col gap-[14px] overflow-y-auto px-[16px] pt-[12px] pb-[14px]',
+            bodyClassName,
+          )}>
           {children}
         </div>
+        {footer === undefined ? null : (
+          <div
+            data-slot="side-sheet-footer"
+            className="shrink-0 border-t border-border px-[12px] py-[10px]">
+            {footer}
+          </div>
+        )}
       </aside>
     </>
   );

@@ -103,13 +103,17 @@ describe('ProjectLessonsCard', () => {
   it('says what inherit resolves to from the app setting while it is On', () => {
     render(null, 'auto', () => undefined);
 
-    expect(container.textContent).toContain('Inherit (On — app setting)');
+    expect(container.textContent).toContain(
+      'Inherit — on, from the app setting.',
+    );
   });
 
   it('says why the choice is locked, in place of the inherit line, while the app setting is Off', () => {
     render(null, 'off', () => undefined);
 
-    expect(container.textContent).not.toContain('Inherit (Off — app setting)');
+    expect(container.textContent).not.toContain(
+      'Inherit — off, from the app setting.',
+    );
     expect(container.textContent).toContain(
       'Off in Settings → Memory — turn it on there first',
     );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { descriptionPreview, labelColor, labelDotClass } from './task-labels';
+import { labelColor, labelDotClass } from './task-labels';
 
 describe('labelColor', () => {
   it('gives one label the same colour every time', () => {
@@ -26,42 +26,5 @@ describe('labelColor', () => {
 
   it('survives an empty label rather than indexing off the palette', () => {
     expect(labelDotClass('')).toMatch(/^bg-group-[a-z]+$/);
-  });
-});
-
-describe('descriptionPreview', () => {
-  it('has nothing to show for a task with no description', () => {
-    expect(descriptionPreview(null)).toBeNull();
-  });
-
-  it('skips a leading heading to the first line that carries words', () => {
-    // A card showing "## Context" tells the reader nothing.
-    expect(
-      descriptionPreview('## Context\n\nThe board needs richer cards.'),
-    ).toBe('The board needs richer cards.');
-  });
-
-  it('strips the syntax that would otherwise render as punctuation', () => {
-    expect(descriptionPreview('- [ ] **Wire** the `drag` handlers')).toBe(
-      'Wire the drag handlers',
-    );
-  });
-
-  it('says nothing rather than showing a bare code fence', () => {
-    expect(descriptionPreview('```\n')).toBeNull();
-  });
-
-  it('is null for a description that is only whitespace', () => {
-    expect(descriptionPreview('   \n\n  ')).toBeNull();
-  });
-});
-
-describe('descriptionPreview — heading fallback', () => {
-  it('falls back to the heading when the description is only a heading', () => {
-    // Prose wins where there is any, but a one-line description that happens to
-    // be a heading is still the only thing there is to show.
-    expect(descriptionPreview('# Rewrite the drag handler')).toBe(
-      'Rewrite the drag handler',
-    );
   });
 });

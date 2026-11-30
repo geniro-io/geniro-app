@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { act, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { LibraryCard } from './library-card';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  root = null;
+  container = null;
+});
+
+function mount(element: ReactElement): HTMLDivElement {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(<ul>{element}</ul>);
+  });
+  return container;
+}
+
+describe('LibraryCard', () => {
+  it('opens the item from its press, named by its label', () => {
+    const onOpen = vi.fn();
+    const host = mount(
+      <LibraryCard
+        label="Open Dev Team"
+        onOpen={onOpen}
+        top={null}
+        title="Dev Team"
+        description="Plans and builds."
+      />,
+    );
+    const press = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open Dev Team"]',
+    )!;
+    act(() => press.click());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('says No description in the hint colour when there is none', () => {
+    const host = mount(
+      <LibraryCard
+        label="Open Atlas"
+        onOpen={() => {}}
+        top={null}
+        description={null}
+      />,
+    );
+    const line = Array.from(host.querySelectorAll('p')).find(
+      (p) => p.textContent === 'No description',
+    );
+    expect(line?.className).toContain('text-hint');
+    expect(line?.className).toContain('min-h-[36px]');
+  });
+
+  it('puts the menu in the aside slot, shown only while hovered or focused', () => {
+    const host = mount(
+      <LibraryCard
+        label="Open Docs pair"
+        onOpen={() => {}}
+        top={null}
+        aside={<span data-testid="pill" />}
+        menu={<button type="button">More</button>}
+        description="x"
+      />,
+    );
+    const menu = host.querySelector('[data-slot="library-card-menu"]')!;
+    const pill = host.querySelector('[data-testid="pill"]')!.parentElement!;
+    expect(menu.className).toContain('opacity-0');
+    expect(menu.className).toContain('group-hover/card:opacity-100');
+    expect(pill.className).toContain('group-hover/card:opacity-0');
+    expect(menu.className).toContain('row-start-1');
+    expect(pill.className).toContain('row-start-1');
+  });
+});

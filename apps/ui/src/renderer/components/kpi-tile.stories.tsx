@@ -122,3 +122,65 @@ export const HeroStates: Story = {
     </ThemePair>
   ),
 };
+
+/** Outcomes with its bar as the footer, in place of the sub-figure. */
+export const HeroWithFooter: Story = {
+  render: () => (
+    <ThemePair surface="page">
+      <div className="grid w-[460px] grid-cols-2 gap-[10px]">
+        <KpiTile
+          layout="hero"
+          caption="Outcomes"
+          value="31 done"
+          title="31 of 38 accepted"
+          footer={
+            <div className="flex h-[6px] overflow-hidden rounded-pill bg-muted">
+              <span className="h-full bg-success" style={{ width: '82%' }} />
+              <span className="h-full bg-hint" style={{ width: '13%' }} />
+            </div>
+          }
+        />
+        <KpiTile layout="hero" caption="Runs" value="38" sub="9 this week" />
+      </div>
+    </ThemePair>
+  ),
+};
+
+/** The Stats page's leading figures in one block, hairlines between the tiles. */
+export const DividedHero: Story = {
+  render: () => (
+    <ThemePair surface="page">
+      <div className="w-[880px]">
+        <KpiStrip divided>
+          <KpiTile
+            layout="hero"
+            caption="Runs"
+            value="38"
+            sub="9 this week"
+            trend={TIME}
+          />
+          <KpiTile
+            layout="hero"
+            caption="Cost"
+            value="$412"
+            sub="$10.84 a run"
+            trend={SPENT}
+          />
+          <KpiTile
+            layout="hero"
+            caption="Worked"
+            value="61h"
+            sub="1h 36m a run"
+            trend={TIME}
+          />
+          <KpiTile
+            layout="hero"
+            caption="Outcomes"
+            value="31 done"
+            trend={null}
+          />
+        </KpiStrip>
+      </div>
+    </ThemePair>
+  ),
+};

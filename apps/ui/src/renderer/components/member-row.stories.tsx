@@ -1,0 +1,96 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { TriangleAlert, Zap } from 'lucide-react';
+
+import { ThemePair } from '../__stories__/sheet';
+import { MemberAvatar } from './member-avatar';
+import { MemberRow } from './member-row';
+import { SettingsList } from './settings-panel';
+import { Tag } from './ui/tag';
+import { WarnPill } from './warn-pill';
+
+function Rows(): React.JSX.Element {
+  return (
+    <SettingsList className="w-[720px] overflow-hidden">
+      <MemberRow
+        label="Open Mira"
+        onOpen={() => {}}
+        avatar={<MemberAvatar name="Mira" colorKey="mira" size={28} />}
+        name="Mira"
+        marks={<Tag icon={<Zap />}>first message</Tag>}
+        role="Manager — runs the work and answers the user"
+        meta="claude · fable"
+        size="~3.3k"
+      />
+      <MemberRow
+        label="Open Kenji"
+        onOpen={() => {}}
+        avatar={<MemberAvatar name="Kenji" colorKey="kenji" size={28} />}
+        name="Kenji"
+        marks={<Tag>pool of 2</Tag>}
+        role="Senior Engineer — makes the change"
+        meta="claude · sonnet"
+        size="~3.5k"
+      />
+      <MemberRow
+        label="Open Tess"
+        onOpen={() => {}}
+        selected
+        avatar={<MemberAvatar name="Tess" colorKey="tess" size={28} />}
+        name="Tess"
+        marks={
+          <WarnPill icon={<TriangleAlert className="size-[12px]" />}>
+            Sign in
+          </WarnPill>
+        }
+        role="QA — writes and runs the tests"
+        meta="cursor · gpt-5"
+        size="~3.1k"
+      />
+      <MemberRow
+        label="Open Dmitri-Alexander the Third"
+        onOpen={() => {}}
+        avatar={<MemberAvatar name="Dmitri" colorKey="dmitri" size={28} />}
+        name="Dmitri-Alexander the Third"
+        role="A role that runs long enough to be cut before the model gives way to it"
+        meta="codex · gpt-5-codex"
+        size="~12.4k"
+      />
+    </SettingsList>
+  );
+}
+
+const meta = {
+  title: 'Components/MemberRow',
+  component: MemberRow,
+  args: {
+    label: 'Open Mira',
+    onOpen: () => {},
+    avatar: null,
+    name: 'Mira',
+    role: 'Manager — runs the work and answers the user',
+    meta: 'claude · fable',
+    size: '~3.3k',
+  },
+} satisfies Meta<typeof MemberRow>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Playground: Story = {
+  decorators: [
+    (story) => (
+      <SettingsList className="w-[720px] overflow-hidden">
+        {story()}
+      </SettingsList>
+    ),
+  ],
+};
+
+/** Rows in one block: first message, a pool, a problem on the open row, a long name and role cut. */
+export const Sheet: Story = {
+  render: () => (
+    <ThemePair surface="page">
+      <Rows />
+    </ThemePair>
+  ),
+};

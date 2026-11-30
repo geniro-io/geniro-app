@@ -1,12 +1,8 @@
 import {
-  Bot,
-  Check,
-  FileText,
-  Folder,
+  ArrowUpRight,
+  BookOpen,
   KanbanSquare,
   MessagesSquare,
-  Pencil,
-  Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -15,34 +11,37 @@ import { useBeforeSendGuard } from '../chats/before-send-guards';
 import { openChangeChat } from '../chats/improvement-chat-setup';
 import { openSystemChat, projectChatSubject } from '../chats/system-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
-import { ConfirmDialog } from '../components/confirm-dialog';
-import { CopyButton } from '../components/copy-button';
+import { projectColorsOf } from '../command-center/project-colors';
 import { InlineRenameInput } from '../components/inline-rename-input';
-import { SettingRow } from '../components/setting-row';
-import { StatusDot } from '../components/status-dot';
+import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
+import { SaveState, type SaveStateKind } from '../components/save-state';
+import { SettingsGroup } from '../components/settings-group';
+import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
+import { tabId, tabPanelId, TabStrip } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
+import { PALETTE_DOT_CLASS } from '../components/ui/palette';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
-import {
-  type KnowledgeFate,
-  KnowledgeFatePick,
-  useKnowledgeHeld,
-} from '../knowledge/knowledge-fate';
-import { KnowledgeProjectSection } from '../knowledge/knowledge-project-section';
-import { projectPlace, renamedNotice } from '../knowledge/knowledge-text';
+import { projectPlace } from '../knowledge/knowledge-text';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
-import { AutopilotControl } from '../tasks/autopilot-control';
 import { ProjectRunConfig } from '../tasks/project-run-config';
+import { PropertyGroup, PropertyRow } from '../tasks/task-fields';
 import { taskStatusMeta } from '../tasks/task-status';
-import { AutopilotPill, ProjectMonogram, RunsAs } from './project-card';
+import { ProjectAutopilotRows } from './project-autopilot-rows';
 import { ProjectInstructionSizes } from './project-instruction-sizes';
-import { ProjectInstructionsForm } from './project-instructions-form';
+import {
+  type InstructionsStatus,
+  type ProjectInstructionsActions,
+  ProjectInstructionsForm,
+} from './project-instructions-form';
 import { ProjectLessonsCard } from './project-lessons-card';
+import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectRunConfigs } from './project-run-configs';
-import { ProjectSection } from './project-section';
+import { ProjectSummary } from './project-summary';
 import {
   ProjectKeptOverlays,
   ProjectTeamOverrides,
@@ -54,38 +53,36 @@ import type { RunConfigSources } from './use-run-config-sources';
 // TWIN: PROJECT_NAME_MAX in apps/daemon/src/v1/projects/projects.types.ts.
 const NAME_MAX = 120;
 
-const SAVED_FLASH_MS = 1500;
+/** The page's column, the same one the gallery stands in. */
+export const PROJECT_PAGE_COLUMN =
+  'mx-auto w-full max-w-[1120px] px-[16px] sm:px-[24px]';
 
-const HERO_CHIP_CLASS =
-  'inline-flex h-6 min-w-0 items-center gap-1 rounded-pill bg-muted px-2 text-muted-foreground';
+type ProjectTab = 'instructions' | 'running' | 'team';
+
+const TABS = [
+  { id: 'instructions', label: 'Instructions' },
+  { id: 'running', label: 'Running' },
+  { id: 'team', label: 'Team' },
+] as const satisfies readonly { id: ProjectTab; label: string }[];
 
 /** One figure of the board's queue, as the daemon counted it. */
 function QueueFigure({
   label,
   value,
-  live = false,
 }: {
   label: string;
   value: number | null;
-  live?: boolean;
 }): React.JSX.Element {
-  const active = live && value !== null && value > 0;
   return (
     <div
       data-slot="project-queue-figure"
-      className="flex min-w-0 flex-col gap-1 rounded-control bg-muted/60 px-3 py-2.5">
-      <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        {live ? (
-          <StatusDot
-            tone={active ? 'ok' : 'unknown'}
-            className={cn('shrink-0', active && 'animate-pulse')}
-          />
-        ) : null}
-        <span className="truncate">{label}</span>
+      className="flex min-w-0 flex-col gap-[4px] px-[14px] py-[10px]">
+      <span className="truncate text-[12.5px] text-muted-foreground">
+        {label}
       </span>
       <span
         className={cn(
-          'text-xl leading-none font-semibold tabular-nums',
+          'text-[18px] leading-none font-semibold tabular-nums',
           value === null || value === 0 ? 'text-muted-foreground' : null,
         )}>
         {value ?? '—'}
@@ -95,8 +92,8 @@ function QueueFigure({
 }
 
 /**
- * One project's page: a hero with its key, name, folder and who runs it,
- * then its instructions, its board and its bound run configurations as cards.
+ * One project's page: its header with the save state and actions, a summary
+ * line, then three tabs — Instructions, Running and Team.
  */
 export function ProjectDetail({
   project,
@@ -105,13 +102,16 @@ export function ProjectDetail({
   client,
   sources,
   queue,
+  banner,
   onChanged,
   onError,
   onOpenBoard,
   onOpenTeam,
   onOpenKnowledge,
   onOpenThread,
-  onDeleted,
+  onBack,
+  startRenaming = false,
+  onRequestDelete,
 }: {
   project: ProjectDto;
   projects: readonly ProjectDto[];
@@ -120,6 +120,8 @@ export function ProjectDetail({
   sources: RunConfigSources;
   /** The daemon's count of the board's live and waiting tasks; null until read. */
   queue: ProjectQueueReading | null;
+  /** The page's error strip, drawn above the tabs. */
+  banner: React.ReactNode;
   /**
    * A write to the project's name, run settings or autopilot landed: the list
    * is read again, so the controls drawn from it do not wait on the event.
@@ -132,35 +134,51 @@ export function ProjectDetail({
   onOpenKnowledge: (projectId: string) => void;
   /** Open a chat on the Chats screen — the project's own chat. */
   onOpenThread?: (runId: string) => void;
-  onDeleted: (projectId: string) => void;
+  /** Back to the gallery. */
+  onBack: () => void;
+  /** Ask for the delete: the screen's own confirm dialog asks. */
+  onRequestDelete: (project: ProjectDto) => void;
+  /** Open with the name field already in place, from a gallery card's Rename. */
+  startRenaming?: boolean;
 }): React.JSX.Element {
   const appLessonsMode = useAppLessonsMode();
-  const [savedFlash, setSavedFlash] = useState(false);
-  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [tab, setTab] = useState<ProjectTab>('instructions');
+  const projectColor =
+    projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
+    null;
+  const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'error'>(
+    'saved',
+  );
+  const [drifted, setDrifted] = useState(false);
+  const [overlayReload, setOverlayReload] = useState<
+    (() => Promise<void>) | null
+  >(null);
+  const overlayStale = useLatestCallback(
+    (reload: (() => Promise<void>) | null): void => {
+      setOverlayReload(() => reload);
+    },
+    [],
+  );
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (flashTimer.current !== null) {
-        clearTimeout(flashTimer.current);
-        flashTimer.current = null;
-      }
     };
   }, []);
 
-  const saved = useLatestCallback((): void => {
+  const formStatus = useLatestCallback((next: InstructionsStatus): void => {
     if (!mounted.current) {
       return;
     }
-    setSavedFlash(true);
-    if (flashTimer.current !== null) {
-      clearTimeout(flashTimer.current);
+    if (next === 'drift') {
+      setDrifted(true);
+      return;
     }
-    flashTimer.current = setTimeout(() => {
-      flashTimer.current = null;
-      setSavedFlash(false);
-    }, SAVED_FLASH_MS);
+    if (next === 'saved') {
+      setDrifted(false);
+    }
+    setSaveStatus(next);
   }, []);
 
   const patchProject = useLatestCallback(
@@ -168,34 +186,38 @@ export function ProjectDetail({
       if (apis === null) {
         return;
       }
+      setSaveStatus('saving');
       try {
         await apis.projects.updateProject({
           projectId: project.id,
           updateProjectDto: patch,
         });
-        saved();
+        setSaveStatus('saved');
         onChanged();
       } catch (err: unknown) {
+        setSaveStatus('error');
         onError(describeDaemonError(err));
       }
     },
-    [apis, project.id, saved, onChanged, onError],
+    [apis, project.id, onChanged, onError],
   );
 
   const rearm = useLatestCallback(async (): Promise<void> => {
     if (apis === null) {
       return;
     }
+    setSaveStatus('saving');
     try {
       await apis.projects.rearmProjectAutopilot({ projectId: project.id });
-      saved();
+      setSaveStatus('saved');
       onChanged();
     } catch (err: unknown) {
+      setSaveStatus('error');
       onError(describeDaemonError(err));
     }
-  }, [apis, project.id, saved, onChanged, onError]);
+  }, [apis, project.id, onChanged, onError]);
 
-  const [renaming, setRenaming] = useState(false);
+  const [renaming, setRenaming] = useState(startRenaming);
   const commitName = (draft: string): void => {
     setRenaming(false);
     const name = draft.trim();
@@ -233,6 +255,7 @@ export function ProjectDetail({
   const chatAwaiting = projectChat.awaiting;
   const [chatTurns, setChatTurns] = useState(0);
   const instructionsFlush = useRef<(() => Promise<unknown>) | null>(null);
+  const instructionsActions = useRef<ProjectInstructionsActions | null>(null);
   const overlayFlush = useRef<(() => Promise<unknown>) | null>(null);
   const beforeChatSend = useLatestCallback(
     (): Promise<unknown> =>
@@ -264,141 +287,67 @@ export function ProjectDetail({
     }
   }, [apis, project.id, projectChat.refresh, onOpenThread, onError]);
 
-  const [confirming, setConfirming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [knowledgeFate, setKnowledgeFate] = useState<KnowledgeFate>('global');
+  const saveView: SaveStateKind = chatWorking
+    ? 'chat-working'
+    : drifted || overlayReload !== null
+      ? 'changed-elsewhere'
+      : saveStatus;
+
   const knowledgeCounts = useKnowledgeCounts(apis, client);
   const placed = knowledgeCounts?.places.find(
     (row) => row.place === projectPlace(project.id),
   );
-  const knowledgeHeld = useKnowledgeHeld(
-    apis,
-    confirming ? projectPlace(project.id) : null,
-  );
-  const linkedCount = sources.runConfigs.filter(
-    (config) => config.projectId === project.id,
-  ).length;
 
-  const confirmDelete = useLatestCallback(async (): Promise<void> => {
-    if (apis === null) {
-      return;
-    }
-    const projectId = project.id;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      const { knowledgeRenamed } = await apis.projects.deleteProject({
-        projectId,
-        knowledge: knowledgeFate,
-      });
-      const renamed = renamedNotice(knowledgeRenamed);
-      if (renamed !== null) {
-        onError(renamed);
-      }
-    } catch (err: unknown) {
-      setDeleteError(describeDaemonError(err));
-      setDeleting(false);
-      return;
-    }
-    try {
-      await sources.writeRunConfigs((current) =>
-        current.map((config) =>
-          config.projectId === projectId
-            ? { ...config, projectId: null }
-            : config,
-        ),
-      );
-    } catch (err: unknown) {
-      onError(String(err));
-    }
-    setDeleting(false);
-    setConfirming(false);
-    onDeleted(projectId);
-  }, [apis, project.id, sources, onError, onDeleted, knowledgeFate]);
+  const placedActive = knowledgeCounts === null ? null : (placed?.active ?? 0);
+  const placedWaiting = placed?.waiting ?? 0;
+
+  const saveStateNode = (
+    <SaveState
+      state={saveView}
+      chatWorkingLabel="The project chat is changing it"
+      elsewhereLabel="Changed elsewhere"
+      onRetry={() => instructionsActions.current?.retry()}
+      onReload={() => {
+        if (overlayReload !== null) {
+          void overlayReload();
+        }
+        if (drifted) {
+          void instructionsActions.current?.reload();
+        }
+      }}
+      onOpenChat={apis === null ? undefined : () => void openProjectChat()}
+    />
+  );
 
   return (
-    <>
-      <section
-        data-slot="project-hero"
-        aria-label={project.name}
-        className="relative overflow-hidden rounded-card bg-card p-6 ring-1 ring-border max-sm:p-4">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-br from-primary/10 via-transparent to-transparent"
-        />
-        <div className="relative flex gap-5 max-sm:flex-col max-sm:gap-4">
-          <ProjectMonogram project={project} size="lg" />
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <div className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1">
-              {renaming ? (
-                <InlineRenameInput
-                  value={project.name}
-                  maxLength={NAME_MAX}
-                  ariaLabel="Project name"
-                  className="max-w-md px-3 text-lg font-semibold"
-                  onCommit={commitName}
-                  onCancel={() => setRenaming(false)}
-                />
-              ) : (
-                <>
-                  <h1 className="min-w-0 text-title font-semibold break-words">
-                    {project.name}
-                  </h1>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Rename project"
-                    title="Rename"
-                    className="shrink-0 rounded-control text-muted-foreground"
-                    onClick={() => setRenaming(true)}>
-                    <Pencil className="size-4" aria-hidden />
-                  </Button>
-                </>
-              )}
-              <span
-                role="status"
-                className="flex shrink-0 items-center gap-1 text-sm text-success">
-                {savedFlash ? (
-                  <>
-                    Saved
-                    <Check className="size-4" aria-hidden />
-                  </>
-                ) : null}
-              </span>
-            </div>
-            <div className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-              <Folder aria-hidden="true" className="size-4 shrink-0" />
-              <span
-                className="min-w-0 truncate font-mono"
-                title={project.folder}>
-                {project.folder}
-              </span>
-              <CopyButton text={project.folder} label="Copy folder path" />
-            </div>
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-              {project.taskKey === null ? null : (
-                <span className={HERO_CHIP_CLASS}>
-                  Card key
-                  <span className="font-mono font-semibold text-foreground">
-                    {project.taskKey}
-                  </span>
-                </span>
-              )}
-              <span className={HERO_CHIP_CLASS}>
-                <RunsAs project={project} teams={sources.teams} />
-              </span>
-              <AutopilotPill project={project} />
-            </div>
-          </div>
-          <div className="flex shrink-0 items-start gap-1">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <PageHeader
+        title={project.name}
+        titleLead={
+          <span
+            aria-hidden="true"
+            data-slot="project-color-dot"
+            className={cn(
+              'size-[8px] shrink-0 rounded-full max-sm:hidden',
+              projectColor === null
+                ? 'bg-hint'
+                : PALETTE_DOT_CLASS[projectColor],
+            )}
+          />
+        }
+        parents={['Projects']}
+        onBack={onBack}
+        column={PROJECT_PAGE_COLUMN}
+        saveState={saveStateNode}
+        phoneSub={project.taskKey === null ? '' : `${project.taskKey} ·`}
+        actions={
+          <>
             {apis === null ? null : (
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
-                className="relative rounded-control"
+                className="relative"
                 aria-label={
                   chatWaits
                     ? 'Change with chat — the agent is waiting for your answer'
@@ -410,8 +359,8 @@ export function ProjectDetail({
                     : 'Describe a change to this project and let an agent propose it — the chat opens in Chats'
                 }
                 onClick={() => void openProjectChat()}>
-                <MessagesSquare className="size-4" aria-hidden />
-                <span className="max-sm:sr-only">Change with chat</span>
+                <MessagesSquare className="size-[14px]" aria-hidden />
+                <span className="max-lg:sr-only">Change with chat</span>
                 {chatWaits ? (
                   <span
                     data-slot="chat-awaiting-mark"
@@ -423,177 +372,229 @@ export function ProjectDetail({
             )}
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
-              className="rounded-control"
+              className="max-sm:hidden"
               onClick={() => onOpenBoard(project.id)}>
-              <KanbanSquare className="size-4" aria-hidden />
-              Open board
+              <KanbanSquare className="size-[14px]" aria-hidden />
+              <span className="max-md:sr-only">Open board</span>
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="rounded-control text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-              aria-label={`Delete ${project.name}`}
-              title={`Delete ${project.name} and its tasks`}
-              onClick={() => {
-                setDeleteError(null);
-                setKnowledgeFate('global');
-                setConfirming(true);
-              }}>
-              <Trash2 className="size-4" aria-hidden />
-            </Button>
+            <ProjectMoreMenu
+              project={project}
+              label="More project actions"
+              onRename={() => setRenaming(true)}
+              onDelete={() => onRequestDelete(project)}
+              onError={onError}
+            />
+          </>
+        }
+      />
+      <div data-slot="project-page" className={PAGE_BODY_SCROLL}>
+        <div
+          className={cn(
+            PROJECT_PAGE_COLUMN,
+            'flex flex-col gap-[20px] pt-[12px] pb-[64px]',
+          )}>
+          {banner}
+          {renaming ? (
+            <SettingsPanel>
+              <SettingsPanelRow label="Name">
+                <InlineRenameInput
+                  value={project.name}
+                  maxLength={NAME_MAX}
+                  ariaLabel="Project name"
+                  className="max-w-md px-3 text-[14px] font-semibold"
+                  onCommit={commitName}
+                  onCancel={() => setRenaming(false)}
+                />
+              </SettingsPanelRow>
+            </SettingsPanel>
+          ) : null}
+          <div className="flex flex-col gap-[12px]">
+            <ProjectSummary
+              project={project}
+              teams={sources.teams}
+              queue={queue}
+            />
+            <TabStrip
+              tabs={TABS}
+              value={tab}
+              onSelect={setTab}
+              label="Project sections"
+              idPrefix="project"
+            />
+          </div>
+
+          <div
+            role="tabpanel"
+            id={tabPanelId('project', 'instructions')}
+            aria-labelledby={tabId('project', 'instructions')}
+            hidden={tab !== 'instructions'}
+            className="grid items-start gap-[24px] lg:grid-cols-[minmax(0,1fr)_284px]">
+            <ProjectInstructionsForm
+              project={project}
+              api={apis?.projects ?? null}
+              blockSizes={instructionSizes.blocks}
+              flushRef={instructionsFlush}
+              actionsRef={instructionsActions}
+              onStatus={formStatus}
+              onError={onError}
+            />
+            <ProjectInstructionSizes
+              agents={instructionSizes.agents}
+              loading={instructionSizes.loading}
+              error={instructionSizes.error}
+            />
+          </div>
+
+          <div
+            role="tabpanel"
+            id={tabPanelId('project', 'running')}
+            aria-labelledby={tabId('project', 'running')}
+            hidden={tab !== 'running'}
+            className="flex flex-col gap-[24px]">
+            <SettingsGroup
+              title="Runs as"
+              note="Who a new chat, a card and the autopilot start with.">
+              <PropertyGroup>
+                <PropertyRow name="Agent or team">
+                  <ProjectRunConfig
+                    project={project}
+                    teams={sources.teams}
+                    cliDetections={sources.cliDetections}
+                    agentsApi={apis?.agents ?? null}
+                    capabilitiesApi={apis?.capabilities ?? null}
+                    recentConfigDirs={sources.recentConfigDirs}
+                    configProfiles={sources.configProfiles}
+                    open={runConfigOpen}
+                    onOpenChange={setRunConfigOpen}
+                    onUpdate={(patch) => void patchProject(patch)}
+                  />
+                </PropertyRow>
+              </PropertyGroup>
+            </SettingsGroup>
+
+            <SettingsGroup
+              title="Task board"
+              actions={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground"
+                  onClick={() => onOpenBoard(project.id)}>
+                  Open board
+                  <ArrowUpRight className="size-[14px]" aria-hidden />
+                </Button>
+              }>
+              <div className="grid grid-cols-2 divide-x divide-border rounded-card bg-card">
+                <QueueFigure label="Running" value={queue?.running ?? null} />
+                <QueueFigure
+                  label={
+                    queue === null
+                      ? 'Waiting'
+                      : `Waiting in ${taskStatusMeta(queue.intakeStatus).label}`
+                  }
+                  value={queue?.waiting ?? null}
+                />
+              </div>
+              <ProjectAutopilotRows
+                project={project}
+                onUpdate={(patch) => void patchProject(patch)}
+                onRearm={() => void rearm()}
+              />
+            </SettingsGroup>
+
+            <ProjectRunConfigs
+              project={project}
+              projects={projects}
+              agentsApi={apis?.agents ?? null}
+              sources={sources}
+              onSaved={() => setSaveStatus('saved')}
+              onError={onError}
+            />
+
+            <ProjectLessonsCard
+              project={project}
+              appMode={appLessonsMode}
+              onUpdate={(patch) => void patchProject(patch)}
+            />
+
+            <SettingsPanel>
+              <button
+                type="button"
+                data-slot="project-knowledge"
+                className="flex min-h-row w-full items-center gap-[10px] rounded-card px-[14px] py-[10px] text-left is-hover:bg-accent focus-outline"
+                onClick={() => onOpenKnowledge(project.id)}>
+                <BookOpen
+                  aria-hidden="true"
+                  className="size-[16px] shrink-0 text-muted-foreground"
+                />
+                <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+                  <span className="text-[13px] font-medium">Knowledge</span>
+                  <span className="text-[12.5px] text-muted-foreground">
+                    Documents agents read when a task calls for them.
+                  </span>
+                </span>
+                {placedActive === null || placedActive === 0 ? null : (
+                  <span className="shrink-0 text-[12.5px] text-muted-foreground tabular-nums">
+                    {placedActive}{' '}
+                    {placedActive === 1 ? 'document' : 'documents'}
+                  </span>
+                )}
+                {placedWaiting > 0 ? (
+                  <Tag variant="type" hue="caramel">
+                    {placedWaiting} waiting
+                  </Tag>
+                ) : null}
+                <ArrowUpRight
+                  aria-hidden="true"
+                  className="size-[14px] shrink-0 text-muted-foreground"
+                />
+              </button>
+            </SettingsPanel>
+          </div>
+
+          <div
+            role="tabpanel"
+            id={tabPanelId('project', 'team')}
+            aria-labelledby={tabId('project', 'team')}
+            hidden={tab !== 'team'}
+            className="flex flex-col gap-[24px]">
+            {apis === null ? null : (
+              <>
+                {teamSlug === null ? (
+                  <p className="m-0 text-[12.5px] text-muted-foreground">
+                    {project.name} runs as one agent, so it has no team to set
+                    up here.
+                  </p>
+                ) : (
+                  <ProjectTeamOverrides
+                    key={teamSlug}
+                    projectId={project.id}
+                    projectName={project.name}
+                    projectColor={projectColor}
+                    projectFolder={project.folder}
+                    slug={teamSlug}
+                    apis={apis}
+                    chatWorking={chatWorking}
+                    reloadKey={chatTurns}
+                    flushRef={overlayFlush}
+                    onStaleChange={overlayStale}
+                    onOpenTeam={onOpenTeam}
+                  />
+                )}
+                <ProjectKeptOverlays
+                  apis={apis}
+                  projectId={project.id}
+                  projectName={project.name}
+                  defaultTeamSlug={teamSlug}
+                />
+              </>
+            )}
           </div>
         </div>
-      </section>
-
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <ProjectSection
-          slot="project-instructions"
-          icon={<FileText />}
-          title="Description and instructions"
-          hint="What this project is, and what every agent run in it is told.">
-          <ProjectInstructionsForm
-            project={project}
-            api={apis?.projects ?? null}
-            blockSizes={instructionSizes.blocks}
-            flushRef={instructionsFlush}
-            onSaved={saved}
-            onError={onError}
-          />
-        </ProjectSection>
-
-        <div className="flex min-w-0 flex-col gap-4">
-          <ProjectSection
-            slot="project-default-target"
-            icon={<Bot />}
-            title="Default agent or team"
-            hint="Who a new chat, a card and the autopilot start with here.">
-            <div className="-mt-1 -mb-2 flex flex-col">
-              <SettingRow width="split" label="Default agent or team">
-                <ProjectRunConfig
-                  project={project}
-                  teams={sources.teams}
-                  cliDetections={sources.cliDetections}
-                  agentsApi={apis?.agents ?? null}
-                  capabilitiesApi={apis?.capabilities ?? null}
-                  recentConfigDirs={sources.recentConfigDirs}
-                  configProfiles={sources.configProfiles}
-                  open={runConfigOpen}
-                  onOpenChange={setRunConfigOpen}
-                  onUpdate={(patch) => void patchProject(patch)}
-                />
-              </SettingRow>
-            </div>
-          </ProjectSection>
-
-          <KnowledgeProjectSection
-            active={knowledgeCounts === null ? null : (placed?.active ?? 0)}
-            waiting={placed?.waiting ?? 0}
-            onOpen={() => onOpenKnowledge(project.id)}
-          />
-
-          <ProjectSection
-            slot="project-board"
-            icon={<KanbanSquare />}
-            title="Task board"
-            hint="How this project's cards are worked.">
-            <div className="grid grid-cols-2 gap-2">
-              <QueueFigure
-                label="Running"
-                value={queue?.running ?? null}
-                live
-              />
-              <QueueFigure
-                label={
-                  queue === null
-                    ? 'Waiting'
-                    : `Waiting in ${taskStatusMeta(queue.intakeStatus).label}`
-                }
-                value={queue?.waiting ?? null}
-              />
-            </div>
-            <div className="-mt-1 -mb-2 flex flex-col divide-y divide-border">
-              <SettingRow width="split" label="Autopilot">
-                <AutopilotControl
-                  project={project}
-                  onUpdate={(patch) => void patchProject(patch)}
-                  onRearm={() => void rearm()}
-                />
-              </SettingRow>
-            </div>
-          </ProjectSection>
-
-          <ProjectLessonsCard
-            project={project}
-            appMode={appLessonsMode}
-            onUpdate={(patch) => void patchProject(patch)}
-          />
-
-          <ProjectInstructionSizes
-            agents={instructionSizes.agents}
-            loading={instructionSizes.loading}
-            error={instructionSizes.error}
-          />
-
-          <ProjectRunConfigs
-            project={project}
-            projects={projects}
-            agentsApi={apis?.agents ?? null}
-            sources={sources}
-            onSaved={saved}
-            onError={onError}
-          />
-        </div>
       </div>
-
-      {apis === null ? null : (
-        <>
-          {teamSlug === null ? null : (
-            <ProjectTeamOverrides
-              key={teamSlug}
-              projectId={project.id}
-              projectName={project.name}
-              projectFolder={project.folder}
-              slug={teamSlug}
-              apis={apis}
-              chatWorking={chatWorking}
-              reloadKey={chatTurns}
-              flushRef={overlayFlush}
-              onOpenTeam={onOpenTeam}
-            />
-          )}
-          <ProjectKeptOverlays
-            apis={apis}
-            projectId={project.id}
-            projectName={project.name}
-            defaultTeamSlug={teamSlug}
-          />
-        </>
-      )}
-
-      <ConfirmDialog
-        open={confirming}
-        busy={deleting}
-        error={deleteError}
-        confirmDisabled={!knowledgeHeld.settled}
-        title={`Delete ${project.name}?`}
-        confirmLabel="Delete project"
-        busyLabel="Deleting…"
-        onCancel={() => setConfirming(false)}
-        onConfirm={() => void confirmDelete()}>
-        Its tasks are deleted with it. This cannot be undone — there is no
-        trash, and nothing in the app can bring them back.
-        {linkedCount > 0
-          ? ` Its ${linkedCount} run ${linkedCount === 1 ? 'configuration is' : 'configurations are'} kept on the Projects page, waiting for another project.`
-          : null}
-        <KnowledgeFatePick
-          held={knowledgeHeld}
-          value={knowledgeFate}
-          onChange={setKnowledgeFate}
-        />
-      </ConfirmDialog>
-    </>
+    </div>
   );
 }

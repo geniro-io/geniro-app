@@ -109,13 +109,13 @@ describe('MemberPerformance', () => {
     expect(latest.textContent).toContain('LGTM — the change looks correct');
   });
 
-  it('draws its totals only, none of the measured-run work tiles', () => {
+  it('draws the six results figures, the measured work ones among them', () => {
     render(REVIEWER);
 
-    expect(reading('runs').value).not.toBe('');
-    for (const key of ['clean', 'calls', 'tools', 'goals', 'reopened']) {
-      expect(container.querySelector(`[data-reading="${key}"]`)).toBeNull();
+    for (const key of ['runs', 'cost', 'worked', 'turns', 'clean', 'tools']) {
+      expect(container.querySelector(`[data-reading="${key}"]`)).not.toBeNull();
     }
+    expect(container.querySelector('[data-reading="goals"]')).toBeNull();
     expect(container.textContent).not.toContain('measured run');
   });
 
@@ -199,26 +199,31 @@ describe('MemberPerformance — an unjudged mark', () => {
 });
 
 describe('MemberPerformance — reliability, changes and judges', () => {
-  it('reads the spread of its cost and time per run', () => {
+  it('reads the median of its cost and time per run, the range in the tile’s tooltip', () => {
     render(REVIEWER);
 
-    expect(reading('cost-per-run')).toEqual({
-      value: '$0.30',
-      detail: '$0.18–$0.52',
-    });
-    expect(reading('time-per-run')).toEqual({
-      value: '14m',
-      detail: '10m–25m',
-    });
+    expect(reading('cost').detail).toBe('$0.30 a run');
+    expect(
+      container.querySelector('[data-reading="cost"]')?.getAttribute('title'),
+    ).toContain('$0.18–$0.52');
+    expect(reading('worked').detail).toBe('14m a run');
+    expect(
+      container.querySelector('[data-reading="worked"]')?.getAttribute('title'),
+    ).toContain('10m–25m');
   });
 
-  it('keeps the changes behind a button and lists each one in its popup with who made it, the measured effect and the figures that moved', () => {
+  it('lists each change inline with its measured effect, and its popup keeps who made it and the figures that moved', () => {
     render(REVIEWER);
 
     expect(document.querySelector('[data-slot="member-change"]')).toBeNull();
     expect(
       container.querySelector('[data-slot="member-changes-open"]')!.textContent,
-    ).toBe('1 change');
+    ).toBe('Details');
+    expect(
+      container
+        .querySelector('[data-slot="member-change-row"]')
+        ?.getAttribute('data-effect'),
+    ).toBe('better');
 
     const dialog = openChanges();
     const change = dialog.querySelector('[data-slot="member-change"]')!;

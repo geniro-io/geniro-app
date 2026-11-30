@@ -171,12 +171,14 @@ const meta = {
     client: null,
     sources: SOURCES,
     queue: QUEUE,
+    banner: null,
     onChanged: () => {},
     onError: () => {},
     onOpenBoard: () => {},
     onOpenTeam: () => {},
     onOpenKnowledge: () => {},
-    onDeleted: () => {},
+    onBack: () => {},
+    onRequestDelete: () => {},
   },
   decorators: [
     (story) => (
@@ -190,7 +192,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** One project's page: the hero, then its instructions, board and linked configurations as cards. */
+/** One project's page: its header, a summary line, then the instructions, running and team tabs. */
 export const Billing: Story = {};
 
 /** Before the board's queue has been read. */

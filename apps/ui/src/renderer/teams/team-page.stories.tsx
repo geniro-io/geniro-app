@@ -2,12 +2,26 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { MessagesSquare, MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 
+import { MemberAvatar } from '../components/member-avatar';
+import { MemberRow } from '../components/member-row';
+import { SaveState } from '../components/save-state';
+import { SettingsGroup } from '../components/settings-group';
+import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
-import { MemberCard } from './member-card';
 import { StageJourney } from './stage-journey';
-import { TeamHero, UNMEASURED_FIGURES } from './team-hero';
-import { TeamMemoryTab, TeamStatsTab } from './team-insights';
-import { TeamPage, TeamSection, type TeamTab } from './team-page';
+import { TeamStatsTab } from './team-insights';
+import { TeamMemoryPanel } from './team-memory-panel';
+import { TeamPage, type TeamTab } from './team-page';
+import { TeamSummary, UNMEASURED_FIGURES } from './team-summary';
+import type { TeamMemories } from './use-team-memories';
+
+const NO_MEMORIES: TeamMemories = {
+  entries: [],
+  more: false,
+  loading: false,
+  error: null,
+  reload: () => undefined,
+};
 
 const MEMBERS = [
   {
@@ -33,6 +47,8 @@ function Page(): React.JSX.Element {
   return (
     <div className="h-[760px] bg-background">
       <TeamPage
+        title="Dev Team"
+        saveState={<SaveState state="saved" />}
         onBack={() => {}}
         headerActions={
           <>
@@ -52,10 +68,9 @@ function Page(): React.JSX.Element {
             </Button>
           </>
         }
-        hero={
-          <TeamHero
-            name="Dev Team"
-            description="Plans a change, builds it and reviews it."
+        summary={
+          <TeamSummary
+            defaultFor={['Atlas']}
             people={MEMBERS.map((member) => ({ key: member.id, ...member }))}
             memberCount={2}
             stageCount={2}
@@ -67,23 +82,29 @@ function Page(): React.JSX.Element {
         memoryCount={null}
         teamTab={
           <div className="flex flex-col gap-10">
-            <TeamSection title="Members" hint="Who is on the team.">
-              <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SettingsGroup title="Members" count={MEMBERS.length}>
+              <SettingsList className="overflow-hidden">
                 {MEMBERS.map((member) => (
-                  <MemberCard
+                  <MemberRow
                     key={member.id}
-                    member={member}
-                    agentLabel={member.agent}
-                    health="unchecked"
-                    stageTitles={[]}
-                    handlesFirstMessage={member.id === 'ada'}
-                    selected={false}
+                    label={`Open ${member.name}`}
                     onOpen={() => {}}
+                    avatar={
+                      <MemberAvatar
+                        name={member.name}
+                        avatar={member.avatar}
+                        colorKey={member.id}
+                        size={28}
+                      />
+                    }
+                    name={member.name}
+                    role={member.role}
+                    meta={member.agent}
                   />
                 ))}
-              </ul>
-            </TeamSection>
-            <TeamSection title="Stages · 2" hint="The steps every run walks.">
+              </SettingsList>
+            </SettingsGroup>
+            <SettingsGroup title="Stages" count={2}>
               <StageJourney
                 stages={[
                   {
@@ -106,10 +127,19 @@ function Page(): React.JSX.Element {
                 onOpenStage={() => {}}
                 onAddStage={() => {}}
               />
-            </TeamSection>
+            </SettingsGroup>
           </div>
         }
-        memoryTab={<TeamMemoryTab query={query} onQueryChange={setQuery} />}
+        memoryTab={
+          <TeamMemoryPanel
+            apis={null}
+            slug="dev-team"
+            teamName="Dev Team"
+            memories={NO_MEMORIES}
+            query={query}
+            onQueryChange={setQuery}
+          />
+        }
         statsTab={
           <TeamStatsTab
             stats={null}
@@ -127,9 +157,10 @@ const meta = {
   title: 'Teams/TeamPage',
   component: TeamPage,
   args: {
+    title: 'Dev Team',
     onBack: () => {},
     headerActions: null,
-    hero: null,
+    summary: null,
     tab: 'team',
     onTab: () => {},
     memoryCount: null,

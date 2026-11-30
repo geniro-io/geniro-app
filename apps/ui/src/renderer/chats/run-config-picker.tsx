@@ -1,5 +1,6 @@
 import {
   Bookmark,
+  Ellipsis,
   Folder,
   FolderGit2,
   GitBranch,
@@ -25,11 +26,12 @@ import { CARD_BUTTON_CLASS } from '../components/card-hover';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { SettingRow } from '../components/setting-row';
+import { SettingsGroup } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
-import type { MenuGroup } from '../components/ui/menu';
+import { Menu, type MenuGroup } from '../components/ui/menu';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -298,23 +300,25 @@ export function RunConfigPicker({
               level with a row's Delete on a short list, half a screen down on a
               long one — so the one control that is about the LIST looked like
               it belonged to the last item in it. */}
-          <div className="flex items-center justify-between gap-3">
-            {/* Silent on an EMPTY list: the empty state below already says
+          {asDialog ? (
+            <div className="flex items-center justify-between gap-3">
+              {/* Silent on an EMPTY list: the empty state below already says
                 there is nothing here, in more words and better ones, and the
                 two together printed `No configurations yet` twice 80px apart.
                 A count is worth stating once there is something to count. */}
-            <span className="text-xs text-muted-foreground">
-              {configs.length === 0 ? null : `${configs.length} saved`}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={startNew}>
-              <Plus className="size-4" />
-              New configuration
-            </Button>
-          </div>
+              <span className="text-xs text-muted-foreground">
+                {configs.length === 0 ? null : `${configs.length} saved`}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={startNew}>
+                <Plus className="size-4" />
+                New configuration
+              </Button>
+            </div>
+          ) : null}
 
           {configs.length === 0 ? (
             // Inside the SAME enclosure the list gets, so the pane does not
@@ -420,7 +424,21 @@ export function RunConfigPicker({
   // renders it inline, and this file stays the ONE implementation of the list
   // and the editor rather than growing a second copy over there.
   if (!asDialog) {
-    return body;
+    return (
+      <SettingsGroup
+        title="Run configurations"
+        note={<span className="max-sm:hidden">saved new-chat setups</span>}
+        actions={
+          editing ? null : (
+            <Button type="button" variant="ghost" size="sm" onClick={startNew}>
+              <Plus className="size-[14px]" aria-hidden />
+              New configuration
+            </Button>
+          )
+        }>
+        {body}
+      </SettingsGroup>
+    );
   }
   return (
     <Dialog
@@ -676,6 +694,12 @@ function RunConfigRow({
             Delete?
           </Button>
         </>
+      ) : onApply === undefined ? (
+        <RunConfigRowMenu
+          name={config.name}
+          onEdit={onEdit}
+          onDelete={onDeletePress}
+        />
       ) : (
         <>
           <Button
@@ -701,6 +725,63 @@ function RunConfigRow({
         </>
       )}
     </li>
+  );
+}
+
+const ROW_MENU_GROUPS: MenuGroup[] = [
+  {
+    items: [
+      { value: 'edit', label: 'Edit' },
+      { value: 'delete', label: 'Delete', tone: 'destructive' },
+    ],
+  },
+];
+
+/** A project page row's ⋯: Edit, and Delete, which arms the row's own confirm. */
+function RunConfigRowMenu({
+  name,
+  onEdit,
+  onDelete,
+}: {
+  name: string;
+  onEdit: () => void;
+  onDelete: () => void;
+}): React.JSX.Element {
+  const [open, setOpen] = React.useState(false);
+  const trigger = React.useRef<HTMLButtonElement | null>(null);
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="shrink-0 text-muted-foreground"
+        aria-label={`More actions for ${name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-menu-trigger
+        title="More"
+        onClick={() => setOpen((wasOpen) => !wasOpen)}>
+        <Ellipsis className="size-[16px]" aria-hidden />
+      </Button>
+      <Menu
+        open={open}
+        groups={ROW_MENU_GROUPS}
+        triggerRef={trigger}
+        align="end"
+        side="bottom"
+        onSelect={(value) => {
+          setOpen(false);
+          if (value === 'edit') {
+            onEdit();
+          } else if (value === 'delete') {
+            onDelete();
+          }
+        }}
+        onClose={() => setOpen(false)}
+      />
+    </>
   );
 }
 

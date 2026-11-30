@@ -188,6 +188,40 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
     expect(newest!.changes!.diff).toContain('+  - id: qa');
   });
 
+  it('names each member whose role changed, with its old and new role, in the words of the diff', async () => {
+    const before: Team = teamOf([member('lead', { role: 'Planner' })], {
+      name: 'Dev Team',
+    });
+    const after: Team = {
+      ...before,
+      members: [member('lead', { role: 'Reviewer' })],
+    };
+    const BEFORE = teamVersionOf(before);
+    const AFTER = teamVersionOf(after);
+    for (const [team, version, at] of [
+      [before, BEFORE, created],
+      [after, AFTER, new Date('2026-10-02T10:00:00.000Z')],
+    ] as const) {
+      await versionDao.register(
+        'dev-team',
+        version,
+        canonicalGraphJson(canonicalGraphOf(team)),
+        at,
+      );
+      await teamThread(`run-${version}`, version, at);
+    }
+
+    get.mockResolvedValue({ slug: 'dev-team', team: after, hash: 'h' });
+    const [newest] = (await service.read('dev-team')).versions;
+
+    expect(newest!.changes!.teamDiff.changedMembers).toEqual([
+      {
+        id: 'lead',
+        fields: [{ field: 'role', before: '"Planner"', after: '"Reviewer"' }],
+      },
+    ]);
+  });
+
   it('names no current version when the library file is gone', async () => {
     await teamThread('run-1');
     get.mockRejectedValueOnce(new NotFoundException('TEAM_NOT_FOUND'));

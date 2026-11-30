@@ -56,26 +56,42 @@ const byLabel = (el: HTMLElement, label: string): HTMLElement | null =>
  * and are written to disk) already worked.
  */
 describe('TaskAttachments', () => {
-  it('lists a file by name, with its size', () => {
+  it('lists a file by name, its size on the name’s tooltip', () => {
     const el = render({ files: [file()] });
 
     expect(el.textContent).toContain('bundle.zip');
-    expect(el.textContent).toContain('2.3 MB');
+    expect(el.textContent).not.toContain('2.3 MB');
+    expect(
+      el
+        .querySelector('[data-slot="task-attachment"] [title]')
+        ?.getAttribute('title'),
+    ).toBe('/u/downloads/bundle.zip · 2.3 MB');
   });
 
-  it('keeps a long list in a scroll box of its own and counts it', () => {
+  it('keeps every file as a chip of its own and counts them', () => {
     const files = Array.from({ length: 300 }, (_, index) =>
       file({ id: `f${index}`, name: `file-${index}.md` }),
     );
     const el = render({ files, onAttach: vi.fn() });
-    const list = el.querySelector('[data-slot="task-attachments-list"]');
 
-    expect(list?.children).toHaveLength(300);
-    expect(list?.className).toContain('max-h-56');
-    expect(list?.className).toContain('overflow-y-auto');
+    expect(el.querySelectorAll('[data-slot="task-attachment"]')).toHaveLength(
+      300,
+    );
     expect(
       el.querySelector('[data-slot="task-attachments-count"]')?.textContent,
     ).toBe('300 files');
+  });
+
+  it('keeps a long list inside its own scroll box rather than growing the panel', () => {
+    const files = Array.from({ length: 300 }, (_, index) =>
+      file({ id: `f${index}`, name: `file-${index}.md` }),
+    );
+    const list = render({ files }).querySelector(
+      '[data-slot="task-attachments"]',
+    );
+
+    expect(list?.classList.contains('overflow-y-auto')).toBe(true);
+    expect(list?.classList.contains('max-h-[224px]')).toBe(true);
   });
 
   it('shows no count for a single file', () => {
@@ -87,15 +103,23 @@ describe('TaskAttachments', () => {
   it('puts the PATH on the row, which is what explains a broken link', () => {
     // The name is already on screen; the path is the fact that diagnoses a
     // file the user has since moved — geniro references rather than copies.
-    const el = render({ files: [file()] });
-    const row = el.querySelector('[title]');
+    const el = render({ files: [file({ bytes: null })] });
 
-    expect(row?.getAttribute('title')).toBe('/u/downloads/bundle.zip');
+    expect(
+      el
+        .querySelector('[data-slot="task-attachment"] [title]')
+        ?.getAttribute('title'),
+    ).toBe('/u/downloads/bundle.zip');
   });
 
   it('says nothing about a size it could not read', () => {
+    const el = render({ files: [file({ bytes: null })] });
+
+    expect(el.textContent).not.toContain('B');
     expect(
-      render({ files: [file({ bytes: null })] }).textContent,
+      el
+        .querySelector('[data-slot="task-attachment"] [title]')
+        ?.getAttribute('title'),
     ).not.toContain('B');
   });
 
@@ -188,7 +212,7 @@ describe('TaskAttachments — on a phone', () => {
 
     act(() => {
       [...el.querySelectorAll('button')]
-        .find((b) => b.textContent?.includes('Attach files'))!
+        .find((b) => b.textContent === 'Attach')!
         .click();
     });
     expect(clicked).toHaveBeenCalled();
@@ -245,8 +269,8 @@ describe('TaskAttachments — on a phone', () => {
 
     expect(pending()).toEqual([]);
     expect(
-      [...el.querySelectorAll('button')].some((b) =>
-        b.textContent?.includes('Attach files'),
+      [...el.querySelectorAll('button')].some(
+        (b) => b.textContent === 'Attach',
       ),
     ).toBe(true);
   });

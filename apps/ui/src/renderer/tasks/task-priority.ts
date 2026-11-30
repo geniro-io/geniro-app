@@ -75,3 +75,10 @@ export function priorityMeta(
     }
   );
 }
+
+/** How many of a card's three priority bars light; urgent draws its own glyph and none draws none. */
+export const PRIORITY_BARS: Partial<Record<TaskPriority, 1 | 2 | 3>> = {
+  [TaskPriority.Low]: 1,
+  [TaskPriority.Medium]: 2,
+  [TaskPriority.High]: 3,
+};

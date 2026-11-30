@@ -135,16 +135,8 @@ function ToolRow({
         data-slot="tool-row"
         onClick={() => setOverride(!open)}
         className={cn(
-          'flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
-          status === 'error'
-            ? 'border-destructive/30 bg-destructive/5 hover:bg-destructive/10'
-            : // The operation stripe is withheld from an ERROR row on purpose:
-              // that row already carries a tone, and two edge colours on one
-              // box would name two different things at once.
-              cn(
-                'border-border/50 bg-muted/40 hover:bg-muted/70',
-                toolRowAccent(payload),
-              ),
+          'flex min-h-[26px] w-full items-center gap-2 pl-2 text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground',
+          status === 'error' ? undefined : toolRowAccent(payload),
         )}>
         <ChevronRight
           aria-hidden="true"
@@ -156,12 +148,14 @@ function ToolRow({
         <ToolCallIcon payload={payload} status={status} className="size-3.5" />
         <span
           className={cn(
-            'shrink-0 font-mono',
-            status === 'error' ? 'font-semibold text-destructive' : undefined,
+            'shrink-0',
+            status === 'error'
+              ? 'font-medium text-destructive'
+              : 'text-muted-foreground',
           )}>
           {formatToolName(name)}
         </span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
           {summary}
         </span>
       </button>
@@ -347,7 +341,7 @@ const GroupedTools = memo(function GroupedTools({
         type="button"
         aria-expanded={open}
         onClick={() => setOverride(!open)}
-        className="flex items-center gap-1.5 text-left text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground">
+        className="flex items-center gap-[7px] text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground">
         <ChevronRight
           aria-hidden="true"
           className={cn(
@@ -396,7 +390,7 @@ const GroupedTools = memo(function GroupedTools({
         {running ? <Spinner /> : null}
       </button>
       {open ? (
-        <div className="flex flex-col gap-1.5 text-muted-foreground">
+        <div className="ml-[21px] flex flex-col gap-px text-muted-foreground">
           {group.pairs.map((pair) => {
             const browser = browserToolEntryOf(pair);
             return browser === null ? (

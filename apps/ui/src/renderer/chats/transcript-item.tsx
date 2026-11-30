@@ -105,6 +105,7 @@ import {
   formatDuration,
   TurnDurationContext,
 } from './turn-duration';
+import { TurnEndLine } from './turn-end-line';
 import { WaitingItemsCard } from './waiting-items-card';
 
 /**
@@ -257,9 +258,15 @@ export const TranscriptItem = memo(function TranscriptItem({
         item.role === 'user' ? payloadString(item.payload, 'deliveryId') : null;
       const review =
         item.role === 'user' ? readReviewPayload(item.payload) : null;
+      const isUnsent =
+        notSent !== null &&
+        deliveryId !== null &&
+        notSent.unsent.has(deliveryId);
       const bubble = (
         <MessageBubble
-          variant={item.role === 'user' ? 'user' : 'assistant'}
+          variant={
+            item.role !== 'user' ? 'assistant' : isUnsent ? 'unsent' : 'user'
+          }
           // The SenderRow frame names the AGENT, which is the same agent for a
           // sub-agent's prose as for its own — so without this a delegate's
           // report reads as the words of the agent the user is talking to.
@@ -349,26 +356,31 @@ export const TranscriptItem = memo(function TranscriptItem({
       // `ThinkingDisclosure`; a short stretch is left alone.
       const reasoning = payloadString(item.payload, 'text') ?? '';
       const headings = reasoningHeadings(reasoning);
+      const thought = thoughtMsOf(item.payload);
+      const lead = <ThoughtFor ms={thought} />;
       return (
         <MessageBubble
           variant="reasoning"
           role={
             subagentIdOf(item) === null || nested
-              ? 'thinking'
+              ? undefined
               : tag('sub-agent thinking')
           }>
           {headings === null ? (
             <ThinkingDisclosure
               text={reasoning}
+              lead={thought === null || thought < 1_000 ? null : lead}
               memoryKey={`thinking:${item.id}`}>
               <div className="whitespace-pre-wrap italic break-words">
                 {reasoning}
               </div>
             </ThinkingDisclosure>
           ) : (
-            <ReasoningHeadings headings={headings} />
+            <>
+              <ReasoningHeadings headings={headings} />
+              {lead}
+            </>
           )}
-          <ThoughtFor ms={thoughtMsOf(item.payload)} />
         </MessageBubble>
       );
     }
@@ -455,10 +467,10 @@ export const TranscriptItem = memo(function TranscriptItem({
       }
       const stop = teamPassStatus(payloadString(item.payload, 'stopReason'));
       if (stop === 'failed') {
-        return <MessageBubble variant="note">✗ failed</MessageBubble>;
+        return <TurnEndLine tone="failed">Failed</TurnEndLine>;
       }
       if (stop === 'cancelled') {
-        return <MessageBubble variant="note">⊘ cancelled</MessageBubble>;
+        return <TurnEndLine tone="stopped">Stopped</TurnEndLine>;
       }
       const usage = (item.payload as { usage?: unknown } | null)?.usage;
       const usageRecord =
@@ -475,11 +487,7 @@ export const TranscriptItem = memo(function TranscriptItem({
       // what it bought, and the time was on screen only while the turn ran.
       const worked = durations.get(item.id);
       return (
-        <MessageBubble variant="note">
-          {/* ONE child, because the note bubble is a `flex-col`: a second
-              sibling here does not sit beside the first, it stacks under it —
-              which put the cost on its own line the moment the duration gained
-              a span of its own. */}
+        <TurnEndLine tone="done">
           <span>
             <span
               title={
@@ -489,7 +497,7 @@ export const TranscriptItem = memo(function TranscriptItem({
                     ? `How long the agent worked, as the CLI itself measured it${apiSuffix(item.payload)}`
                     : 'How long this turn worked — measured from the transcript, minus any time waiting on you'
               }>
-              {`✓ done${worked === undefined ? '' : ` · ${formatDuration(worked.ms)}`}`}
+              {`Done${worked === undefined ? '' : ` · ${formatDuration(worked.ms)}`}`}
             </span>
             {/* The shared exact format, NOT a `toFixed(4)` of its own: this
                 read `$0.4200` while the header two hundred pixels up said
@@ -500,7 +508,7 @@ export const TranscriptItem = memo(function TranscriptItem({
               </span>
             ) : null}
           </span>
-        </MessageBubble>
+        </TurnEndLine>
       );
     }
     case 'status': {

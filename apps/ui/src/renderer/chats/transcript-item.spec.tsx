@@ -640,7 +640,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('✓ done');
+    expect(container.textContent).toContain('Done');
   });
 
   it('a system advisory renders as a red expandable row with full details on click', () => {
@@ -881,8 +881,8 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('✗ failed');
-    expect(container.textContent).not.toContain('✓ done');
+    expect(container.textContent).toContain('Failed');
+    expect(container.textContent).not.toContain('Done');
 
     render(
       <TranscriptItem
@@ -893,8 +893,8 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('⊘ cancelled');
-    expect(container.textContent).not.toContain('✓ done');
+    expect(container.textContent).toContain('Stopped');
+    expect(container.textContent).not.toContain('Done');
 
     render(
       <TranscriptItem
@@ -905,7 +905,7 @@ describe('TranscriptItem — Q&A bridge rows (M4)', () => {
         )}
       />,
     );
-    expect(container.textContent).toContain('✓ done');
+    expect(container.textContent).toContain('Done');
   });
 
   it('an approval_verdict with an answer shows the answered line', () => {
@@ -1110,9 +1110,9 @@ describe('turn_complete — how long the turn worked', () => {
     // `childNodes`, NOT `childElementCount`: the thing that stacks is the cost
     // TEXT node, which is a flex item and not an element — counting elements
     // reads 1 either way, so that assertion passed with the fix reverted.
-    const bubble = container.querySelector('[data-role="note"]');
-    expect(bubble?.childNodes.length).toBe(1);
-    expect(bubble?.textContent).toBe('\u2713 done \u00b7 7.6s \u00b7 $0.21');
+    const line = container.querySelector('[data-slot="turn-end"] > span');
+    expect(line?.childNodes.length).toBe(1);
+    expect(line?.textContent).toBe('Done \u00b7 7.6s \u00b7 $0.21');
   });
 
   it("names which clock it is, and splits the CLI's own figure on hover", () => {
@@ -1173,7 +1173,7 @@ describe('turn_complete — how long the turn worked', () => {
     // separator or an empty duration would be a regression on every historical
     // chat, whose rows predate the field entirely.
     render(<TranscriptItem item={done({ usage: { costUsd: 0.211 } })} />);
-    expect(container.textContent).toBe('✓ done · $0.21');
+    expect(container.textContent).toBe('Done · $0.21');
   });
 
   it('prices a turn the way the HEADER prices the thread, to the cent', () => {
@@ -1181,7 +1181,7 @@ describe('turn_complete — how long the turn worked', () => {
     // `$0.4200` — the same number the thread header two hundred pixels up was
     // writing as `$0.42`. Both now come from `formatExactUsd`.
     render(<TranscriptItem item={done({ usage: { costUsd: 0.42 } })} />);
-    expect(container.textContent).toBe('✓ done · $0.42');
+    expect(container.textContent).toBe('Done · $0.42');
     expect(container.textContent).not.toContain('0.4200');
   });
 
@@ -1191,7 +1191,7 @@ describe('turn_complete — how long the turn worked', () => {
         item={done({ usage: { costUsd: 0.42, estimatedCostUsd: 0.42 } })}
       />,
     );
-    expect(container.textContent).toBe('✓ done · ≈$0.42');
+    expect(container.textContent).toBe('Done · ≈$0.42');
     const title =
       container.querySelector('[title]')?.getAttribute('title') ?? '';
     expect(title).toContain("geniro's estimate");
@@ -1202,7 +1202,7 @@ describe('turn_complete — how long the turn worked', () => {
     // this row wants either: cheap turns are most turns, and `$0.00` would be
     // the app claiming a measurement it did not take.
     render(<TranscriptItem item={done({ usage: { costUsd: 0.0003 } })} />);
-    expect(container.textContent).toBe('✓ done · $0.0003');
+    expect(container.textContent).toBe('Done · $0.0003');
   });
 });
 

@@ -351,7 +351,7 @@ export function GalleryCard({
               size="icon"
               aria-label="Scroll the gallery back"
               onClick={() => scroll.step(-1)}
-              className="absolute top-21 left-2 size-7 -translate-y-1/2 rounded-full opacity-90 shadow-panel-sm hover:opacity-100">
+              className="absolute top-21 left-2 -translate-y-1/2 rounded-full opacity-90 shadow-panel-sm hover:opacity-100">
               <ChevronLeft className="size-4" />
             </Button>
           ) : null}
@@ -362,7 +362,7 @@ export function GalleryCard({
               size="icon"
               aria-label="Scroll the gallery forward"
               onClick={() => scroll.step(1)}
-              className="absolute top-21 right-2 size-7 -translate-y-1/2 rounded-full opacity-90 shadow-panel-sm hover:opacity-100">
+              className="absolute top-21 right-2 -translate-y-1/2 rounded-full opacity-90 shadow-panel-sm hover:opacity-100">
               <ChevronRight className="size-4" />
             </Button>
           ) : null}

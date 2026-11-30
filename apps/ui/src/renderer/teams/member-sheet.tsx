@@ -240,7 +240,7 @@ export function MemberSheet({
             variant="ghost"
             size="icon"
             aria-label="Back to the team"
-            className="size-8 rounded-control"
+            className="rounded-control"
             onClick={onClose}>
             <ArrowLeft />
           </Button>
@@ -261,7 +261,7 @@ export function MemberSheet({
             variant="ghost"
             size="icon"
             aria-label="Close member"
-            className="size-8 rounded-control"
+            className="rounded-control"
             onClick={onClose}>
             <X />
           </Button>
@@ -329,7 +329,7 @@ export function MemberSheet({
                 value={name}
                 placeholder="Name"
                 aria-invalid={issuesFor('name').length > 0 || undefined}
-                className="h-10 w-full max-w-sm border-transparent bg-transparent text-center text-xl font-semibold shadow-none hover:border-field-border focus-visible:border-field-border"
+                className="w-full max-w-sm border-transparent bg-transparent text-center text-xl font-semibold shadow-none hover:border-field-border focus-visible:border-field-border"
                 onChange={(event) => onPatch({ name: event.target.value })}
               />
               {fieldErrors('name')}

@@ -240,7 +240,7 @@ function ActionPublisher({
         <Button
           type="button"
           variant="link"
-          className="h-auto p-0 text-xs max-sm:min-h-11"
+          className="p-0 text-xs max-sm:min-h-11"
           aria-label={`Open ${agent}'s thread`}
           onClick={() => openCall(callId)}>
           {agent}
@@ -318,7 +318,7 @@ function ActionOutput({
       <Button
         type="button"
         variant="link"
-        className="h-auto p-0 text-xs max-sm:min-h-11"
+        className="p-0 text-xs max-sm:min-h-11"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}>
         Output
@@ -365,7 +365,7 @@ function ActionMessage({
         <Button
           type="button"
           variant="link"
-          className="ml-2 h-auto p-0 text-xs max-sm:min-h-11"
+          className="ml-2 p-0 text-xs max-sm:min-h-11"
           aria-expanded={expanded}
           onClick={() => setExpanded((current) => !current)}>
           {expanded ? 'Show less' : 'Show all'}

@@ -20,6 +20,7 @@ export function SplitButton({
   onClick,
   onSelect,
   onMenuOpen,
+  variant = 'default',
   className,
 }: {
   children: React.ReactNode;
@@ -34,6 +35,8 @@ export function SplitButton({
   onSelect: (value: string) => void;
   /** Called as the menu is about to open, for a caller that reads its items lazily. */
   onMenuOpen?: () => void;
+  /** The primary ink, or the chips tone of a second action. */
+  variant?: 'default' | 'secondary';
   className?: string;
 }): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
@@ -46,7 +49,8 @@ export function SplitButton({
       <Button
         type="button"
         size="sm"
-        className="min-w-0 rounded-r-none"
+        variant={variant}
+        className="min-w-0 rounded-r-none pr-[10px]"
         disabled={disabled}
         onClick={onClick}>
         <span className="truncate">{children}</span>
@@ -55,11 +59,17 @@ export function SplitButton({
         ref={triggerRef}
         type="button"
         size="sm"
+        variant={variant}
         data-menu-trigger
         aria-label={menuLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="rounded-l-none border-l border-primary-foreground/25 px-2 has-[>svg]:px-2"
+        className={cn(
+          'relative w-[26px] rounded-l-none px-0 before:absolute before:top-[6px] before:bottom-[6px] before:left-0 before:w-px',
+          variant === 'secondary'
+            ? 'before:bg-foreground/8'
+            : 'before:bg-primary-foreground/25',
+        )}
         disabled={menuDisabled}
         onPointerDown={onMenuOpen}
         onFocus={onMenuOpen}
@@ -67,7 +77,7 @@ export function SplitButton({
           onMenuOpen?.();
           setOpen((current) => !current);
         }}>
-        <ChevronDown aria-hidden="true" />
+        <ChevronDown aria-hidden="true" className="size-[12px]" />
       </Button>
       <Menu
         open={open && !menuDisabled}

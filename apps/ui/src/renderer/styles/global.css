@@ -8,6 +8,7 @@
  * 51 story files and ships their classes to every user.
  */
 @source not '../**/*.stories.tsx';
+@source not '../**/__stories__/**';
 
 /*
  * Re-keyed onto `data-theme` (written on <html> by `renderer/theme/
@@ -76,6 +77,13 @@
   --color-attention-foreground: var(--attention-foreground);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-success-soft: var(--success-soft);
+  --color-violet-soft: var(--violet-soft);
+  --color-attention-soft: var(--attention-soft);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-hint: var(--hint);
+  --color-window: var(--window);
   --color-violet: var(--violet);
   --color-violet-foreground: var(--violet-foreground);
   --color-override: var(--override);
@@ -100,8 +108,13 @@
   --radius-card: var(--card-radius);
   --radius-dialog: var(--dialog-radius);
   --radius-pill: var(--pill-radius);
+  --radius-sheet: var(--sheet-radius);
   --spacing-control: var(--control-height);
   --spacing-field: var(--field-height);
+  --spacing-menu-item: var(--menu-item-height);
+  --spacing-row: var(--row-min-height);
+  --spacing-page-header: var(--page-header-height);
+  --spacing-touch: var(--touch-height);
   --transition-duration-fast: var(--motion-fast);
   --transition-duration-base: var(--motion-base);
   --transition-duration-panel: var(--motion-panel);
@@ -167,21 +180,113 @@
   --font-mono: var(--font-family-mono);
 }
 
+/*
+ * Hover and press, matched by a `data-preview` too, so a catalog story can
+ * hold a control in that state and show the very classes the app paints.
+ * Only stories set it.
+ */
+@custom-variant is-hover {
+  @media (hover: hover) {
+    &:hover:not(:disabled, [aria-disabled='true']) {
+      @slot;
+    }
+  }
+  &[data-preview='hover'] {
+    @slot;
+  }
+}
+
+@custom-variant is-active {
+  &:active:not(:disabled, [aria-disabled='true']) {
+    @slot;
+  }
+  &[data-preview='active'] {
+    @slot;
+  }
+}
+
 @utility focus-outline {
   outline: none;
-  &:focus-visible {
+  &:focus-visible,
+  &[data-preview='focus'] {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 }
 
+/*
+ * A field's focus: the inset edge thickens to 1.5px of the secondary text. An
+ * inset shadow rather than a border, so the box never changes size.
+ */
 @utility focus-field {
   outline: none;
-  &:focus-visible {
-    border-color: var(--ring);
-    outline: 2px solid color-mix(in srgb, var(--ring) 35%, transparent);
-    outline-offset: 0;
+  &:focus-visible,
+  &:focus,
+  &[data-preview='focus'] {
+    box-shadow: inset 0 0 0 1.5px var(--muted-foreground);
   }
+}
+
+/*
+ * Type roles. One utility per role, so a screen names the role and never a
+ * size: the system font at the sheet's sizes, figures in equal widths.
+ */
+@utility type-screen-title {
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+@utility type-phone-title {
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+@utility type-page-header {
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+@utility type-group-title {
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+@utility type-body {
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 400;
+  @media (width < 40rem) {
+    font-size: 15px;
+  }
+}
+
+@utility type-description {
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-weight: 400;
+}
+
+@utility type-meta {
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 400;
+}
+
+@utility type-mono {
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-ligatures: none;
+}
+
+@utility type-figures {
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes fade-in {
@@ -190,8 +295,92 @@
   }
 }
 
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes slide-out-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes slide-in-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes slide-out-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 @utility animate-fade-in {
   animation: fade-in var(--motion-base) var(--motion-ease);
+}
+
+/*
+ * Leaving takes two thirds of the time arriving did. A surface that must keep
+ * its place on screen while it leaves holds `both` so the last frame stays.
+ */
+@utility animate-fade-out {
+  animation: fade-out calc(var(--motion-base) * 2 / 3) var(--motion-ease) both;
+}
+
+@utility animate-sheet-in-right {
+  animation: slide-in-right var(--motion-panel) var(--motion-ease);
+}
+
+@utility animate-sheet-out-right {
+  animation: slide-out-right calc(var(--motion-panel) * 2 / 3) var(--motion-ease)
+    both;
+}
+
+@utility animate-sheet-in-up {
+  animation: slide-in-up var(--motion-panel) var(--motion-ease);
+}
+
+@utility animate-sheet-out-down {
+  animation: slide-out-down calc(var(--motion-panel) * 2 / 3) var(--motion-ease)
+    both;
+}
+
+@utility animate-notice-in {
+  animation: rise-in 160ms var(--motion-ease);
+}
+
+/*
+ * Reduced motion: whatever travels only fades, in the fast step. The working
+ * spinner is the one thing left turning (`.spinner-frames` below).
+ */
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-in-right,
+  .animate-sheet-in-up,
+  .animate-notice-in {
+    animation: fade-in var(--motion-fast) var(--motion-ease);
+  }
+
+  .animate-sheet-out-right,
+  .animate-sheet-out-down {
+    animation: fade-out var(--motion-fast) var(--motion-ease) both;
+  }
 }
 
 @layer base {

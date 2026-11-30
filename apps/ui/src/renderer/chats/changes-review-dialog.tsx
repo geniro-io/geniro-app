@@ -293,7 +293,7 @@ export function ChangesReviewDialog({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-7 text-muted-foreground"
+          className="text-muted-foreground"
           aria-label="Refresh"
           title="Read the folder again"
           onClick={onRefresh}>

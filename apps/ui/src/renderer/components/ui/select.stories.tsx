@@ -1,94 +1,95 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { FolderOpen } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { PhoneWidth, ThemePair } from '../../__stories__/sheet';
 import { Select, type SelectGroup } from './select';
 
-const AGENT_GROUPS: SelectGroup[] = [
+const PERIODS: SelectGroup[] = [
   {
-    label: 'Agents',
     items: [
-      { value: 'claude', label: 'Claude' },
-      { value: 'cursor', label: 'Cursor', hint: 'ACP' },
+      { value: 'forever', label: 'Keep for ever' },
+      { value: 'week', label: 'Delete after a week' },
+      { value: 'month', label: 'Delete after 30 days' },
+      { value: 'year', label: 'Delete after a year' },
     ],
   },
-  {
-    label: 'Teams',
-    items: [{ value: 'team:dev-team', label: 'Dev team' }],
-  },
 ];
+
+function PeriodSelect({
+  disabled = false,
+  open = false,
+  side,
+}: {
+  disabled?: boolean;
+  open?: boolean;
+  side?: 'top' | 'bottom';
+}): React.JSX.Element {
+  const [value, setValue] = useState<string | null>('forever');
+  const wrapper = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    wrapper.current
+      ?.querySelector<HTMLButtonElement>('[data-menu-trigger]')
+      ?.click();
+  }, [open]);
+
+  return (
+    <div ref={wrapper} className="w-36">
+      <Select
+        aria-label="Archived chats"
+        groups={PERIODS}
+        value={value}
+        onValueChange={setValue}
+        disabled={disabled}
+        side={side}
+      />
+    </div>
+  );
+}
 
 const meta = {
   title: 'Primitives/Select',
   component: Select,
-  args: { groups: AGENT_GROUPS, value: 'claude', onValueChange: () => {} },
+  args: { groups: PERIODS, value: 'forever', onValueChange: () => {} },
 } satisfies Meta<typeof Select>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {
-  render: () => {
-    function SelectDemo(): React.JSX.Element {
-      const [value, setValue] = useState<string | null>('claude');
-      return (
-        <Select
-          groups={AGENT_GROUPS}
-          value={value}
-          onValueChange={setValue}
-          className="w-56"
-        />
-      );
-    }
-    return <SelectDemo />;
-  },
+  render: () => <PeriodSelect />,
 };
 
-export const Ghost: Story = {
-  render: () => {
-    function SelectDemo(): React.JSX.Element {
-      const [value, setValue] = useState<string | null>('claude');
-      return (
-        <Select
-          groups={AGENT_GROUPS}
-          value={value}
-          onValueChange={setValue}
-          variant="ghost"
-          leadingIcon={<FolderOpen />}
-        />
-      );
-    }
-    return <SelectDemo />;
-  },
-};
-
-export const Searchable: Story = {
-  render: () => {
-    function SelectDemo(): React.JSX.Element {
-      const [value, setValue] = useState<string | null>(null);
-      return (
-        <Select
-          groups={AGENT_GROUPS}
-          value={value}
-          onValueChange={setValue}
-          placeholder="Choose an agent…"
-          searchPlaceholder="Search agents…"
-          className="w-56"
-        />
-      );
-    }
-    return <SelectDemo />;
-  },
-};
-
-export const Disabled: Story = {
+/**
+ * Closed, open on its list, and disabled, in a row as on the sheet; the open
+ * list drops into the room kept below the row.
+ */
+export const Sheet: Story = {
   render: () => (
-    <Select
-      groups={AGENT_GROUPS}
-      value="claude"
-      onValueChange={() => {}}
-      disabled
-      className="w-56"
-    />
+    <ThemePair>
+      <div className="flex h-[190px] items-start gap-3">
+        <PeriodSelect />
+        <PeriodSelect open side="bottom" />
+        <PeriodSelect disabled />
+      </div>
+    </ThemePair>
+  ),
+};
+
+/**
+ * Below 640px the trigger opens the `BottomSheetOptions` list (see the Bottom
+ * sheet story) instead of this menu. The catalog's window is wider than that,
+ * so the menu shows here.
+ */
+export const Phone: Story = {
+  render: () => (
+    <ThemePair>
+      <PhoneWidth>
+        <PeriodSelect />
+      </PhoneWidth>
+    </ThemePair>
   ),
 };

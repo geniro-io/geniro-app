@@ -6,6 +6,7 @@ import { useReportOverlayOpen } from '../browser-occlusion';
 import { pointOf, usePointerGrace } from '../use-pointer-grace';
 import { counterZoomStyle } from './css-zoom';
 import { closeOnFrameFocus } from './frame-focus';
+import { Kbd } from './kbd';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { PALETTE_BORDER_CLASS } from './palette';
@@ -34,8 +35,10 @@ export interface MenuItem {
    * its width for the sake of the few that do.
    */
   accent?: ProfileColor;
-  /** Right-aligned muted text (a shortcut, a qualifier). */
+  /** Right-aligned muted text: a qualifier ("ACP", "unavailable"). */
   hint?: string;
+  /** A key that runs the item, drawn as an outlined keycap at the right. */
+  shortcut?: string;
   /** Native tooltip — where `label` is an abbreviation of something longer. */
   title?: string;
   /**
@@ -238,7 +241,7 @@ export function Menu({
    * into. The chat sidebar does not: measured at 260px, an options menu sized
    * by its longest row came out 257px wide inside a 235px slot and was clipped
    * by the list's own scroll container. A caller that knows its container caps
-   * the panel (`min-w-0 w-52`) and lets the rows truncate, which they already
+   * the panel (`min-w-0 w-[208px]`) and lets the rows truncate, which they already
    * do.
    */
   className?: string;
@@ -259,7 +262,7 @@ export function Menu({
    * The panel's own height cap, when its full height does not fit in the window.
    *
    * The horizontal axis has been measured since the chip row gained an overflow
-   * popover; the vertical one never was, and `max-h-80` on the row list is a cap
+   * popover; the vertical one never was, and `max-h-[320px]` on the row list is a cap
    * on the LIST rather than a promise that the panel fits anywhere. So a long
    * list — the branch picker, which has as many rows as the repo has branches —
    * simply extended past the top of the window with nothing to stop it.
@@ -686,7 +689,7 @@ export function Menu({
         // `w-max` is what makes the panel size to its LONGEST ROW; the two
         // bounds either side of it are the floor and the ceiling, not the
         // width. Without it the panel took its shrink-to-fit width and landed
-        // exactly on `min-w-56` whatever its rows said — the intrinsic
+        // exactly on `min-w-[224px]` whatever its rows said — the intrinsic
         // contribution never reaching it through the row list — so every label
         // truncated inside a panel with room to spare. MEASURED in the running
         // app at this repo's 15px root: the composer's model-settings panel
@@ -694,9 +697,9 @@ export function Menu({
         // 50px box), against 216px and nothing clipped once the panel asks for
         // its content. REPORTED as "оно должно влезать".
         //
-        // `max-w-96` still caps it and the rows still carry `min-w-0 truncate`,
+        // `max-w-[384px]` still caps it and the rows still carry `min-w-0 truncate`,
         // so a genuinely long label truncates exactly as before — and a caller
-        // that pins a width for a narrow container (`min-w-0 w-52`, the chat
+        // that pins a width for a narrow container (`min-w-0 w-[208px]`, the chat
         // sidebar) still wins, its class landing after this one.
         // No focus ring on the PANEL. It is focused on every open so the arrow
         // keys have a listener (see the effect above), and the browser draws
@@ -713,22 +716,22 @@ export function Menu({
         // around the box was a second, louder indicator of the same thing.
         // `Dialog`'s card carries `outline-none` for exactly this reason and
         // this panel simply never got it.
-        'flex w-max min-w-56 max-w-96 flex-col overflow-hidden outline-none',
+        'flex w-max min-w-[224px] max-w-[384px] flex-col overflow-hidden outline-none',
         // The placement utilities are `absolute` offsets and belong to the
         // ancestor mode alone; the floating box above carries its own.
         box === null &&
-          (side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'),
+          (side === 'top' ? 'bottom-full mb-[6px]' : 'top-full mt-[6px]'),
         box === null && (align === 'start' && !flipped ? 'left-0' : 'right-0'),
         className,
       )}>
       {searchPlaceholder !== undefined ? (
-        <div className="shrink-0 border-b border-border/60 px-3 py-1.5">
+        <div className="shrink-0 border-b border-border px-[12px] py-[6px]">
           <input
             ref={searchRef}
             value={query}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
-            className="w-full bg-transparent py-1 text-sm text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
+            className="w-full bg-transparent py-[4px] text-[13px] text-foreground outline-none placeholder:text-hint max-sm:text-[16px]"
             onChange={(event) => {
               setQuery(event.target.value);
               setHighlight(0);
@@ -743,14 +746,14 @@ export function Menu({
           set size for the outer list and may not expose the inner one at all.
           `min-h-0` is what lets a flex CHILD shrink below its content height —
           without it the list keeps its full size and the capped panel clips
-          instead of scrolling. `max-h-80` stays as the cap for a panel that
+          instead of scrolling. `max-h-[320px]` stays as the cap for a panel that
           fits: a menu is a picker, not a page. */}
       <div
         role="listbox"
         aria-labelledby={labelledBy}
-        className="max-h-80 min-h-0 flex-1 overflow-y-auto p-1">
+        className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-[4px]">
         {selectable.length === 0 ? (
-          <p className="px-2.5 py-2 text-sm text-muted-foreground">
+          <p className="px-[9px] py-[8px] text-[13px] text-muted-foreground">
             {emptyLabel}
           </p>
         ) : (
@@ -777,7 +780,7 @@ export function Menu({
                   // Faint, to match the panel's own softened edge: at /70 the
                   // rule was heavier than the border around it and cut a
                   // four-row menu into two stacked boxes.
-                  groupIndex > 0 && 'mt-1 border-t border-border/45 pt-1',
+                  groupIndex > 0 && 'mt-[4px] border-t border-border pt-[4px]',
                 )}>
                 {group.label !== undefined ? (
                   // A micro-label, not a banner. `tracking-wide` over 11px
@@ -787,14 +790,14 @@ export function Menu({
                   // job is the rows.
                   <p
                     data-slot="menu-group-heading"
-                    className="px-2.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[0.055em] text-muted-foreground">
+                    className="px-[9px] pb-[4px] pt-[6px] text-[12px]/[16px] text-hint">
                     {group.label}
                   </p>
                 ) : null}
                 {group.note !== undefined ? (
                   <p
                     data-slot="menu-group-note"
-                    className="px-2.5 pb-1.5 pt-0.5 text-xs leading-snug text-muted-foreground">
+                    className="px-[9px] pb-[6px] pt-[2px] text-[12px] leading-snug text-muted-foreground">
                     {group.note}
                   </p>
                 ) : null}
@@ -823,12 +826,7 @@ export function Menu({
                         : { 'aria-selected': selected })}
                       disabled={item.disabled}
                       className={cn(
-                        // `rounded-lg`, which is the panel's own 12px radius
-                        // less its 4px padding. At `rounded-md` the row's
-                        // corners were tighter than the panel's, so a
-                        // highlighted row sitting in the corner traced a second,
-                        // disagreeing curve just inside the first.
-                        'flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm text-foreground transition-colors',
+                        'flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard',
                         // The colour rides a border on the row's own box, so
                         // it needs no element and no layout of its own. The
                         // left padding is reduced by exactly the border's width
@@ -837,19 +835,19 @@ export function Menu({
                         // only some rows are named reads as two indents.
                         item.accent !== undefined &&
                           cn(
-                            'rounded-l-none border-l-2 pl-2',
+                            'rounded-l-none border-l-2 pl-[7px]',
                             PALETTE_BORDER_CLASS[item.accent],
                           ),
-                        '[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
+                        '[&>svg]:size-[14px] [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
                         item.tone === 'destructive' &&
                           'text-destructive [&>svg]:text-destructive',
                         active &&
                           !item.disabled &&
                           (item.tone === 'destructive'
-                            ? 'bg-destructive/10'
+                            ? 'bg-destructive-soft'
                             : 'bg-accent text-accent-foreground'),
                         item.disabled &&
-                          'cursor-not-allowed text-muted-foreground opacity-60',
+                          'cursor-not-allowed text-hint [&>svg]:text-hint',
                       )}
                       onMouseEnter={(event) => {
                         const row = event.currentTarget;
@@ -895,7 +893,7 @@ export function Menu({
                         {item.subLabel === undefined ? null : (
                           <span
                             data-slot="menu-item-sublabel"
-                            className="truncate text-xs text-muted-foreground">
+                            className="truncate text-[12px]/[16px] text-hint">
                             {item.subLabel}
                           </span>
                         )}
@@ -903,17 +901,22 @@ export function Menu({
                       {item.hint !== undefined ? (
                         <span
                           data-slot="menu-item-hint"
-                          className="shrink-0 text-xs text-muted-foreground">
+                          className="shrink-0 text-[12px]/[16px] text-hint">
                           {item.hint}
                         </span>
+                      ) : null}
+                      {item.shortcut !== undefined ? (
+                        <Kbd data-slot="menu-item-shortcut">
+                          {item.shortcut}
+                        </Kbd>
                       ) : null}
                       {item.submenu ? (
                         <ChevronRight
                           aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
+                          className="size-[14px] shrink-0 text-hint"
                         />
                       ) : selected ? (
-                        <Check className="size-4 shrink-0 text-primary" />
+                        <Check className="size-[14px] shrink-0 text-hint" />
                       ) : null}
                     </button>
                   );

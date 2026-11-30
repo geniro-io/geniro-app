@@ -32,9 +32,9 @@ import {
   TimelineEventRow,
   type TimelineTone,
 } from '../components/timeline-event-row';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 
 export type TimelineEvent = CommandCenterTimelineEvent;
@@ -194,12 +194,12 @@ function sentenceNodes(
   return (
     <>
       {identifier === null ? null : (
-        <Badge
+        <Tag
           data-slot="timeline-task-identifier"
-          variant="muted"
+
           className="shrink-0 px-1.5 py-0 font-mono font-normal">
           {identifier}
-        </Badge>
+        </Tag>
       )}
       <span
         data-slot="timeline-thread-title"
@@ -257,11 +257,13 @@ function TimelineRow({
   const labelOnMeta = namesSubject(event, sentence);
   const awaiting =
     event.kind === 'manager_message' && event.awaitingReply ? (
-      <Badge
-        variant="warning"
+      <Tag
+        variant="type"
+        hue="caramel"
+
         className="shrink-0 px-1.5 py-0 text-[11px] font-normal">
         awaiting reply
-      </Badge>
+      </Tag>
     ) : null;
   return (
     <TimelineEventRow

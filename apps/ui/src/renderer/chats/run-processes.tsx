@@ -442,7 +442,7 @@ function DetachedSection({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-6 px-1.5 text-[11px]"
+                className="px-1.5 text-[11px]"
                 onClick={() => onStop(groups, true)}>
                 Stop all
               </Button>
@@ -463,7 +463,7 @@ function DetachedSection({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-6 px-1.5 text-[11px]"
+                  className="px-1.5 text-[11px]"
                   aria-label={`Stop ${group.monitor?.description ?? group.label}`}
                   onClick={() => onStop([group], false)}>
                   Stop

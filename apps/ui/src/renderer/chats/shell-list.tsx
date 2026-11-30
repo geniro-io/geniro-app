@@ -187,7 +187,7 @@ function ShellRow({
             data-slot="shell-kill"
             size="icon"
             variant="ghost"
-            className="size-5 shrink-0 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            className="shrink-0 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
             title={`Stop this command (${shell.command})`}
             aria-label={`Stop ${shell.command}`}
             question="Stop this command?"

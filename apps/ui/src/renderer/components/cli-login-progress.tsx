@@ -127,7 +127,7 @@ export function CliLoginProgress({
   // One place the two weights are decided, so a later edit cannot make the
   // glyph small and leave the words large.
   const glyph = band ? 'size-4 shrink-0' : 'size-3.5 shrink-0';
-  const control = band ? undefined : 'h-5 px-1.5 text-[11px]';
+  const control = band ? undefined : 'px-1.5 text-[11px]';
   const title = headline(session, scope, remote);
   // The CLI's own last line, when it says more than the headline ("Sign-in
   // timed out." under "Not shared — sign-in timed out" says nothing). Held
@@ -252,7 +252,7 @@ export function CliLoginProgress({
                 ? 'Paste the code from the sign-in page'
                 : 'Browser shows a code? Paste it here'
             }
-            className={cn(band ? undefined : 'h-7 text-xs')}
+            className={cn(band ? undefined : 'text-xs')}
             value={code}
             onChange={(event) => setCode(event.target.value)}
             // Only where the code is the way through. On the Mac the browser

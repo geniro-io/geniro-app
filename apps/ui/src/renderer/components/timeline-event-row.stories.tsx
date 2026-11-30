@@ -3,8 +3,8 @@ import { GitPullRequest, MessageSquare, Play, ShieldAlert } from 'lucide-react';
 import { fn } from 'storybook/test';
 
 import { TimelineEventRow, type TimelineTone } from './timeline-event-row';
-import { Badge } from './ui/badge';
 import { Button } from './ui/button';
+import { Tag } from './ui/tag';
 
 const AT = new Date('2026-11-23T10:58:00').toISOString();
 
@@ -54,11 +54,13 @@ export const WithDetailBadgeAndActions: Story = {
         <span className="shrink-0 whitespace-nowrap">
           Message from the Manager
         </span>
-        <Badge
-          variant="warning"
+        <Tag
+          variant="type"
+          hue="caramel"
+
           className="shrink-0 px-1.5 py-0 text-[11px] font-normal">
           awaiting reply
-        </Badge>
+        </Tag>
       </>
     ),
     detail:
@@ -95,11 +97,9 @@ export const WithMeta: Story = {
   args: {
     sentence: (
       <>
-        <Badge
-          variant="muted"
-          className="shrink-0 px-1.5 py-0 font-mono font-normal">
+        <Tag className="shrink-0 px-1.5 py-0 font-mono font-normal">
           GEN-409
-        </Badge>
+        </Tag>
         <span className="min-w-0 truncate font-medium">
           Fix the login redirect
         </span>

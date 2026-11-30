@@ -632,7 +632,7 @@ export function PhoneThreadCard({
             variant="ghost"
             size="icon"
             data-slot="thread-phone-card-back"
-            className="-ml-1.5 size-8 shrink-0"
+            className="-ml-1.5 shrink-0"
             aria-label="Back to the threads"
             title="Back"
             onClick={back}>

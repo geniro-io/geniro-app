@@ -70,7 +70,7 @@ export function AnswerPopover({
             variant="ghost"
             size="icon"
             data-slot="answer-popover-show-chat"
-            className="size-6 text-muted-foreground hover:text-foreground"
+            className="text-muted-foreground hover:text-foreground"
             aria-label={`Show the chat of ${title}`}
             title="Show chat"
             onClick={onShowThread}>

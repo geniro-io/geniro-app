@@ -26,8 +26,8 @@ import { formatExactUsd, formatUsd } from '../chats/agent-activity';
 import { ClampedText } from '../components/clamped-text';
 import { MemberMarks } from '../components/member-marks';
 import { Disclosure } from '../components/recommendations-figures';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { Tag, type TagTone } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import {
   formatCount,
@@ -46,16 +46,16 @@ const ITEM_STATUS: Record<
   ItemStatus,
   {
     label: string;
-    variant: 'success' | 'muted' | 'destructive' | 'secondary' | 'outline';
+    tone: TagTone;
   }
 > = {
-  applied: { label: 'Applied', variant: 'success' },
-  skipped: { label: 'Skipped', variant: 'muted' },
-  failed: { label: 'Failed', variant: 'destructive' },
-  selected: { label: 'Selected', variant: 'secondary' },
-  'not-selected': { label: 'Not selected', variant: 'muted' },
-  open: { label: 'Waiting for you', variant: 'outline' },
-  unanswered: { label: 'Never decided', variant: 'muted' },
+  applied: { label: 'Applied', tone: { variant: 'type', hue: 'green' } },
+  skipped: { label: 'Skipped', tone: { variant: 'neutral' } },
+  failed: { label: 'Failed', tone: { variant: 'type', hue: 'crimson' } },
+  selected: { label: 'Selected', tone: { variant: 'neutral' } },
+  'not-selected': { label: 'Not selected', tone: { variant: 'neutral' } },
+  open: { label: 'Waiting for you', tone: { variant: 'neutral' } },
+  unanswered: { label: 'Never decided', tone: { variant: 'neutral' } },
 };
 
 /** The runs an assessment read and the versions they ran: "4 runs of versions 1–2 (current)". */
@@ -340,11 +340,11 @@ function AssessmentDetail({
                 {item.title || 'Untitled change'}
               </span>
               {item.status === null ? null : (
-                <Badge
+                <Tag
                   data-slot="member-assessment-item-status"
-                  variant={ITEM_STATUS[item.status].variant}>
+                  {...ITEM_STATUS[item.status].tone}>
                   {ITEM_STATUS[item.status].label}
-                </Badge>
+                </Tag>
               )}
             </li>
           ))}
@@ -412,7 +412,7 @@ export function MemberPerformance({
           variant="outline"
           size="sm"
           data-slot="member-changes-open"
-          className="h-7 gap-1.5 self-start px-2.5 text-xs"
+          className="gap-1.5 self-start px-2.5 text-xs"
           onClick={() => setChangesOpen(true)}>
           <History aria-hidden="true" className="size-3.5" />
           {formatCount(row.changes.length)} change

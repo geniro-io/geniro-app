@@ -241,7 +241,7 @@ export function PluginBlockSection({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 px-2 text-xs text-muted-foreground"
+            className="px-2 text-xs text-muted-foreground"
             title="Put this block's data in the message box"
             aria-label={`Ask about ${label}`}
             onClick={() => onAsk(pluginAskText(block, result))}>
@@ -251,7 +251,7 @@ export function PluginBlockSection({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-6 text-muted-foreground [&_svg]:size-3.5"
+            className="text-muted-foreground [&_svg]:size-3.5"
             title="Refresh now"
             aria-label={`Refresh ${label}`}
             disabled={!approved || loading}
@@ -265,7 +265,7 @@ export function PluginBlockSection({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-6 text-muted-foreground [&_svg]:size-3.5"
+                className="text-muted-foreground [&_svg]:size-3.5"
                 title="Plugin settings"
                 aria-label={`More for ${label}`}
                 aria-haspopup="menu"
@@ -331,7 +331,7 @@ export function PluginBlockSection({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-6 px-2 text-xs"
+                  className="px-2 text-xs"
                   onClick={() => setReviewing(true)}>
                   Review
                 </Button>
@@ -361,7 +361,7 @@ export function PluginBlockSection({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-6 self-start px-2 text-xs"
+                  className="self-start px-2 text-xs"
                   disabled={loading}
                   onClick={() => void run(true)}>
                   Try again

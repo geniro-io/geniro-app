@@ -135,7 +135,7 @@ function WaitingMessageStripRow({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 shrink-0 px-1.5 text-xs"
+            className="shrink-0 px-1.5 text-xs"
             disabled={busy}
             title="Open a turn in this thread now; the agent reads this message"
             onClick={() => void deliver()}>
@@ -146,7 +146,7 @@ function WaitingMessageStripRow({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-6 shrink-0 px-1.5 text-xs"
+          className="shrink-0 px-1.5 text-xs"
           disabled={busy}
           onClick={() => void remove()}>
           Remove

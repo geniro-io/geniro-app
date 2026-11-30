@@ -140,7 +140,7 @@ function PluginServerRow({
               type="button"
               variant="outline"
               size="sm"
-              className="h-5 gap-1 px-1.5 text-[11px]"
+              className="gap-1 px-1.5 text-[11px]"
               disabled={adding}
               title="Copy this server into the agent's own MCP config so geniro's sessions load it"
               onClick={() =>
@@ -234,7 +234,7 @@ function PluginVariablesForm({
             ) : (
               <Input
                 id={id}
-                className="h-8 text-xs"
+                className="text-xs"
                 value={values[variable.name] ?? ''}
                 onChange={(event) => set(event.target.value)}
               />
@@ -248,19 +248,10 @@ function PluginVariablesForm({
         );
       })}
       <div className="flex justify-end gap-1.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7"
-          onClick={onCancel}>
+        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
           Cancel
         </Button>
-        <Button
-          type="submit"
-          size="sm"
-          className="h-7"
-          disabled={missing || busy}>
+        <Button type="submit" size="sm" disabled={missing || busy}>
           {busy ? (
             <Loader2 aria-hidden="true" className="animate-spin" />
           ) : null}

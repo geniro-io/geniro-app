@@ -569,7 +569,7 @@ export function TaskDetail({
               variant="ghost"
               size="sm"
               aria-label="Edit description"
-              className="h-6 shrink-0 px-1.5 text-[11px] text-muted-foreground"
+              className="shrink-0 px-1.5 text-[11px] text-muted-foreground"
               onClick={() => {
                 setEditingBody(true);
               }}>

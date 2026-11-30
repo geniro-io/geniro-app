@@ -18,7 +18,7 @@ import {
   type LessonView,
 } from '../components/lessons-card';
 import { ShowAllButton, useShowAll } from '../components/show-all';
-import { Badge } from '../components/ui/badge';
+import { Tag } from '../components/ui/tag';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -132,9 +132,7 @@ function SourceLine({
         {proposal.sourceTitle ?? 'Untitled thread'}
       </span>
       {proposal.sourceExists ? null : (
-        <Badge variant="muted" className="px-1.5 py-0 text-[11px]">
-          thread deleted
-        </Badge>
+        <Tag className="px-1.5 py-0 text-[11px]">thread deleted</Tag>
       )}
     </span>
   );

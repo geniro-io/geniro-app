@@ -104,7 +104,7 @@ export function SignInAction({
         title={`Sign in to ${label}`}
         className={cn(
           'max-w-full',
-          compact && '-my-0.5 h-5 px-2 text-xs',
+          compact && '-my-0.5 px-2 text-xs',
           className,
         )}
         disabled={api === null || signIn.starting}

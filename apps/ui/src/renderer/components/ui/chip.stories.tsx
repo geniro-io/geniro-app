@@ -1,16 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { GitBranch } from 'lucide-react';
+import { Bot, GitBranch } from 'lucide-react';
 
+import { PhoneWidth, ThemePair } from '../../__stories__/sheet';
 import { Chip, ChipChevron } from './chip';
+import { PaletteDot } from './palette-dot';
 
 const meta = {
   title: 'Primitives/Chip',
   component: Chip,
-  args: { children: 'main' },
-  argTypes: {
-    tone: { control: 'select', options: ['active', 'muted'] },
-    interactive: { control: 'boolean' },
-  },
+  args: { children: 'Automatic' },
 } satisfies Meta<typeof Chip>;
 
 export default meta;
@@ -18,34 +16,52 @@ type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {};
 
-export const Static: Story = {
+function AgentChip(): React.JSX.Element {
+  return (
+    <Chip look="h" interactive tone="active">
+      <Bot aria-hidden="true" />
+      claude
+      <span className="text-hint">· default model</span>
+      <ChipChevron />
+    </Chip>
+  );
+}
+
+function WherePill(): React.JSX.Element {
+  return (
+    <Chip look="pill" interactive tone="active">
+      <span className="text-hint">in</span>
+      <PaletteDot color="blue" />
+      Atlas
+      <span className="text-hint">·</span>
+      <GitBranch aria-hidden="true" />
+      main
+      <ChipChevron />
+    </Chip>
+  );
+}
+
+/** The three chip shapes of the composer, in both themes. */
+export const Sheet: Story = {
   render: () => (
-    <div className="flex flex-wrap items-center gap-2">
-      <Chip tone="muted">
-        <GitBranch />
-        main
-      </Chip>
-      <Chip tone="active">3 sub-agents</Chip>
-    </div>
+    <ThemePair>
+      <div className="flex flex-wrap items-center gap-2">
+        <AgentChip />
+        <WherePill />
+        <Chip look="suggestion" interactive>
+          Review the branch
+        </Chip>
+      </div>
+    </ThemePair>
   ),
 };
 
-export const Picker: Story = {
+export const Phone: Story = {
   render: () => (
-    <div className="flex flex-wrap items-center gap-2">
-      <Chip interactive tone="active">
-        <GitBranch />
-        main
-        <ChipChevron />
-      </Chip>
-      <Chip
-        interactive
-        tone="active"
-        aria-disabled
-        className="pointer-events-none opacity-50">
-        Locked while running
-        <ChipChevron />
-      </Chip>
-    </div>
+    <ThemePair>
+      <PhoneWidth>
+        <WherePill />
+      </PhoneWidth>
+    </ThemePair>
   ),
 };

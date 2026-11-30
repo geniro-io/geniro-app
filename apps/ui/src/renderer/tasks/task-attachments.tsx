@@ -191,7 +191,7 @@ export function TaskAttachments({
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 w-fit px-2 text-[11px] text-muted-foreground"
+            className="w-fit px-2 text-[11px] text-muted-foreground"
             disabled={uploading !== null}
             onClick={() => {
               if (remote) {

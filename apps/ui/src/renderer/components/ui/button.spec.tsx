@@ -32,7 +32,7 @@ describe('Button', () => {
       root!.render(<Button aria-disabled>Send</Button>);
     });
     const button = container.querySelector('button')!;
-    expect(button.className).toContain('aria-disabled:opacity-50');
+    expect(button.className).toContain('aria-disabled:opacity-45');
     expect(button.className).toContain('aria-disabled:cursor-not-allowed');
   });
 
@@ -49,9 +49,13 @@ describe('Button', () => {
         </Button>,
       );
     });
+    // Its fill rides `is-hover`, which global.css matches only on a button
+    // that is neither disabled nor aria-disabled, and never a bare `hover:`.
     const withheld = container.querySelector('button')!.className;
-    expect(withheld).toContain('aria-disabled:hover:bg-transparent');
-    expect(withheld).toContain('aria-disabled:active:bg-transparent');
+    expect(withheld).toContain('is-hover:bg-card');
+    expect(withheld.split(/\s+/).some((c) => c.startsWith('hover:'))).toBe(
+      false,
+    );
   });
 
   it('keeps its label in place under the spinner while busy, and takes no press', () => {

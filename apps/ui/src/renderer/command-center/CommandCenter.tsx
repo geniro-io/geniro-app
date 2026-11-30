@@ -71,9 +71,9 @@ import {
   type ThreadUnarchiveOf,
 } from '../components/thread-archive';
 import { bareThreadIdentity } from '../components/thread-head';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Select } from '../components/ui/select';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -846,7 +846,7 @@ export function CommandCenter({
                       type="button"
                       variant={galleryOpen ? 'secondary' : 'ghost'}
                       size="sm"
-                      className="h-7 gap-1.5 px-2 text-xs"
+                      className="gap-1.5 px-2 text-xs"
                       data-slot="command-center-needs-toggle"
                       aria-haspopup="dialog"
                       aria-expanded={galleryOpen}
@@ -862,19 +862,21 @@ export function CommandCenter({
                       />
                       <span className="max-sm:sr-only">Needs you</span>
                       {needsCount === 0 ? null : (
-                        <Badge
-                          variant="warning"
+                        <Tag
+                          variant="type"
+                          hue="caramel"
+
                           data-slot="command-center-needs-count"
                           className="px-1.5 py-0 tabular-nums">
                           {needsCount}
-                        </Badge>
+                        </Tag>
                       )}
                     </Button>
                     <Button
                       type="button"
                       variant={sidebar === 'timeline' ? 'secondary' : 'ghost'}
                       size="sm"
-                      className="h-7 gap-1.5 px-2 text-xs"
+                      className="gap-1.5 px-2 text-xs"
                       data-slot="command-center-timeline-toggle"
                       aria-pressed={sidebar === 'timeline'}
                       title="Everything the manager and its threads did, newest first"
@@ -912,7 +914,7 @@ export function CommandCenter({
                         aria-label={`${chatOpen ? 'Close the manager’s chat' : 'Open the manager’s chat'}${noticesSuffix}`}
                         aria-pressed={chatOpen}
                         title={`${chatOpen ? 'Close the chat' : 'Chat with the manager'}${noticesSuffix}`}
-                        className="absolute right-4 bottom-4 z-20 size-11 rounded-full shadow-panel-md"
+                        className="absolute right-4 bottom-4 z-20 rounded-full shadow-panel-md"
                         onClick={() => {
                           setChatOpen((open) => !open);
                           setFront('manager');
@@ -1030,7 +1032,6 @@ export function CommandCenter({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="size-7"
                           aria-label="Close the sidebar"
                           title="Close"
                           onClick={() => setSidebar(null)}>

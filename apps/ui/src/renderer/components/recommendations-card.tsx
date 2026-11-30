@@ -19,12 +19,12 @@ import {
   workedShare,
 } from './recommendations-figures';
 import { SplitButton } from './split-button';
-import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Dialog } from './ui/dialog';
 import type { MenuGroup } from './ui/menu';
 import { OptionIndicator } from './ui/option-list';
 import { Select } from './ui/select';
+import { Tag, type TagTone } from './ui/tag';
 
 export type {
   RecommendationsFolds,
@@ -136,14 +136,12 @@ export function sentence(text: string): string {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-const RISK_BADGE: Record<
-  RecommendationRisk,
-  { variant: 'muted' | 'secondary' | 'destructive'; label: string }
-> = {
-  low: { variant: 'muted', label: 'low risk' },
-  medium: { variant: 'secondary', label: 'medium risk' },
-  high: { variant: 'destructive', label: 'high risk' },
-};
+const RISK_BADGE: Record<RecommendationRisk, { tone: TagTone; label: string }> =
+  {
+    low: { tone: { variant: 'neutral' }, label: 'low risk' },
+    medium: { tone: { variant: 'neutral' }, label: 'medium risk' },
+    high: { tone: { variant: 'type', hue: 'crimson' }, label: 'high risk' },
+  };
 
 const TERRITORY_BADGE: Record<
   RecommendationTerritory,
@@ -161,11 +159,11 @@ const TERRITORY_BADGE: Record<
 
 const OUTCOME_BADGE: Record<
   RecommendationOutcomeStatus,
-  { variant: 'success' | 'muted' | 'destructive'; label: string }
+  { tone: TagTone; label: string }
 > = {
-  applied: { variant: 'success', label: 'Applied' },
-  skipped: { variant: 'muted', label: 'Skipped' },
-  failed: { variant: 'destructive', label: 'Failed' },
+  applied: { tone: { variant: 'type', hue: 'green' }, label: 'Applied' },
+  skipped: { tone: { variant: 'neutral' }, label: 'Skipped' },
+  failed: { tone: { variant: 'type', hue: 'crimson' }, label: 'Failed' },
 };
 
 const SYSTEM_ACTION_LABEL: Record<RecommendationAction, string> = {
@@ -424,10 +422,10 @@ function ItemToggles({
 
 const FILED_STATE_BADGE: Record<
   Exclude<SystemOutcome['state'], 'filed'>,
-  { variant: 'success' | 'muted' | 'destructive'; label: string }
+  { tone: TagTone; label: string }
 > = {
-  'start requested': { variant: 'muted', label: 'Start requested' },
-  started: { variant: 'success', label: 'Started' },
+  'start requested': { tone: { variant: 'neutral' }, label: 'Start requested' },
+  started: { tone: { variant: 'type', hue: 'green' }, label: 'Started' },
   'start failed': OUTCOME_BADGE.failed,
 };
 
@@ -435,13 +433,11 @@ function FiledBadges({ filed }: { filed: SystemOutcome }): React.JSX.Element {
   const state = filed.state === 'filed' ? null : FILED_STATE_BADGE[filed.state];
   return (
     <>
-      <Badge variant="outline" data-slot="recommendation-filed">
-        {filed.key}
-      </Badge>
+      <Tag data-slot="recommendation-filed">{filed.key}</Tag>
       {state === null ? null : (
-        <Badge variant={state.variant} data-slot="recommendation-outcome">
+        <Tag {...state.tone} data-slot="recommendation-outcome">
           {state.label}
-        </Badge>
+        </Tag>
       )}
     </>
   );
@@ -506,53 +502,45 @@ function ItemRow({
               {item.title}
             </span>
             <span className="flex flex-wrap items-center gap-1">
-              <Badge
-                variant="muted"
-                title={territory.hint}
-                data-slot="recommendation-territory">
+              <Tag title={territory.hint} data-slot="recommendation-territory">
                 {territory.label}
-              </Badge>
-              <Badge variant="outline">{item.kind}</Badge>
+              </Tag>
+              <Tag>{item.kind}</Tag>
               {moveWith === null ? null : (
-                <Badge
-                  variant="muted"
+                <Tag
                   title="One move: the two are selected and applied together"
                   data-slot="recommendation-move">
                   moves with {moveWith}
-                </Badge>
+                </Tag>
               )}
               {item.minutesSaved === 0 ? null : (
-                <Badge
+                <Tag
                   data-slot="recommendation-time"
                   className={deltaTone({
                     direction: item.minutesSaved > 0 ? 'better' : 'worse',
                   })}>
                   {minutesDelta(item.minutesSaved, look, unit)}
-                </Badge>
+                </Tag>
               )}
               {item.costSavedUsd === null || item.costSavedUsd === 0 ? null : (
-                <Badge
+                <Tag
                   data-slot="recommendation-cost"
                   className={deltaTone({
                     direction: item.costSavedUsd > 0 ? 'better' : 'worse',
                   })}>
                   {usdDelta(item.costSavedUsd, look, unit)}
-                </Badge>
+                </Tag>
               )}
-              <Badge variant="muted">confidence {item.confidence}/5</Badge>
-              <Badge variant={risk.variant}>{risk.label}</Badge>
+              <Tag>confidence {item.confidence}/5</Tag>
+              <Tag {...risk.tone}>{risk.label}</Tag>
               {filed !== null ? (
                 <FiledBadges filed={filed} />
               ) : result ? (
-                <Badge
-                  variant={result.variant}
-                  data-slot="recommendation-outcome">
+                <Tag {...result.tone} data-slot="recommendation-outcome">
                   {result.label}
-                </Badge>
+                </Tag>
               ) : queued ? (
-                <Badge variant="muted" data-slot="recommendation-outcome">
-                  Queued
-                </Badge>
+                <Tag data-slot="recommendation-outcome">Queued</Tag>
               ) : null}
             </span>
             {item.outcome === null ? null : (

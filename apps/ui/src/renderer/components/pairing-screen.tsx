@@ -100,7 +100,7 @@ export function PairingScreen({
                   setCode(sanitizeCode(event.target.value));
                   setError(null);
                 }}
-                className="h-14 text-center text-2xl tracking-[0.5em]"
+                className="text-center text-2xl tracking-[0.5em]"
               />
             </div>
             {error ? <ErrorText>{error}</ErrorText> : null}

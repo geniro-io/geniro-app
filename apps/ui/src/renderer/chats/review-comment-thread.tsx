@@ -1,8 +1,8 @@
 import { useState } from 'react';
 
 import { ExpandableTextarea } from '../components/expandable-textarea';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { markHiddenChars } from './hidden-char-marks';
 import type { ReviewComment } from './use-review-comments';
@@ -147,7 +147,7 @@ export function ReviewCommentThread({
           type="button"
           variant="ghost"
           size="sm"
-          className="ml-auto h-6 px-2 text-xs"
+          className="ml-auto px-2 text-xs"
           onClick={() => setUnfolded(true)}>
           Open
         </Button>
@@ -180,18 +180,15 @@ export function ReviewCommentThread({
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         <span className="tabular-nums text-foreground">#{comment.number}</span>
         <span>You</span>
-        <Badge variant={draft ? 'default' : 'secondary'}>
-          {draft ? 'Draft' : resolved ? 'Resolved' : 'Sent'}
-        </Badge>
-        {outdated ? <Badge variant="outline">Outdated</Badge> : null}
+        <Tag>{draft ? 'Draft' : resolved ? 'Resolved' : 'Sent'}</Tag>
+        {outdated ? <Tag>Outdated</Tag> : null}
         {comment.agentStatus === null ? null : (
-          <Badge
-            variant="outline"
+          <Tag
             className={cn(
               comment.agentStatus === 'fixed' ? 'text-success' : 'text-warning',
             )}>
             {AGENT_BADGE[comment.agentStatus]}
-          </Badge>
+          </Tag>
         )}
         {outdated || comment.side === 'file' ? (
           <span>

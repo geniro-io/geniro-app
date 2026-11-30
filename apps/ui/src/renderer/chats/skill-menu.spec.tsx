@@ -149,6 +149,6 @@ describe('SkillMenu', () => {
     const panel = container.querySelector('[role="listbox"]')!;
     expect(panel.className).toContain('shadow-panel-lg');
     expect(panel.className).not.toContain('shadow-panel-md');
-    expect(panel.className).toContain('border-border/60');
+    expect(panel.className).toContain('border-border');
   });
 });

@@ -113,9 +113,7 @@ export function ChatScopeFilter({
         title={`Filter chats · ${current.label}${
           window === null ? '' : ` · ${currentPreset.label}`
         }`}
-        className={
-          narrowed ? 'size-7 text-primary hover:text-primary' : 'size-7'
-        }
+        className={narrowed ? 'text-primary hover:text-primary' : undefined}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
         <Filter className="shrink-0" />
       </Button>
@@ -184,7 +182,7 @@ export function ChatScopeFilter({
             <Input
               type="date"
               aria-label="From"
-              className="h-8 text-xs"
+              className="text-xs"
               value={from}
               onChange={(event) => setFrom(event.target.value)}
             />
@@ -194,7 +192,7 @@ export function ChatScopeFilter({
             <Input
               type="date"
               aria-label="To"
-              className="h-8 text-xs"
+              className="text-xs"
               value={to}
               onChange={(event) => setTo(event.target.value)}
             />

@@ -597,7 +597,7 @@ function RunConfigRow({
           type="button"
           variant="ghost"
           size="icon"
-          className="ml-1 size-6 shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
+          className="ml-1 shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing"
           aria-label={`Reorder ${config.name}`}
           title="Drag to reorder — or ↑ / ↓"
           onKeyDown={(event) => {
@@ -676,7 +676,7 @@ function RunConfigRow({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7 shrink-0 text-muted-foreground"
+            className="shrink-0 text-muted-foreground"
             aria-label={`Edit ${config.name}`}
             title="Edit"
             onClick={onEdit}>
@@ -686,7 +686,7 @@ function RunConfigRow({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7 shrink-0 text-muted-foreground"
+            className="shrink-0 text-muted-foreground"
             aria-label={`Delete ${config.name}`}
             title="Delete"
             onClick={onDeletePress}>

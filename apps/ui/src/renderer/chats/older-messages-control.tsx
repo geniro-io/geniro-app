@@ -44,7 +44,7 @@ export function OlderMessagesControl({
           variant="ghost"
           size="sm"
           data-slot={`${slot}-load`}
-          className="h-6 px-2 text-xs text-muted-foreground"
+          className="px-2 text-xs text-muted-foreground"
           onClick={onLoad}>
           {label}
         </Button>

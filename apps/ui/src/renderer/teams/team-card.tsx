@@ -63,7 +63,7 @@ export function TeamCard({
             aria-label={`Delete ${summary.name}`}
             title={deleteDisabledReason ?? 'Delete team'}
             disabled={deleteDisabledReason !== null}
-            className="size-8 shrink-0 rounded-control text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive [&_svg]:size-4"
+            className="shrink-0 rounded-control text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive [&_svg]:size-4"
             onClick={onDelete}>
             <Trash2 />
           </Button>

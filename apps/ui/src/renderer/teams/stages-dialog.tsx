@@ -410,7 +410,7 @@ export function StagesDialog({
                   type="button"
                   variant="ghost"
                   disabled={tooMany}
-                  className="h-auto w-full justify-start gap-2 rounded-md px-0.5 py-1 font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
+                  className="w-full justify-start gap-2 rounded-md px-0.5 py-1 font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
                   onClick={addStage}>
                   <Plus className="size-3.5" aria-hidden="true" />
                   Add stage
@@ -656,7 +656,7 @@ function StageRow({
           variant="ghost"
           size="icon"
           data-menu-trigger
-          className="size-6 text-muted-foreground transition-opacity aria-expanded:opacity-100 sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-visible:opacity-100 sm:group-has-[[aria-current]]/row:opacity-100"
+          className="text-muted-foreground transition-opacity aria-expanded:opacity-100 sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-visible:opacity-100 sm:group-has-[[aria-current]]/row:opacity-100"
           aria-haspopup="listbox"
           aria-expanded={menuOpen}
           aria-label={`Options for ${title}`}

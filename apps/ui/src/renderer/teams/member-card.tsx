@@ -96,7 +96,7 @@ function MemberProblemsBadge({
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-7 rounded-control px-2.5 text-sm"
+                      className="rounded-control px-2.5 text-sm"
                       onClick={() => {
                         close();
                         problem.fix?.run();

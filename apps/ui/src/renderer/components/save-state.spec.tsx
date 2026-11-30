@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { act, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { SaveState, type SaveStateKind } from './save-state';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  root = null;
+  container = null;
+});
+
+function mount(element: ReactElement): HTMLDivElement {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(element);
+  });
+  return container;
+}
+
+function cells(host: HTMLElement): HTMLElement[] {
+  return Array.from(
+    host.querySelectorAll<HTMLElement>('[data-slot="save-state"] > span'),
+  );
+}
+
+function activeCell(host: HTMLElement): HTMLElement {
+  const active = cells(host).filter((cell) => !cell.hasAttribute('inert'));
+  expect(active).toHaveLength(1);
+  return active[0]!;
+}
+
+describe('SaveState', () => {
+  it.each<[SaveStateKind, string]>([
+    ['saved', 'Saved'],
+    ['saving', 'Saving…'],
+  ])('shows only the words of %s, with no button', (state, words) => {
+    const host = mount(<SaveState state={state} />);
+    const active = activeCell(host);
+    expect(active.textContent).toBe(words);
+    expect(active.querySelector('button')).toBeNull();
+    expect(active.className).toContain('text-hint');
+    expect(
+      cells(host).filter((cell) => cell.hasAttribute('inert')),
+    ).toHaveLength(3);
+  });
+
+  it('shows Not saved with a Retry button that calls onRetry', () => {
+    const onRetry = vi.fn();
+    const host = mount(<SaveState state="error" onRetry={onRetry} />);
+    const active = activeCell(host);
+    expect(active.textContent).toBe('Not savedRetry');
+    expect(active.className).toContain('text-destructive');
+    act(() => {
+      active.querySelector('button')!.click();
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Changed elsewhere with a Reload button that calls onReload', () => {
+    const onReload = vi.fn();
+    const host = mount(
+      <SaveState state="changed-elsewhere" onReload={onReload} />,
+    );
+    const active = activeCell(host);
+    expect(active.textContent).toBe('Changed elsewhereReload');
+    expect(active.className).toContain('text-attention');
+    act(() => {
+      active.querySelector('button')!.click();
+    });
+    expect(onReload).toHaveBeenCalledTimes(1);
+  });
+
+  it("stacks every state in one grid cell, so the box keeps the widest one's width", () => {
+    const host = mount(<SaveState state="saved" />);
+    const all = cells(host);
+    expect(all).toHaveLength(4);
+    for (const cell of all) {
+      expect(cell.className).toContain('col-start-1');
+      expect(cell.className).toContain('row-start-1');
+    }
+    expect(host.querySelector('[data-slot="save-state"]')?.className).toContain(
+      'inline-grid',
+    );
+  });
+});

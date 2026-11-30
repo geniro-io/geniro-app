@@ -46,7 +46,7 @@ export function ReviewMessageCard({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-6 shrink-0 px-2 text-xs"
+                  className="shrink-0 px-2 text-xs"
                   onClick={() => open(comment.number)}>
                   Open in review
                 </Button>

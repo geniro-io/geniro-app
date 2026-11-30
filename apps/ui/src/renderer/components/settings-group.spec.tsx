@@ -58,7 +58,7 @@ describe('SettingsGroup', () => {
     ).toBe('Banners come from macOS.');
   });
 
-  it('draws the group actions above its rows, outside the heading', () => {
+  it('draws the group actions at the right of its title row, above the rows', () => {
     act(() => {
       root.render(
         <SettingsGroup
@@ -73,10 +73,10 @@ describe('SettingsGroup', () => {
       '[data-slot="settings-group-actions"]',
     );
     expect(actions?.textContent).toBe('New entry');
-    expect(actions?.closest('header')).toBeNull();
-    expect(actions?.parentElement).toBe(
-      container.querySelector('[data-testid="rows"]')?.parentElement,
+    expect(actions?.closest('header')?.querySelector('h2')?.textContent).toBe(
+      'Entries',
     );
+    expect(actions?.className).toContain('ml-auto');
     expect(
       actions!.compareDocumentPosition(
         container.querySelector('[data-testid="rows"]')!,

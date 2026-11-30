@@ -567,7 +567,7 @@ function PlanRefreshButton({
       variant="ghost"
       size="icon"
       data-slot="plan-limits-refresh"
-      className="size-5 shrink-0"
+      className="shrink-0"
       aria-label="Refresh plan limits"
       title="Refresh — ask the agent for its current plan limits"
       disabled={refreshing}

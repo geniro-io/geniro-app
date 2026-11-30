@@ -21,8 +21,7 @@ import { cn } from './ui/utils';
  * corners would cut the menu off at the row below. A list whose rows carry a
  * hover fill passes it at the call site instead.
  */
-const ENCLOSURE =
-  '@container divide-y divide-border rounded-lg border border-border bg-card';
+const ENCLOSURE = '@container divide-y divide-border rounded-card bg-card';
 
 /**
  * A settings SECTION's rows, enclosed and separated.
@@ -85,35 +84,44 @@ export function SettingsList({
   );
 }
 
-const settingsPanelRow = cva('flex flex-col gap-2 px-4 py-3', {
-  variants: {
-    /**
-     * `inline` is the ordinary setting — a name on the left, the thing that
-     * changes it on the right. It STACKS below `26rem` of container width
-     * rather than let either half give way: a description is a sentence, so
-     * truncating it says nothing, and a control pushed to a 3rem cell is
-     * unusable. The threshold is where a description still holds a short line
-     * beside the widest control these rows carry.
-     *
-     * `block` is for content that IS the width — a textarea, a run of swatches
-     * — where the label sits above it and nothing is right-aligned.
-     */
-    layout: {
-      inline: '@[26rem]:flex-row @[26rem]:items-center @[26rem]:gap-4',
-      block: '',
+/**
+ * The sheet's setting row: at least 44px, padding 10/14, gap 16; the label
+ * 13/500 with its "?", the description 12.5 in the secondary text up to
+ * 470px, the controls at the right 8 apart. On a phone at least 52px with a
+ * 15px label.
+ */
+const settingsPanelRow = cva(
+  'flex min-h-row flex-col gap-[8px] px-[14px] py-[10px] max-sm:min-h-[52px]',
+  {
+    variants: {
+      /**
+       * `inline` is the ordinary setting — a name on the left, the thing that
+       * changes it on the right. It STACKS below `26rem` of container width
+       * rather than let either half give way: a description is a sentence, so
+       * truncating it says nothing, and a control pushed to a 3rem cell is
+       * unusable. The threshold is where a description still holds a short line
+       * beside the widest control these rows carry.
+       *
+       * `block` is for content that IS the width — a textarea, a run of swatches
+       * — where the label sits above it and nothing is right-aligned.
+       */
+      layout: {
+        inline: '@[26rem]:flex-row @[26rem]:items-center @[26rem]:gap-[16px]',
+        block: '',
+      },
     },
+    defaultVariants: { layout: 'inline' },
   },
-  defaultVariants: { layout: 'inline' },
-});
+);
 
-const settingsPanelHeading = cva('flex min-w-0 flex-col gap-0.5', {
+const settingsPanelHeading = cva('flex min-w-0 flex-col gap-[2px]', {
   variants: {
     layout: { inline: '@[26rem]:flex-1', block: '' },
   },
   defaultVariants: { layout: 'inline' },
 });
 
-const settingsPanelControl = cva('flex min-w-0 items-center gap-2', {
+const settingsPanelControl = cva('flex min-w-0 items-center gap-[8px]', {
   variants: {
     layout: {
       inline: '@[26rem]:shrink-0 @[26rem]:justify-end',
@@ -137,6 +145,7 @@ export function SettingsPanelRow({
   htmlFor,
   description,
   hint,
+  error,
   layout,
   children,
 }: {
@@ -146,6 +155,12 @@ export function SettingsPanelRow({
   description?: React.ReactNode;
   /** A longer explanation behind a "?" after the label, shown on hover or keyboard focus. */
   hint?: React.ReactNode;
+  /**
+   * The row's error line, 12px crimson under the description. Passing the
+   * prop at all (null while fine) reserves the line, so an error never moves
+   * the rows below.
+   */
+  error?: React.ReactNode;
   children: React.ReactNode;
 } & VariantProps<typeof settingsPanelRow>): React.JSX.Element {
   return (
@@ -154,10 +169,13 @@ export function SettingsPanelRow({
       className={cn(settingsPanelRow({ layout }))}>
       {label === undefined ? null : (
         <div className={cn(settingsPanelHeading({ layout }))}>
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-[6px]">
             <Label
               htmlFor={htmlFor}
-              className={htmlFor === undefined ? undefined : 'cursor-pointer'}>
+              className={cn(
+                'text-[13px] leading-[1.4] font-medium max-sm:text-[15px]',
+                htmlFor !== undefined && 'cursor-pointer',
+              )}>
               {label}
             </Label>
             {hint === undefined ? null : (
@@ -167,7 +185,17 @@ export function SettingsPanelRow({
             )}
           </span>
           {description === undefined ? null : (
-            <span className="text-xs text-muted-foreground">{description}</span>
+            <span className="max-w-[470px] text-[12.5px] leading-[1.45] text-muted-foreground">
+              {description}
+            </span>
+          )}
+          {error === undefined ? null : (
+            <span
+              data-slot="settings-panel-error"
+              aria-live="polite"
+              className="min-h-[17px] text-[12px] leading-[17px] text-destructive">
+              {error}
+            </span>
           )}
         </div>
       )}

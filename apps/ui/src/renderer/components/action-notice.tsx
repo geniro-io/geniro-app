@@ -64,27 +64,27 @@ export function ActionNotice({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       className={cn(
-        'flex items-center gap-2.5 rounded-lg border border-border bg-popover px-2.5 py-2 text-popover-foreground shadow-panel-md',
+        'flex max-w-[420px] animate-notice-in items-center gap-[10px] rounded-card bg-accent py-[7px] pr-[7px] pl-[12px] text-foreground shadow-[0_0_0_1px_var(--border),0_8px_20px_rgb(0_0_0/0.25)]',
         className,
       )}>
       <span
         aria-hidden
         data-slot="action-notice-icon"
-        className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-base">
+        className="flex shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-[14px]">
         {icon}
       </span>
       <div className="min-w-0 flex-1">
         <p
           data-slot="action-notice-title"
           title={title}
-          className="m-0 truncate text-sm font-medium">
+          className="m-0 truncate text-[13px] font-medium">
           {title}
         </p>
         {detail === undefined ? null : (
           <p
             data-slot="action-notice-detail"
             title={detailHint ?? detail}
-            className="m-0 truncate text-xs text-muted-foreground">
+            className="m-0 truncate text-[12px]/[16px] text-muted-foreground">
             {detail}
           </p>
         )}
@@ -94,7 +94,7 @@ export function ActionNotice({
           type="button"
           variant="ghost"
           size="sm"
-          className="shrink-0"
+          className="shrink-0 text-foreground"
           onClick={action.onAction}>
           {action.label}
         </Button>
@@ -103,11 +103,11 @@ export function ActionNotice({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-7 shrink-0"
+        className="shrink-0"
         aria-label="Dismiss"
         title="Dismiss"
         onClick={onDismiss}>
-        <X className="size-3.5" />
+        <X className="size-[14px]" />
       </Button>
     </div>
   );

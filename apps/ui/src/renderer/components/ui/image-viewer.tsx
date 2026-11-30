@@ -118,7 +118,7 @@ function ZoomControls({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-7 text-muted-foreground"
+        className="text-muted-foreground"
         aria-label="Zoom out"
         disabled={atFit}
         onClick={() => {
@@ -142,7 +142,7 @@ function ZoomControls({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-7 min-w-14 px-1.5 text-xs tabular-nums text-muted-foreground"
+          className="min-w-14 px-1.5 text-xs tabular-nums text-muted-foreground"
           aria-label="Reset zoom to fit"
           onClick={() => {
             void api.resetTransform();
@@ -154,7 +154,7 @@ function ZoomControls({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-7 text-muted-foreground"
+        className="text-muted-foreground"
         aria-label="Zoom in"
         disabled={atMax}
         onClick={() => {
@@ -171,7 +171,7 @@ function ZoomControls({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-7 text-muted-foreground"
+        className="text-muted-foreground"
         aria-label={fullscreen.active ? 'Leave full screen' : 'Full screen'}
         aria-pressed={fullscreen.active}
         onClick={fullscreen.toggle}>
@@ -517,7 +517,7 @@ export function ImageViewer({
               aria-label="Previous image"
               disabled={onPrev === undefined}
               onClick={onPrev}
-              className="absolute top-1/2 left-2 size-8 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100">
+              className="absolute top-1/2 left-2 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100">
               <ChevronLeft className="size-4" />
             </Button>
             <Button
@@ -527,7 +527,7 @@ export function ImageViewer({
               aria-label="Next image"
               disabled={onNext === undefined}
               onClick={onNext}
-              className="absolute top-1/2 right-2 size-8 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100">
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100">
               <ChevronRight className="size-4" />
             </Button>
           </>

@@ -1,8 +1,8 @@
 import { Puzzle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import { Badge } from '../components/ui/badge';
 import { Card } from '../components/ui/card';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { SurfaceBody } from './a2ui-components';
 import { DiffView } from './diff-view';
@@ -164,9 +164,7 @@ export function PluginProposalCard({
             ? `Save plugin “${card.name}”?`
             : `Save changes to plugin “${card.name}”?`}
         </span>
-        <Badge variant="secondary" className="shrink-0">
-          {SAVE_PLUGIN}
-        </Badge>
+        <Tag className="shrink-0">{SAVE_PLUGIN}</Tag>
       </div>
       {card.summary === '' ? null : (
         <p className="m-0 text-xs text-muted-foreground">{card.summary}</p>

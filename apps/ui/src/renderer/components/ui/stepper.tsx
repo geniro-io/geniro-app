@@ -33,6 +33,7 @@ export function Stepper({
   onChange,
   disabled = false,
   className,
+  unit,
   'aria-label': ariaLabel,
 }: {
   value: number;
@@ -42,6 +43,8 @@ export function Stepper({
   onChange: (next: number) => void;
   disabled?: boolean;
   className?: string;
+  /** The unit after the control, in the hint colour ("min"). */
+  unit?: string;
   /** Names the VALUE, which is the spinbutton — the buttons derive theirs. */
   'aria-label': string;
 }): React.JSX.Element {
@@ -84,12 +87,12 @@ export function Stepper({
     }
   };
 
-  return (
+  const control = (
     <div
       data-slot="stepper"
       className={cn(
-        'flex h-control shrink-0 items-center rounded-control border border-input',
-        disabled && 'opacity-50',
+        'flex h-control shrink-0 items-center rounded-control bg-accent max-sm:h-[34px]',
+        disabled && 'opacity-45',
         className,
       )}>
       <Button
@@ -99,13 +102,13 @@ export function Stepper({
         // `rounded-r-none` so the two ends follow the group's own radius and
         // the middle stays square — three separately rounded controls in a
         // bordered box read as three controls that happen to be adjacent.
-        className="size-[26px] shrink-0 rounded-r-none text-muted-foreground"
+        className="h-full w-[26px] shrink-0 rounded-r-none text-muted-foreground"
         aria-label={`Decrease ${ariaLabel}`}
         disabled={disabled || atMin}
         onClick={() => {
           move(current - step);
         }}>
-        <Minus className="size-3.5" aria-hidden />
+        <Minus className="size-[12px]" aria-hidden />
       </Button>
       <span
         role="spinbutton"
@@ -118,21 +121,30 @@ export function Stepper({
         onKeyDown={disabled ? undefined : onKeyDown}
         // `tabular-nums` so the group does not change width as the value goes
         // from 9 to 10, which on a proportional face nudges both buttons.
-        className="min-w-8 px-1 text-center text-xs tabular-nums focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
+        className="min-w-[30px] px-[2px] text-center text-[12.5px] font-medium tabular-nums focus-outline">
         {current}
       </span>
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        className="size-[26px] shrink-0 rounded-l-none text-muted-foreground"
+        className="h-full w-[26px] shrink-0 rounded-l-none text-muted-foreground"
         aria-label={`Increase ${ariaLabel}`}
         disabled={disabled || atMax}
         onClick={() => {
           move(current + step);
         }}>
-        <Plus className="size-3.5" aria-hidden />
+        <Plus className="size-[12px]" aria-hidden />
       </Button>
     </div>
+  );
+  if (unit === undefined) {
+    return control;
+  }
+  return (
+    <span className="inline-flex items-center gap-[8px]">
+      {control}
+      <span className="text-[12.5px] text-hint">{unit}</span>
+    </span>
   );
 }

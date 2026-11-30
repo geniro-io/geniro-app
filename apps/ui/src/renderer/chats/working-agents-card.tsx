@@ -271,7 +271,7 @@ function RecentMessages({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-6 px-2 text-xs"
+          className="px-2 text-xs"
           onClick={retry}>
           Retry
         </Button>

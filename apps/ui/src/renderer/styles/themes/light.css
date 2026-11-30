@@ -26,7 +26,7 @@
   --secondary-foreground: #171717;
   --muted: #f0f0f0;
   --muted-foreground: #616161;
-  --accent: #ebebeb;
+  --accent: #e9e9e9;
   --accent-foreground: #171717;
   /* Colour carries meaning, never the brand: sky is new or working, green is
      done or ready, violet is the third kind, caramel needs the user, crimson
@@ -120,6 +120,23 @@
   --control-height: 28px;
   --field-height: 32px;
   --overlay: rgb(0 0 0 / 0.3);
+
+  /* Soft fills of the meaning hues: tag and tinted-row grounds. The text on
+     them stays ink; the hue is on the icon, the dot and the fill. */
+  --info-soft: color-mix(in srgb, var(--info) 12%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 12%, transparent);
+  --violet-soft: color-mix(in srgb, var(--violet) 11%, transparent);
+  --attention-soft: color-mix(in srgb, var(--attention) 11%, transparent);
+  --destructive-soft: color-mix(in srgb, var(--destructive) 10%, transparent);
+  /* Hints and meta: a count, a chevron, a key, a placeholder. */
+  --hint: #949494;
+  /* The window behind the side columns and the title bar. */
+  --window: #e9e9e9;
+  --sheet-radius: 16px;
+  --menu-item-height: 30px;
+  --row-min-height: 44px;
+  --page-header-height: 46px;
+  --touch-height: 40px;
   --surface-raised: #ffffff;
   --field-border: #c9c9c9;
   --title-size: 24px;

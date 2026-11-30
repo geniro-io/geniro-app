@@ -282,7 +282,7 @@ export function ConfigProfileList({
               <Input
                 aria-label={`Name for ${shortenPath(profile.dir)}`}
                 title="The name shown when you pick this configuration for a chat. Saved when you leave the field."
-                className="h-7 min-w-0 flex-1 text-sm sm:w-40 sm:flex-none sm:shrink-0"
+                className="min-w-0 flex-1 text-sm sm:w-40 sm:flex-none sm:shrink-0"
                 maxLength={MAX_CONFIG_PROFILE_NAME}
                 value={
                   draftName?.id === profile.id ? draftName.value : profile.name
@@ -357,7 +357,7 @@ export function ConfigProfileList({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                className="shrink-0 text-muted-foreground hover:text-destructive"
                 aria-label={`Remove ${profile.name}`}
                 title="Removes this configuration from the list. The folder and its login stay on disk."
                 onClick={() =>

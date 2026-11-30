@@ -25,9 +25,9 @@ import { EmptyState } from '../../components/empty-state';
 import { ErrorBanner } from '../../components/error-banner';
 import { InlineRenameInput } from '../../components/inline-rename-input';
 import { tabPanelId, TabStrip } from '../../components/tab-strip';
-import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Menu, type MenuGroup } from '../../components/ui/menu';
+import { Tag } from '../../components/ui/tag';
 import { useLatestCallback } from '../../components/use-latest-callback';
 import { BrowserAddressField } from './browser-address-field';
 import { BrowserNewTabPage } from './browser-new-tab-page';
@@ -316,7 +316,7 @@ export function BrowserPane({
                       value={tab.name ?? pageLabel(tab)}
                       maxLength={BROWSER_TAB_NAME_MAX}
                       ariaLabel={`Rename tab ${tabLabel(tab)}`}
-                      className="h-6 w-36"
+                      className="w-36"
                       onCommit={(name) => {
                         setRenaming(null);
                         labelTab(tab.id, {
@@ -343,7 +343,7 @@ export function BrowserPane({
         type="button"
         variant="ghost"
         size="icon"
-        className="size-7 text-muted-foreground"
+        className="text-muted-foreground"
         aria-label="New tab"
         title="New tab"
         onClick={() => attempt(window.geniro.browserOpenTab(runId, null))}>
@@ -358,7 +358,7 @@ export function BrowserPane({
           data-menu-trigger
           aria-haspopup="menu"
           aria-expanded={expandOpen}
-          className="size-7 text-muted-foreground"
+          className="text-muted-foreground"
           aria-label="Expand"
           title="Expand"
           onClick={() => setExpandOpen((wasOpen) => !wasOpen)}>
@@ -383,7 +383,7 @@ export function BrowserPane({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-7 text-muted-foreground"
+          className="text-muted-foreground"
           aria-label="Close browser"
           title="Close browser"
           onClick={onClose}>
@@ -403,7 +403,7 @@ export function BrowserPane({
         data-menu-trigger
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        className="size-8 text-muted-foreground"
+        className="text-muted-foreground"
         aria-label="Page menu"
         title="Page menu"
         onClick={() => setMenuOpen((wasOpen) => !wasOpen)}>
@@ -428,7 +428,7 @@ export function BrowserPane({
       type="button"
       variant="ghost"
       size="icon"
-      className="size-8 text-muted-foreground"
+      className="text-muted-foreground"
       aria-label={loading ? 'Stop loading' : 'Reload'}
       title={loading ? 'Stop loading' : 'Reload'}
       disabled={active === null}
@@ -448,7 +448,7 @@ export function BrowserPane({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-8 text-muted-foreground"
+          className="text-muted-foreground"
           aria-label="Back"
           title="Back"
           disabled={active === null || !active.canGoBack}
@@ -461,7 +461,7 @@ export function BrowserPane({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-8 text-muted-foreground"
+              className="text-muted-foreground"
               aria-label="Forward"
               title="Forward"
               disabled={active === null || !active.canGoForward}
@@ -492,7 +492,7 @@ export function BrowserPane({
               type="button"
               variant="outline"
               size="sm"
-              className="h-7 shrink-0"
+              className="shrink-0"
               onClick={() =>
                 attempt(window.geniro.browserStopAgent(runId, active.id))
               }>
@@ -508,15 +508,13 @@ export function BrowserPane({
           data-slot="browser-tab-marks"
           className="flex shrink-0 flex-wrap items-center gap-1.5 px-2 pb-2">
           {active.ownCookiesLabel === null ? null : (
-            <Badge variant="muted">
-              {active.ownCookiesLabel} · own cookies
-            </Badge>
+            <Tag>{active.ownCookiesLabel} · own cookies</Tag>
           )}
           {active.openedBy === null ? null : (
-            <Badge variant="outline" title={`Opened by ${active.openedBy}`}>
+            <Tag title={`Opened by ${active.openedBy}`}>
               <Bot aria-hidden="true" />
               {active.openedBy}
-            </Badge>
+            </Tag>
           )}
         </div>
       )}

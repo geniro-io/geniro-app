@@ -59,7 +59,7 @@ export function ConnectionBanner({
         type="button"
         variant="outline"
         size="sm"
-        className="h-6 shrink-0 gap-1 px-2 text-[11px]"
+        className="shrink-0 gap-1 px-2 text-[11px]"
         disabled={retrying}
         onClick={onRetry}>
         <RefreshCw

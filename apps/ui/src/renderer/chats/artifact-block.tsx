@@ -71,17 +71,13 @@ export function ArtifactCard({
    */
   const controls = (
     <>
-      <ArtifactSaveButton
-        artifact={artifact}
-        saver={saver}
-        className="size-5"
-      />
-      <ArtifactShareButton artifact={artifact} className="size-5" />
+      <ArtifactSaveButton artifact={artifact} saver={saver} />
+      <ArtifactShareButton artifact={artifact} />
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        className="size-5 shrink-0 text-muted-foreground"
+        className="shrink-0 text-muted-foreground"
         aria-label={`Open ${artifact.title} full screen`}
         aria-hidden={labelledFullScreen || undefined}
         tabIndex={labelledFullScreen ? -1 : undefined}
@@ -191,12 +187,8 @@ export function ArtifactCard({
         onClose={() => setFull(false)}
         action={
           <>
-            <ArtifactSaveButton
-              artifact={artifact}
-              saver={saver}
-              className="size-7"
-            />
-            <ArtifactShareButton artifact={artifact} className="size-7" />
+            <ArtifactSaveButton artifact={artifact} saver={saver} />
+            <ArtifactShareButton artifact={artifact} />
           </>
         }
       />

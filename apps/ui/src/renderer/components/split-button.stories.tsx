@@ -1,61 +1,71 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
+import { ThemePair } from '../__stories__/sheet';
 import { SplitButton } from './split-button';
 import type { MenuGroup } from './ui/menu';
 
-const TARGETS: MenuGroup[] = [
+const SAVE_TARGETS: MenuGroup[] = [
   {
-    label: 'Memory',
     items: [
-      { value: 'memory:project', label: 'Memory · project' },
-      { value: 'memory:global', label: 'Memory · global' },
-    ],
-  },
-  {
-    label: 'Instructions',
-    items: [
-      { value: 'project', label: 'Project instructions' },
-      {
-        value: 'member:retired',
-        label: 'Instructions of retired-reviewer',
-        hint: 'unavailable',
-        disabled: true,
-      },
+      { value: 'memory', label: 'Save to memory' },
+      { value: 'instructions', label: 'Save to instructions' },
     ],
   },
 ];
 
-const LABELS: Record<string, string> = {
-  'memory:project': 'Memory · project',
-  'memory:global': 'Memory · global',
-  project: 'Project instructions',
+const SAVE_LABELS: Record<string, string> = {
+  memory: 'Save to memory',
+  instructions: 'Save to instructions',
 };
 
-function Picker({ disabled }: { disabled?: boolean }): React.JSX.Element {
-  const [value, setValue] = useState('project');
+function SaveSplit({
+  variant = 'default',
+}: {
+  variant?: 'default' | 'secondary';
+}): React.JSX.Element {
+  const [target, setTarget] = useState('memory');
   return (
     <SplitButton
-      groups={TARGETS}
-      value={value}
-      menuLabel="Choose where it goes"
-      disabled={disabled}
-      onClick={() => undefined}
-      onSelect={setValue}>
-      {`Save to ${LABELS[value] ?? value}`}
+      variant={variant}
+      groups={SAVE_TARGETS}
+      value={target}
+      menuLabel="Choose where to save"
+      onClick={() => {}}
+      onSelect={setTarget}>
+      {SAVE_LABELS[target]}
     </SplitButton>
   );
 }
 
 const meta = {
   title: 'Components/SplitButton',
-  component: Picker,
-  decorators: [(story) => <div className="h-[280px] p-4">{story()}</div>],
-} satisfies Meta<typeof Picker>;
+  component: SplitButton,
+  args: {
+    children: 'Save to memory',
+    groups: SAVE_TARGETS,
+    value: 'memory',
+    menuLabel: 'Choose where to save',
+    onClick: () => {},
+    onSelect: () => {},
+  },
+} satisfies Meta<typeof SplitButton>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Playground: Story = {};
+export const Playground: Story = {
+  render: () => <SaveSplit />,
+};
 
-export const Disabled: Story = { args: { disabled: true } };
+/** The secondary split button as the sheet draws it, and the default one, in both themes. */
+export const Sheet: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="flex flex-col items-start gap-3">
+        <SaveSplit variant="secondary" />
+        <SaveSplit />
+      </div>
+    </ThemePair>
+  ),
+};

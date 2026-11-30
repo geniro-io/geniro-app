@@ -31,7 +31,7 @@ const TONE_CLASS: Record<AvatarTone, string> = {
   'avatar-8': 'bg-avatar-8',
 };
 
-export const AVATAR_SIZES = [20, 24, 40, 48, 64, 96] as const;
+export const AVATAR_SIZES = [20, 24, 28, 40, 48, 64, 96] as const;
 export type AvatarSize = (typeof AVATAR_SIZES)[number];
 
 const avatarVariants = cva(
@@ -39,12 +39,13 @@ const avatarVariants = cva(
   {
     variants: {
       size: {
-        20: 'size-5 text-[9px]',
-        24: 'size-6 text-[10px]',
-        40: 'size-10 text-sm',
-        48: 'size-12 text-base',
-        64: 'size-16 text-xl',
-        96: 'size-24 text-3xl',
+        20: 'size-[20px] text-[10px]',
+        24: 'size-[24px] text-[10px]',
+        28: 'size-[28px] text-[11px]',
+        40: 'size-[40px] text-sm',
+        48: 'size-[48px] text-base',
+        64: 'size-[64px] text-xl',
+        96: 'size-[96px] text-3xl',
       },
       look: {
         initials: 'text-primary-foreground',
@@ -61,6 +62,7 @@ const emojiVariants = cva('normal-case', {
     size: {
       20: 'text-[11px]',
       24: 'text-sm',
+      28: 'text-base',
       40: 'text-xl',
       48: 'text-2xl',
       64: 'text-3xl',
@@ -198,6 +200,8 @@ export interface AvatarPerson {
   key: string;
   name: string;
   avatar?: AvatarLook | null;
+  /** Working now: a 3.5px sky ring in place of the ground ring. */
+  working?: boolean;
 }
 
 const stackVariants = cva('flex items-center', {
@@ -205,6 +209,7 @@ const stackVariants = cva('flex items-center', {
     size: {
       20: '-space-x-1.5',
       24: '-space-x-1.5',
+      28: '-space-x-1.5',
       40: '-space-x-2.5',
       48: '-space-x-3',
       64: '-space-x-4',
@@ -218,12 +223,13 @@ const overflowVariants = cva(
   {
     variants: {
       size: {
-        20: 'size-5 text-[9px]',
-        24: 'size-6 text-[10px]',
-        40: 'size-10 text-xs',
-        48: 'size-12 text-sm',
-        64: 'size-16 text-base',
-        96: 'size-24 text-xl',
+        20: 'size-[20px] text-[9px]',
+        24: 'size-[24px] text-[10px]',
+        28: 'size-[28px] text-[10px]',
+        40: 'size-[40px] text-[12px]/[16px]',
+        48: 'size-[48px] text-sm',
+        64: 'size-[64px] text-base',
+        96: 'size-[96px] text-xl',
       },
     },
   },
@@ -263,7 +269,11 @@ export function AvatarStack({
           avatar={person.avatar}
           colorKey={person.key}
           size={size}
-          className={cn('ring-2', ringClassName)}
+          className={cn(
+            person.working
+              ? 'ring-[3.5px] ring-info'
+              : cn('ring-2', ringClassName),
+          )}
         />
       ))}
       {rest > 0 ? (

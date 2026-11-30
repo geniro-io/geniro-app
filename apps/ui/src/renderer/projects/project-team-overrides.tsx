@@ -558,7 +558,7 @@ export function ProjectTeamOverrides({
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 rounded-control"
+            className="rounded-control"
             onClick={() => void overlayState.reload()}>
             Reload
           </Button>
@@ -578,7 +578,7 @@ export function ProjectTeamOverrides({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 rounded-control"
+              className="rounded-control"
               onClick={() =>
                 overlayState.edit((current) => withoutOrphan(current, orphan))
               }>
@@ -721,7 +721,7 @@ export function ProjectKeptOverlays({
           </span>
           <ConfirmActionButton
             variant="ghost"
-            className="h-7 rounded-control"
+            className="rounded-control"
             question={`Remove ${projectName}’s overrides of ${entry.teamName}?`}
             description="The overlay file is backed up, then removed."
             confirmLabel="Remove"

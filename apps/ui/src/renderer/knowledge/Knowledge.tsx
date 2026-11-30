@@ -10,12 +10,13 @@ import type {
 import { BackLink } from '../components/back-link';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
-import { LibraryHeader } from '../components/library-header';
-import { Badge } from '../components/ui/badge';
+import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Menu } from '../components/ui/menu';
 import { Select, type SelectGroup } from '../components/ui/select';
+import { Tag } from '../components/ui/tag';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
   createDaemonApis,
@@ -44,6 +45,8 @@ import {
 import { useKnowledgePlaces } from './use-knowledge-places';
 
 const ALL_PLACES = 'all';
+
+const COLUMN = 'mx-auto max-w-[860px] px-4 sm:px-6';
 
 const STATUS_LABEL: Record<KnowledgeStatusFilter, string> = {
   active: 'Active',
@@ -499,6 +502,7 @@ export function Knowledge({
   );
 
   let body: React.ReactNode;
+  let pageHeader: React.ReactNode = null;
   if (screen.kind === 'new' || screen.kind === 'edit') {
     const isNew = screen.kind === 'new';
     const cancelForm =
@@ -588,22 +592,27 @@ export function Knowledge({
       />
     );
   } else {
+    pageHeader = (
+      <PageHeader
+        title="Knowledge"
+        count={list.documents === null ? null : list.documents.length}
+        actions={
+          <Button
+            type="button"
+            className="gap-2 rounded-control"
+            disabled={apis === null}
+            onClick={startNew}>
+            <Plus aria-hidden="true" className="shrink-0" /> New document
+          </Button>
+        }
+        column={COLUMN}
+      />
+    );
     body = (
       <>
-        <LibraryHeader
-          title="Knowledge"
-          count={list.documents === null ? null : list.documents.length}
-          subtitle="Documents agents read when a task calls for them."
-          actions={
-            <Button
-              type="button"
-              className="h-8 gap-2 rounded-control"
-              disabled={apis === null}
-              onClick={startNew}>
-              <Plus aria-hidden="true" className="shrink-0" /> New document
-            </Button>
-          }
-        />
+        <p className="type-description text-muted-foreground">
+          Documents agents read when a task calls for them.
+        </p>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="min-w-0 shrink">
             <Select
@@ -664,7 +673,9 @@ export function Knowledge({
           </span>
           {waiting > 0 && status === 'active' ? (
             <button type="button" onClick={() => setStatus('waiting')}>
-              <Badge variant="warning">{waiting} waiting</Badge>
+              <Tag variant="type" hue="caramel">
+                {waiting} waiting
+              </Tag>
             </button>
           ) : null}
         </div>
@@ -745,10 +756,13 @@ export function Knowledge({
   }
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto">
-      <div className="mx-auto flex max-w-[860px] min-w-0 flex-col gap-6 px-4 py-8 sm:px-6">
-        {banners}
-        {body}
+    <div className="flex h-full min-h-0 flex-col">
+      {pageHeader}
+      <div className={PAGE_BODY_SCROLL}>
+        <div className={cn(COLUMN, 'flex min-w-0 flex-col gap-6 py-8')}>
+          {banners}
+          {body}
+        </div>
       </div>
     </div>
   );

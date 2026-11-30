@@ -199,14 +199,13 @@ export function DebugPanel({
           onChange={(event) => setFilter(event.target.value)}
           placeholder="Filter…"
           aria-label="Filter debug entries"
-          className="h-6 w-40 px-2 text-xs"
+          className="w-40 px-2 text-xs"
         />
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="size-6"
             aria-label={
               paused ? 'Resume the debug stream' : 'Pause the debug stream'
             }
@@ -222,7 +221,6 @@ export function DebugPanel({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-6"
             aria-label="Clear the debug view"
             // Says plainly that this is a VIEW operation: the file is the
             // record, and a button that read "Clear" alone would look like it
@@ -235,7 +233,7 @@ export function DebugPanel({
             type="button"
             variant="outline"
             size="sm"
-            className="h-6 gap-1 px-2 text-[11px]"
+            className="gap-1 px-2 text-[11px]"
             title="Copy versions, paths, CLI status and the recent log for a bug report"
             onClick={copyReport}>
             <ClipboardCheck className="size-3 shrink-0" />
@@ -246,7 +244,6 @@ export function DebugPanel({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-6"
               aria-label="Reveal the log file"
               title={filePath}
               onClick={() => void window.geniro.revealPath(filePath)}>
@@ -263,7 +260,6 @@ export function DebugPanel({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-6"
             aria-label="Open Chrome DevTools"
             title="Chrome DevTools (⌥⌘I) — DOM, Console, and this window’s requests. The daemon and the agent CLIs are separate processes; they only appear here."
             onClick={() => void window.geniro.toggleDevTools()}>
@@ -273,7 +269,6 @@ export function DebugPanel({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-6"
             aria-label="Close the debug panel"
             title="Close"
             onClick={onClose}>

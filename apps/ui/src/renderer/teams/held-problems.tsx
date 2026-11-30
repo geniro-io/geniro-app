@@ -94,7 +94,7 @@ export function HeldProblems({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-7 shrink-0 rounded-control px-2.5 text-sm"
+                className="shrink-0 rounded-control px-2.5 text-sm"
                 onClick={problem.fix.run}>
                 {problem.fix.label}
               </Button>
@@ -108,7 +108,7 @@ export function HeldProblems({
           size="sm"
           variant="ghost"
           aria-expanded={showAll}
-          className="h-7 self-start rounded-control px-2 text-sm text-muted-foreground"
+          className="self-start rounded-control px-2 text-sm text-muted-foreground"
           onClick={() => setShowAll((open) => !open)}>
           {showAll ? 'Show fewer' : `Show all ${rows.length}`}
         </Button>

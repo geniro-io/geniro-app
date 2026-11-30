@@ -25,10 +25,12 @@ export function HelpHint({
       panelLabel={subject}
       side="bottom"
       align={align}
-      triggerClassName="text-muted-foreground hover:text-foreground"
-      panelClassName="w-80 p-3"
-      trigger={<HelpCircle aria-hidden="true" className="size-3.5 shrink-0" />}>
-      <div className="flex flex-col gap-2 text-xs leading-relaxed text-popover-foreground">
+      triggerClassName="text-hint transition-colors duration-fast ease-standard is-hover:text-foreground"
+      panelClassName="w-max max-w-[300px] rounded-[9px] border-0 bg-accent px-[12px] py-[10px]"
+      trigger={
+        <HelpCircle aria-hidden="true" className="size-[14px] shrink-0" />
+      }>
+      <div className="flex flex-col gap-[6px] text-[12.5px] leading-[1.5] text-muted-foreground">
         {children}
       </div>
     </HoverPopover>
@@ -44,9 +46,9 @@ export function HelpHintPart({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="flex flex-col gap-0.5">
-      <span className="font-medium">{title}</span>
-      <p className="text-muted-foreground">{children}</p>
+    <div className="flex flex-col gap-[2px]">
+      <span className="font-semibold text-foreground">{title}</span>
+      <p>{children}</p>
     </div>
   );
 }

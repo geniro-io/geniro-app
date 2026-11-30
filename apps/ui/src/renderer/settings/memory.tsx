@@ -1,10 +1,6 @@
 import {
   Archive,
-  ArrowLeftRight,
-  Brain,
-  Eraser,
   Inbox,
-  Library,
   MessagesSquare,
   Plus,
   Search,
@@ -1193,7 +1189,6 @@ export function Memory({
         ) : null}
 
         <SettingsGroup
-          icon={<Brain />}
           title="Memory settings"
           description="Whether agents share one memory, and what happens to the notes they write."
           hint="Memory is a notebook every agent can write to and search, whichever CLI it runs on, so something one agent learns is there for the next chat. These three switches decide whether it is used at all and who gets to add to it.">
@@ -1250,7 +1245,6 @@ export function Memory({
         </SettingsGroup>
 
         <SettingsGroup
-          icon={<Eraser />}
           title="Clean up"
           description="Find entries agents never use and forget them, with Undo."
           hint="Over time memory collects notes nobody needs. Cleaning up never deletes straight away: forgotten entries move to Forgotten, where you can restore them, and every cleanup can be undone.">
@@ -1356,7 +1350,6 @@ export function Memory({
         />
 
         <SettingsGroup
-          icon={<Library />}
           title="Entries"
           description="Every note in memory, sorted by how agents reach it."
           hint={entriesHint}
@@ -1436,7 +1429,6 @@ export function Memory({
         </SettingsGroup>
 
         <SettingsGroup
-          icon={<ArrowLeftRight />}
           title="Import, export and reset"
           description="Move notes in or out of memory, or start from empty."
           hint="Import brings in notes your CLIs kept in their own memory. Export saves your entries as a file you can keep. Forget all hides every entry from the agents.">

@@ -403,7 +403,7 @@ describe('Menu', () => {
 
   it('sizes the panel to its longest row, between a floor and a ceiling', () => {
     // The panel used to take its shrink-to-fit width and land exactly on
-    // `min-w-56` whatever its rows said, so every label truncated inside a
+    // `min-w-[224px]` whatever its rows said, so every label truncated inside a
     // panel with room to spare — measured in the running app as the composer's
     // model-settings panel at 210px with `Approval` clipped to `Appro…`, and
     // 216px with nothing clipped once the panel asks for its content.
@@ -417,8 +417,8 @@ describe('Menu', () => {
     expect(panel.className).toContain('w-max');
     // The bounds stay: never narrower than the floor, never past the cap, and
     // a row longer than the cap still truncates the way it always did.
-    expect(panel.className).toContain('min-w-56');
-    expect(panel.className).toContain('max-w-96');
+    expect(panel.className).toContain('min-w-[224px]');
+    expect(panel.className).toContain('max-w-[384px]');
   });
 
   it('takes focus on open and draws NO ring around itself for it', () => {
@@ -512,9 +512,34 @@ describe('Menu', () => {
     // `text-muted-foreground/75`, which is exactly what this pins the absence
     // of.
     const classes = heading.className.split(/\s+/);
-    expect(classes).toContain('text-muted-foreground');
-    expect(classes.some((c) => c.startsWith('text-muted-foreground/'))).toBe(
-      false,
+    expect(classes).toContain('text-hint');
+    expect(classes.some((c) => c.startsWith('text-hint/'))).toBe(false);
+  });
+
+  it('rounds a row at the 8px menu item radius', () => {
+    const el = open([{ items: [{ value: 'rename', label: 'Rename' }] }]);
+
+    const classes = el.querySelector('[role="option"]')!.className.split(/\s+/);
+    expect(classes).toContain('rounded-lg');
+    expect(classes).not.toContain('rounded-md');
+  });
+
+  it('draws a shortcut as a keycap and a hint as plain text', () => {
+    const el = open([
+      {
+        items: [
+          { value: 'rename', label: 'Rename', shortcut: 'F2' },
+          { value: 'cursor', label: 'Cursor', hint: 'ACP' },
+        ],
+      },
+    ]);
+
+    const keycap = el.querySelector('[data-slot="menu-item-shortcut"]')!;
+    expect(keycap.tagName).toBe('KBD');
+    expect(keycap.textContent).toBe('F2');
+    expect(el.querySelectorAll('kbd')).toHaveLength(1);
+    expect(el.querySelector('[data-slot="menu-item-hint"]')!.textContent).toBe(
+      'ACP',
     );
   });
 });
@@ -932,10 +957,10 @@ describe('Menu — a row that carries a colour', () => {
       />,
     );
 
-    // `px-2.5` is 10px; the coloured row takes 8px plus a 2px border.
-    expect(row(el, 'work').className).toContain('pl-2');
+    // `px-[9px]` on a plain row; the coloured row takes 7px plus a 2px border.
+    expect(row(el, 'work').className).toContain('pl-[7px]');
     expect(row(el, 'work').className).not.toMatch(/(^| )pl-2\.5( |$)/);
-    expect(row(el, 'plain').className).toContain('px-2.5');
+    expect(row(el, 'plain').className).toContain('px-[9px]');
   });
 });
 

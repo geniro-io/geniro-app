@@ -2,7 +2,7 @@ import { Archive, ArchiveRestore } from 'lucide-react';
 import { createContext, useContext } from 'react';
 
 import { ThreadActionButton, ThreadHeadIcon } from './thread-head';
-import { Badge } from './ui/badge';
+import { Tag } from './ui/tag';
 
 /**
  * The archive a screen offers for a thread it shows: an action that asks
@@ -86,11 +86,7 @@ export function ArchiveThreadButton({
 
 /** The mark a thread that was archived wears where it is still shown. */
 export function ArchivedThreadBadge(): React.JSX.Element {
-  return (
-    <Badge data-slot="thread-archived-badge" variant="muted">
-      Archived
-    </Badge>
-  );
+  return <Tag data-slot="thread-archived-badge">Archived</Tag>;
 }
 
 /** Put an archived thread back. */

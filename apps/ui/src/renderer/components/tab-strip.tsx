@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useLayoutEffect, useRef } from 'react';
 
 import { cn } from './ui/utils';
 
@@ -26,7 +26,9 @@ export function tabId(idPrefix: string, tab: string): string {
 }
 
 /**
- * A row of page tabs with a sliding underline. Arrow keys move between tabs
+ * A row of tonal page tabs: 28px, padding 0 9, radius 7, 12.5/500 in the
+ * secondary text; the selected one takes the chips tone and ink; a count in
+ * the hint colour; a hairline under the row. On a phone 32px at 14px. Arrow keys move between tabs
  * and Home/End jump to the ends, selecting as they go; the row scrolls
  * sideways when it is wider than its column. Given `onClose`, every tab draws
  * a × beside it and Delete closes the focused tab.
@@ -52,25 +54,6 @@ export function TabStrip<T extends string>({
 }): React.JSX.Element {
   const refs = useRef(new Map<T, HTMLButtonElement>());
   const stripRef = useRef<HTMLDivElement | null>(null);
-  const [underline, setUnderline] = useState<{
-    left: number;
-    width: number;
-  } | null>(null);
-
-  useLayoutEffect(() => {
-    const active = refs.current.get(value);
-    if (active === undefined || active.offsetWidth === 0) {
-      setUnderline(null);
-      return;
-    }
-    const left = active.offsetLeft;
-    const width = active.offsetWidth;
-    setUnderline((current) =>
-      current?.left === left && current.width === width
-        ? current
-        : { left, width },
-    );
-  }, [value, tabs]);
 
   useLayoutEffect(() => {
     const strip = stripRef.current;
@@ -124,10 +107,10 @@ export function TabStrip<T extends string>({
       ref={stripRef}
       data-slot="tab-strip"
       className={cn(
-        'relative -ml-1.5 flex overflow-x-auto px-1.5 [scrollbar-width:none]',
+        'relative flex overflow-x-auto border-b border-border pb-[8px] [scrollbar-width:none]',
         className,
       )}>
-      <div role="tablist" aria-label={label} className="flex gap-6">
+      <div role="tablist" aria-label={label} className="flex gap-[2px]">
         {tabs.map((tab, index) => {
           const selected = tab.id === value;
           const tabButton = tab.editor ?? (
@@ -147,11 +130,8 @@ export function TabStrip<T extends string>({
               tabIndex={selected ? 0 : -1}
               title={tab.title}
               className={cn(
-                'relative flex h-10 shrink-0 items-center gap-1.5 text-base font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none before:pointer-events-none before:absolute before:-inset-x-1 before:inset-y-1.5 before:rounded-control hover:text-foreground focus-visible:before:ring-2 focus-visible:before:ring-ring',
-                selected && 'text-foreground',
-                underline === null &&
-                  selected &&
-                  'after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-pill after:bg-primary',
+                'flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-control px-[9px] text-[12.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[32px] max-sm:text-[14px]',
+                selected && 'bg-accent text-foreground',
               )}
               onClick={() => onSelect(tab.id)}
               onDoubleClick={
@@ -160,9 +140,9 @@ export function TabStrip<T extends string>({
                   : () => onDoubleClick(tab.id)
               }
               onKeyDown={(event) => onKeyDown(event, index)}>
-              {tab.label}
+              <span className="max-w-[240px] truncate">{tab.label}</span>
               {tab.count === undefined || tab.count === null ? null : (
-                <span className="text-sm text-muted-foreground tabular-nums">
+                <span className="font-normal text-hint tabular-nums">
                   {tab.count}
                 </span>
               )}
@@ -174,7 +154,7 @@ export function TabStrip<T extends string>({
             <div
               key={tab.id}
               role="presentation"
-              className="flex shrink-0 items-center gap-1">
+              className="flex shrink-0 items-center gap-[4px]">
               {tab.leading}
               {tabButton}
               {onClose === undefined ? null : (
@@ -185,8 +165,8 @@ export function TabStrip<T extends string>({
                   aria-label={`Close ${tab.label}`}
                   title="Close tab"
                   onClick={() => onClose(tab.id)}
-                  className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-                  <X aria-hidden="true" className="size-3.5" />
+                  className="flex size-[20px] shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+                  <X aria-hidden="true" className="size-[14px]" />
                 </button>
               )}
             </div>
@@ -195,17 +175,6 @@ export function TabStrip<T extends string>({
           );
         })}
       </div>
-      {underline === null ? null : (
-        <span
-          aria-hidden="true"
-          data-slot="tab-underline"
-          className="absolute bottom-0 left-0 h-0.5 rounded-pill bg-primary transition-[transform,width] duration-150 ease-out motion-reduce:transition-none"
-          style={{
-            width: underline.width,
-            transform: `translateX(${underline.left}px)`,
-          }}
-        />
-      )}
     </div>
   );
 }

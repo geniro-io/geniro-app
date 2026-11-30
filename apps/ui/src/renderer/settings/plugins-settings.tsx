@@ -1,4 +1,4 @@
-import { Folder, FolderOpen, MoreHorizontal, Puzzle, X } from 'lucide-react';
+import { Folder, FolderOpen, MoreHorizontal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type {
@@ -14,11 +14,11 @@ import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsList, SettingsPanel } from '../components/settings-panel';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Menu, type MenuItem } from '../components/ui/menu';
 import { Switch } from '../components/ui/switch';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
@@ -166,7 +166,6 @@ export function PluginsSettings({
       )}
 
       <SettingsGroup
-        icon={<Puzzle />}
         title="Plugins"
         description="Blocks in a chat’s right panel. Ask an agent to make one."
         hint="An agent makes a plugin when you ask for one in a chat. Its command runs only once you approve it in that chat’s Plugins block, and only in the folders you pick.">
@@ -319,10 +318,12 @@ function PluginRow({
             {name}
           </span>
           {plugin.state === 'changed' ? (
-            <Badge variant="secondary">Changed since approved</Badge>
+            <Tag>Changed since approved</Tag>
           ) : null}
           {plugin.state === 'invalid' ? (
-            <Badge variant="destructive">Invalid file</Badge>
+            <Tag variant="type" hue="crimson">
+              Invalid file
+            </Tag>
           ) : null}
         </div>
         <span
@@ -375,7 +376,7 @@ function PluginRow({
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         title="More actions for this plugin"
-        className="-my-1 size-7 shrink-0 rounded-control text-muted-foreground opacity-0 transition-opacity group-hover/plugin-row:opacity-100 group-focus-within/plugin-row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100 [&_svg]:size-4"
+        className="-my-1 shrink-0 rounded-control text-muted-foreground opacity-0 transition-opacity group-hover/plugin-row:opacity-100 group-focus-within/plugin-row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100 [&_svg]:size-4"
         onClick={() => setMenuOpen((open) => !open)}>
         <MoreHorizontal aria-hidden="true" />
       </Button>

@@ -26,15 +26,26 @@ Every styled element goes through the layers in order: token → primitive → s
 
 ## The one home for…
 
-- Control-chip look: `chip`. `select`'s `ghost` variant is built from it; a trailing `ChipChevron` marks a picker, so never put one on a static chip.
+- Control-chip look: `chip`. `look` picks the sheet's shape: `flat` (no ground until hover), `h` (the chips tone), `pill` (the composer's "where" pill), `suggestion` (a fast action). `select`'s `ghost` variant is built from it; a trailing `ChipChevron` marks a picker, so never put one on a static chip.
+- A row of items on one centre line: `ui/row.tsx` (`Row`, and `RowText` for a text that gives way with an ellipsis). Never a row of its own with a vertical margin on an item.
+- A label: `ui/tag.tsx` (`Tag`): `neutral` (the chips tone, secondary text), `type` (a 6px dot in its hue on the hue's soft fill: memory types), `kind` (an icon in its hue on the soft fill: change kinds). There is no `Badge`.
+- A warning that needs the user, as a label: `warn-pill` (`WarnPill`). A waiting count: `count-badge` (`CountBadge`, 16px, the rail's and tab bar's 15). A key: `ui/kbd.tsx` (`Kbd`, `line` or `tone`).
+- A chat's or a thread's state as a glyph and a word: `state-mark` (`StateMark`; `RunStatusIcon` draws its glyphs). A state as a 6px dot and a word: `status-dot` (`StatusDot`).
+- "Needs you" on a row or a card: `attention-bar` (`AttentionBar`), a straight 3px bar inset from the corners, never a coloured edge that follows a radius.
+- A search box: `SearchField` (`search-panel.tsx`).
+- A page's header band (46px: its title, parents, save state and actions): `page-header` (`PageHeader`). Whether an edit is saved: `save-state` (`SaveState`: Saved, Saving…, Not saved with Retry, Changed elsewhere with Reload), whose width is reserved.
+- A panel that slides over a page from its right edge: `side-sheet` (`SideSheet`). A phone's sheet from the bottom edge, and a select's phone menu: `ui/bottom-sheet.tsx` (`BottomSheet`, `BottomSheetOptions`). A surface kept mounted while it leaves: `ui/use-presence.ts`.
+- A placeholder while something loads: `ui/skeleton.tsx` (`Skeleton`), static at the final size. A region that opens and closes in place: `ui/expand.tsx` (`Expand`).
+- A row of tabs: `tab-strip` (`TabStrip`, tonal, with counts).
 - Dropdowns: `select`, never a native `<select>` (its macOS menu ignores tokens and is invisible to the DOM). Pass `groups`, not `<option>` children; tests open `[data-menu-trigger]` and read `[role="option"]`.
-- Always-visible mutually exclusive options: `segmented-control` — only when the choice is the screen's subject. A filter that narrows what is already shown goes behind a trigger (`Menu`).
+- Always-visible mutually exclusive options: `segmented-control` — only when the choice is the screen's subject. A filter that narrows what is already shown, with a count on each, is `quick-filters` (`QuickFilters`); one without counts goes behind a trigger (`Menu`).
 - Images the user looks at: `image-viewer` (built on `dialog`, which portals every dialog to the body). Use `ZoomableImage`; a caller that controls which picture shows renders `ImageViewer` with `ZOOMABLE_TRIGGER_CLASS` on its opener. A bare `<img>` is only for chrome. Never add a second lightbox.
 - Command output: `ansi-text` over the `ansi.ts` parser. Colours come from `--ansi-*` tokens (brightness → `--ansi-bright-*`), never from the stream or computed in TypeScript.
 - Pickable answer options: `option-list`, whose `arity` (`many` / `one` / `none`) decides the drawing. Never `chip` (labels can be sentences).
 - Dismissible error strip: `error-banner`. `error-text` alone is for a form field, where typing clears it.
 - Clipboard: `copy-button`, which owns the write and the copied feedback.
 - One primary action with choices of what it does (a save with its target): `split-button`. Picking from its menu changes the button; only the labelled half acts. Never a full-width select beside a second filled button.
+- "There is nothing here": `empty-state` (`EmptyState`: centred, a 14/600 title, a 13px line, at most one action).
 - Asking before an action: a modal question, `confirm-dialog` — or `confirm-action-button`, the button that opens one and runs the action from it. Never a second press on the same button for a new surface.
 - A card that is clickable takes its hover from `card-hover.ts` (`NAV_CARD_CLASS` on a `NavListItem` card, `CARD_BUTTON_CLASS` on a card that is itself the button): a background tint only, never a translate, a shadow or a ring change; never restate it.
 - A long free text in a header or row: `clamped-text` (`ClampedText`), which folds it and offers Show more only when it overflows.
@@ -50,7 +61,7 @@ Every styled element goes through the layers in order: token → primitive → s
 - A long text that is edited somewhere else (a team's text on a project's page, a shared stage text, a block another screen owns): `read-only-text` (`ReadOnlyText`), its first lines with Open full text into `MarkdownViewerDialog`. Never the whole text printed in full, and never a disabled or `inert` editor standing in for a read-only one. What this scope adds to that text is a field only once it holds text or its Add was pressed: the Add sits beside Open full text through `ReadOnlyText`'s `actions`, styled `TEXT_ACTION_CLASS`.
 - A setting a narrower scope can override (a project over its team): `teams/overridable-row.tsx` (`OverridableRow`, `OverridableGroup`). The control stays live and changing it is the override; the row then carries the accent edge, the scope's name and a reset back to the inherited value, a quiet Team tag before. Never an Override button that unlocks a faded or `inert` control.
 - A text that may run long on a card or row: `clamped-text`. A list that grows with use (history, devices, analyses) shows its newest few with Show all, or moves behind a button into a dialog; never every entry inline. The Show all press is `show-all` (`useShowAll` slices the list, `ShowAllButton` draws the press; `limit` 0 hides the list whole until asked for, `total` null when nobody counted it); a new list uses it rather than a toggle of its own.
-- A settings page's named block: `settings-group` (`SettingsGroup`: icon, title, one-line note and a `HelpHint` beside its rows on a wide page, the group's own actions above its rows at the right; `SettingsGroups` is the page column). Every group stands that way; a list too long for the rows' column is summed up in a row whose button opens it in a `dialog`. Every labelled setting carries a `hint` and every action button a `title`, in plain words.
+- A settings page's named block: `settings-group` (`SettingsGroup`: its title row — 13/600 with its "?", a count and the group's own actions at the right — over a `SettingsPanel`, the tonal block whose `SettingsPanelRow`s a hairline separates; no icon tile). `SettingsGroups` is the page column. A list too long for the rows' column is summed up in a row whose button opens it in a `dialog`. Every labelled setting carries a `hint` and every action button a `title`, in plain words. A setting row (`SettingsPanelRow`) is at least 44px; one that can show an error passes `error` (null while fine), which reserves its line.
 
 ## Daemon types
 

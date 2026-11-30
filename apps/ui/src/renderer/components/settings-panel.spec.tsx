@@ -185,9 +185,7 @@ describe('SettingsList', () => {
     // mechanism — one shared constant is the only thing keeping a radius or a
     // divider from diverging between the two surfaces.
     for (const shared of [
-      'rounded-lg',
-      'border',
-      'border-border',
+      'rounded-card',
       'bg-card',
       'divide-y',
       'divide-border',

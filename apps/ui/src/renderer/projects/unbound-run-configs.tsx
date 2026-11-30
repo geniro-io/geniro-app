@@ -65,7 +65,7 @@ export function UnboundRunConfigs({
               <ConfirmActionButton
                 variant="ghost"
                 size="icon"
-                className="size-8 shrink-0 rounded-control text-muted-foreground"
+                className="shrink-0 rounded-control text-muted-foreground"
                 aria-label={`Delete ${config.name}`}
                 title="Delete"
                 question={`Delete ${config.name}?`}

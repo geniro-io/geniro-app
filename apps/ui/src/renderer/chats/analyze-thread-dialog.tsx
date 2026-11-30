@@ -24,11 +24,11 @@ import { ErrorBanner } from '../components/error-banner';
 import { ErrorText } from '../components/error-text';
 import { ExpandableTextarea } from '../components/expandable-textarea';
 import { SettingRow } from '../components/setting-row';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
 import { Select } from '../components/ui/select';
+import { Tag } from '../components/ui/tag';
 import {
   type DaemonApis,
   daemonErrorCode,
@@ -409,10 +409,10 @@ export function AnalyzeThreadDialog({
         <div className="flex flex-col gap-1">
           <p className="flex items-center gap-2 text-sm font-medium">
             <span className="min-w-0 truncate">{sourceLabel}</span>
-            <Badge variant="secondary" className="shrink-0">
+            <Tag className="shrink-0">
               {isTeam ? <TeamIcon className="size-3" aria-hidden /> : null}
               {isTeam ? 'Team' : 'Chat'}
-            </Badge>
+            </Tag>
           </p>
           {facts.length === 0 ? null : (
             <p className="text-xs text-muted-foreground">{facts.join(' · ')}</p>

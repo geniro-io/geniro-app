@@ -1,0 +1,146 @@
+import { Check } from 'lucide-react';
+import * as React from 'react';
+import { createPortal } from 'react-dom';
+
+import { useReportOverlayOpen } from '../browser-occlusion';
+import { usePhoneBackEntry } from '../use-phone-back-entry';
+import { pushEscapeLayer } from './escape-layers';
+import { showInTopLayer } from './top-layer';
+import { PANEL_EXIT_MS, usePresence } from './use-presence';
+import { cn } from './utils';
+
+/** The history-entry owner of an open bottom sheet (see `usePhoneBackEntry`). */
+const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
+
+/**
+ * The phone's sheet from the bottom edge: the block tone with its top corners
+ * at the sheet radius, a 36×4 grip, an optional 13px title, then its content.
+ * It rises over a scrim in the panel step and leaves a third faster; reduced
+ * motion only fades it. Shown in the top layer, so nothing paints over it.
+ *
+ * Back, Escape and a press on the scrim close it, each once: it holds a
+ * browser history entry while open and every way out pops that entry.
+ */
+export function BottomSheet({
+  open,
+  onClose,
+  title,
+  children,
+  className,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}): React.JSX.Element | null {
+  const { mounted, leaving } = usePresence(open, PANEL_EXIT_MS);
+  const close = usePhoneBackEntry(BOTTOM_SHEET_BACK_OWNER, open, onClose);
+  useReportOverlayOpen(open);
+
+  React.useEffect(() => {
+    if (!open) {
+      return;
+    }
+    return pushEscapeLayer({ close });
+  }, [open, close]);
+
+  if (!mounted) {
+    return null;
+  }
+
+  return createPortal(
+    <div
+      ref={(node) => {
+        if (node !== null) {
+          showInTopLayer(node);
+        }
+      }}
+      popover="manual"
+      role="dialog"
+      aria-modal="true"
+      data-slot="bottom-sheet"
+      data-state={leaving ? 'closed' : 'open'}
+      className="app-no-drag fixed inset-0 z-50 m-0 flex h-dvh w-full items-end overflow-visible border-0 bg-transparent p-0 text-foreground"
+      onClick={close}>
+      <div
+        aria-hidden="true"
+        className={cn(
+          'absolute inset-0 bg-overlay',
+          leaving ? 'animate-fade-out' : 'animate-fade-in',
+        )}
+      />
+      <div
+        className={cn(
+          'relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-sheet bg-card px-[8px] pt-[8px] pb-[max(22px,env(safe-area-inset-bottom))]',
+          leaving ? 'animate-sheet-out-down' : 'animate-sheet-in-up',
+          className,
+        )}
+        onClick={(event) => event.stopPropagation()}>
+        <span
+          aria-hidden="true"
+          className="mx-auto mb-[8px] h-[4px] w-[36px] shrink-0 rounded-[2px] bg-hint/50"
+        />
+        {title === undefined ? null : (
+          <div
+            data-slot="bottom-sheet-title"
+            className="px-[12px] pt-[4px] pb-[8px] text-[13px] text-muted-foreground">
+            {title}
+          </div>
+        )}
+        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** One choice of a {@link BottomSheet}'s list. */
+export interface BottomSheetOption {
+  value: string;
+  label: string;
+  disabled?: boolean;
+}
+
+/**
+ * The sheet's list of values: each at least 46px, radius 10, 15px; the chosen
+ * one in the hover tone with a check at its right.
+ */
+export function BottomSheetOptions({
+  options,
+  value,
+  onSelect,
+}: {
+  options: readonly BottomSheetOption[];
+  value: string | null;
+  onSelect: (value: string) => void;
+}): React.JSX.Element {
+  return (
+    <div role="listbox" className="flex flex-col">
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="option"
+            aria-selected={selected}
+            disabled={option.disabled}
+            onClick={() => onSelect(option.value)}
+            className={cn(
+              'flex min-h-[46px] w-full cursor-pointer items-center gap-[12px] rounded-card px-[12px] text-left text-[15px] text-foreground transition-colors duration-fast ease-standard focus-outline disabled:cursor-not-allowed disabled:opacity-45',
+              selected && 'bg-accent',
+            )}>
+            <span className="min-w-0 flex-1 truncate">{option.label}</span>
+            {selected ? (
+              <Check
+                aria-hidden="true"
+                className="size-[16px] shrink-0 text-muted-foreground"
+              />
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

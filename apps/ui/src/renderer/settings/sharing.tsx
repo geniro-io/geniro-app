@@ -1,13 +1,4 @@
-import {
-  Bot,
-  Check,
-  CircleDashed,
-  CloudUpload,
-  Link2,
-  Loader2,
-  Timer,
-  TriangleAlert,
-} from 'lucide-react';
+import { Check, CircleDashed, Loader2, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import {
@@ -448,7 +439,6 @@ export function Sharing({
       )}
 
       <SettingsGroup
-        icon={<Bot />}
         title="Agents"
         description="Whether an agent may publish a page on its own."
         hint="An encrypted link lets someone outside Geniro open a page an agent made, such as a report. Here you decide whether agents may create those links themselves. Leave it off and only you can share, with the Share button on a page.">
@@ -471,7 +461,6 @@ export function Sharing({
       </SettingsGroup>
 
       <SettingsGroup
-        icon={<CloudUpload />}
         title="Places to share to"
         description="Where the encrypted pages are uploaded."
         hint="A place is storage you already own, such as a Google Cloud or Amazon bucket, or your own upload program. Geniro encrypts a page on this Mac and uploads only the scrambled copy through your own sign-in. The key that unlocks it is part of the link, after the # sign, which a browser never sends to the storage place. A link an agent shares is also kept in that chat's transcript and by the agent's provider.">
@@ -590,7 +579,6 @@ export function Sharing({
       </SettingsGroup>
 
       <SettingsGroup
-        icon={<Timer />}
         title="Expiry"
         description="Take links down automatically after a while."
         hint="A shared link works until you revoke it. This can revoke old ones for you, so a page does not stay open to anyone with the link forever.">
@@ -618,7 +606,6 @@ export function Sharing({
       </SettingsGroup>
 
       <SettingsGroup
-        icon={<Link2 />}
         title="Shared pages"
         description={
           shares.length === 0

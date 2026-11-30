@@ -6,18 +6,7 @@ import { type AvatarLook, AvatarStack } from '../components/member-avatar';
 import { Button } from '../components/ui/button';
 import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
-
-const pillVariants = cva(
-  'inline-flex h-7 items-center gap-1.5 rounded-pill px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[.97] motion-reduce:active:scale-100',
-  {
-    variants: {
-      blocking: {
-        true: 'bg-destructive/10 text-destructive hover:bg-destructive/15',
-        false: 'bg-warning/15 text-warning hover:bg-warning/20',
-      },
-    },
-  },
-);
+import { WarnPill } from '../components/warn-pill';
 
 const problemIconVariants = cva('mt-0.5 size-4 shrink-0', {
   variants: {
@@ -123,7 +112,7 @@ function ProblemRow({
               type="button"
               size="sm"
               variant="outline"
-              className="h-6 px-2 text-xs"
+              className="px-2 text-xs"
               onClick={() => {
                 onDone();
                 problem.fix?.run();
@@ -137,7 +126,7 @@ function ProblemRow({
               size="sm"
               variant="ghost"
               aria-expanded={detailsOpen}
-              className="h-6 px-2 text-xs text-muted-foreground"
+              className="px-2 text-xs text-muted-foreground"
               onClick={() => setDetailsOpen((open) => !open)}>
               {detailsOpen
                 ? 'Hide servers'
@@ -149,7 +138,7 @@ function ProblemRow({
               type="button"
               size="sm"
               variant="ghost"
-              className="h-6 px-2 text-xs text-muted-foreground"
+              className="px-2 text-xs text-muted-foreground"
               onClick={() => {
                 onDone();
                 onGoToMember(only.id);
@@ -185,18 +174,18 @@ export function WarningPill({
   const blocking = problems.some((problem) => problem.level === 'error');
   return (
     <span className={cn('relative inline-flex', className)}>
-      <button
+      <WarnPill
         ref={triggerRef}
-        type="button"
+        asButton
+        tone={blocking ? 'destructive' : 'attention'}
         data-slot="warning-pill"
         data-menu-trigger
         aria-haspopup="dialog"
         aria-expanded={open}
-        className={pillVariants({ blocking })}
+        icon={<TriangleAlert aria-hidden="true" className="size-3.5" />}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
-        <TriangleAlert aria-hidden="true" className="size-3.5" />
         {problems.length} need{problems.length === 1 ? 's' : ''} setup
-      </button>
+      </WarnPill>
       <Popover
         open={open}
         onClose={() => setOpen(false)}

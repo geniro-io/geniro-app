@@ -43,14 +43,16 @@ export function SearchField({
   autoFocus?: boolean;
 }): React.JSX.Element {
   return (
-    <label className={cn('relative flex items-center', className)}>
+    <label
+      data-slot="search-field"
+      className={cn('relative flex items-center', className)}>
       <Search
-        className="pointer-events-none absolute left-2 size-4 text-muted-foreground"
+        className="pointer-events-none absolute left-[10px] size-[14px] text-hint"
         aria-hidden="true"
       />
       <Input
         aria-label={label}
-        className="pl-8"
+        className="bg-card pl-[32px] shadow-none"
         placeholder={placeholder}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
@@ -101,7 +103,7 @@ export function SearchResultList({
           className,
         )}>
         {loading ? (
-          <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+          <div className="flex items-center gap-[8px] p-[16px] text-sm text-muted-foreground">
             <Spinner /> {loadingLabel}
           </div>
         ) : unavailableReason ? (
@@ -137,7 +139,7 @@ export function SearchSnippet({
     <span
       data-slot="search-snippet"
       className={cn(
-        'line-clamp-2 w-full border-l-2 border-border pl-2 text-xs text-muted-foreground italic',
+        'line-clamp-2 w-full border-l-2 border-border pl-[8px] text-[12px]/[16px] text-muted-foreground italic',
         className,
       )}>
       {children}

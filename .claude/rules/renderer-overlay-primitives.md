@@ -1,10 +1,11 @@
 ---
-description: Placement internals of the menu/popover/dialog primitives
+description: Placement internals of the menu/popover/dialog/bottom-sheet primitives
 paths:
   - "apps/ui/src/renderer/components/ui/menu.tsx"
   - "apps/ui/src/renderer/components/ui/popover.tsx"
   - "apps/ui/src/renderer/components/ui/dialog.tsx"
   - "apps/ui/src/renderer/components/ui/context-menu.tsx"
+  - "apps/ui/src/renderer/components/ui/bottom-sheet.tsx"
 ---
 
 # Overlay primitives — placement contracts
@@ -19,3 +20,4 @@ paths:
 - A `fixed` panel undoes any CSS `zoom` above it (`counterZoomStyle` in `css-zoom.ts`, read off the trigger for `menu`/`popover`; `context-menu` divides its cursor anchor's offsets by the zoom it was raised in): inside a zoomed ancestor (a command-center card scaled with the graph) its fixed offsets and size would otherwise be scaled too. At zoom 1 it adds nothing.
 - `dialog` portals its overlay to `document.body`, so no ancestor's `overflow`, `transform` or `zoom` reaches it. A `menu` or `popover` treats a press, or focus entering a frame, inside a modal dialog that does not hold its panel as inside (`modal-above.ts`): such a dialog was opened above it, often from its own content.
 - A dismissible viewer — a full-screen `dialog`, or a card marked `viewer` (the image viewer, What's new, the run waterfall) — and any dismissible `dialog` opened inside one holds a browser history entry while open (`usePhoneBackEntry`, owner `full-screen-dialog`): Back closes the top one, and its ✕, Escape and backdrop pop that entry, so `onClose` runs once, on the popstate. A viewer sits inside the safe area and its ✕ is `size-[44px]` (pixels, since the root font size is not 16px).
+- `bottom-sheet` is a phone surface on the dialog's terms: portalled to `document.body`, shown in the top layer (`popover="manual"`), closed by the top Escape layer (`pushEscapeLayer`) and by a press on its scrim, and holding a browser history entry while open (`usePhoneBackEntry`, owner `bottom-sheet`), so Back closes it and every way out runs `onClose` once. It stays mounted while it leaves (`use-presence.ts`).

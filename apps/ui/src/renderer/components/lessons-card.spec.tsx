@@ -62,6 +62,14 @@ async function render(
   return container;
 }
 
+/** What a reader sees on the card: its text, and each tooltip it carries. */
+function shownText(el: HTMLElement): string {
+  const tips = [...el.querySelectorAll('[title]')].map(
+    (node) => node.getAttribute('title') ?? '',
+  );
+  return [el.textContent ?? '', ...tips].join('\n');
+}
+
 function buttonNamed(el: HTMLElement, name: string): HTMLButtonElement {
   const found = [...el.querySelectorAll('button')].find(
     (button) => button.textContent?.trim() === name,
@@ -185,7 +193,7 @@ describe('LessonsCard — a lesson saved to memory', () => {
       onEdit: vi.fn(async () => undefined),
     });
 
-    expect(el.textContent).toContain(
+    expect(shownText(el)).toContain(
       'Saved to memory · project · Searchable only',
     );
     expect(buttonNamed(el, 'Undo')).toBeTruthy();
@@ -207,7 +215,7 @@ describe('LessonsCard — a lesson saved to memory', () => {
       onEdit: vi.fn(async () => undefined),
     });
 
-    expect(el.textContent).toContain('Updated m12 by itself');
+    expect(shownText(el)).toContain('Updated m12 by itself');
     expect(() => buttonNamed(el, 'Edit')).toThrow();
     await press(buttonNamed(el, 'Undo'));
 
@@ -227,7 +235,7 @@ describe('LessonsCard — a lesson saved to memory', () => {
       onEdit: vi.fn(async () => undefined),
     });
 
-    expect(el.textContent).toContain('Updated m12');
+    expect(shownText(el)).toContain('Updated m12');
     expect(() => buttonNamed(el, 'Undo')).toThrow();
     expect(() => buttonNamed(el, 'Edit')).toThrow();
   });
@@ -268,8 +276,8 @@ describe('LessonsCard — a lesson saved to memory', () => {
       title: 'Run tests through pnpm',
       rule: LESSON_CORRECTION.rule,
     });
-    expect(el.textContent).toContain('Saved to memory · project');
-    expect(el.textContent).not.toContain('Searchable only');
+    expect(shownText(el)).toContain('Saved to memory · project');
+    expect(shownText(el)).not.toContain('Searchable only');
   });
 
   it('names the similar entries an Edit was refused for, and saves again past exactly those', async () => {
@@ -288,7 +296,7 @@ describe('LessonsCard — a lesson saved to memory', () => {
     await press(buttonNamed(el, 'Edit'));
     await press(buttonNamed(el, 'Save'));
 
-    expect(el.textContent).toContain(
+    expect(shownText(el)).toContain(
       'Similar entries exist: m1106. Save again to keep this one anyway.',
     );
     await press(buttonNamed(el, 'Save'));
@@ -298,7 +306,7 @@ describe('LessonsCard — a lesson saved to memory', () => {
       rule: LESSON_CORRECTION.rule,
       notDuplicateOf: ['m1106'],
     });
-    expect(el.textContent).toContain('Saved to memory · project');
+    expect(shownText(el)).toContain('Saved to memory · project');
   });
 
   it('reads saved by the user as saved, with no searchable note', async () => {
@@ -307,8 +315,8 @@ describe('LessonsCard — a lesson saved to memory', () => {
       outcomes: { [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id) },
     });
 
-    expect(el.textContent).toContain('Saved to memory · project');
-    expect(el.textContent).not.toContain('Searchable only');
+    expect(shownText(el)).toContain('Saved to memory · project');
+    expect(shownText(el)).not.toContain('Searchable only');
   });
 });
 
@@ -324,7 +332,7 @@ describe('LessonsCard — a lesson waiting for review', () => {
       onUndo: vi.fn(async () => undefined),
     });
 
-    expect(el.textContent).toContain('Waiting for review');
+    expect(shownText(el)).toContain('Waiting for review');
     await press(buttonNamed(el, 'Approve'));
 
     expect(onApprove).toHaveBeenCalledWith(LESSON_REFINES.id);
@@ -348,8 +356,8 @@ describe('LessonsCard — decided lessons with no actions left', () => {
 
     await press(buttonContaining(el, 'Lessons:'));
 
-    expect(el.textContent).toContain('Undone');
-    expect(el.textContent).toContain('✗ Rejected — Too broad');
+    expect(shownText(el)).toContain('Undone');
+    expect(shownText(el)).toContain('✗ Rejected — Too broad');
     expect(el.querySelectorAll('button')).toHaveLength(1);
   });
 
@@ -366,7 +374,7 @@ describe('LessonsCard — decided lessons with no actions left', () => {
 
     await press(buttonContaining(el, 'Lessons:'));
 
-    expect(el.textContent).toContain('Already in memory as m7');
+    expect(shownText(el)).toContain('Already in memory as m7');
   });
 });
 
@@ -386,13 +394,13 @@ describe('LessonsCard — lessons the check dropped', () => {
       },
     });
 
-    expect(el.textContent).toContain('2 dropped by the check');
-    expect(el.textContent).not.toContain('Only a restatement of the repo docs');
+    expect(shownText(el)).toContain('2 dropped by the check');
+    expect(shownText(el)).not.toContain('Only a restatement of the repo docs');
 
     await press(buttonContaining(el, '2 dropped by the check'));
 
-    expect(el.textContent).toContain('Only a restatement of the repo docs');
-    expect(el.textContent).toContain('The user never corrected this');
+    expect(shownText(el)).toContain('Only a restatement of the repo docs');
+    expect(shownText(el)).toContain('The user never corrected this');
   });
 });
 
@@ -400,7 +408,7 @@ describe('LessonsCard — the footer', () => {
   it('reads the reflection with its CLI, model, effort, duration and cost', async () => {
     const el = await render({ lessons: [LESSON_CORRECTION] });
 
-    expect(el.textContent).toContain(
+    expect(shownText(el)).toContain(
       `Reflection: Claude · claude-haiku-5-5 · high · ${formatDuration(38_000)} · ${formatUsd(0.02)}`,
     );
   });
@@ -411,7 +419,7 @@ describe('LessonsCard — the footer', () => {
       check: CHECK_FOOTER,
     });
 
-    expect(el.textContent).toContain(
+    expect(shownText(el)).toContain(
       `Check: Claude · claude-opus-5-5 · high · ${formatDuration(21_000)} · ${formatUsd(0.27)}`,
     );
   });
@@ -425,8 +433,8 @@ describe('LessonsCard — the footer', () => {
       },
     });
 
-    expect(el.textContent).toContain('cost not reported');
-    expect(el.textContent).not.toContain('$0');
+    expect(shownText(el)).toContain('cost not reported');
+    expect(shownText(el)).not.toContain('$0');
   });
 
   it('says it is working while the run is still going', async () => {
@@ -438,20 +446,22 @@ describe('LessonsCard — the footer', () => {
       },
     });
 
-    expect(el.textContent).toContain(
+    expect(shownText(el)).toContain(
       'Reflection: Claude · claude-haiku-5-5 · high · working…',
     );
   });
 });
 
 describe('LessonsCard — header', () => {
-  it('counts undecided lessons as proposed', async () => {
+  it('counts undecided lessons as waiting for you', async () => {
     const el = await render({ lessons: [LESSON_CORRECTION, LESSON_REFINES] });
 
-    expect(el.textContent).toContain('Lessons from this thread · 2 proposed');
+    expect(shownText(el)).toContain(
+      'Lessons from this thread 2 waiting for you',
+    );
   });
 
-  it('counts a saved lesson as saved, not proposed', async () => {
+  it('counts a saved lesson as saved, not waiting', async () => {
     const el = await render({
       lessons: [LESSON_CORRECTION],
       outcomes: {
@@ -459,20 +469,21 @@ describe('LessonsCard — header', () => {
       },
     });
 
-    expect(el.textContent).toContain('Lessons from this thread · 1 saved');
-    expect(el.textContent).not.toContain('proposed');
+    expect(shownText(el)).toContain('Lessons from this thread 1 saved');
+    expect(shownText(el)).not.toContain('waiting for you');
   });
 
-  it('counts each state on its own: proposed, saved and waiting for review', async () => {
+  it('counts saved first, then the lessons waiting for the user, as the reference reads', async () => {
     const el = await render({
       lessons: [LESSON_CORRECTION, LESSON_REFINES],
       outcomes: {
         [LESSON_REFINES.id]: outcome(LESSON_REFINES.id, { status: 'pending' }),
+        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, { by: 'auto' }),
       },
     });
 
-    expect(el.textContent).toContain(
-      'Lessons from this thread · 1 proposed · 1 waiting for review',
+    expect(shownText(el)).toContain(
+      'Lessons from this thread 1 saved · 1 waiting for you',
     );
   });
 });
@@ -491,12 +502,12 @@ describe('LessonsCard — settled', () => {
       },
     });
 
-    expect(el.textContent).toContain('Lessons: 2 rejected');
-    expect(el.textContent).not.toContain('Reflection:');
+    expect(shownText(el)).toContain('Lessons: 2 rejected');
+    expect(shownText(el)).not.toContain('Reflection:');
 
     await press(buttonContaining(el, 'Lessons: 2 rejected'));
 
-    expect(el.textContent).toContain('Reflection:');
+    expect(shownText(el)).toContain('Reflection:');
   });
 
   it('stays open while a saved lesson can still be undone or edited', async () => {
@@ -507,7 +518,7 @@ describe('LessonsCard — settled', () => {
       },
     });
 
-    expect(el.textContent).toContain('Reflection:');
+    expect(shownText(el)).toContain('Reflection:');
   });
 });
 
@@ -587,7 +598,8 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
       onSave,
     });
 
-    expect(primaryButton(el).textContent).toBe('Save to Project instructions');
+    expect(primaryButton(el).textContent).toBe('Save');
+    expect(shownText(el)).toContain('Project instructions');
     await press(primaryButton(el));
 
     expect(onSave).toHaveBeenCalledWith(LESSON_PROJECT_RULE.id, {
@@ -603,9 +615,8 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
       onSave,
     });
 
-    expect(primaryButton(el).textContent).toBe(
-      'Save to Instructions of Reviewer',
-    );
+    expect(primaryButton(el).textContent).toBe('Save');
+    expect(shownText(el)).toContain('Instructions of Reviewer');
     await press(primaryButton(el));
 
     expect(onSave).toHaveBeenCalledWith(LESSON_MEMBER_RULE.id, {
@@ -655,8 +666,9 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
       onSave,
     });
 
-    expect(primaryButton(el).textContent).toBe('Save to Memory · global');
-    expect(el.textContent).toContain(
+    expect(primaryButton(el).textContent).toBe('Save');
+    expect(shownText(el)).toContain('Memory · global');
+    expect(shownText(el)).toContain(
       'Proposed for Project instructions, which is unavailable: this thread belongs to no project.',
     );
     await press(targetTrigger(el));
@@ -688,9 +700,8 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
     });
 
     expect(readDocuments).toHaveBeenCalledWith('proj-1');
-    expect(primaryButton(el).textContent).toBe(
-      'Save to Knowledge · new document',
-    );
+    expect(primaryButton(el).textContent).toBe('Save');
+    expect(shownText(el)).toContain('Knowledge · new document');
   });
 
   it('never reads documents for a thread with no project', async () => {
@@ -744,7 +755,7 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
 
     await press(primaryButton(el));
 
-    expect(el.textContent).toContain('the member is gone from this team');
+    expect(shownText(el)).toContain('the member is gone from this team');
   });
 });
 
@@ -763,7 +774,7 @@ describe('LessonsCard — a save refused as like other entries', () => {
 
     await press(primaryButton(el));
     expect(onSave.mock.calls[0]?.[1]).not.toHaveProperty('notDuplicateOf');
-    expect(el.textContent).toContain(
+    expect(shownText(el)).toContain(
       'Similar entries exist: m30, m31. Save again to keep this one anyway.',
     );
 
@@ -771,7 +782,7 @@ describe('LessonsCard — a save refused as like other entries', () => {
     expect(onSave.mock.calls[1]?.[1]).toMatchObject({
       notDuplicateOf: ['m30', 'm31'],
     });
-    expect(el.textContent).toContain(
+    expect(shownText(el)).toContain(
       'Similar entries exist: m40. Save again to keep this one anyway.',
     );
 
@@ -795,7 +806,7 @@ describe('LessonsCard — a save refused as like other entries', () => {
 
     await press(primaryButton(el));
     await press(primaryButton(el));
-    expect(el.textContent).toContain('the entry changed since it was read');
+    expect(shownText(el)).toContain('the entry changed since it was read');
     await press(primaryButton(el));
 
     expect(onSave.mock.calls[2]?.[1]).not.toHaveProperty('notDuplicateOf');
@@ -811,7 +822,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
     const el = await render({ lessons: [LESSON_REFINES], onUpdateRule });
 
     await press(buttonNamed(el, 'Update m12'));
-    expect(el.textContent).toContain(
+    expect(shownText(el)).toContain(
       'Similar entries exist: m1106. Update again to keep this one anyway.',
     );
     await press(buttonNamed(el, 'Update m12'));
@@ -832,7 +843,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
 
     await press(buttonNamed(el, 'Update m12'));
     await press(buttonNamed(el, 'Update m12'));
-    expect(el.textContent).toContain(
+    expect(shownText(el)).toContain(
       'Similar entries exist: m31. Update again to keep this one anyway.',
     );
     await press(buttonNamed(el, 'Update m12'));
@@ -842,7 +853,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
       { notDuplicateOf: ['m2'] },
       { notDuplicateOf: ['m2', 'm31'] },
     ]);
-    expect(el.textContent).not.toContain('Similar entries exist');
+    expect(shownText(el)).not.toContain('Similar entries exist');
   });
 
   it('drops the vouch and its line when the target changes after a refusal', async () => {
@@ -860,7 +871,7 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
     await press(targetTrigger(el));
     await press(optionNamed('Memory · project'));
 
-    expect(el.textContent).not.toContain('Similar entries exist');
+    expect(shownText(el)).not.toContain('Similar entries exist');
     await press(primaryButton(el));
     expect(onSave).toHaveBeenCalledWith(LESSON_REFINES.id, {
       target: { kind: 'memory', scope: 'project', type: 'feedback' },
@@ -933,7 +944,8 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
     expect(() => buttonNamed(el, 'Save as new')).toThrow();
     await press(targetTrigger(el));
     await press(optionNamed('Memory · project'));
-    expect(primaryButton(el).textContent).toBe('Save to Memory · project');
+    expect(primaryButton(el).textContent).toBe('Save');
+    expect(shownText(el)).toContain('Memory · project');
     await press(primaryButton(el));
 
     expect(onUpdateRule).not.toHaveBeenCalled();
@@ -992,7 +1004,7 @@ describe('LessonsCard — saved outside memory', () => {
       onEdit: vi.fn(async () => undefined),
     });
 
-    expect(el.textContent).toContain('Saved to project instructions');
+    expect(shownText(el)).toContain('Saved to project instructions');
     expect(el.querySelector('button')).toBeNull();
   });
 
@@ -1008,7 +1020,7 @@ describe('LessonsCard — saved outside memory', () => {
       },
     });
 
-    expect(el.textContent).toContain('Saved to Reviewer instructions');
+    expect(shownText(el)).toContain('Saved to Reviewer instructions');
   });
 
   it('names the document a knowledge save was appended to', async () => {
@@ -1027,6 +1039,6 @@ describe('LessonsCard — saved outside memory', () => {
       },
     });
 
-    expect(el.textContent).toContain('Saved to knowledge · k-release');
+    expect(shownText(el)).toContain('Saved to knowledge · k-release');
   });
 });

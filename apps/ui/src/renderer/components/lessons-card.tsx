@@ -1,4 +1,4 @@
-import { Lightbulb } from 'lucide-react';
+import { Check, CircleDashed, Lightbulb, X } from 'lucide-react';
 import { useState } from 'react';
 
 import type {
@@ -163,14 +163,16 @@ const TITLE_MAX_CHARS = 120;
 const RULE_MAX_CHARS = 300;
 const REJECT_REASON_MAX_CHARS = 300;
 
-const SUMMARY_PARTS: readonly [LessonOutcomeStatus | 'proposed', string][] = [
-  ['proposed', 'proposed'],
-  ['saved', 'saved'],
-  ['pending', 'waiting for review'],
-  ['rejected', 'rejected'],
-  ['undone', 'undone'],
-  ['skipped_duplicate', 'already in memory'],
-  ['dropped_by_check', 'dropped by the check'],
+const SUMMARY_PARTS: readonly [
+  readonly (LessonOutcomeStatus | 'proposed')[],
+  string,
+][] = [
+  [['saved'], 'saved'],
+  [['proposed', 'pending'], 'waiting for you'],
+  [['rejected'], 'rejected'],
+  [['undone'], 'undone'],
+  [['skipped_duplicate'], 'already in memory'],
+  [['dropped_by_check'], 'dropped by the check'],
 ];
 
 function scopeLabel(scope: LessonScope): string {
@@ -439,11 +441,11 @@ function countsOf(
   outcomes: Readonly<Record<string, LessonOutcomeView>>,
 ): string {
   if (lessons.length === 0) {
-    return '0 proposed';
+    return 'none yet';
   }
-  return SUMMARY_PARTS.flatMap(([status, label]) => {
-    const n = lessons.filter(
-      (lesson) => (outcomes[lesson.id]?.status ?? 'proposed') === status,
+  return SUMMARY_PARTS.flatMap(([statuses, label]) => {
+    const n = lessons.filter((lesson) =>
+      statuses.includes(outcomes[lesson.id]?.status ?? 'proposed'),
     ).length;
     return n === 0 ? [] : [`${n} ${label}`];
   }).join(' · ');
@@ -528,23 +530,32 @@ export function LessonsCard({
         status === 'skipped_duplicate'
       );
     });
-  const undecided = kept.some((lesson) => outcomes[lesson.id] === undefined);
   const hint =
     lessons.length === 0
       ? 'No lessons from this stretch — nothing passed the bar.'
-      : undecided
-        ? "Nothing reaches agents' instructions until you save it."
-        : null;
+      : null;
 
   const body = (
     <>
       <div className="flex min-w-0 flex-col gap-1">
-        <p className="m-0 flex items-center gap-1.5 text-[13px] font-medium">
-          <Lightbulb
-            aria-hidden="true"
-            className="size-[14px] shrink-0 text-muted-foreground"
-          />
-          {`Lessons from this thread · ${countsOf(lessons, outcomes)}`}
+        <p
+          title={[
+            footerText(reflection, look),
+            check === null ? null : footerText(check, look),
+          ]
+            .filter((part): part is string => part !== null)
+            .join('\n')}
+          className="m-0 flex flex-wrap items-baseline gap-x-2 text-[13px] font-medium">
+          <span className="flex items-center gap-1.5">
+            <Lightbulb
+              aria-hidden="true"
+              className="size-[14px] shrink-0 self-center text-muted-foreground"
+            />
+            Lessons from this thread
+          </span>{' '}
+          <span className="font-normal text-muted-foreground">
+            {countsOf(lessons, outcomes)}
+          </span>
         </p>
         {hint === null ? null : (
           <p className="m-0 text-xs text-muted-foreground">{hint}</p>
@@ -568,6 +579,7 @@ export function LessonsCard({
             onUpdateRule={onUpdateRule}
             onMoveUp={onMoveUp}
             onShowInThread={onShowInThread}
+            compact
           />
         ) : (
           <DecidedRow
@@ -578,22 +590,13 @@ export function LessonsCard({
             onUndo={onUndo}
             onEdit={onEdit}
             onApprove={onApprove}
+            compact
           />
         );
       })}
       {dropped.length === 0 ? null : (
         <DroppedGroup lessons={dropped} outcomes={outcomes} />
       )}
-      <div className="flex flex-col gap-1">
-        <p className="m-0 text-[11px] text-muted-foreground">
-          {footerText(reflection, look)}
-        </p>
-        {check === null ? null : (
-          <p className="m-0 text-[11px] text-muted-foreground">
-            {footerText(check, look)}
-          </p>
-        )}
-      </div>
     </>
   );
 
@@ -658,6 +661,7 @@ export function DecidedRow({
   places,
   source = null,
   detailed = false,
+  compact = false,
   undoable,
   onUndo,
   onEdit,
@@ -670,6 +674,7 @@ export function DecidedRow({
   source?: React.ReactNode;
   /** Also draws the rule and the Why fold, for a list read apart from its thread. */
   detailed?: boolean;
+  compact?: boolean;
   /** The daemon's own word on whether Undo applies; absent reads it off `outcome`. */
   undoable?: boolean;
   onUndo?: LessonsCardProps['onUndo'];
@@ -762,6 +767,102 @@ export function DecidedRow({
   const statusText = decidedStatusText(outcome, edited, places, lesson);
   const undoDisabled = busy || onUndo === undefined;
 
+  const decisionButtons =
+    outcome.status === 'saved' && canUndo ? (
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          size="sm"
+          variant="ghost"
+          title={
+            ownEntry
+              ? 'Forget the memory entry this lesson made.'
+              : lesson.dedup.verdict === 'broken_again'
+                ? 'Take the note back out of the memory index.'
+                : 'Put back the note’s text from before this lesson.'
+          }
+          disabled={undoDisabled}
+          onClick={undo}>
+          {request === 'undo' ? 'Undoing…' : 'Undo'}
+        </Button>
+        {ownEntry ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            title="Change the title and rule of the saved entry."
+            disabled={busy || onEdit === undefined}
+            onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        ) : null}
+      </div>
+    ) : outcome.status === 'pending' ? (
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Forget the memory entry this lesson made."
+          disabled={undoDisabled}
+          onClick={undo}>
+          {request === 'undo' ? 'Undoing…' : 'Undo'}
+        </Button>
+        <Button
+          size="sm"
+          title="Approve it, so agents can find this entry."
+          disabled={busy || onApprove === undefined}
+          onClick={approve}>
+          {request === 'approve' ? 'Approving…' : 'Approve'}
+        </Button>
+      </div>
+    ) : null;
+  if (compact && !editing) {
+    return (
+      <div
+        data-slot="decided-lesson-row"
+        className="flex min-w-0 flex-col gap-1">
+        <div
+          className="flex min-w-0 items-center gap-2"
+          title={outcome.status === 'saved' ? statusText : undefined}>
+          {outcome.status === 'saved' ? (
+            <Check
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-success"
+            />
+          ) : outcome.status === 'pending' ? (
+            <CircleDashed
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+          ) : (
+            <X
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+          )}
+          <p
+            className={
+              muted
+                ? 'm-0 min-w-0 flex-1 text-sm break-words text-muted-foreground'
+                : 'm-0 min-w-0 flex-1 text-sm break-words'
+            }>
+            {outcome.title}
+          </p>
+          {outcome.status === 'saved' ? null : (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {statusText}
+            </span>
+          )}
+          {decisionButtons}
+        </div>
+        {error === null ? null : (
+          <ErrorBanner
+            message={error}
+            size="sm"
+            onDismiss={() => setError(null)}
+          />
+        )}
+      </div>
+    );
+  }
   return (
     <div
       data-slot="decided-lesson-row"
@@ -850,52 +951,7 @@ export function DecidedRow({
           <p className="m-0 min-w-0 flex-1 text-xs text-muted-foreground">
             {statusText}
           </p>
-          {outcome.status === 'saved' && canUndo ? (
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                size="sm"
-                variant="ghost"
-                title={
-                  ownEntry
-                    ? 'Forget the memory entry this lesson made.'
-                    : lesson.dedup.verdict === 'broken_again'
-                      ? 'Take the note back out of the memory index.'
-                      : 'Put back the note’s text from before this lesson.'
-                }
-                disabled={undoDisabled}
-                onClick={undo}>
-                {request === 'undo' ? 'Undoing…' : 'Undo'}
-              </Button>
-              {ownEntry ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  title="Change the title and rule of the saved entry."
-                  disabled={busy || onEdit === undefined}
-                  onClick={() => setEditing(true)}>
-                  Edit
-                </Button>
-              ) : null}
-            </div>
-          ) : outcome.status === 'pending' ? (
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                size="sm"
-                variant="ghost"
-                title="Forget the memory entry this lesson made."
-                disabled={undoDisabled}
-                onClick={undo}>
-                {request === 'undo' ? 'Undoing…' : 'Undo'}
-              </Button>
-              <Button
-                size="sm"
-                title="Approve it, so agents can find this entry."
-                disabled={busy || onApprove === undefined}
-                onClick={approve}>
-                {request === 'approve' ? 'Approving…' : 'Approve'}
-              </Button>
-            </div>
-          ) : null}
+          {decisionButtons}
         </div>
       )}
       {error === null ? null : (
@@ -1096,6 +1152,7 @@ export function LessonRow({
   onUpdateRule,
   onMoveUp,
   onShowInThread,
+  compact = false,
 }: {
   lesson: LessonView;
   places: LessonPlaces;
@@ -1108,6 +1165,7 @@ export function LessonRow({
   onUpdateRule?: LessonsCardProps['onUpdateRule'];
   onMoveUp?: LessonsCardProps['onMoveUp'];
   onShowInThread?: LessonsCardProps['onShowInThread'];
+  compact?: boolean;
 }): React.JSX.Element {
   const refines =
     lesson.dedup.verdict === 'refines' && lesson.target.kind === 'memory';
@@ -1274,6 +1332,7 @@ export function LessonRow({
 
   const primary = (
     <SplitButton
+      variant={compact ? 'secondary' : 'default'}
       groups={actionGroups(choices, updateLabel, moveUp)}
       value={menuValue}
       menuLabel="Choose where it goes"
@@ -1285,10 +1344,61 @@ export function LessonRow({
         setChoice(next);
       }}
       onMenuOpen={loadDocuments}>
-      {primaryLabel}
+      {compact && action === 'save' && request === null ? 'Save' : primaryLabel}
     </SplitButton>
   );
 
+  if (compact && !editing && !rejecting) {
+    return (
+      <div data-slot="lesson-row" className="flex min-w-0 flex-col gap-1">
+        <div
+          className="flex min-w-0 items-center gap-2"
+          title={`${lesson.rule} — ${selected?.label ?? targetWords(lesson.target, places)}`}>
+          <CircleDashed
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+          <p className="m-0 min-w-0 flex-1 text-sm break-words">
+            {lesson.title}
+          </p>
+          <div className="flex shrink-0 items-center gap-1">
+            {primary}
+            {action === 'moveUp' ? null : (
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Change the title and rule before saving."
+                disabled={busy || primaryHandler === undefined}
+                onClick={() => setEditing(true)}>
+                Edit
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Throw this lesson away; nothing is saved."
+              disabled={rejectDisabled}
+              onClick={() => setRejecting(true)}>
+              Reject
+            </Button>
+          </div>
+        </div>
+        <LessonWhy lesson={lesson} onShowInThread={onShowInThread} />
+        {proposedUnavailable === null ? null : (
+          <p className="m-0 text-xs text-muted-foreground">
+            {`Proposed for ${targetWords(lesson.target, places)}, which is unavailable: ${proposedUnavailable}.`}
+          </p>
+        )}
+        {error === null ? null : (
+          <ErrorBanner
+            message={error}
+            size="sm"
+            onDismiss={() => setError(null)}
+          />
+        )}
+      </div>
+    );
+  }
   return (
     <div
       data-slot="lesson-row"

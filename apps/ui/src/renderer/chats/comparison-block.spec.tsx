@@ -111,9 +111,7 @@ describe('ComparisonCard', () => {
     const heads = [...el.querySelectorAll('[data-slot="comparison-option"]')];
     expect(heads[0]?.getAttribute('data-recommended')).toBe('true');
     expect(heads[1]?.getAttribute('data-recommended')).toBe('false');
-    expect(
-      el.querySelector('[data-slot="comparison-recommendation"]')?.textContent,
-    ).toContain('single-writer');
+    expect(el.querySelector('[title*="single-writer"]')).not.toBeNull();
   });
 
   it('marks NO column when the recommendation names none', () => {
@@ -130,7 +128,7 @@ describe('ComparisonCard', () => {
       expect(head.getAttribute('data-recommended')).toBe('false');
     }
     // …and the reason still reads, which is why a miss costs only the mark.
-    expect(el.textContent).toContain('neither, actually');
+    expect(el.querySelector('[title*="neither, actually"]')).not.toBeNull();
   });
 
   it('draws an empty cell as a dash, not as a blank', () => {

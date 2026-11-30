@@ -203,6 +203,6 @@ describe('EntryCard', () => {
           result: null,
         },
       }),
-    ).toContain('Screenshot of t4');
+    ).toContain('ScreenshotTaking a screenshot');
   });
 });

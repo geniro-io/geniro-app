@@ -149,7 +149,7 @@ describe('RecommendationsBlock', () => {
 
     expect(
       again.querySelector('[data-slot="recommendations-footer"]')?.textContent,
-    ).toContain('1 of 4 selected');
+    ).toContain('Apply 1 selected');
   });
 
   it("sends a system card's button to the system applier, never the thread Apply, and shows every item as sent for Keep as report", async () => {

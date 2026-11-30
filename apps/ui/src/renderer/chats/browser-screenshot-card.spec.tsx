@@ -108,7 +108,11 @@ describe('a browser screenshot card', () => {
       '[data-slot="browser-screenshot-image"]',
     );
     expect(image?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
-    expect(container.textContent).toContain('Screenshot of t2');
+    expect(
+      container.querySelector(
+        '[data-slot="browser-screenshot-card"] button[aria-expanded]',
+      )?.textContent,
+    ).toBe('Screenshot');
   });
 
   it('releases the picture when the card folds', async () => {

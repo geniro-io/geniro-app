@@ -1,4 +1,4 @@
-import { Camera, Globe, ImageOff } from 'lucide-react';
+import { Camera, ImageOff } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
 
 import {
@@ -86,8 +86,7 @@ export function BrowserScreenshotCard({
   const [open, setOpen] = useThreadFlag(memoryKey, true);
   const { image, loaderMissing } = useScreenshotImage(shot.path, open);
   const pane = useBrowserPane();
-  const caption =
-    shot.tab === null ? 'Screenshot' : `Screenshot of ${shot.tab}`;
+  const caption = 'Screenshot';
   const note =
     status === 'stopped'
       ? 'no result'
@@ -118,8 +117,8 @@ export function BrowserScreenshotCard({
         alt={caption}
         title={caption}
         imgSlot="browser-screenshot-image"
-        className="block max-w-full overflow-hidden rounded-lg"
-        imgClassName="block max-h-80 w-auto max-w-full object-contain"
+        className="block w-full overflow-hidden rounded-lg bg-window"
+        imgClassName="block max-h-80 w-full object-contain"
       />
     );
   } else {
@@ -154,7 +153,6 @@ export function BrowserScreenshotCard({
             {caption}
           </button>
         }
-        meta={shot.tab ?? undefined}
         aside={
           pane === null ? null : (
             <Button
@@ -162,7 +160,6 @@ export function BrowserScreenshotCard({
               variant="secondary"
               size="sm"
               onClick={() => pane.openPane(shot.tab)}>
-              <Globe aria-hidden="true" />
               Open
             </Button>
           )

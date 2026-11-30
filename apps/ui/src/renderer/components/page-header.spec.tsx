@@ -87,7 +87,7 @@ describe('PageHeader', () => {
       'mx-auto max-w-[880px] px-4 sm:px-6',
     );
     const band = host.querySelector('header')!;
-    const row = host.querySelector('h2')!.parentElement!;
+    const row = band.firstElementChild as HTMLElement;
     expect(row.parentElement).toBe(band);
     expect(row.className.split(' ')).toEqual(
       expect.arrayContaining(['mx-auto', 'max-w-[880px]', 'px-4', 'sm:px-6']),

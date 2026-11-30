@@ -280,7 +280,7 @@ export function ProjectInstructionsForm({
         <ExpandableTextarea
           id="project-description"
           title="Project description"
-          rows={3}
+          rows={1}
           maxLength={DESCRIPTION_MAX}
           value={texts.description}
           onChange={(description) => edit({ description })}
@@ -316,12 +316,13 @@ export function ProjectInstructionsForm({
           empty={texts.blocks.length === 0}
           emptyLabel="No project instructions yet."
           addLabel="Add block">
-          {texts.blocks.map((block) => {
+          {texts.blocks.map((block, index) => {
             const size = blockSizes?.get(block.id);
             return (
               <InstructionBlockCard
                 key={block.id}
                 id={block.id}
+                defaultOpen={index === 0 ? true : undefined}
                 title={block.title}
                 text={block.text}
                 issues={issues.get(block.id) ?? []}

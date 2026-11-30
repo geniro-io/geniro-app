@@ -31,6 +31,7 @@ export function PageHeader({
   actions,
   column,
   onBack,
+  phoneSub,
 }: {
   title: string;
   /** Drawn just before the title, on its line: a project's colour dot. */
@@ -46,6 +47,8 @@ export function PageHeader({
   column: string;
   /** Back to the first parent: its crumb is a press, and a phone draws a ‹. */
   onBack?: () => void;
+  /** A phone's line under the title; given, the save state leaves the phone's title row. */
+  phoneSub?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <header className="h-page-header overflow-hidden border-b border-border [scrollbar-gutter:stable] max-sm:h-[52px] max-sm:border-b-0">
@@ -90,16 +93,34 @@ export function PageHeader({
             </span>
           </React.Fragment>
         ))}
-        {titleLead}
-        <h2 className="type-page-header min-w-0 truncate text-foreground max-sm:type-phone-title">
-          {title}
-        </h2>
-        {count === null || count === undefined ? null : (
-          <span className="shrink-0 text-[13px] font-normal text-hint tabular-nums">
-            {count}
-          </span>
-        )}
-        {saveState}
+        <div
+          className={cn(
+            'flex min-w-0 items-center gap-[10px]',
+            phoneSub !== undefined &&
+              'max-sm:flex-1 max-sm:flex-col max-sm:gap-0',
+          )}>
+          <div className="flex min-w-0 items-center gap-[10px]">
+            {titleLead}
+            <h2 className="type-page-header min-w-0 truncate text-foreground max-sm:type-phone-title">
+              {title}
+            </h2>
+            {count === null || count === undefined ? null : (
+              <span className="shrink-0 text-[13px] font-normal text-hint tabular-nums">
+                {count}
+              </span>
+            )}
+            {saveState === undefined || phoneSub === undefined ? (
+              saveState
+            ) : (
+              <span className="shrink-0 max-sm:hidden">{saveState}</span>
+            )}
+          </div>
+          {phoneSub === undefined ? null : (
+            <span className="hidden min-w-0 truncate text-[12px] text-hint max-sm:block">
+              {phoneSub}
+            </span>
+          )}
+        </div>
         {actions === undefined ? null : (
           <div className="ml-auto flex shrink-0 items-center gap-[8px]">
             {actions}

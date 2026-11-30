@@ -91,7 +91,7 @@ describe('InstructionBlockCard', () => {
     expect(container.querySelector('textarea')).not.toBeNull();
   });
 
-  it('shuts again from the open block's own press', () => {
+  it('shuts again from the open block’s own press', () => {
     draw(card());
     act(() =>
       container

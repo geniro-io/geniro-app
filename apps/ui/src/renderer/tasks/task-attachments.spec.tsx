@@ -77,6 +77,18 @@ describe('TaskAttachments', () => {
     ).toBe('300 files');
   });
 
+  it('keeps a long list inside its own scroll box rather than growing the panel', () => {
+    const files = Array.from({ length: 300 }, (_, index) =>
+      file({ id: `f${index}`, name: `file-${index}.md` }),
+    );
+    const list = render({ files }).querySelector(
+      '[data-slot="task-attachments"]',
+    );
+
+    expect(list?.classList.contains('overflow-y-auto')).toBe(true);
+    expect(list?.classList.contains('max-h-[224px]')).toBe(true);
+  });
+
   it('shows no count for a single file', () => {
     const el = render({ files: [file()], onAttach: vi.fn() });
 

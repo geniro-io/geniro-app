@@ -120,7 +120,7 @@ export function TaskAttachments({
         }
       }}
       className={cn(
-        'flex flex-wrap items-center gap-[6px] rounded-md transition-colors',
+        'flex max-h-[224px] flex-wrap items-center gap-[6px] overflow-y-auto rounded-md transition-colors',
         over && 'bg-accent/40 ring-1 ring-primary',
       )}>
       {files.map((file) => (

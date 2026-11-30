@@ -64,6 +64,19 @@ export const Sheet: Story = {
           column={SHEET_COLUMN}
           saveState={<SaveState state="saved" />}
         />
+        <PageHeader
+          parents={['Projects']}
+          title="Atlas"
+          titleLead={
+            <span
+              aria-hidden="true"
+              className="size-[8px] shrink-0 rounded-full bg-group-blue"
+            />
+          }
+          onBack={() => {}}
+          column={SHEET_COLUMN}
+          saveState={<SaveState state="saved" />}
+        />
       </div>
     </ThemePair>
   ),

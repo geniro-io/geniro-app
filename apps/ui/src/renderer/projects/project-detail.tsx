@@ -13,7 +13,7 @@ import { openChangeChat } from '../chats/improvement-chat-setup';
 import { openSystemChat, projectChatSubject } from '../chats/system-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
 import { writeClipboard } from '../clipboard';
-import { BackLink } from '../components/back-link';
+import { projectColorsOf } from '../command-center/project-colors';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { InlineRenameInput } from '../components/inline-rename-input';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
@@ -24,6 +24,7 @@ import { StatusDot } from '../components/status-dot';
 import { tabId, tabPanelId, TabStrip } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup } from '../components/ui/menu';
+import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
@@ -164,6 +165,9 @@ export function ProjectDetail({
 }): React.JSX.Element {
   const appLessonsMode = useAppLessonsMode();
   const [tab, setTab] = useState<ProjectTab>('instructions');
+  const projectColor =
+    projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
+    null;
   const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'error'>(
     'saved',
   );
@@ -380,7 +384,20 @@ export function ProjectDetail({
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <PageHeader
         title={project.name}
+        titleLead={
+          <span
+            aria-hidden="true"
+            data-slot="project-color-dot"
+            className={cn(
+              'size-[8px] shrink-0 rounded-full',
+              projectColor === null
+                ? 'bg-hint'
+                : PALETTE_DOT_CLASS[projectColor],
+            )}
+          />
+        }
         parents={['Projects']}
+        onBack={onBack}
         column={PAGE_COLUMN}
         saveState={
           <SaveState
@@ -464,9 +481,6 @@ export function ProjectDetail({
             PAGE_COLUMN,
             'flex flex-col gap-[20px] pt-[12px] pb-[64px]',
           )}>
-          <div className="flex items-center">
-            <BackLink label="Projects" onClick={onBack} />
-          </div>
           {banner}
           {renaming ? (
             <SettingsPanel>
@@ -648,6 +662,7 @@ export function ProjectDetail({
                     key={teamSlug}
                     projectId={project.id}
                     projectName={project.name}
+                    projectColor={projectColor}
                     projectFolder={project.folder}
                     slug={teamSlug}
                     apis={apis}

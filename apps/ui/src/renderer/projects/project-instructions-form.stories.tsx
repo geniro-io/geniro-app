@@ -35,7 +35,7 @@ const meta = {
   args: {
     project: BILLING,
     api: fakeApi(),
-    onSaved: () => {},
+    onStatus: () => {},
     onError: () => {},
   },
   decorators: [

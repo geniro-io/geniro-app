@@ -777,7 +777,6 @@ describe('App — phone pages and the tab bar', () => {
     container.querySelector('[data-slot="bottom-tab-bar"]');
   const phoneBand = (): Element | null =>
     container.querySelector('[data-slot="phone-thread-bar"]');
-  const bandTitle = (): string | null | undefined => phoneBand()?.textContent;
   const pressTab = async (name: string): Promise<void> => {
     await act(async () => {
       tabBar()!
@@ -857,14 +856,14 @@ describe('App — phone pages and the tab bar', () => {
     vi.restoreAllMocks();
   });
 
-  it('takes the tab bar away on a chat detail page, which names itself in a band, and keeps it on the list', async () => {
+  it('takes the tab bar away on a chat detail page, whose band carries no second title, and keeps it on the list', async () => {
     expect(tabBar()).not.toBeNull();
     expect(phoneBand()).toBeNull();
 
     await press('open a thread');
     expect(tabBar()).toBeNull();
     expect(phoneBand()?.classList.contains('h-11')).toBe(true);
-    expect(bandTitle()).toBe('New chat');
+    expect(phoneBand()?.textContent).toBe('');
 
     await press('back to the list');
     expect(tabBar()).not.toBeNull();

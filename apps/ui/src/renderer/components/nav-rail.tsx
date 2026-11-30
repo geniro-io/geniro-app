@@ -148,7 +148,9 @@ function NavButton({
       <NavWarning marked={warning !== undefined} surface="window">
         <Icon aria-hidden="true" className="size-[18px] shrink-0" />
       </NavWarning>
-      <span aria-hidden="true" className="max-w-full truncate px-[2px]">
+      {/* Wider than the 54px item in the system font ("Knowledge"): it may
+          spill into the rail's 5px margins, never be cut. */}
+      <span aria-hidden="true" className="whitespace-nowrap tracking-[-0.01em]">
         {item.shortLabel}
       </span>
       {count > 0 ? (

@@ -31,6 +31,7 @@ import { BottomTabBar } from './components/bottom-tab-bar';
 import { EmptyState } from './components/empty-state';
 import { MorePage } from './components/more-page';
 import { type AppView, NavRail } from './components/nav-rail';
+import { PageHeader } from './components/page-header';
 import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
 import { cn } from './components/ui/utils';
@@ -330,14 +331,6 @@ export function App(): React.JSX.Element {
     narrowViewport && view === 'settings' && settingsSectionOpen,
     () => setSettingsSectionOpen(false),
   );
-  /**
-   * What the open chat is called, reported UP by `Chats`.
-   *
-   * The title bar spans the window, above the columns, so the name of the thing
-   * on screen has to reach it from the view that knows it. Null until a chat is
-   * open — the landing view is not a document and says so by name.
-   */
-  const [chatTitle, setChatTitle] = useState<string | null>(null);
   const terminals = useTerminalTabs();
   /** The open thread's folder, reported up by `Chats` — where a new terminal starts. */
   const [chatFolder, setChatFolder] = useState<string | null>(null);
@@ -915,15 +908,14 @@ export function App(): React.JSX.Element {
                   />
                 )}
                 {phoneThread ? (
-                  // A phone chat page's own band: the thread's title between its
-                  // back button and its run-details opener (`MobileBarButton`).
+                  // A phone chat page's own band for its back button and its
+                  // run-details opener (`MobileBarButton`); the thread's header
+                  // under it names the chat.
                   <div
                     data-slot="phone-thread-bar"
-                    className="flex h-11 shrink-0 items-center justify-center border-b border-border bg-sidebar px-[52px]">
-                    <span className="truncate text-[15px] font-semibold text-foreground">
-                      {chatTitle ?? 'New chat'}
-                    </span>
-                  </div>
+                    aria-hidden="true"
+                    className="h-11 shrink-0 border-b border-border bg-sidebar"
+                  />
                 ) : null}
                 <div className="flex min-h-0 flex-1">
                   {/* The rail is the navigation at `sm` and wider; below it the
@@ -1000,7 +992,6 @@ export function App(): React.JSX.Element {
                           onFirstLaunchHandled={() => setChatLaunch(null)}
                           onActiveRunChange={setOpenRunId}
                           heldRunIds={heldRuns.runIds}
-                          onTitleChange={setChatTitle}
                           onOpenTerminal={openTerminal}
                           onFolderChange={setChatFolder}
                           // Chats has no route of its own to Settings — the nav rail is
@@ -1074,32 +1065,42 @@ export function App(): React.JSX.Element {
                       </div>
                       <div
                         className={cn(
-                          'min-h-0 flex-1',
+                          'min-h-0 flex-1 max-sm:flex max-sm:flex-col',
                           (view !== 'tasks' || showStartup) && 'hidden',
                         )}>
-                        {tasksMounted ? (
-                          <Tasks
-                            handle={handle}
-                            client={clientRef.current}
-                            active={view === 'tasks'}
-                            waitingByRun={waitingByRun}
-                            // Both writes, in this order: the request is what `Chats`
-                            // acts on, and switching first would show the previous
-                            // thread for a frame.
-                            onOpenThread={(runId) => {
-                              setThreadRequest(runId);
-                              setView('chats');
-                            }}
-                            projectRequest={boardProjectRequest}
-                            onProjectRequestHandled={() =>
-                              setBoardProjectRequest(null)
-                            }
-                            onOpenProjectPage={(projectId) => {
-                              setProjectRequest({ projectId });
-                              setView('projects');
-                            }}
+                        {/* The board has no page header of its own yet, and a
+                        phone has no title bar to name it. */}
+                        {narrowViewport ? (
+                          <PageHeader
+                            title="Tasks"
+                            column="pr-[10px] pl-[18px]"
                           />
                         ) : null}
+                        <div className="h-full max-sm:h-auto max-sm:min-h-0 max-sm:flex-1">
+                          {tasksMounted ? (
+                            <Tasks
+                              handle={handle}
+                              client={clientRef.current}
+                              active={view === 'tasks'}
+                              waitingByRun={waitingByRun}
+                              // Both writes, in this order: the request is what `Chats`
+                              // acts on, and switching first would show the previous
+                              // thread for a frame.
+                              onOpenThread={(runId) => {
+                                setThreadRequest(runId);
+                                setView('chats');
+                              }}
+                              projectRequest={boardProjectRequest}
+                              onProjectRequestHandled={() =>
+                                setBoardProjectRequest(null)
+                              }
+                              onOpenProjectPage={(projectId) => {
+                                setProjectRequest({ projectId });
+                                setView('projects');
+                              }}
+                            />
+                          ) : null}
+                        </div>
                       </div>
                       {view === 'projects' && !showStartup ? (
                         <div className="min-h-0 flex-1">

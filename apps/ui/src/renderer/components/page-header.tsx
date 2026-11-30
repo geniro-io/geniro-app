@@ -100,7 +100,7 @@ export function PageHeader({
           className={cn(
             'flex min-w-0 items-center gap-[10px]',
             phoneSub !== undefined &&
-              'max-sm:flex-1 max-sm:flex-col max-sm:gap-0',
+              'max-sm:flex-1 max-sm:flex-col max-sm:items-start max-sm:gap-0',
           )}>
           <div className="flex min-w-0 items-center gap-[10px]">
             {titleLead}

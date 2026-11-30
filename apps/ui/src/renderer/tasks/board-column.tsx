@@ -245,7 +245,7 @@ function IntakeTag({
       ) : (
         <Tag
           icon={<Zap className="size-[12px]" aria-hidden />}
-          className="h-[22px] min-w-0 gap-[4px] overflow-hidden px-[7px] text-[12px] font-medium text-muted-foreground">
+          className="h-[22px] min-w-0 shrink gap-[4px] overflow-hidden px-[7px] text-[12px] font-medium text-muted-foreground">
           <span className="min-w-0 truncate">
             {resumesAt === null ? 'Autopilot' : `Waits · ${resumesAt}`}
           </span>

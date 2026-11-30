@@ -53,10 +53,12 @@ export function MemberRow({
       <span className="flex shrink-0 items-center">{avatar}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
         <span className="flex min-w-0 items-center gap-[6px]">
-          <span className="truncate text-[13px] leading-[18px] font-medium max-sm:text-[15px]">
+          <span className="min-w-[64px] truncate text-[13px] leading-[18px] font-medium max-sm:text-[15px]">
             {name}
           </span>
-          {marks}
+          <span className="flex min-w-0 shrink items-center gap-[6px] overflow-hidden">
+            {marks}
+          </span>
         </span>
         {role === undefined || role === null || role === '' ? null : (
           <span className="truncate text-[12.5px] leading-[17px] text-muted-foreground max-sm:text-[13.5px]">

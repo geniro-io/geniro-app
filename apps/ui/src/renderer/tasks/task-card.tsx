@@ -169,7 +169,7 @@ export const TaskCard = memo(function TaskCard({
         {projectName === null ? null : (
           <span
             title={`Project: ${projectName}`}
-            className="inline-flex min-w-[48px] shrink items-center gap-[5px] text-[11.5px] leading-none text-muted-foreground">
+            className="inline-flex min-w-[24px] shrink items-center gap-[5px] text-[11.5px] leading-none text-muted-foreground">
             <span
               aria-hidden
               className="size-[6px] shrink-0 rounded-full bg-hint"
@@ -178,7 +178,7 @@ export const TaskCard = memo(function TaskCard({
           </span>
         )}
         <span className="min-w-0 flex-1" />
-        <span className="flex min-w-0 shrink overflow-hidden">
+        <span className="flex shrink-0">
           <CardMark
             working={working}
             owed={owed}

@@ -30,6 +30,25 @@ function mount(element: ReactElement): HTMLDivElement {
 }
 
 describe('MemberRow', () => {
+  it('keeps room for the name and lets the marks give way first', () => {
+    const host = mount(
+      <MemberRow
+        label="Open Mira"
+        onOpen={() => {}}
+        avatar={null}
+        name="Mira"
+        marks={<span data-slot="mark">first message</span>}
+      />,
+    );
+    const name = [...host.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Mira',
+    );
+    const marks = host.querySelector('[data-slot="mark"]')?.parentElement;
+    expect(name?.classList.contains('min-w-[64px]')).toBe(true);
+    expect(marks?.classList.contains('overflow-hidden')).toBe(true);
+    expect(marks?.classList.contains('min-w-0')).toBe(true);
+  });
+
   it('opens the member from its press', () => {
     const onOpen = vi.fn();
     const host = mount(

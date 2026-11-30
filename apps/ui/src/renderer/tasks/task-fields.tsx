@@ -313,7 +313,7 @@ function DueDatePicker({
         side="bottom"
         align="start"
         label="Due"
-        className="w-72 p-3">
+        className="w-[280px] p-[12px]">
         <DueDateEditor value={value} onCommit={onCommit} />
       </Popover>
     </>
@@ -386,7 +386,7 @@ function DueDateEditor({
   );
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-[8px]">
       <Input
         id="task-due-date"
         aria-label="Due date"
@@ -408,7 +408,7 @@ function DueDateEditor({
         <Button
           variant="ghost"
           size="sm"
-          className="shrink-0 px-1.5 text-[11px]"
+          className="shrink-0 px-[6px] text-[11px]"
           onClick={() => {
             latest.current.draft = null;
             setDraft(null);

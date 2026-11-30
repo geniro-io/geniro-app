@@ -148,7 +148,9 @@ export function AutopilotControl({
         interactive
         tone={armed ? 'active' : 'muted'}
         className={cn(
-          'max-w-full max-sm:size-[36px] max-sm:justify-center max-sm:rounded-full max-sm:px-0',
+          'max-w-full',
+          !named &&
+            'max-sm:size-[36px] max-sm:justify-center max-sm:rounded-full max-sm:px-0',
           paused && 'text-attention',
         )}
         data-menu-trigger>
@@ -174,7 +176,7 @@ export function AutopilotControl({
           )}
           {/* The STATE, not the word alone: a chip reading only "Autopilot"
               makes the reader open it to learn the one thing they wanted. */}
-          <span className="min-w-0 truncate max-sm:sr-only">
+          <span className={cn('min-w-0 truncate', !named && 'max-sm:sr-only')}>
             {named ? `${project.name} · ` : ''}
             {stopped
               ? 'Autopilot stopped'
@@ -184,7 +186,7 @@ export function AutopilotControl({
                   ? `Autopilot · ${taskStatusMeta(project.autopilotIntakeStatus).label}`
                   : 'Autopilot off'}
           </span>
-          <span className="max-sm:hidden">
+          <span className={cn(!named && 'max-sm:hidden')}>
             <ChipChevron />
           </span>
         </button>

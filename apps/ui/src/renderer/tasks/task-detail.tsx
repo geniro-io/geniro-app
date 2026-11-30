@@ -349,7 +349,7 @@ export function TaskDetail({
     <button
       type="button"
       aria-label="Edit title"
-      className="-mx-1 rounded-md px-1 text-left text-[16px] leading-snug font-semibold transition-colors is-hover:bg-accent focus-outline"
+      className="-mx-[4px] min-w-0 rounded-md px-[4px] text-left text-[16px] leading-snug font-semibold whitespace-normal break-words transition-colors is-hover:bg-accent focus-outline"
       onClick={() => {
         setEditingTitle(true);
       }}>

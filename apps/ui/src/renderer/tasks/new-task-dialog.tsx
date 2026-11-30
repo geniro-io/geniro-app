@@ -439,7 +439,7 @@ function RunsAsLine({
         className="flex max-w-full min-w-0 items-center gap-[6px] self-start whitespace-nowrap rounded-md px-[4px] py-[2px] text-[11.5px] text-muted-foreground is-hover:bg-accent is-hover:text-foreground">
         <span className="shrink-0 text-hint">Runs as</span>
         {who === null ? null : <MemberAvatar name={who} size={20} />}
-        <span className="min-w-0 shrink-[0.2] truncate text-foreground">
+        <span className="max-w-[45%] shrink-0 truncate text-foreground">
           {who ?? 'No agent'}
         </span>
         {where === null ? null : (

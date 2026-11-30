@@ -1,4 +1,4 @@
-import { CirclePause, Zap } from 'lucide-react';
+import { Zap } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import {
@@ -142,7 +142,7 @@ export function AutopilotControl({
           'max-w-full',
           !named &&
             'max-sm:size-[36px] max-sm:justify-center max-sm:rounded-full max-sm:px-0',
-          paused && 'text-attention',
+          stopped && 'text-attention',
         )}
         data-menu-trigger>
         <button
@@ -157,14 +157,7 @@ export function AutopilotControl({
           onClick={() => {
             setOpen(!open);
           }}>
-          {paused ? (
-            <CirclePause
-              aria-hidden
-              className="size-[14px] max-sm:size-[18px]"
-            />
-          ) : (
-            <Zap aria-hidden className="size-[14px] max-sm:size-[18px]" />
-          )}
+          <Zap aria-hidden className="size-[14px] max-sm:size-[18px]" />
           {/* The STATE, not the word alone: a chip reading only "Autopilot"
               makes the reader open it to learn the one thing they wanted. */}
           <span className={cn('min-w-0 truncate', !named && 'max-sm:sr-only')}>

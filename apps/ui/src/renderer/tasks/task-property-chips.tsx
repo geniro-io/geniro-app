@@ -43,7 +43,15 @@ export function TaskPropertyChips({
         variant="ghost"
         value={value.status}
         disabled={onStatusChange === undefined}
-        triggerLabel={status.label}
+        triggerLabel={
+          <span className="flex items-center gap-[6px]">
+            <status.icon
+              className={cn('size-[14px]', status.className)}
+              aria-hidden
+            />
+            {status.label}
+          </span>
+        }
         className="rounded-[14px] bg-accent text-foreground"
         groups={[
           {

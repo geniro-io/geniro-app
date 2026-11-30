@@ -123,6 +123,25 @@ describe('AutopilotControl', () => {
 
   // The chip is named for what it OPENS, the switch for what it IS — one
   // accessible name each, so navigating by name reaches the intended control.
+  it('draws only a stopped autopilot in the attention tone, a waiting one quiet', () => {
+    const until = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    expect(
+      trigger(
+        control({
+          autopilotEnabled: true,
+          autopilotFailureStreak: FAILURE_BREAKER_THRESHOLD,
+        }),
+      ).classList.contains('text-attention'),
+    ).toBe(true);
+    act(() => root?.unmount());
+    container?.remove();
+    expect(
+      trigger(
+        control({ autopilotEnabled: true, autopilotLimitUntil: until }),
+      ).classList.contains('text-attention'),
+    ).toBe(false);
+  });
+
   it('arms the project from the switch inside the panel', () => {
     const onUpdate = vi.fn();
     const el = control({}, { onUpdate });

@@ -113,8 +113,12 @@ export function BoardColumn({
           className={cn('size-[14px] shrink-0', meta.className)}
           aria-hidden
         />
-        <span className="text-[12.5px] font-semibold">{meta.label}</span>
-        <span className="text-[12.5px] tabular-nums text-hint">{total}</span>
+        <span className="shrink-0 whitespace-nowrap text-[12.5px] font-semibold">
+          {meta.label}
+        </span>
+        <span className="shrink-0 text-[12.5px] tabular-nums text-hint">
+          {total}
+        </span>
         {autopilot === undefined ? null : <IntakeTag {...autopilot} />}
         {onAddTask === undefined ? null : (
           <button
@@ -231,7 +235,7 @@ function IntakeTag({
       type="button"
       aria-label="Autopilot settings for this column"
       onClick={onOpen}
-      className="flex min-w-0 shrink-0 rounded-md focus-outline">
+      className="flex min-w-0 shrink rounded-md focus-outline">
       {breakerOpen ? (
         <WarnPill
           tone="attention"
@@ -241,8 +245,10 @@ function IntakeTag({
       ) : (
         <Tag
           icon={<Zap className="size-[12px]" aria-hidden />}
-          className="h-[22px] gap-[4px] px-[7px] text-[12px] font-medium text-muted-foreground">
-          {resumesAt === null ? 'Autopilot' : `Waits · ${resumesAt}`}
+          className="h-[22px] min-w-0 gap-[4px] px-[7px] text-[12px] font-medium text-muted-foreground">
+          <span className="min-w-0 truncate">
+            {resumesAt === null ? 'Autopilot' : `Waits · ${resumesAt}`}
+          </span>
         </Tag>
       )}
     </button>

@@ -147,7 +147,7 @@ export function PropertyGroup({
     <section className="flex flex-col gap-[6px]">
       {name === undefined ? null : (
         <div className="flex min-h-[20px] items-baseline gap-[6px] text-[14px]">
-          <h3 className="font-semibold text-foreground">{name}</h3>
+          <h3 className="text-[14px] font-semibold text-foreground">{name}</h3>
           {hint === null ? null : (
             <span className="text-[12px] text-hint">{hint}</span>
           )}
@@ -445,11 +445,13 @@ function PriorityTrigger({
   const meta = priorityMeta(value);
   const Icon = meta.icon;
   const glyphed =
-    value === TaskPriority.Urgent || PRIORITY_BARS[value] !== undefined;
+    value === TaskPriority.Urgent ||
+    value === TaskPriority.None ||
+    PRIORITY_BARS[value] !== undefined;
   return (
     <span className="flex items-center gap-[6px] text-[13px]">
       {glyphed ? (
-        <PriorityGlyph priority={value} />
+        <PriorityGlyph priority={value} showNone />
       ) : (
         <Icon className={cn('size-[14px]', meta.className)} aria-hidden />
       )}

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { WaitingStatus } from '../chats/waiting-status';
 import type { FooterUpdate } from '../updates/update-status';
 import { TitleBar } from './title-bar';
 
@@ -29,12 +30,12 @@ const meta = {
   title: 'Components/TitleBar',
   component: TitleBar,
   args: {
-    title: 'Refactor the daemon supervisor',
+    onOpenSearch: () => undefined,
     update: NO_UPDATE,
   },
   decorators: [
     (story) => (
-      <div className="w-[900px] overflow-hidden rounded-lg border border-border">
+      <div className="w-[1280px] overflow-hidden rounded-lg border border-border">
         {story()}
       </div>
     ),
@@ -45,6 +46,27 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Playground: Story = {};
+
+export const ThreeNeedYou: Story = {
+  args: {
+    update: UPDATE_AVAILABLE,
+    onInstallUpdate: () => undefined,
+    waiting: (
+      <WaitingStatus
+        readings={[
+          { runId: 'a', state: 'asking', since: '2026-11-30T08:00:00Z' },
+          { runId: 'b', state: 'asking', since: '2026-11-30T08:01:00Z' },
+          { runId: 'c', state: 'unseen', since: '2026-11-30T08:02:00Z' },
+        ]}
+        onJump={() => undefined}
+      />
+    ),
+  },
+};
+
+export const NoDaemonYet: Story = {
+  args: { onOpenSearch: undefined },
+};
 
 export const UpdateAvailable: Story = {
   args: { update: UPDATE_AVAILABLE, onInstallUpdate: () => undefined },

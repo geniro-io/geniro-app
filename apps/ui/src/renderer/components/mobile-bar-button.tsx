@@ -1,7 +1,8 @@
 import { cn } from './ui/utils';
 
 /**
- * The band the button floats in, matching `TitleBar`'s own `h-11` (44px).
+ * The band the button floats in, matching the phone chat page's own `h-11`
+ * bar (`phone-thread-bar` in `App.tsx`).
  *
  * The button is CENTRED in it by the same flexbox the title bar centres its
  * own controls with, rather than by an offset computed from the two heights.
@@ -13,7 +14,7 @@ import { cn } from './ui/utils';
  * not.
  *
  * `pb-px` is what makes the centring match what is PAINTED rather than what
- * is measured. `TitleBar` is `h-11 border-b`, and with `box-sizing:
+ * is measured. The bar is `h-11 border-b`, and with `box-sizing:
  * border-box` that border eats into the 44px — its content box is 43px, and
  * the fill the eye sees ends where the border begins. A band of a bare
  * `h-11` centres on 44 instead, which lands the button half a pixel low and

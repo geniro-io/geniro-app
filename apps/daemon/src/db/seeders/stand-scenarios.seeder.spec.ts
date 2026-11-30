@@ -155,6 +155,7 @@ describe('standScenariosFrom', () => {
       'waiting-question',
       'long-transcript',
       'waterfall-figures',
+      'large-team-transcript',
     ]);
   });
 
@@ -474,6 +475,44 @@ describe('StandScenariosSeeder', () => {
       expect(textOf(last as Item).length).toBeLessThan(200);
     });
   });
+
+  describe('large-team-transcript', () => {
+    const LARGE = `${PREFIX}large-team-transcript`;
+
+    it('writes a team run of about 20 000 rows, each tool call naming a worktree of its repository, with large results', async () => {
+      await seed(['large-team-transcript']);
+
+      const rows = await itemsOf(LARGE);
+      expect(rows.length).toBeGreaterThanOrEqual(20_000);
+      const calls = rows.filter((row) => row.kind === 'tool_call');
+      expect(calls.length).toBeGreaterThanOrEqual(8_000);
+      expect(
+        calls.every((row) => row.payload.includes('/.claude/worktrees/')),
+      ).toBe(true);
+      const results = rows.filter((row) => row.kind === 'tool_result');
+      expect(
+        Math.min(...results.map((row) => row.payload.length)),
+      ).toBeGreaterThan(1_000);
+      const run = await db.em.fork().findOneOrFail(Run, { id: LARGE });
+      expect(run.teamId).toBe('stand-large-team');
+    }, 120_000);
+  });
+
+  it('leaves no run that a daemon boot would resume or continue', async () => {
+    await seed(standScenariosFrom('all'));
+    const em = db.em.fork();
+    const runs = new RunDao(em);
+    expect(await standRunIds()).not.toEqual([]);
+    expect(await runs.listRunningChats(em)).toEqual([]);
+    expect(await runs.listRunningTeamRuns(em)).toEqual([]);
+    expect(await runs.listRunsWithRestartContinuation(em)).toEqual([]);
+    expect(
+      await em.find(NodeState, {
+        runId: { $like: `${PREFIX}%` },
+        status: { $in: ['pending', 'running'] },
+      }),
+    ).toEqual([]);
+  }, 120_000);
 
   it('replaces its rows on a second seed rather than doubling them', async () => {
     const scenarios: StandScenarioName[] = [

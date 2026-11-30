@@ -830,6 +830,13 @@ describe('CommandCenter — the Needs you gallery', () => {
     ).toEqual(['question', 'finished']);
   });
 
+  it('keeps a finished thread in the gallery only, handing the manager chat no list of finished threads', async () => {
+    await renderPage();
+
+    expect(needsToggle().title).toContain('1 finished');
+    expect(Object.keys(probes.dock ?? {})).not.toContain('finishedThreads');
+  });
+
   it('badges the button with every waiting card and splits it in the tooltip', async () => {
     await renderPage();
 

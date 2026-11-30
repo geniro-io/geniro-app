@@ -23542,36 +23542,6 @@ describe('Chats — one hosted conversation', () => {
     ).toBeNull();
   });
 
-  it('pins the manager’s finished threads with no question open, and only in the manager’s chat', async () => {
-    const { client } = makeClient();
-    const quiet = (): (() => void) => () => undefined;
-    for (const name of [
-      'onMemoryChanged',
-      'onLessonsChanged',
-      'onKnowledgeChanged',
-      'onSharesChanged',
-    ] as const) {
-      Object.assign(client, { [name]: client[name] ?? quiet });
-    }
-    const finishedThreads = [{ runId: 'r-otter', title: 'Otter' }];
-    const manager = await mount(client, undefined, {
-      hosted: hostedThread({ commandCenterManager: true, finishedThreads }),
-    });
-
-    const strip = manager.querySelector('[data-slot="pinned-request"]');
-    expect(
-      strip?.querySelector('[data-slot="pinned-request-toggle"]')?.textContent,
-    ).toBe('Waiting on you · 1 finished');
-    expect(
-      strip?.querySelector('[data-slot="pinned-finished-line"]')?.textContent,
-    ).toContain('Otter');
-
-    const other = await mount(makeClient().client, undefined, {
-      hosted: hostedThread({ finishedThreads }),
-    });
-    expect(other.querySelector('[data-slot="pinned-request"]')).toBeNull();
-  });
-
   it('draws the one conversation the surface opens, with no list and no new-chat composer', async () => {
     const { client } = makeClient();
     const hosted = hostedThread({

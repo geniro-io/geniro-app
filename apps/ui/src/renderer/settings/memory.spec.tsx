@@ -426,44 +426,56 @@ async function render(
   return api;
 }
 
-function openButton(): HTMLButtonElement {
-  const summary = document.querySelector<HTMLElement>(
-    '[data-slot="memory-entries-summary"]',
-  );
-  if (!summary) {
-    throw new Error('no entries summary');
-  }
-  return button(summary, 'Open…');
-}
-
 function entriesFigures(): string | null {
   return (
-    document.querySelector('[data-slot="memory-entries-figures"]')
+    document.querySelector('[data-slot="memory-entries-summary"]')
       ?.textContent ?? null
   );
 }
 
-async function openEntries(list?: string): Promise<void> {
-  if (document.querySelector('[data-slot="memory-entries-group"]') === null) {
-    await press(openButton());
+const PAGE_TABS = ['Entries', 'Waiting for review', 'Lessons', 'Settings'];
+
+function topTab(label: string): HTMLButtonElement {
+  const found = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="memory"] [role="tab"]',
+    ),
+  ].find((candidate) => candidate.textContent?.startsWith(label));
+  if (!found) {
+    throw new Error(`no page tab ${label}`);
   }
-  if (list !== undefined) {
-    const found = [
-      ...entriesGroup().querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-    ].find((candidate) => candidate.textContent?.startsWith(list));
-    if (!found) {
-      throw new Error(`no tab ${list}`);
-    }
-    await press(found);
-  }
+  return found;
 }
 
-async function renderOpen(
-  props: Partial<React.ComponentProps<typeof Memory>> = {},
-): Promise<ReturnType<typeof fakeApi>> {
-  const api = await render(props);
-  await openEntries();
-  return api;
+function quick(label: string): HTMLButtonElement {
+  const found = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="quick-filters"] button',
+    ),
+  ].find((candidate) => candidate.textContent?.startsWith(label));
+  if (!found) {
+    throw new Error(`no quick filter ${label}`);
+  }
+  return found;
+}
+
+function segment(label: string): HTMLButtonElement {
+  const found = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="memory-waiting-tab"] button[aria-pressed]',
+    ),
+  ].find((candidate) => candidate.textContent?.startsWith(label));
+  if (!found) {
+    throw new Error(`no segment ${label}`);
+  }
+  return found;
+}
+
+async function openEntries(list?: string): Promise<void> {
+  if (list === undefined) {
+    return;
+  }
+  await press(PAGE_TABS.includes(list) ? topTab(list) : quick(list));
 }
 
 function dialogRow(handle: string): HTMLElement {
@@ -496,8 +508,14 @@ function tab(
   count: string | null = null,
 ): HTMLButtonElement {
   const found = [
-    ...scope.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-  ].find((candidate) => candidate.textContent === `${label}${count ?? ''}`);
+    ...scope.querySelectorAll<HTMLButtonElement>(
+      '[role="tab"], [data-slot="quick-filters"] button',
+    ),
+  ].find((candidate) =>
+    count === null
+      ? candidate.textContent?.startsWith(label) === true
+      : candidate.textContent === `${label}${count}`,
+  );
   if (!found) {
     throw new Error(`no tab "${label}" counting ${count ?? 'nothing'}`);
   }
@@ -568,7 +586,7 @@ afterEach(() => {
 
 describe('Memory', () => {
   it('lists the entries of the tab picked, counts what waits for review on its tab, and repeats no tab on a row', async () => {
-    const api = await renderOpen();
+    const api = await render();
 
     expect(tab(document.body, 'Waiting for review', '1')).toBeDefined();
     expect(() => rowOf('m2')).toThrow();
@@ -592,29 +610,23 @@ describe('Memory', () => {
       eligible: 326,
       ids: [],
     });
-    await renderOpen({ api });
+    await render({ api });
 
-    expect(
-      document.querySelector('[data-slot="memory-index-fit"]')?.textContent,
-    ).toBe('22 of 326 fit · a new chat in no project');
+    expect(entriesFigures()).toContain('22 of 326 titles in every new chat');
     await choose('Scope', 'Billing');
     await settle();
 
     expect(api.previewMemoryIndex).toHaveBeenLastCalledWith({
       projectId: 'project-billing',
     });
-    expect(
-      document.querySelector('[data-slot="memory-index-fit"]')?.textContent,
-    ).toBe('22 of 326 fit · a new chat in Billing');
+    expect(entriesFigures()).toContain('22 of 326 fit a new chat in Billing');
     await press(tab(document.body, 'Search only'));
-    expect(document.querySelector('[data-slot="memory-index-fit"]')).toBeNull();
-    expect(
-      document.querySelector('[data-slot="memory-tab-explained"]')?.textContent,
-    ).toBe('Agents find these only by searching.');
+    expect(quick('Search only').getAttribute('aria-pressed')).toBe('true');
+    expect(entriesFigures()).not.toContain('fit ·');
   });
 
   it('narrows the list by each filter it offers', async () => {
-    const api = await renderOpen();
+    const api = await render();
 
     await press(tab(document.body, 'Forgotten', '3'));
     await choose('Scope', 'Billing');
@@ -631,7 +643,7 @@ describe('Memory', () => {
   });
 
   it('edits an entry at the rev it read', async () => {
-    const api = await renderOpen({ api: fakeApi([ACTIVE]) });
+    const api = await render({ api: fakeApi([ACTIVE]) });
 
     await pressMemoryRowAction(rowOf('m1'), 'Edit');
     const title = document.querySelector<HTMLInputElement>(
@@ -655,12 +667,13 @@ describe('Memory', () => {
   });
 
   it('forgets, restores and approves through the entry’s status', async () => {
-    const api = await renderOpen({ api: fakeApi([ACTIVE, WAITING, GONE]) });
+    const api = await render({ api: fakeApi([ACTIVE, WAITING, GONE]) });
 
     await pressMemoryRowAction(rowOf('m1'), 'Forget…');
     await press(confirmInDialog('Forget'));
     await press(tab(document.body, 'Waiting for review', '1'));
     await press(button(rowOf('m2'), 'Approve'));
+    await press(topTab('Entries'));
     await press(tab(document.body, 'Forgotten', '3'));
     await pressMemoryRowAction(rowOf('m3'), 'Restore');
 
@@ -672,7 +685,8 @@ describe('Memory', () => {
   });
 
   it('turns memory off in settings and keeps every entry editable', async () => {
-    await renderOpen();
+    await render();
+    await press(topTab('Settings'));
 
     await press(
       document.querySelector<HTMLElement>('#settings-memory-enabled')!,
@@ -681,6 +695,7 @@ describe('Memory', () => {
     expect(writes).toEqual([
       { memory: { ...DEFAULT_SETTINGS.memory, enabled: false } },
     ]);
+    await press(topTab('Entries'));
     expect(await memoryRowActions(rowOf('m1'))).toContain('Edit');
   });
 
@@ -701,7 +716,7 @@ describe('Memory', () => {
         next: null,
       }),
     );
-    await renderOpen({ api });
+    await render({ api });
 
     expect(rowOf('m1').textContent).toContain(
       'Shown in 2 runs · read 1 · helped 0 · not useful 3',
@@ -710,7 +725,7 @@ describe('Memory', () => {
 
   it('re-reads the list once for a burst of memory announcements', async () => {
     const client = fakeClient();
-    const api = await renderOpen({ client });
+    const api = await render({ client });
     vi.useFakeTimers();
     try {
       const before = api.listMemories.mock.calls.length;
@@ -753,7 +768,7 @@ describe('Memory', () => {
       source: { ...WAITING.source },
       approvedAt: '2026-10-01T00:00:00.000Z',
     });
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi([ACTIVE, WAITING, savedAtOnce, approved]),
     });
 
@@ -786,11 +801,13 @@ describe('Memory', () => {
       triageAgents: [],
     });
     api.importMemories.mockResolvedValue({ imported: 1, skipped: [] });
-    await renderOpen({ api });
+    await render({ api });
     stored = {
       ...stored,
       memory: { ...stored.memory, agentWrites: 'pending' },
     };
+
+    await press(topTab('Settings'));
 
     await press(button(document.body, 'Import…'));
     await press(button(document.body, 'Import 1'));
@@ -826,7 +843,9 @@ describe('Memory', () => {
       imported: 0,
       skipped: [{ key: 'claude:/n.md#1', reason: 'already imported' }],
     });
-    await renderOpen({ api });
+    await render({ api });
+
+    await press(topTab('Settings'));
 
     await press(button(document.body, 'Import…'));
     await press(button(document.body, 'Import 1'));
@@ -842,6 +861,7 @@ describe('Memory', () => {
       memory: { ...stored.memory, nativeMemoryOff: true },
     };
     api.importMemories.mockResolvedValue({ imported: 1, skipped: [] });
+    await press(topTab('Settings'));
     await press(button(document.body, 'Import…'));
     await press(button(document.body, 'Import 1'));
 
@@ -862,7 +882,9 @@ describe('Memory', () => {
         { key: 'drop-me', keep: false, reason: 'task status' },
       ],
     });
-    await renderOpen({ api });
+    await render({ api });
+
+    await press(topTab('Settings'));
 
     await press(button(document.body, 'Import…'));
     await press(button(document.body, 'Sort 2 notes'));
@@ -877,6 +899,8 @@ describe('Memory', () => {
     expect(api.importMemories.mock.calls[0]![0]).toMatchObject({
       importMemoriesDto: { rows: [{ key: 'keep-me' }] },
     });
+
+    await press(topTab('Settings'));
 
     await press(button(document.body, 'Import…'));
     expect(document.body.textContent).toContain('AI: skip — task status');
@@ -899,7 +923,8 @@ describe('Memory', () => {
         unavailableReason: null,
       })),
     }) as unknown as DaemonApis['agents'];
-    await renderOpen({ api, agentsApi });
+    await render({ api, agentsApi });
+    await press(topTab('Settings'));
     await press(button(document.body, 'Import…'));
 
     const settings = (): HTMLElement =>
@@ -969,7 +994,8 @@ describe('Memory', () => {
       sources: [],
       triageAgents: ['claude', 'codex'],
     });
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
     await press(button(document.body, 'Import…'));
     await press(button(document.body, 'Sort 1 note'));
 
@@ -996,7 +1022,9 @@ describe('Memory', () => {
     api.importMemories
       .mockResolvedValueOnce({ imported: 1000, skipped: [] })
       .mockRejectedValueOnce(new Error('daemon unreachable'));
-    await renderOpen({ api });
+    await render({ api });
+
+    await press(topTab('Settings'));
 
     await press(button(document.body, 'Import…'));
     await press(button(document.body, 'Import 1001'));
@@ -1025,7 +1053,7 @@ describe('Memory', () => {
       ),
       getTeam: vi.fn(),
     };
-    await renderOpen({
+    await render({
       api,
       teams: teams as unknown as React.ComponentProps<typeof Memory>['teams'],
     });
@@ -1043,7 +1071,7 @@ describe('Memory', () => {
     const api = fakeApi([
       memoryEntry({ id: 'e6', handle: 'm6', teamSlug: 'deleted-team' }),
     ]);
-    await renderOpen({ api });
+    await render({ api });
 
     expect(rowOf('m6').textContent).toContain(' · deleted-team · ');
   });
@@ -1056,7 +1084,7 @@ describe('Memory', () => {
       ),
       getTeam: vi.fn(),
     };
-    await renderOpen({
+    await render({
       api,
       teams: teams as unknown as React.ComponentProps<typeof Memory>['teams'],
     });
@@ -1114,10 +1142,12 @@ describe('Memory', () => {
           : Promise.reject(new Error('unreadable')),
       ),
     };
-    await renderOpen({
+    await render({
       api,
       teams: teams as unknown as React.ComponentProps<typeof Memory>['teams'],
     });
+
+    await press(topTab('Settings'));
 
     await press(button(document.body, 'Import…'));
 
@@ -1143,17 +1173,17 @@ describe('Memory', () => {
             : null,
       }),
     );
-    await renderOpen({ api });
+    await render({ api });
 
     await press(tab(document.body, 'Waiting for review', '7'));
 
     expect(api.listMemories).toHaveBeenCalledWith({
       status: 'pending',
-      limit: 20,
+      limit: 200,
     });
     expect(
-      document.querySelector('[data-slot="memory-tab-explained"]')?.textContent,
-    ).toBe('No agent sees these until you approve them.');
+      entriesGroup().querySelector('[data-memory-handle="m2"]'),
+    ).not.toBeNull();
   });
 
   it('marks a waiting count read from a cut list with a plus when the daemon count is unavailable', async () => {
@@ -1176,32 +1206,6 @@ describe('Memory', () => {
     await openEntries();
 
     expect(tab(entriesGroup(), 'Waiting for review', '1+')).toBeTruthy();
-  });
-
-  it('claims no daemon total on a search that matches fewer waiting entries than the cap', async () => {
-    const api = fakeApi(undefined, undefined, { ...SUMMARY, pending: 25 });
-    await renderOpen({ api });
-    await press(tab(document.body, 'Waiting for review', '25'));
-    const showAll = (): HTMLButtonElement | undefined =>
-      [
-        ...entriesGroup().querySelectorAll<HTMLButtonElement>(
-          'button[data-slot="show-all"]',
-        ),
-      ].find((candidate) => candidate.textContent?.includes('waiting entries'));
-    expect(showAll()?.textContent).toBe('Show all 25 waiting entries');
-
-    await type(
-      document.querySelector<HTMLInputElement>(
-        'input[aria-label="Search memory"]',
-      )!,
-      'loopback',
-    );
-    await settle(300);
-
-    expect(api.listMemories).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'pending', q: 'loopback' }),
-    );
-    expect(showAll()).toBeUndefined();
   });
 
   it('appends the next page once, however often Show more is pressed while it loads', async () => {
@@ -1230,7 +1234,7 @@ describe('Memory', () => {
         });
       },
     );
-    await renderOpen({ api });
+    await render({ api });
 
     const more = button(document.body, 'Show more');
     await press(more);
@@ -1285,7 +1289,7 @@ describe('Memory', () => {
             });
       },
     );
-    await renderOpen({ api, client });
+    await render({ api, client });
 
     client.announce({
       memoryId: 'e1',
@@ -1307,7 +1311,7 @@ describe('Memory', () => {
 
   it('opens on the one entry a transcript row names, and leaves it on Show all', async () => {
     const onFocusDone = vi.fn();
-    const api = await renderOpen({ focus: 'm3', onFocusDone });
+    const api = await render({ focus: 'm3', onFocusDone });
 
     expect(api.listMemories).toHaveBeenCalledWith({ handle: 'm3', limit: 20 });
     expect(api.listMemories).not.toHaveBeenCalledWith(
@@ -1324,7 +1328,7 @@ describe('Memory', () => {
         'daemon POST /v1/memories failed (409): {"code":"MEMORY_NEAR_DUPLICATE","message":"similar entries exist: m3, m7"}',
       ),
     );
-    await renderOpen({ api });
+    await render({ api });
 
     await press(button(document.body, 'New entry'));
     await type(
@@ -1358,7 +1362,8 @@ describe('Memory', () => {
   });
 
   it('hides import and export on a paired phone, keeping Forget all', async () => {
-    await renderOpen({ remote: true });
+    await render({ remote: true });
+    await press(topTab('Settings'));
 
     const labels = [...document.querySelectorAll('button')].map((b) =>
       b.textContent?.trim(),
@@ -1376,7 +1381,9 @@ describe('Memory', () => {
       getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
       saveMemoryExport,
     });
-    await renderOpen();
+    await render();
+
+    await press(topTab('Settings'));
 
     await press(button(document.body, 'Export…'));
 
@@ -1529,7 +1536,7 @@ describe('Memory clean up', () => {
   }
 
   it('shows the daemon’s figures in the panel and opens the review dialog on Least used', async () => {
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, () => ({
         rows: [COLD, COLD_RULE],
         total: 2,
@@ -1537,10 +1544,12 @@ describe('Memory clean up', () => {
         next: null,
       })),
     });
+    await press(topTab('Settings'));
 
     expect(document.body.textContent).toContain(
       '12 active · 4 read · 8 never read · 2 proposed now. Reads counted since Oct 29.',
     );
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     expect(api.listMemoryReview).toHaveBeenCalledWith({
@@ -1567,7 +1576,7 @@ describe('Memory clean up', () => {
   });
 
   it('draws no filters over Least used and lists with the daemon defaults', async () => {
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, () => ({
         rows: [COLD],
         total: 1,
@@ -1575,6 +1584,8 @@ describe('Memory clean up', () => {
         next: null,
       })),
     });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     expect(
@@ -1616,7 +1627,9 @@ describe('Memory clean up', () => {
         { key: 'c3', keep: true, reason: 'durable team convention' },
       ],
     });
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     await settle();
 
@@ -1684,7 +1697,9 @@ describe('Memory clean up', () => {
       listed = [COLD_RULE];
       return Promise.resolve({ batchId: 'batch-1', forgotten: 1, skipped: [] });
     });
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     await settle();
     await press(button(sortPanel(), 'Ask AI about 2 entries'));
@@ -1721,7 +1736,9 @@ describe('Memory clean up', () => {
         answer = resolve;
       }),
     );
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     await settle();
     await press(button(sortPanel(), 'Ask AI about 2 entries'));
@@ -1760,7 +1777,9 @@ describe('Memory clean up', () => {
     api.triageMemoryImport.mockResolvedValue({
       verdicts: [{ key: 'c1', keep: true, reason: 'still true' }],
     });
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     await settle();
     await press(button(sortPanel(), 'Ask AI about 1 entry'));
@@ -1789,7 +1808,9 @@ describe('Memory clean up', () => {
         { key: 'c2', keep: false, reason: 'stale too' },
       ],
     });
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     await settle();
     await press(button(sortPanel(), 'Ask AI about 2 entries'));
@@ -1829,7 +1850,9 @@ describe('Memory clean up', () => {
         { key: 'c4', keep: true, reason: 'a durable rule' },
       ],
     });
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     await settle();
     await press(button(sortPanel(), 'Ask AI about 4 entries'));
@@ -1890,7 +1913,9 @@ describe('Memory clean up', () => {
       next: null,
     }));
     api.triageMemoryImport.mockResolvedValue({ verdicts: [] });
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     await settle();
 
@@ -1904,7 +1929,7 @@ describe('Memory clean up', () => {
   });
 
   it('Select all leaves out the rules, and Forget acts at once with an Undo', async () => {
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, () => ({
         rows: [COLD, COLD_RULE],
         total: 2,
@@ -1912,6 +1937,8 @@ describe('Memory clean up', () => {
         next: null,
       })),
     });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     expect(
@@ -1954,7 +1981,9 @@ describe('Memory clean up', () => {
       next: null,
     }));
     api.forgetMemoryBatch.mockRejectedValue(new Error('database is busy'));
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     await press(pick('m21'));
@@ -1965,13 +1994,15 @@ describe('Memory clean up', () => {
   });
 
   it('the empty list offers younger entries', async () => {
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, (request) =>
         request.minAgeDays === 0
           ? { rows: [COLD], total: 1, younger: 0, next: null }
           : { rows: [], total: 0, younger: 3, next: null },
       ),
     });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     expect(inDialog().textContent).toContain(
@@ -1986,13 +2017,15 @@ describe('Memory clean up', () => {
   });
 
   it('keeps an entry, and asks the daemon for the Kept and Forgotten tabs', async () => {
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, (request) =>
         request.tab === 'cold'
           ? { rows: [COLD], total: 1, younger: 0, next: null }
           : { rows: [], total: 0, younger: null, next: null },
       ),
     });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     await pressMemoryRowAction(dialogRow('m21'), 'Keep');
@@ -2018,13 +2051,14 @@ describe('Memory clean up', () => {
       purgeAt: null,
       automatic: true,
     };
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, undefined, {
         ...SUMMARY,
         lastBatch: batch,
         lastPass: [batch],
       }),
     });
+    await press(topTab('Settings'));
 
     expect(document.body.textContent).toContain(
       'Automatic cleanup · Forgot 4 entries',
@@ -2035,9 +2069,10 @@ describe('Memory clean up', () => {
   });
 
   it('shows a cleanup pass as one line of its totals and its titles, with one Undo all', async () => {
-    await renderOpen({
+    await render({
       api: fakeApi(undefined, undefined, { ...SUMMARY, ...passOf(PASS) }),
     });
+    await press(topTab('Settings'));
 
     expect(document.body.textContent).toContain(
       "Forgot 7 entries in one pass · 2h ago · 6 by agents' marks · 1 auto lesson nobody confirmed · deleted for good on ",
@@ -2053,9 +2088,10 @@ describe('Memory clean up', () => {
   });
 
   it('undoes every batch of a pass with one press, refreshes the summary once and says so once', async () => {
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, undefined, { ...SUMMARY, ...passOf(PASS) }),
     });
+    await press(topTab('Settings'));
     api.restoreMemoryBatch.mockImplementation(() =>
       Promise.resolve({ restored: 1 }),
     );
@@ -2073,9 +2109,10 @@ describe('Memory clean up', () => {
   });
 
   it('re-reads the cleanup summary when the removal switch flips, so the purge date follows it', async () => {
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, undefined, { ...SUMMARY, ...passOf(MARKS) }),
     });
+    await press(topTab('Settings'));
     api.memoryReviewSummary.mockImplementation(() =>
       Promise.resolve<MemoryReviewSummaryDto>({
         ...SUMMARY,
@@ -2131,7 +2168,9 @@ describe('Memory clean up', () => {
         },
       ],
     });
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     await press(tab(inDialog(), 'Forgotten', '3'));
@@ -2154,13 +2193,15 @@ describe('Memory clean up', () => {
       memoryEntry({ id: 'k1', handle: 'm31', title: 'Billing edge cases' }),
       { keptAt: '2026-11-10T09:00:00.000Z' },
     );
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, (request) =>
         request.tab === 'kept'
           ? { rows: [kept], total: 1, younger: null, next: null }
           : { rows: [], total: 0, younger: 0, next: null },
       ),
     });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     await press(tab(inDialog(), 'Kept', '1'));
 
@@ -2173,7 +2214,7 @@ describe('Memory clean up', () => {
   });
 
   it('asks before forgetting one entry that looks like a rule, and says so', async () => {
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, () => ({
         rows: [COLD, COLD_RULE],
         total: 2,
@@ -2181,6 +2222,8 @@ describe('Memory clean up', () => {
         next: null,
       })),
     });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     const row = inDialog().querySelector<HTMLElement>(
@@ -2199,7 +2242,7 @@ describe('Memory clean up', () => {
   });
 
   it('keeps the rows when the tab that is already open is pressed again', async () => {
-    await renderOpen({
+    await render({
       api: fakeApi(undefined, () => ({
         rows: [COLD, COLD_RULE],
         total: 2,
@@ -2207,6 +2250,8 @@ describe('Memory clean up', () => {
         next: null,
       })),
     });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     const leastUsed = [...inDialog().querySelectorAll('button')].find(
       (candidate) => candidate.textContent?.startsWith('Least used'),
@@ -2222,7 +2267,7 @@ describe('Memory clean up', () => {
   });
 
   it('stops counting a rule as left out once it is ticked by hand', async () => {
-    await renderOpen({
+    await render({
       api: fakeApi(undefined, () => ({
         rows: [COLD, COLD_RULE],
         total: 2,
@@ -2230,6 +2275,8 @@ describe('Memory clean up', () => {
         next: null,
       })),
     });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     await press(button(inDialog(), 'Select all'));
@@ -2253,7 +2300,9 @@ describe('Memory clean up', () => {
       next: null,
     }));
     api.listMemoryReviewIds.mockResolvedValue({ ids: [], warnedSkipped: 1 });
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     await press(button(inDialog(), 'Select all'));
@@ -2283,7 +2332,9 @@ describe('Memory clean up', () => {
         answer = resolve;
       }),
     );
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
 
     await press(button(inDialog(), 'Select all'));
@@ -2307,7 +2358,9 @@ describe('Memory clean up', () => {
   });
 
   it('deletes a forgotten entry permanently, only after a confirm that says it cannot be undone', async () => {
-    const api = await renderOpen({ api: fakeApi(undefined, FORGOTTEN_ONLY) });
+    const api = await render({ api: fakeApi(undefined, FORGOTTEN_ONLY) });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     await press(tab(inDialog(), 'Forgotten', '3'));
 
@@ -2330,7 +2383,9 @@ describe('Memory clean up', () => {
   it('keeps a refused purge in its confirm, with the reason', async () => {
     const api = fakeApi(undefined, FORGOTTEN_ONLY);
     api.purgeMemory.mockRejectedValue(new Error('only a forgotten memory'));
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     await press(tab(inDialog(), 'Forgotten', '3'));
 
@@ -2341,14 +2396,16 @@ describe('Memory clean up', () => {
   });
 
   it('offers neither the permanent delete, the automatic sweep nor Ask AI on a paired device', async () => {
-    const api = await renderOpen({
+    const api = await render({
       api: fakeApi(undefined, FORGOTTEN_ONLY),
       remote: true,
     });
+    await press(topTab('Settings'));
 
     expect(document.body.textContent).not.toContain(
       'Forget cold entries automatically',
     );
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     expect(
       inDialog().querySelector('[data-slot="memory-cleanup-sort"]'),
@@ -2361,7 +2418,8 @@ describe('Memory clean up', () => {
   });
 
   it('turns the removal of entries agents mark not useful off in settings, once it is read', async () => {
-    await renderOpen();
+    await render();
+    await press(topTab('Settings'));
     const toggle = document.querySelector<HTMLElement>(
       '#settings-memory-remove-not-useful',
     )!;
@@ -2381,7 +2439,8 @@ describe('Memory clean up', () => {
   });
 
   it('offers no removal switch on a paired device', async () => {
-    await renderOpen({ remote: true });
+    await render({ remote: true });
+    await press(topTab('Settings'));
 
     expect(document.body.textContent).not.toContain(
       'Remove entries agents mark as not useful',
@@ -2390,6 +2449,7 @@ describe('Memory clean up', () => {
 
   it('arms the automatic sweep only after a confirm naming what it would forget now', async () => {
     const api = await render();
+    await press(topTab('Settings'));
     expect(document.body.textContent).toContain(
       'Never deletes, never asks a model, never touches kept entries or entries with a warning.',
     );
@@ -2425,6 +2485,7 @@ describe('Memory clean up', () => {
 
   it('names the window it was asked about, whatever answer comes back late', async () => {
     const api = await render();
+    await press(topTab('Settings'));
     let late: (summary: MemoryReviewSummaryDto) => void = () => undefined;
     api.memoryReviewSummary.mockImplementationOnce(
       () =>
@@ -2455,6 +2516,7 @@ describe('Memory clean up', () => {
     await render({
       api: fakeApi(undefined, undefined, { ...SUMMARY, counting: true }),
     });
+    await press(topTab('Settings'));
 
     await choose('Forget cold entries automatically', 'After 30 days');
 
@@ -2479,7 +2541,8 @@ describe('Memory duplicates and contradictions', () => {
     api: ReturnType<typeof fakeApi>,
     props: Partial<React.ComponentProps<typeof Memory>> = {},
   ): Promise<void> {
-    await renderOpen({ api, ...props });
+    await render({ api, ...props });
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     const tab = [...inDialog().querySelectorAll('button')].find((candidate) =>
       candidate.textContent?.startsWith('Conflicts'),
@@ -2707,7 +2770,8 @@ describe('Memory duplicates and contradictions', () => {
       undefined,
       { findings: [] },
     );
-    await renderOpen({ api });
+    await render({ api });
+    await press(topTab('Settings'));
     await press(button(document.body, 'Review…'));
     const cold = api.listMemoryReview.mock.calls.length;
     expect(
@@ -2821,11 +2885,9 @@ describe('Memory duplicates and contradictions', () => {
 });
 
 function entriesGroup(): HTMLElement {
-  const found = document.querySelector<HTMLElement>(
-    '[data-slot="memory-entries-group"]',
-  );
+  const found = document.querySelector<HTMLElement>('[data-slot="memory"]');
   if (!found) {
-    throw new Error('no entries group');
+    throw new Error('no memory page');
   }
   return found;
 }
@@ -2877,115 +2939,43 @@ function lessonsApiOf(waiting: number, saved: number): DaemonApis['lessons'] {
   } as unknown as DaemonApis['lessons'];
 }
 
-function closeButton(): HTMLButtonElement {
-  const found = entriesGroup()
-    .closest('[role="dialog"]')
-    ?.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
-  if (!found) {
-    throw new Error('no Close on the entries window');
-  }
-  return found;
-}
-
-describe('Memory entries summary and window', () => {
-  it('sums the lists up in one row and keeps every entry off the page until Open is pressed', async () => {
+describe('Memory entries on the page', () => {
+  it('lists every entry on the page, with the search, the quick filters and the summary line', async () => {
     await render();
 
     expect(entriesFigures()).toBe(
-      `1 of 1 titles in every new chat · 1 waiting for review · ${SUMMARY.forgotten} forgotten.`,
+      `1 of 1 titles in every new chat · 1 waiting for review · ${SUMMARY.forgotten} forgotten`,
     );
+    expect(quick('In every chat').getAttribute('aria-pressed')).toBe('true');
     expect(
-      document.querySelectorAll(
-        '[data-slot="memory-entries-summary"] button:not([aria-label^="About"])',
-      ),
-    ).toHaveLength(1);
-    expect(document.querySelector('[data-memory-handle]')).toBeNull();
-    expect(
-      document.querySelector('[data-slot="memory-entries-group"]'),
-    ).toBeNull();
-
-    await press(openButton());
-
-    const group = entriesGroup();
-    expect(
-      group
-        .closest('[role="dialog"]')
-        ?.querySelector('[data-slot="dialog-title"]')?.textContent,
-    ).toBe('Memory entries');
-    expect(tab(group, 'In every chat').getAttribute('aria-selected')).toBe(
-      'true',
-    );
-    expect(group.querySelector('[data-memory-handle="m1"]')).not.toBeNull();
-    expect(
-      group.querySelector('[data-slot="memory-entries-toolbar"]'),
+      document.querySelector('input[aria-label="Search memory"]'),
     ).not.toBeNull();
+    expect(document.querySelector('[data-memory-handle="m1"]')).not.toBeNull();
   });
 
-  it('moves between the lists by tab inside the window, and closes it again', async () => {
+  it('moves between the lists with the quick filters', async () => {
     await render({ api: fakeApi([ACTIVE, WAITING, GONE]) });
 
-    await openEntries('Forgotten');
+    await press(quick('Forgotten'));
 
-    expect(
-      tab(entriesGroup(), 'Forgotten', '3').getAttribute('aria-selected'),
-    ).toBe('true');
+    expect(quick('Forgotten').getAttribute('aria-pressed')).toBe('true');
     expect(
       entriesGroup().querySelectorAll('[data-memory-handle]'),
     ).toHaveLength(1);
-
-    await press(closeButton());
-
-    expect(
-      document.querySelector('[data-slot="memory-entries-group"]'),
-    ).toBeNull();
   });
 
-  it('opens on a fresh In every chat list, whatever tab and search the window was left with', async () => {
-    const api = await render();
-    await openEntries('Search only');
-    await type(
-      entriesGroup().querySelector<HTMLInputElement>(
-        'input[aria-label="Search memory"]',
-      )!,
-      'pnpm',
-    );
-    await settle(300);
-    expect(api.listMemories).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'active', reach: 'search', q: 'pnpm' }),
-    );
-    await press(closeButton());
-    const readsBefore = api.listMemories.mock.calls.length;
-
-    await press(openButton());
-
-    expect(
-      entriesGroup().querySelector<HTMLInputElement>(
-        'input[aria-label="Search memory"]',
-      )?.value,
-    ).toBe('');
-    expect(
-      tab(entriesGroup(), 'In every chat').getAttribute('aria-selected'),
-    ).toBe('true');
-    const reads = api.listMemories.mock.calls
-      .slice(readsBefore)
-      .map(([request]) => request);
-    expect(reads).toContainEqual({
-      status: 'active',
-      reach: 'index',
-      limit: 20,
-    });
-    expect(reads.some((request) => request && 'q' in request)).toBe(false);
-  });
-
-  it('starts open when the pane is focused on one entry, and leaves the entry when closed', async () => {
+  it('shows only the entry a transcript row names, and Show all leaves it', async () => {
     const onFocusDone = vi.fn();
     await render({ focus: 'm1', onFocusDone });
 
     expect(
       entriesGroup().querySelector('[data-memory-handle="m1"]'),
     ).not.toBeNull();
+    expect(
+      entriesGroup().querySelector('input[aria-label="Search memory"]'),
+    ).toBeNull();
 
-    await press(closeButton());
+    await press(button(document.body, 'Show all'));
 
     expect(onFocusDone).toHaveBeenCalledTimes(1);
   });
@@ -3016,17 +3006,21 @@ describe('Memory waiting-for-review block', () => {
     expect(entriesFigures()).toContain('5 waiting for review');
   });
 
-  it('opens the window on the Waiting for review list on Review now, on the entries side', async () => {
+  it('opens the Waiting for review tab on Review now, on the entries side', async () => {
     const api = await render();
-    expect(document.querySelector('[data-memory-handle]')).toBeNull();
+    expect(
+      document.querySelector('[data-slot="memory-waiting-tab"]'),
+    ).toBeNull();
 
     await press(button(document.body, 'Review now'));
 
-    const group = entriesGroup();
+    expect(topTab('Waiting for review').getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    expect(segment('Entries').getAttribute('aria-pressed')).toBe('true');
     expect(
-      tab(group, 'Waiting for review', '1').getAttribute('aria-selected'),
-    ).toBe('true');
-    expect(group.querySelector('[data-memory-handle="m2"]')).not.toBeNull();
+      entriesGroup().querySelector('[data-memory-handle="m2"]'),
+    ).not.toBeNull();
     expect(api.listMemories).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'pending' }),
     );
@@ -3034,33 +3028,27 @@ describe('Memory waiting-for-review block', () => {
 
   it('explains the Lessons side as lessons waiting for a decision, not as entries no agent sees', async () => {
     await render({ lessonsApi: lessonsApiOf(2, 0) });
-    await openEntries('Waiting for review');
-    await press(tab(entriesGroup(), 'Lessons', '2'));
+    await press(topTab('Waiting for review'));
+    await press(segment('Lessons'));
 
     const explained = document.querySelector(
-      '[data-slot="memory-tab-explained"]',
+      '[data-slot="memory-waiting-tab"]',
     )?.textContent;
     expect(explained).toContain('Lessons waiting for your decision.');
     expect(explained).not.toContain('No agent sees these');
   });
 
-  it('switches back to the entries side on Review now when entries wait too', async () => {
+  it('returns to the entries side on Review now when entries wait too', async () => {
     await render({ lessonsApi: lessonsApiOf(2, 0) });
-    await openEntries('Waiting for review');
-    await press(tab(entriesGroup(), 'Lessons', '2'));
-    expect(
-      tab(entriesGroup(), 'Lessons', '2').getAttribute('aria-selected'),
-    ).toBe('true');
-    await press(closeButton());
+    await press(topTab('Waiting for review'));
+    await press(segment('Lessons'));
+    expect(segment('Lessons').getAttribute('aria-pressed')).toBe('true');
+    await press(topTab('Entries'));
 
     await press(button(document.body, 'Review now'));
 
-    expect(
-      tab(entriesGroup(), 'Entries', '1').getAttribute('aria-selected'),
-    ).toBe('true');
-    expect(
-      tab(entriesGroup(), 'Lessons', '2').getAttribute('aria-selected'),
-    ).toBe('false');
+    expect(segment('Entries').getAttribute('aria-pressed')).toBe('true');
+    expect(segment('Lessons').getAttribute('aria-pressed')).toBe('false');
   });
 
   it('opens on the Lessons side when only lessons wait', async () => {
@@ -3071,13 +3059,10 @@ describe('Memory waiting-for-review block', () => {
 
     await press(button(document.body, 'Review now'));
 
-    const group = entriesGroup();
-    expect(tab(group, 'Lessons', '2').getAttribute('aria-selected')).toBe(
-      'true',
-    );
-    expect(group.querySelectorAll('[data-slot="waiting-lesson"]')).toHaveLength(
-      2,
-    );
+    expect(segment('Lessons').getAttribute('aria-pressed')).toBe('true');
+    expect(
+      entriesGroup().querySelectorAll('[data-slot="waiting-lesson"]'),
+    ).toHaveLength(2);
   });
 });
 
@@ -3087,14 +3072,15 @@ describe('Memory lessons counts', () => {
       api: fakeApi(undefined, undefined, { ...SUMMARY, pending: 0 }),
       lessonsApi: lessonsApiOf(0, 12),
     });
-    await openEntries();
-    const group = entriesGroup();
-    await press(tab(group, 'Waiting for review'));
-    await press(tab(group, 'Lessons'));
+    await press(topTab('Waiting for review'));
+    await press(segment('Lessons'));
 
-    expect(tab(group, 'Lessons').textContent).not.toMatch(/\d/);
-    expect(group.querySelector('[data-slot="waiting-lessons"]')).toBeNull();
-    expect(group.textContent).toContain('Nothing is waiting for review.');
+    expect(segment('Lessons').textContent).not.toMatch(/\d/);
+    expect(document.querySelector('[data-slot="waiting-lessons"]')).toBeNull();
+    expect(entriesGroup().textContent).toContain(
+      'Nothing is waiting for review.',
+    );
+    const group = entriesGroup();
     expect(
       group.querySelector('[data-slot="saved-lessons"] h3')?.textContent,
     ).toBe('Saved to memory · 12');
@@ -3102,21 +3088,19 @@ describe('Memory lessons counts', () => {
 });
 
 describe('Memory explanations', () => {
-  it('explains each group and each labelled row with a help hint', async () => {
+  it('explains each settings group and each labelled row with a help hint', async () => {
     await render();
+    await press(topTab('Settings'));
 
     for (const subject of [
       'Memory settings',
       'Clean up',
-      'Lessons',
-      'Entries',
       'Import, export and reset',
       'Shared memory',
       'Agent notes',
       "Each CLI's own memory off",
       'Forget cold entries automatically',
       'Remove entries agents mark as not useful',
-      'All entries',
       'Import',
       'Export',
       'Forget all',
@@ -3126,11 +3110,61 @@ describe('Memory explanations', () => {
         subject,
       ).not.toBeNull();
     }
+  });
 
-    await openEntries();
+  it('explains the lessons group on the Lessons tab', async () => {
+    await render();
+    await press(topTab('Lessons'));
 
     expect(
-      entriesGroup().querySelector('button[aria-label="About the entry tabs"]'),
+      document.querySelector('button[aria-label="About Lessons"]'),
     ).not.toBeNull();
+  });
+});
+
+describe('Memory tabs', () => {
+  it('approves every waiting note with Approve all', async () => {
+    const other = memoryEntry({
+      id: 'e4',
+      handle: 'm4',
+      title: 'A second waiting note',
+      status: 'pending',
+    });
+    const api = fakeApi([ACTIVE, WAITING, other]);
+    await render({ api });
+
+    await press(topTab('Waiting for review'));
+    await press(button(document.body, 'Approve all'));
+
+    expect(api.updateMemory.mock.calls.map((call) => call[0])).toEqual([
+      { memoryId: 'e2', updateMemoryDto: { status: 'active' } },
+      { memoryId: 'e4', updateMemoryDto: { status: 'active' } },
+    ]);
+  });
+
+  it('draws a caramel bar on each waiting note', async () => {
+    await render();
+
+    await press(topTab('Waiting for review'));
+
+    expect(
+      document.querySelectorAll('[data-slot="attention-bar"]'),
+    ).toHaveLength(1);
+    expect(
+      rowOf('m2').querySelector('[data-slot="attention-bar"]'),
+    ).not.toBeNull();
+  });
+
+  it('shows the section tab it is given, and reports a tab picked without moving on its own', async () => {
+    const onTabChange = vi.fn();
+    await render({ tab: 'settings', onTabChange });
+
+    expect(document.querySelector('#settings-memory-enabled')).not.toBeNull();
+    expect(document.querySelector('[data-memory-handle]')).toBeNull();
+
+    await press(topTab('Entries'));
+
+    expect(onTabChange).toHaveBeenCalledWith('entries');
+    expect(document.querySelector('#settings-memory-enabled')).not.toBeNull();
   });
 });

@@ -388,6 +388,7 @@ export function Settings({
       <SaveState
         state={saveState.kind}
         onRetry={saveState.retry ?? undefined}
+        errorReason={saveState.reason ?? undefined}
       />
     );
   const [searchQuery, setSearchQuery] = useState('');

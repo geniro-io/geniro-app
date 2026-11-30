@@ -29,8 +29,22 @@ export interface SettingsSaveState {
   /** `null` until the first write of this visit. */
   kind: SaveStateKind | null;
   message: string | null;
+  /** Why the latest write failed, in words for the save state; `null` when unknown. */
+  reason: string | null;
   retry: (() => void) | null;
   save: SettingsSave;
+}
+
+const READ_ONLY_CODE = /\b(?:EACCES|EPERM|EROFS)\b/;
+
+/**
+ * The reason a refused write can name. main writes settings.json through a
+ * temp file beside it, so only the error code in the message tells why.
+ */
+export function saveFailureReason(message: string | null): string | null {
+  return message !== null && READ_ONLY_CODE.test(message)
+    ? 'the settings file is read-only'
+    : null;
 }
 
 /**
@@ -73,5 +87,11 @@ export function useSettingsSaveState(): SettingsSaveState {
   const retry = useLatestCallback((): void => {
     failed?.();
   }, [failed]);
-  return { kind, message, retry: failed === null ? null : retry, save };
+  return {
+    kind,
+    message,
+    reason: saveFailureReason(message),
+    retry: failed === null ? null : retry,
+    save,
+  };
 }

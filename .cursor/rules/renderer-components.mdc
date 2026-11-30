@@ -34,7 +34,7 @@ Every styled element goes through the layers in order: token → primitive → s
 - A chat's or a thread's state as a glyph and a word: `state-mark` (`StateMark`; `RunStatusIcon` draws its glyphs). A state as a 6px dot and a word: `status-dot` (`StatusDot`).
 - "Needs you" on a row or a card: `attention-bar` (`AttentionBar`), a straight 3px bar inset from the corners, never a coloured edge that follows a radius.
 - A search box: `SearchField` (`search-panel.tsx`).
-- A page's header band (46px: its title, parents, save state and actions): `page-header` (`PageHeader`). Whether an edit is saved: `save-state` (`SaveState`: Saved, Saving…, Not saved with Retry, Changed elsewhere with Reload), whose width is reserved.
+- A page's header band (46px: its title, parents, save state and actions): `page-header` (`PageHeader`). Whether an edit is saved: `save-state` (`SaveState`: Saved, Saving…, Not saved with Retry — and `errorReason` after a dash when the page knows why — Changed elsewhere with Reload), whose width is reserved.
 - A panel that slides over a page from its right edge: `side-sheet` (`SideSheet`). A phone's sheet from the bottom edge, and a select's phone menu: `ui/bottom-sheet.tsx` (`BottomSheet`, `BottomSheetOptions`). A surface kept mounted while it leaves: `ui/use-presence.ts`.
 - A placeholder while something loads: `ui/skeleton.tsx` (`Skeleton`), static at the final size. A region that opens and closes in place: `ui/expand.tsx` (`Expand`).
 - A row of tabs: `tab-strip` (`TabStrip`, tonal, with counts).

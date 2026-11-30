@@ -31,6 +31,7 @@ const wordVariants = cva(
  * one grid cell, so the box keeps the width of its widest state and swapping
  * states moves nothing. `chat-working` is autosave held while a chat's agent
  * changes the same thing, with Open chat when `onOpenChat` is given.
+ * `errorReason` follows Not saved after a dash when the page knows why.
  */
 export function SaveState({
   state,
@@ -39,6 +40,7 @@ export function SaveState({
   onOpenChat,
   chatWorkingLabel = 'A chat is changing this',
   elsewhereLabel = 'Changed elsewhere',
+  errorReason,
 }: {
   state: SaveStateKind;
   onRetry?: () => void;
@@ -46,6 +48,7 @@ export function SaveState({
   onOpenChat?: () => void;
   chatWorkingLabel?: string;
   elsewhereLabel?: string;
+  errorReason?: string;
 }): React.JSX.Element {
   return (
     <span
@@ -71,7 +74,11 @@ export function SaveState({
         )}
       </Cell>
       <Cell active={state === 'error'} tone="destructive">
-        Not saved
+        <span className="min-w-0 truncate">
+          {errorReason === undefined
+            ? 'Not saved'
+            : `Not saved — ${errorReason}`}
+        </span>
         <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
           Retry
         </Button>

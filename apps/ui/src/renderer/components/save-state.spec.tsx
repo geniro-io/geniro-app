@@ -68,6 +68,15 @@ describe('SaveState', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('names why the edit was not saved after a dash when given a reason', () => {
+    const host = mount(
+      <SaveState state="error" errorReason="the settings file is read-only" />,
+    );
+    expect(activeCell(host).textContent).toBe(
+      'Not saved — the settings file is read-onlyRetry',
+    );
+  });
+
   it('shows Changed elsewhere with a Reload button that calls onReload', () => {
     const onReload = vi.fn();
     const host = mount(

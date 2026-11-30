@@ -3,7 +3,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type SettingsSaveState, useSettingsSaveState } from './settings-save';
+import {
+  saveFailureReason,
+  type SettingsSaveState,
+  useSettingsSaveState,
+} from './settings-save';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -119,6 +123,33 @@ describe('useSettingsSaveState — Retry', () => {
     expect(state().kind).toBe('saved');
     expect(state().retry).toBeNull();
   });
+});
+
+describe('useSettingsSaveState — why a write failed', () => {
+  it('names a read-only settings file when the write was refused for permission', async () => {
+    await track(() =>
+      Promise.reject(
+        new Error(
+          "Error invoking remote method 'geniro:updateSettings': Error: EACCES: permission denied, open '/x/settings.json.tmp'",
+        ),
+      ),
+    );
+    expect(state().kind).toBe('error');
+    expect(state().reason).toBe('the settings file is read-only');
+  });
+
+  it('names no reason for a failure whose cause it cannot read', async () => {
+    await track(() => Promise.reject(new Error('disk full')));
+    expect(state().kind).toBe('error');
+    expect(state().reason).toBeNull();
+  });
+
+  it.each(['EPERM: operation not permitted', 'EROFS: read-only file system'])(
+    'reads %s as a read-only settings file',
+    (message) => {
+      expect(saveFailureReason(message)).toBe('the settings file is read-only');
+    },
+  );
 });
 
 describe('useSettingsSaveState — the latest write decides', () => {

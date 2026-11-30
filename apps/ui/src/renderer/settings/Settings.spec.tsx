@@ -2843,8 +2843,6 @@ describe('Settings — every catalog row is drawn on its screen', () => {
     },
   );
 
-  it.skip.each(Object.entries(SKIPPED))('skips %s: %s', () => undefined);
-
   it('opens the Waiting for review tab for memory.waitingForReview, which is a tab, not a row', async () => {
     await openScreen('memory', 'waiting');
 

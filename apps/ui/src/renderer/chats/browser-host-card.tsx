@@ -89,11 +89,15 @@ export function BrowserHostCard({
       needsYou={verdict === null && !expired}>
       <TranscriptCardHeader
         icon={<Globe aria-hidden="true" />}
-        title={`${request.memberName} wants to open ${request.host} in the browser`}
+        title={`${request.memberName} wants to open ${request.host}`}
       />
       <TranscriptCardBody className="flex flex-col gap-[8px]">
         <HazardWarning hazards={gate.hazards} subject="this address" />
-        <p className="m-0 min-w-0 font-mono text-[12px] break-all text-muted-foreground">
+        <p className="m-0 text-[12px] text-muted-foreground">
+          First visit to this site in this chat. The agent will be able to read
+          and click on its pages.
+        </p>
+        <p className="m-0 min-w-0 text-[12px] break-all text-hint">
           {request.url}
         </p>
       </TranscriptCardBody>

@@ -26,14 +26,14 @@ const CARD_CLASS: Record<ComposerLook, string> = {
   thread:
     'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
   dock: 'rounded-[20px] bg-card pt-[12px] pr-[8px] pb-[8px] pl-[14px] shadow-[0_0_0_1px_var(--border)]',
-  line: 'flex items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[12px] shadow-[0_0_0_1px_var(--border)]',
+  line: 'flex items-center gap-[4px] max-sm:flex-wrap rounded-[12px] bg-card py-[6px] pr-[8px] pl-[12px] shadow-[0_0_0_1px_var(--border)]',
 };
 
 const FIELD_CLASS: Record<ComposerLook, string> = {
   start: 'min-h-[52px] text-[14px]/[21px]',
   thread: 'min-h-[44px] text-[14px]/[21px]',
   dock: 'min-h-[30px] text-[16px]/[24px]',
-  line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px]',
+  line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px] max-sm:basis-full',
 };
 
 const isFileDrag = (event: React.DragEvent): boolean =>

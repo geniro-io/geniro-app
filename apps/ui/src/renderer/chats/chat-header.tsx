@@ -275,7 +275,9 @@ function pillReadingOf({
         label:
           awaiting === 'continue'
             ? capitalised(awaitingPhrase('continue'))
-            : 'Needs your answer',
+            : awaiting === 'approval'
+              ? 'Needs your approval'
+              : 'Needs your answer',
         icon: MessageCircleQuestion,
         glyphClass: 'text-attention',
         spin: false,

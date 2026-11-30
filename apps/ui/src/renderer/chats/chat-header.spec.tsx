@@ -73,7 +73,7 @@ describe('ChatHeader', () => {
   it('shows the sidebar identity — label + status — and hides the date while running', () => {
     const el = render(<ChatHeader {...baseProps} />);
     expect(el.querySelector('h2')?.textContent).toBe('Review team');
-    expect(el.textContent).toContain('running');
+    expect(el.textContent).toContain('Running');
     expect(el.querySelector('svg.animate-spin')).not.toBeNull();
     expect(el.textContent).not.toContain('1m');
     // The working directory moved to the composer's folder chip — the header
@@ -96,7 +96,8 @@ describe('ChatHeader', () => {
     const chip = el.querySelector<HTMLButtonElement>(
       '[data-slot="system-source-chip"]',
     );
-    expect(chip?.textContent).toContain('Team: Dev Team');
+    expect(chip?.getAttribute('aria-label')).toBe('Team: Dev Team');
+    expect(chip?.textContent).toContain('Open the thread');
     act(() => {
       chip!.click();
     });
@@ -111,12 +112,13 @@ describe('ChatHeader', () => {
     const el = render(
       <ChatHeader {...baseProps} status="needs-input" awaiting="continue" />,
     );
-    expect(el.textContent).toContain('needs more info');
-    expect(el.textContent).toContain('· waiting for you to continue it');
+    expect(el.querySelector('[data-slot="thread-status"]')?.textContent).toBe(
+      'Waiting for you to continue it',
+    );
     expect(
       render(<ChatHeader {...baseProps} status="running" awaiting="continue" />)
         .textContent,
-    ).not.toContain('waiting for you');
+    ).not.toMatch(/waiting for you/i);
   });
 
   it('shows the activity time once settled', () => {
@@ -175,43 +177,41 @@ describe('ChatHeader', () => {
     expect(el.querySelector('h2')!.className).toContain('truncate');
   });
 
-  it('stays ONE row below `sm` too, with the aside giving up the width', () => {
-    // This REPLACES a pin on the opposite behaviour. The row used to stack
-    // into two below `sm`, because MEASURED at 390px the aside (folder chip,
-    // worked/cost, the address control) asked for ~305px of the row, leaving
-    // ~55px for the identity group — not enough even for the status word.
-    // Reported as "it should be on one line", and what makes one line fit is
-    // that the aside now gives up its own width first rather than the row
-    // giving up its shape: `ThreadIdentity` drops the folder NAME to its icon
-    // below `sm` (the pin for that is in its own test above) and both gaps
-    // tighten, which takes the aside to ~170px.
-    //
-    // Note what must NOT come back with it: `max-sm:flex-wrap` does nothing
-    // here, because the title's `truncate` (`overflow:hidden` +
-    // `white-space:nowrap`) gives the identity group a ~0 min-content width,
-    // so the flexbox algorithm can always shrink it instead of wrapping.
-    const el = render(<ChatHeader {...baseProps} agentKind="claude" />);
-    const row = el.querySelector('[data-slot="chat-header"]')!;
-    const aside = el.querySelector('[data-slot="chat-header-aside"]')!;
+  it('keeps the header one row, and moves where and the readout into the menu when it is narrow', () => {
+    const widthSpy = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(480);
+    try {
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          agentKind="claude"
+          cwd="/Users/me/geniro-app"
+          workedMs={600_000}
+          costUsd={0.42}
+          onSearch={vi.fn()}
+        />,
+      );
+      const row = el.querySelector('[data-slot="chat-header"]')!;
+      expect(row.className).not.toContain('flex-wrap');
+      expect(el.querySelector('[data-slot="thread-identity"]')).toBeNull();
+      expect(metrics(el)).toBe('');
 
-    expect(row.className).not.toContain('max-sm:flex-col');
-    expect(row.className).not.toContain('max-sm:items-stretch');
-    expect(row.className).not.toContain('flex-wrap');
-    // Tighter gaps at phone width, on both the row and the aside — the
-    // cheapest width in the row, and the first thing it spends.
-    expect(row.className).toContain('max-sm:gap-x-2');
-    expect(aside.className).toContain('max-sm:gap-2');
-    // `ml-auto` holds at EVERY width now: with one row there is no wrapped
-    // line for it to push against, so the narrow override that dropped it is
-    // gone with the stacking.
-    expect(aside.className).toContain('ml-auto');
-    expect(aside.className).not.toContain('max-sm:ml-0');
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      const panel = document.querySelector('[data-slot="menu-panel"]');
+      expect(panel?.textContent).toContain('geniro-app');
+      expect(panel?.textContent).toContain('10m');
+      expect(panel?.textContent).toContain('$0.42');
+    } finally {
+      widthSpy.mockRestore();
+    }
   });
 
-  // The width the one-line row above is actually paid for with. The popover
-  // still carries the whole path, so what is dropped at phone width is the
-  // repetition, not the fact.
-  it('drops the folder NAME to its icon below `sm`, keeping the path in the popover', () => {
+  it('names the folder in the where readout and keeps the full path out of the bar', () => {
     const el = render(
       <ChatHeader
         {...baseProps}
@@ -219,16 +219,10 @@ describe('ChatHeader', () => {
         cwd="/Users/me/geniro-app"
       />,
     );
-    // The INNERMOST span carrying the name: `HoverPopover`'s trigger wraps it,
-    // and a wrapper has the same `textContent`, so matching on text alone
-    // picks the wrapper — which is how this test first failed against a
-    // component that was already correct.
-    const leaf = Array.from(el.querySelectorAll('span')).find(
-      (node) => node.textContent === 'geniro-app' && node.children.length === 0,
-    );
-
-    expect(leaf).toBeDefined();
-    expect(leaf!.className).toContain('max-sm:hidden');
+    expect(
+      el.querySelector('[data-slot="thread-identity"]')?.textContent,
+    ).toContain('geniro-app');
+    expect(el.textContent).not.toContain('/Users/me');
   });
 });
 

@@ -71,6 +71,7 @@ Each area's invariants are a rule in `.claude/rules/` (table below), loaded when
   - Never touch runtime-owned tables (`usage_events`, `node_state`) from a seed.
   - It refuses a real profile (`~/Library/Application Support/Geniro`, `~/.geniro`); `GENIRO_SEED_FORCE=1` overrides.
   - It drops the previous daemon's stop note (`consumeStopCause`): the default fixtures hold a `running` chat, which a boot after a planned restart would continue with a real CLI.
+  - The terminals fixture starts one detached process that appends to a log (`startLiveLog`); it stops once the seeded profile's database is gone, and after 30 minutes in any case.
   - `GENIRO_SEED_SCENARIOS=<list>` adds `StandScenariosSeeder`'s states (`waiting-question`, `long-transcript`, `waterfall-figures`, `large-team-transcript`, `all`) under `seed-fixture-stand-`; a plain seed clears them with every other fixture. `working-threads` needs a live daemon, so `scripts/stand/boot.mjs --seed working-threads` starts it through the stand's API instead.
   - Dev-only: `db/seed.ts` and `db/seeders/` are excluded from the build, and `SeedManager` is registered in the seed entry point, never in `mikro-orm.config.ts` (`@mikro-orm/seeder` is a devDependency stripped from the packaged daemon).
 - An adapter spawns only through `start()` / `runCommand()`.

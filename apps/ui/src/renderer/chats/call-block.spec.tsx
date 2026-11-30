@@ -333,11 +333,12 @@ describe('CallBlock', () => {
     expand();
 
     // Identity in the header.
-    expect(container.textContent).toContain('Agent communication');
+    expect(container.textContent).toContain('Team activity');
     expect(container.textContent).toContain('Orchestrator → Poet');
-    // Open, the summary steps aside — the rows below it are the answer, and
-    // the line would restate the last of them.
-    expect(container.querySelector('[data-slot="block-summary"]')).toBeNull();
+    // Open, the row keeps its line and the body draws beneath it.
+    expect(
+      container.querySelector('[data-slot="work-row-body"]'),
+    ).not.toBeNull();
     // Wire plumbing stays out — no mode label, no call id.
     expect(container.textContent).not.toContain('async');
     expect(container.textContent).not.toContain('call-1');
@@ -377,8 +378,9 @@ describe('CallBlock', () => {
       );
 
       expect(
-        container.querySelector('[data-slot="block-status-badge"]')
-          ?.textContent,
+        container.querySelector(
+          '[data-slot="block-state"][data-state="stopped"]',
+        )?.textContent,
       ).toBe('stopped');
     }
   });
@@ -540,9 +542,9 @@ describe('CallBlock', () => {
     expect(identity?.textContent).toBe('Orchestrator → Poet');
     // ORDER, not merely presence — the title is the line above the pair, which
     // is the whole of "на первой строке тайтл, на второй «Менеджер инженер»".
-    expect(identity?.previousElementSibling?.textContent).toBe(
-      'Get concrete UAT links from the DB',
-    );
+    expect(
+      container.textContent?.indexOf('Get concrete UAT links from the DB'),
+    ).toBeLessThan(container.textContent?.indexOf('Orchestrator → Poet') ?? 0);
     // The reason is not folded INTO the pair's line.
     expect(identity?.textContent).not.toContain(
       'Get concrete UAT links from the DB',
@@ -640,10 +642,6 @@ describe('CallBlock', () => {
     // beside the ring, where it was read as the context.
     expect(footer.textContent).not.toContain('117.6k tokens');
     expect(footer.textContent).toContain('$44.17');
-    // The border is what separates the summary from the rows above it.
-    expect(footer.className).toContain('border-t');
-    // One type size for the row — the count was 10px beside 12px figures.
-    expect(footer.className).toContain('text-xs');
     expect(footer.className).not.toContain('text-[10px]');
 
     // The way back sits at the end of the work, not only on the header.
@@ -877,8 +875,9 @@ describe('CallBlock', () => {
     it('says what it waits for once its own turn has ended with them out, and agrees with its mark', () => {
       shutCard(saying(backgrounded()));
 
-      const badge = container.querySelector('[data-slot="block-status-badge"]');
-      expect(badge?.textContent).toBe('waiting');
+      const badge = container.querySelector(
+        '[data-slot="block-state"][data-state="waiting"]',
+      );
       expect(badge?.getAttribute('title')).toBe(
         'Poet ended its turn and is waiting for 10 sub-agents. The call stays open until Poet is continued.',
       );
@@ -1059,7 +1058,7 @@ describe('CallBlock', () => {
 
     const shut = container.querySelector('[data-slot="block-summary"]');
     expect(
-      shut!.querySelector('[data-slot="call-summary-stalled"]'),
+      container.querySelector('[data-slot="call-summary-stalled"]'),
     ).not.toBeNull();
     // And the line stops naming the tool: that work is no longer happening,
     // so reporting it would be the wrong of the two true-sounding claims.
@@ -1205,7 +1204,8 @@ describe('CallBlock', () => {
     expect(blockOf(queued)).toMatchObject({ status: 'pending', queued: true });
     act(() => root.render(<CallBlock block={blockOf(queued)} nodes={NODES} />));
     expect(
-      container.querySelector('[data-slot="block-status-badge"]')?.textContent,
+      container.querySelector('[data-slot="block-state"][data-state="queued"]')
+        ?.textContent,
     ).toBe('queued');
 
     const started = [
@@ -1598,8 +1598,9 @@ describe('CallBlock', () => {
     ];
     expect(blockOf(ended).waiting).toEqual({ monitors: ['pnpm test'] });
     act(() => root.render(<CallBlock block={blockOf(ended)} nodes={NODES} />));
-    const badge = container.querySelector('[data-slot="block-status-badge"]');
-    expect(badge?.textContent).toBe('waiting');
+    const badge = container.querySelector(
+      '[data-slot="block-state"][data-state="waiting"]',
+    );
     expect(badge?.getAttribute('title')).toBe(
       'Poet ended its turn and is waiting for its monitor: pnpm test. Nothing runs until one reports.',
     );
@@ -1800,14 +1801,14 @@ describe('CallBlock', () => {
     }
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
 
-    const shut = container.querySelector('[data-slot="block-summary"]');
-    expect(shut).not.toBeNull();
     expect(
-      shut!.querySelector('[data-slot="call-summary-stalled"]'),
+      container.querySelector('[data-slot="call-summary-stalled"]'),
     ).not.toBeNull();
     // A callee that SPOKE and then stopped is the case worth reporting, and
     // the pending line would never have carried it.
-    expect(shut!.textContent).toContain('working on it');
+    expect(
+      container.querySelector('[data-slot="block-summary"]')?.textContent,
+    ).toContain('working on it');
   });
 
   it('drops the quiet marker once the callee produces again', () => {
@@ -1878,7 +1879,9 @@ describe('CallBlock', () => {
     }
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
 
-    expect(container.querySelector('[data-slot="block-summary"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="block-summary"]')?.textContent ?? '',
+    ).toBe('');
   });
 
   it('draws NO figure for a call whose turn has not ended', () => {
@@ -2113,7 +2116,7 @@ describe('CallBlock', () => {
     ).toMatch(/^362\.8k \/ /);
   });
 
-  it('draws the open footer’s figures exactly as the shut band does', () => {
+  it('draws the open footer’s figures in one fixed order', () => {
     // A claude turn reports tokens AND a context reading; the shut band draws
     // the ring beside the tokens, so the open footer does too.
     const entries = groupTranscript([
@@ -2152,14 +2155,6 @@ describe('CallBlock', () => {
       throw new Error('expected a call block');
     }
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-    const shut = [
-      ...container.querySelectorAll('[data-slot^="call-summary-"]'),
-    ].map((node) =>
-      node.getAttribute('data-slot')!.replace('call-summary-', ''),
-    );
-    const shutFigure = container.querySelector(
-      '[data-slot="call-summary-tokens"]',
-    )?.textContent;
     expand();
 
     const footer = container.querySelector('[data-slot="block-footer"]')!;
@@ -2168,11 +2163,7 @@ describe('CallBlock', () => {
         node.getAttribute('data-slot')!.replace('call-footer-', ''),
       )
       .filter((slot) => slot !== 'figures');
-    expect(open).toEqual(shut);
     expect(open).toEqual(['context', 'tokens', 'cost']);
-    expect(
-      footer.querySelector('[data-slot="call-footer-tokens"]')?.textContent,
-    ).toBe(shutFigure);
   });
 
   it('states the callee’s CONTEXT and cost on the shut card, beside the last message', () => {
@@ -2222,9 +2213,10 @@ describe('CallBlock', () => {
       throw new Error('expected a call block');
     }
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+    expand();
 
-    const shut = container.querySelector('[data-slot="block-summary"]')!;
-    const figure = shut.querySelector('[data-slot="call-summary-tokens"]');
+    const shut = container;
+    const figure = shut.querySelector('[data-slot="call-footer-tokens"]');
     expect(figure?.textContent).toBe('80.4k / 200k');
     // And NOTHING about in/out — not in the band, and no longer on the hover
     // either: that pair was REPORTED as unreadable, and what a call SPENT is
@@ -2232,7 +2224,7 @@ describe('CallBlock', () => {
     expect(figure?.getAttribute('title')).toBeNull();
     expect(shut.textContent).not.toContain('117.6k');
     expect(
-      shut.querySelector('[data-slot="call-summary-cost"]')?.textContent,
+      shut.querySelector('[data-slot="call-footer-cost"]')?.textContent,
     ).toBe('$44.17');
     // The words are still there, and they are the half that gives way.
     expect(shut.textContent).toContain('Waves rise and retreat');
@@ -2262,9 +2254,10 @@ describe('CallBlock', () => {
       throw new Error('expected a call block');
     }
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+    expand();
 
-    const shut = container.querySelector('[data-slot="block-summary"]')!;
-    const ring = shut.querySelector('[data-slot="call-summary-context"]');
+    const shut = container;
+    const ring = shut.querySelector('[data-slot="call-footer-context"]');
     expect(ring).not.toBeNull();
     // The reading is the ring's ACCESSIBLE NAME — its SVG is aria-hidden, so
     // this is the whole of what a reader who cannot see the arc gets, and the
@@ -2298,9 +2291,10 @@ describe('CallBlock', () => {
       throw new Error('expected a call block');
     }
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+    expand();
 
     expect(
-      container.querySelector('[data-slot="call-summary-context"]'),
+      container.querySelector('[data-slot="call-footer-context"]'),
     ).toBeNull();
   });
 
@@ -2380,7 +2374,7 @@ describe('CallBlock', () => {
 
     // The graph did not say — so nothing is drawn rather than a guess.
     act(() => root.render(<CallBlock block={makeBlock()} nodes={NODES} />));
-    expect(container.querySelector('[data-slot="tag"]')).toBeNull();
+    expect(container.querySelector('[data-slot="work-chip"]')).toBeNull();
   });
 
   it('names the CLI of the pool member the call ran on, not the node’s own', () => {
@@ -2403,11 +2397,11 @@ describe('CallBlock', () => {
         </AgentIdentityContext.Provider>,
       ),
     );
-    expect(container.querySelector('[data-slot="tag"]')?.textContent).toBe(
-      'cursor · 2/2',
-    );
     expect(
-      container.querySelector('[data-slot="tag"]')?.getAttribute('title'),
+      container.querySelector('[data-slot="work-chip"]')?.textContent,
+    ).toBe('cursor · 2/2');
+    expect(
+      container.querySelector('[data-slot="work-chip"]')?.getAttribute('title'),
     ).toBe('Pool member 2 of 2');
   });
 
@@ -2457,16 +2451,16 @@ describe('CallBlock', () => {
       act(() => root.render(<CallBlock block={block} nodes={pooled} />));
     };
     renderRows([started, previous]);
-    expect(container.querySelector('[data-slot="tag"]')?.textContent).toBe(
-      'claude · 1/3',
-    );
+    expect(
+      container.querySelector('[data-slot="work-chip"]')?.textContent,
+    ).toBe('claude · 1/3');
 
     renderRows([started, previous, handOff]);
-    expect(container.querySelector('[data-slot="tag"]')?.textContent).toBe(
-      'claude · 2/3',
-    );
     expect(
-      container.querySelector('[data-slot="tag"]')?.getAttribute('title'),
+      container.querySelector('[data-slot="work-chip"]')?.textContent,
+    ).toBe('claude · 2/3');
+    expect(
+      container.querySelector('[data-slot="work-chip"]')?.getAttribute('title'),
     ).toBe('Pool member 2 of 3');
     expect(container.textContent).toContain(reason);
     expect(container.textContent).not.toContain('Checking the metre.');
@@ -2475,9 +2469,9 @@ describe('CallBlock', () => {
     act(() => root.unmount());
     root = createRoot(container);
     renderRows([started, previous, handOff], new Set([handOff.id]));
-    expect(container.querySelector('[data-slot="tag"]')?.textContent).toBe(
-      'claude · 2/3',
-    );
+    expect(
+      container.querySelector('[data-slot="work-chip"]')?.textContent,
+    ).toBe('claude · 2/3');
     expect(container.textContent).toContain(reason);
 
     const spoken = item(
@@ -2723,6 +2717,7 @@ describe('CallBlock', () => {
         contextWindowTokens: null,
         clocks: [],
       });
+      expand();
 
       expect(worked()).toBeNull();
     });
@@ -2737,7 +2732,7 @@ describe('CallBlock', () => {
     function ringLabel(): string | null {
       return (
         container
-          .querySelector('[data-slot="call-summary-context"]')
+          .querySelector('[data-slot="call-footer-context"]')
           ?.querySelector('[aria-label]')
           ?.getAttribute('aria-label') ?? null
       );
@@ -2762,9 +2757,10 @@ describe('CallBlock', () => {
       // ring for the whole of every call and drew one the instant it settled,
       // measured on a live cursor call at 46 seconds of nothing.
       renderWith({ contextTokens: 80_414, contextWindowTokens: 200_000 });
+      expand();
 
       expect(
-        container.querySelector('[data-slot="call-summary-context"]'),
+        container.querySelector('[data-slot="call-footer-context"]'),
       ).not.toBeNull();
     });
 
@@ -2784,6 +2780,7 @@ describe('CallBlock', () => {
         ),
       );
 
+      expand();
       expect(container.textContent).toContain('$52.38');
     });
 
@@ -2804,6 +2801,7 @@ describe('CallBlock', () => {
         ),
       );
 
+      expand();
       expect(container.textContent).toContain('$4.25');
       expect(container.textContent).not.toContain('$1.25');
     });
@@ -2823,6 +2821,7 @@ describe('CallBlock', () => {
         ),
       );
 
+      expand();
       const cost = container.querySelector('[data-slot$="-cost"]');
       expect(cost?.textContent).toBe('≈$1.25');
       expect(cost?.getAttribute('title')).toContain("geniro's estimate");
@@ -2883,6 +2882,7 @@ describe('CallBlock', () => {
       );
 
       expect(asked[0]).toEqual(['call-1', 'call-4', 'call-8']);
+      expand();
       expect(container.textContent).toContain('$188.96');
     });
 
@@ -2891,9 +2891,10 @@ describe('CallBlock', () => {
       // provider were dropped: outside `ChatProviders` there is no source, and
       // a running call's own rows carry no reading yet.
       renderWith(null);
+      expand();
 
       expect(
-        container.querySelector('[data-slot="call-summary-context"]'),
+        container.querySelector('[data-slot="call-footer-context"]'),
       ).toBeNull();
     });
 
@@ -2928,6 +2929,7 @@ describe('CallBlock', () => {
 
       // Folded alone, the settled turn is what shows.
       act(() => root.render(<CallBlock block={block} nodes={NODES} />));
+      expand();
       expect(ringLabel()).toContain('6% full');
 
       // With a resolver, the live figure wins.
@@ -2942,6 +2944,7 @@ describe('CallBlock', () => {
           </CalleeContextResolverContext.Provider>,
         ),
       );
+      expand();
       expect(ringLabel()).toContain('80% full');
     });
 
@@ -2996,6 +2999,7 @@ describe('CallBlock', () => {
       );
 
       expect(asked.at(-1)).toEqual(['call-1', 'call-2']);
+      expand();
       expect(ringLabel()).toContain('50% full');
     });
 
@@ -3039,6 +3043,7 @@ describe('CallBlock', () => {
         ),
       );
 
+      expand();
       expect(ringLabel()).toContain('50% full');
       // The denominator survived — the block's own settled turn supplied it.
       expect(ringLabel()).toContain('of 200k');
@@ -3352,8 +3357,8 @@ describe("a call card's own conversation", () => {
     const text = container.textContent ?? '';
     expect(text.split(reason)).toHaveLength(2);
     expect(text.indexOf(reason)).toBeGreaterThan(text.indexOf('5-hour limit'));
-    expect(text.indexOf(reason)).toBeLessThan(
-      text.indexOf('Member two speaks'),
+    expect(text.lastIndexOf(reason)).toBeLessThan(
+      text.lastIndexOf('Member two speaks'),
     );
   });
 

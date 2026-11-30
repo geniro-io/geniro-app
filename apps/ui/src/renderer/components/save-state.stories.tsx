@@ -25,6 +25,7 @@ export const Sheet: Story = {
           'Saving',
           'Chat working',
           'Not saved',
+          'Not saved, reason',
           'Changed elsewhere',
         ]}
         rows={[
@@ -40,6 +41,11 @@ export const Sheet: Story = {
                 onOpenChat={() => undefined}
               />,
               <SaveState key="error" state="error" />,
+              <SaveState
+                key="error-reason"
+                state="error"
+                errorReason="the settings file is read-only"
+              />,
               <SaveState key="changed" state="changed-elsewhere" />,
             ],
           },

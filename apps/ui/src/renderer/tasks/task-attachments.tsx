@@ -153,7 +153,7 @@ export function TaskAttachments({
               onClick={() => {
                 onDetach(file.id);
               }}
-              className="shrink-0 rounded-sm p-[2px] text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 is-hover:text-foreground focus-outline max-sm:opacity-100">
+              className="shrink-0 rounded-sm p-[2px] text-[12px] text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 is-hover:text-foreground focus-outline max-sm:opacity-100">
               <X className="size-[12px]" aria-hidden />
             </button>
           )}

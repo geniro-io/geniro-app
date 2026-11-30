@@ -14,6 +14,7 @@ function MemoryGroup(): React.JSX.Element {
     <SettingsGroup
       title="Memory"
       count={12}
+      hint="Notes every agent shares, whatever its CLI."
       actions={<Button variant="ghost">New entry</Button>}>
       <SettingsPanel className="w-[440px]">
         <SettingsPanelRow label="Agents can add entries">

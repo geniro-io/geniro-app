@@ -1442,7 +1442,11 @@ describe('Teams — the team mode', () => {
       modeButtons.find((button) => button.textContent?.includes('One lead'))
         ?.disabled,
     ).toBe(false);
-    expect(document.querySelector('[data-slot="relay-note"]')).toBeNull();
+    expect(
+      container
+        .querySelector('[data-slot="settings-group"][aria-label="Stages"] h2')
+        ?.getAttribute('title'),
+    ).toContain('One lead: the member that takes your first message');
 
     await act(async () => {
       relay!.click();
@@ -1450,13 +1454,10 @@ describe('Teams — the team mode', () => {
     await wait(900);
 
     expect(lastSaved().mode).toBe('relay');
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="About Stages"]')!
-        .click();
-    });
     expect(
-      document.querySelector('[data-slot="relay-note"]')?.textContent,
+      container
+        .querySelector('[data-slot="settings-group"][aria-label="Stages"] h2')
+        ?.getAttribute('title'),
     ).toContain('your messages go to whoever leads now');
   });
 });

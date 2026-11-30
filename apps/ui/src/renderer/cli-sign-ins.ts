@@ -6,12 +6,6 @@ export interface SignedOutAccount {
   configDir: string | null;
 }
 
-export function signedOutConfigurations(detection: CliDetection): number {
-  return Object.values(detection.profileLogins ?? {}).filter(
-    (login) => login === false,
-  ).length;
-}
-
 export interface AccountLogin extends SignedOutAccount {
   /** What the CLI answered for it; null when that is not known. */
   loggedIn: boolean | null;

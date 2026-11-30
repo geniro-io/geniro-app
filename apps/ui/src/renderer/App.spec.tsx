@@ -1002,13 +1002,19 @@ describe('App — phone pages and the tab bar', () => {
     expect(location.hash).toBe('#/settings');
   });
 
-  it('draws no back button of its own — the tab bar is the navigation', async () => {
+  it('goes back from a section to the list through its back header, one history step', async () => {
     await openSettingsFromMore();
     await waitForSettings();
     await press('Fast actions');
     expect(sectionOpen()).toBe(true);
 
-    expect(container.querySelector('button[aria-label^="Back to"]')).toBeNull();
+    const back = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Back to Settings"]',
+    );
+    expect(back).not.toBeNull();
+    await afterPop(() => back?.click());
+    expect(sectionOpen()).toBe(false);
+    expect(location.hash).toBe('#/settings');
   });
 
   it('reuses the section’s entry after a hop to another tab and back, so one back still reaches the list', async () => {

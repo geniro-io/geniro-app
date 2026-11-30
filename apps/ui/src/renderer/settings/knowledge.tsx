@@ -1,3 +1,4 @@
+import { ArrowUpRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
@@ -8,22 +9,48 @@ import {
 import { ErrorBanner } from '../components/error-banner';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
-import { Select } from '../components/ui/select';
+import { Button } from '../components/ui/button';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { Switch } from '../components/ui/switch';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
+import type { DaemonApis } from '../daemon-api';
+import type { DaemonClient } from '../daemon-client';
+import { useKnowledgeCounts } from '../knowledge/use-knowledge';
+import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
+import { settingRow } from './settings-catalog';
+import { useSettingsSave } from './settings-save';
 
-const AGENT_WRITES: { value: KnowledgeAgentWrites; label: string }[] = [
-  { value: 'review', label: 'Wait for my review' },
-  { value: 'direct', label: 'Saved at once' },
-  { value: 'off', label: 'Agents only read' },
+const AGENT_WRITES: { id: KnowledgeAgentWrites; label: string }[] = [
+  { id: 'direct', label: 'Saved at once' },
+  { id: 'review', label: 'Wait for my review' },
+  { id: 'off', label: 'Agents only read' },
 ];
 
+const DOCUMENTS_HINT =
+  "Knowledge documents are longer notes, such as a project's rules, a design guide or a how-to, that you or an agent wrote once so it does not have to be explained again. Agents search and read them when a task needs them. You edit them in the Knowledge section of the app.";
+
+const DOCUMENTS_FALLBACK =
+  'The documents themselves: read, edit and review what agents propose.';
+
 /**
- * Settings → Knowledge: whether agents get the knowledge tools and index, and
- * what happens to a document an agent saves.
+ * Settings → Knowledge: whether agents get the knowledge tools and index, what
+ * happens to a document an agent saves, and the way to the documents themselves.
  */
-export function Knowledge(): React.JSX.Element {
+export function Knowledge({
+  apis,
+  client,
+  onOpenKnowledge,
+}: {
+  apis: DaemonApis | null;
+  client: DaemonClient | null;
+  /** Opens the Knowledge page; the Documents row is left out without it. */
+  onOpenKnowledge?: () => void;
+}): React.JSX.Element {
   const [knowledge, setKnowledge] = useState<KnowledgeSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const save = useSettingsSave();
+  const counts = useKnowledgeCounts(apis, client);
+  const narrow = useNarrowViewport();
 
   useEffect(() => {
     void window.geniro
@@ -38,27 +65,31 @@ export function Knowledge(): React.JSX.Element {
     const before = knowledge;
     setKnowledge(next);
     setError(null);
-    void window.geniro
-      .updateSettings({ knowledge: next })
+    save
+      .track(
+        () => window.geniro.updateSettings({ knowledge: next }),
+        () => saveSettings(next),
+      )
       .catch((err: unknown) => {
         setKnowledge(before);
         setError(String(err));
       });
   };
 
+  const documentsDescription =
+    counts === null
+      ? DOCUMENTS_FALLBACK
+      : `${counts.active} ${counts.active === 1 ? 'document' : 'documents'} · ${counts.waiting} waiting for review`;
+
   return (
     <SettingsGroups>
       {error !== null && (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
-      <SettingsGroup
-        title="Knowledge"
-        description="Documents agents can look up while they work."
-        hint="Knowledge documents are longer notes, such as a project's rules, a design guide or a how-to, that you or an agent wrote once so it does not have to be explained again. Agents search and read them when a task needs them. You edit them in the Knowledge section of the app.">
+      <SettingsGroup title="Agent knowledge">
         <SettingsPanel>
           <SettingsPanelRow
-            label="Agent knowledge"
-            hint="On: every agent, whichever program runs it, gets tools to search and read your documents, and a short index of them in its instructions. Off: agents do not know the documents exist; they stay here for you to read and edit. Turn it off if you want agents to work only from what you tell them in the chat."
+            {...settingRow(KNOWLEDGE_SETTINGS.agentKnowledge)}
             htmlFor="settings-knowledge-enabled"
             description="Agents find and read documents, whatever their CLI. Off, they get no knowledge tools and no index — the documents stay here to edit.">
             <Switch
@@ -71,27 +102,42 @@ export function Knowledge(): React.JSX.Element {
             />
           </SettingsPanelRow>
           <SettingsPanelRow
-            label="Agent writes"
-            hint="Decides what happens when an agent wants to save or change a document. Wait for my review: nothing changes until you approve it, so you see each proposal first. Saved at once: the document is written immediately and agents can find it by search, but it is not added to every chat's index until you load it there. Agents only read: agents cannot save or change documents at all. This setting only matters while Agent knowledge is on."
-            htmlFor="settings-knowledge-agent-writes"
-            description="Saved at once: agents find an agent's document by search right away; it stays out of every chat's index until you load it there. Wait for my review: a new document or change waits for you first.">
-            <Select
-              id="settings-knowledge-agent-writes"
-              aria-label="Agent writes"
-              className="w-48"
-              value={current.agentWrites}
-              disabled={knowledge === null || !current.enabled}
-              groups={[{ label: 'Agent writes', items: AGENT_WRITES }]}
-              onValueChange={(value) =>
-                saveSettings({
-                  ...current,
-                  agentWrites: value as KnowledgeAgentWrites,
-                })
-              }
-            />
+            {...settingRow(KNOWLEDGE_SETTINGS.agentWrites)}
+            layout="choice"
+            description="Wait for my review: a new document or change waits for you first.">
+            <div id="settings-knowledge-agent-writes">
+              <SegmentedControl
+                ariaLabel="Agent writes"
+                options={AGENT_WRITES}
+                value={current.agentWrites}
+                disabled={knowledge === null || !current.enabled}
+                size={narrow ? 'touch' : 'default'}
+                onSelect={(value) =>
+                  saveSettings({ ...current, agentWrites: value })
+                }
+              />
+            </div>
           </SettingsPanelRow>
         </SettingsPanel>
       </SettingsGroup>
+      {onOpenKnowledge === undefined ? null : (
+        <SettingsPanel>
+          <SettingsPanelRow
+            label="Documents"
+            description={documentsDescription}
+            action>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              title={DOCUMENTS_HINT}
+              onClick={onOpenKnowledge}>
+              <ArrowUpRight />
+              Open Knowledge
+            </Button>
+          </SettingsPanelRow>
+        </SettingsPanel>
+      )}
     </SettingsGroups>
   );
 }

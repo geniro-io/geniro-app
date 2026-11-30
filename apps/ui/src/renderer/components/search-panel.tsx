@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import type * as React from 'react';
 
 import { EmptyState } from './empty-state';
@@ -32,7 +32,9 @@ export function SearchField({
   label,
   placeholder,
   className,
+  inputClassName,
   autoFocus,
+  clearable = false,
 }: {
   value: string;
   onValueChange: (value: string) => void;
@@ -40,7 +42,10 @@ export function SearchField({
   label: string;
   placeholder: string;
   className?: string;
+  inputClassName?: string;
   autoFocus?: boolean;
+  /** Draws a clear button inside the field while it holds text. */
+  clearable?: boolean;
 }): React.JSX.Element {
   return (
     <label
@@ -52,12 +57,27 @@ export function SearchField({
       />
       <Input
         aria-label={label}
-        className="bg-card pl-[32px] shadow-none"
+        className={cn(
+          'bg-card pl-[32px] shadow-none',
+          clearable && 'pr-[30px]',
+          inputClassName,
+        )}
         placeholder={placeholder}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
         autoFocus={autoFocus}
       />
+      {clearable && value !== '' ? (
+        <button
+          type="button"
+          data-slot="search-field-clear"
+          title="Clear the search"
+          aria-label="Clear the search"
+          onClick={() => onValueChange('')}
+          className="absolute right-[6px] flex size-[20px] items-center justify-center rounded-md text-hint transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground focus-outline">
+          <X aria-hidden="true" className="size-[13px]" />
+        </button>
+      ) : null}
     </label>
   );
 }

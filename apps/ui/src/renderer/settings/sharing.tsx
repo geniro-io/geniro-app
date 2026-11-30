@@ -1,4 +1,14 @@
-import { Check, CircleDashed, Loader2, TriangleAlert } from 'lucide-react';
+import {
+  Check,
+  CircleDashed,
+  Cloud,
+  FileText,
+  Loader2,
+  MoreHorizontal,
+  Plus,
+  Terminal,
+  TriangleAlert,
+} from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import {
@@ -17,6 +27,7 @@ import {
   revokeFailedMessage,
   revokeManyFailedMessage,
 } from '../chats/use-artifact-sharing';
+import { AttentionBar } from '../components/attention-bar';
 import { ConfirmActionButton } from '../components/confirm-action-button';
 import { CopyButton } from '../components/copy-button';
 import { ErrorBanner } from '../components/error-banner';
@@ -26,15 +37,22 @@ import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
 import { ShowAllButton, useShowAll } from '../components/show-all';
 import { SignInAction } from '../components/sign-in-action';
 import { Button } from '../components/ui/button';
+import { Dialog } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
+import { Row, RowText } from '../components/ui/row';
+import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
+import { Tag } from '../components/ui/tag';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { BULK_REVOKE_TIMEOUT_MS, describeDaemonError } from '../daemon-api';
 import { randomId } from '../random-id';
 import { isRemoteRuntime } from '../remote/remote-session';
+import { SHARING_SETTINGS } from './catalog/sharing';
+import { settingRow } from './settings-catalog';
+import { useSettingsSave } from './settings-save';
 
 type SharesClient = Pick<
   SharesApi,
@@ -55,6 +73,13 @@ type CheckState =
   | { kind: 'error'; detail: string };
 
 type Kind = ShareDestination['kind'];
+
+/** The kind names as the Add a place form's segments show them. */
+const KIND_SHORT: Record<Kind, string> = {
+  gcs: 'Google Cloud Storage',
+  s3: 'Amazon S3',
+  command: 'Your own command',
+};
 
 const KIND_LABEL: Record<Kind, string> = {
   gcs: 'Google Cloud Storage (gcloud)',
@@ -192,6 +217,189 @@ function summaryOf(destination: ShareDestination): string {
   }
 }
 
+const PLACES_HINT =
+  "Where the encrypted pages are uploaded. A place is storage you already own, such as a Google Cloud or Amazon bucket, or your own upload program. Geniro encrypts a page on this Mac and uploads only the scrambled copy through your own sign-in. The key that unlocks it is part of the link, after the # sign, which a browser never sends to the storage place. A link an agent shares is also kept in that chat's transcript and by the agent's provider. Each place is one storage location Geniro can upload to. Check asks that place's sign-in whether you are signed in right now; it uploads nothing. If you are signed out, a Sign in button appears and opens the provider's own sign-in. Remove only forgets the place here: links already shared keep working until you revoke them.";
+const SHARED_HINT =
+  'Every page that has been shared and not yet revoked. Copy the link again from here, or revoke one to take it down.';
+
+/** The tail a shared page's line gets for a status other than live. */
+const SHARE_STATUS_NOTE: Partial<Record<Share['status'], string>> = {
+  'revoke-failed': ' · revoke failed',
+  'awaiting-sign-in': ' · waiting on sign-in',
+  failed: ' · not shared',
+};
+
+type ChipTone = 'success' | 'warning' | 'bad' | 'muted';
+
+interface Chip {
+  tone: ChipTone;
+  icon: 'check' | 'alert' | 'spin' | 'none';
+  text: string;
+}
+
+const NOT_CHECKED: Chip = { tone: 'muted', icon: 'none', text: 'Not checked' };
+const CHECKING: Chip = { tone: 'muted', icon: 'spin', text: 'Checking…' };
+const CHECK_CHIP: Record<ShareCheckResultDto['state'], Chip> = {
+  'signed-in': { tone: 'success', icon: 'check', text: 'Signed in' },
+  'sign-in-required': {
+    tone: 'warning',
+    icon: 'alert',
+    text: 'Sign-in required',
+  },
+  'check-failed': { tone: 'bad', icon: 'alert', text: 'Check failed' },
+  'not-set-up': { tone: 'muted', icon: 'none', text: 'Sign-in not set up' },
+};
+const CHIP_TEXT: Record<ChipTone, string> = {
+  success: 'text-success',
+  warning: 'text-attention',
+  bad: 'text-destructive',
+  muted: 'text-muted-foreground',
+};
+
+/** A place's sign-in state as a glyph and a word, read from its last check. */
+function chipOf(state: CheckState | undefined): Chip {
+  if (state === undefined) {
+    return NOT_CHECKED;
+  }
+  if (state.kind === 'checking') {
+    return CHECKING;
+  }
+  if (state.kind === 'error') {
+    return CHECK_CHIP['check-failed'];
+  }
+  // A state a newer daemon added reads as a failed check.
+  return CHECK_CHIP[state.result.state] ?? CHECK_CHIP['check-failed'];
+}
+
+function ChipGlyph({ icon }: { icon: Chip['icon'] }): React.JSX.Element | null {
+  switch (icon) {
+    case 'check':
+      return <Check aria-hidden="true" className="size-3.5 shrink-0" />;
+    case 'alert':
+      return <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />;
+    case 'spin':
+      return (
+        <Loader2
+          aria-hidden="true"
+          className="size-3.5 shrink-0 animate-spin"
+        />
+      );
+    case 'none':
+      return <CircleDashed aria-hidden="true" className="size-3.5 shrink-0" />;
+  }
+}
+
+/**
+ * One saved place as a row: its name and kind, the default marker, its
+ * sign-in state, the one action that state asks for (Check, or Sign in to …
+ * when the CLI is signed out), and Remove behind a confirm.
+ */
+function PlaceRow({
+  destination,
+  isDefault,
+  state,
+  api,
+  retryNote,
+  onCheck,
+  onSettled,
+  onRemove,
+}: {
+  destination: ShareDestination;
+  isDefault: boolean;
+  state: CheckState | undefined;
+  api: SharesClient | null;
+  retryNote: string | null;
+  onCheck: () => void;
+  onSettled: (session: ShareSignInSessionDto) => void;
+  onRemove: () => Promise<void>;
+}): React.JSX.Element {
+  const result = state?.kind === 'answered' ? state.result : null;
+  const chip = chipOf(state);
+  const detail =
+    state?.kind === 'error' ? state.detail : (result?.detail ?? null);
+  const signInRequired = result?.state === 'sign-in-required';
+  return (
+    <li
+      data-slot="sharing-place"
+      className="relative min-h-[46px] px-[14px] py-[9px]">
+      {signInRequired ? <AttentionBar /> : null}
+      <Row gap={2.5}>
+        <span
+          aria-hidden="true"
+          className="flex size-[28px] shrink-0 items-center justify-center rounded-[7px] bg-accent text-muted-foreground">
+          {destination.kind === 'command' ? (
+            <Terminal className="size-[14px]" />
+          ) : (
+            <Cloud className="size-[14px]" />
+          )}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
+          <Row gap={1.5}>
+            <RowText className="block text-[13px] font-medium">
+              {destination.name}
+            </RowText>
+            {isDefault ? <Tag>Default</Tag> : null}
+          </Row>
+          <RowText className="block text-[12px] text-muted-foreground">
+            {`${KIND_LABEL[destination.kind]} · ${summaryOf(destination)}`}
+          </RowText>
+          {detail !== null && result?.state !== 'signed-in' ? (
+            <RowText
+              className="block text-[12px] text-destructive"
+              title={detail}>
+              {detail}
+            </RowText>
+          ) : null}
+          {retryNote ? (
+            <RowText className="block text-[12px] text-muted-foreground">
+              {retryNote}
+            </RowText>
+          ) : null}
+        </div>
+        <span
+          role="status"
+          className={cn(
+            'flex shrink-0 items-center gap-[6px] whitespace-nowrap text-[12px]',
+            CHIP_TEXT[chip.tone],
+          )}>
+          <ChipGlyph icon={chip.icon} />
+          {chip.text}
+        </span>
+        {signInRequired ? (
+          <SignInAction
+            api={api}
+            destinationId={destination.id}
+            label={result?.signIn?.label ?? destination.name}
+            onSettled={onSettled}
+          />
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            title="Ask this place whether you are signed in. Nothing is uploaded."
+            disabled={state?.kind === 'checking'}
+            onClick={onCheck}>
+            Check
+          </Button>
+        )}
+        <ConfirmActionButton
+          variant="ghost"
+          size="icon"
+          aria-label={`Remove ${destination.name}`}
+          title="Stop using this place. Links already shared keep working."
+          question={`Remove ${destination.name}?`}
+          description="Pages are no longer shared there. Links already shared to it keep working until you revoke them."
+          confirmLabel="Remove"
+          busyLabel="Removing…"
+          onConfirm={onRemove}>
+          <MoreHorizontal aria-hidden="true" />
+        </ConfirmActionButton>
+      </Row>
+    </li>
+  );
+}
+
 /**
  * Settings → Sharing: where encrypted page links are uploaded, whether agents
  * may share, and every page shared so far with its revoke.
@@ -208,6 +416,7 @@ export function Sharing({
   api: SharesClient | null;
   remote?: boolean;
 }): React.JSX.Element {
+  const settingsSave = useSettingsSave();
   const [sharing, setSharing] = useState<SharingSettings | null>(null);
   const [shares, setShares] = useState<Share[]>([]);
   const [received, setReceived] = useState<string | null>(null);
@@ -268,8 +477,13 @@ export function Sharing({
     setError(null);
     const before = sharing;
     setSharing(next);
-    return window.geniro
-      .updateSettings({ sharing: next })
+    return settingsSave
+      .track(
+        () => window.geniro.updateSettings({ sharing: next }),
+        () => {
+          void save(next);
+        },
+      )
       .then(() => {
         if (reread.current !== null) {
           clearTimeout(reread.current);
@@ -432,22 +646,32 @@ export function Sharing({
     void save({ ...current, autoRevokeAfterDays: days });
   };
 
+  const addButton = (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      className="gap-[6px]"
+      title="Set up a new storage place to upload shared pages to."
+      disabled={sharing === null}
+      onClick={() => setDraft(EMPTY_DRAFT)}>
+      <Plus aria-hidden="true" className="size-3.5" />
+      Add a place
+    </Button>
+  );
+
   return (
     <SettingsGroups>
       {error !== null && (
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
 
-      <SettingsGroup
-        title="Agents"
-        description="Whether an agent may publish a page on its own."
-        hint="An encrypted link lets someone outside Geniro open a page an agent made, such as a report. Here you decide whether agents may create those links themselves. Leave it off and only you can share, with the Share button on a page.">
+      <SettingsGroup title="Agents">
         <SettingsPanel>
           <SettingsPanelRow
-            label="Let agents share pages"
+            {...settingRow(SHARING_SETTINGS.agentsShare)}
             htmlFor="settings-agents-share"
-            description="An agent asked to share a page uploads it to the default place below and gets its link."
-            hint="When this is on, you can ask an agent in a chat to share a page and it will upload it and hand you the link. Agents are told to share only when you or their instructions ask, but nothing else stops one that shares anyway — leave it off if your chats read pages or files you do not trust. When it is off, agents are told they cannot share, and only your own Share button works.">
+            description="An agent asked to share a page uploads it to the default place below and gets its link.">
             <Switch
               id="settings-agents-share"
               checked={current.agentsMayShare}
@@ -462,13 +686,16 @@ export function Sharing({
 
       <SettingsGroup
         title="Places to share to"
-        description="Where the encrypted pages are uploaded."
-        hint="A place is storage you already own, such as a Google Cloud or Amazon bucket, or your own upload program. Geniro encrypts a page on this Mac and uploads only the scrambled copy through your own sign-in. The key that unlocks it is part of the link, after the # sign, which a browser never sends to the storage place. A link an agent shares is also kept in that chat's transcript and by the agent's provider.">
+        hint={`${PLACES_HINT} ${
+          received === null
+            ? "Geniro's background service has not received these settings yet — sharing is off until it does."
+            : "Geniro's background service is using these settings."
+        }`}
+        actions={current.destinations.length === 0 ? null : addButton}>
         <SettingsPanel>
           <SettingsPanelRow
-            label="Share to"
-            description="Where a Share press and an agent upload."
-            hint="The default place. Pressing Share on a page, or an agent sharing one, uploads it here. You can keep several places and switch the default at any time; links already shared stay where they were uploaded.">
+            {...settingRow(SHARING_SETTINGS.defaultPlace)}
+            description="Where a Share press and an agent upload.">
             <Select
               aria-label="Default place to share to"
               value={current.defaultDestinationId}
@@ -487,107 +714,64 @@ export function Sharing({
               }}
             />
           </SettingsPanelRow>
-          <SettingsPanelRow
-            layout="block"
-            label="Saved places"
-            hint="Each place is one storage location Geniro can upload to. Check asks that place's sign-in whether you are signed in right now; it uploads nothing. If you are signed out, a Sign in button appears and opens the provider's own sign-in. Remove only forgets the place here: links already shared keep working until you revoke them.">
-            <ul className="flex flex-col gap-2">
+          {current.destinations.length === 0 ? (
+            <SettingsPanelRow layout="block">
+              <Row gap={4} className="justify-between">
+                <RowText className="text-[12px] text-muted-foreground">
+                  Set up a storage place to upload shared pages to.
+                </RowText>
+                {addButton}
+              </Row>
+            </SettingsPanelRow>
+          ) : (
+            <ul className="m-0 list-none divide-y divide-border p-0">
               {shownPlaces.map((destination) => (
-                <li
+                <PlaceRow
                   key={destination.id}
-                  className="flex min-w-0 flex-col gap-1 rounded-md border border-border p-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="shrink-0 font-medium">
-                      {destination.name}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                      {summaryOf(destination)}
-                    </span>
-                    <span className="ml-auto flex shrink-0 gap-1">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        title="Ask this place whether you are signed in. Nothing is uploaded."
-                        disabled={checks[destination.id]?.kind === 'checking'}
-                        onClick={() => check(destination)}>
-                        Check
-                      </Button>
-                      <ConfirmActionButton
-                        title="Stop using this place. Links already shared keep working."
-                        question={`Remove ${destination.name}?`}
-                        description="Pages are no longer shared there. Links already shared to it keep working until you revoke them."
-                        confirmLabel="Remove"
-                        busyLabel="Removing…"
-                        onConfirm={() => removeDestination(destination.id)}>
-                        Remove
-                      </ConfirmActionButton>
-                    </span>
-                  </div>
-                  <SignInStatus
-                    destination={destination}
-                    state={checks[destination.id]}
-                    api={api}
-                    onSettled={(session) => signedIn(destination, session)}
-                  />
-                  {retryNotes[destination.id] ? (
-                    <p className="text-xs text-muted-foreground">
-                      {retryNotes[destination.id]}
-                    </p>
-                  ) : null}
-                </li>
+                  destination={destination}
+                  isDefault={current.defaultDestinationId === destination.id}
+                  state={checks[destination.id]}
+                  api={api}
+                  retryNote={retryNotes[destination.id] || null}
+                  onCheck={() => check(destination)}
+                  onSettled={(session) => signedIn(destination, session)}
+                  onRemove={() => removeDestination(destination.id)}
+                />
               ))}
             </ul>
-            <ShowAllButton
-              total={current.destinations.length}
-              limit={SHOWN_LIMIT}
-              expanded={placesExpanded}
-              onToggle={() => setPlacesExpanded(!placesExpanded)}
-              noun="places"
-            />
-            {draft === null ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="mt-2 self-start"
-                title="Set up a new storage place to upload shared pages to."
-                disabled={sharing === null}
-                onClick={() => setDraft(EMPTY_DRAFT)}>
-                Add a place
-              </Button>
-            ) : (
-              <DestinationForm
-                draft={draft}
-                onChange={setDraft}
-                onCancel={() => setDraft(null)}
-                onSave={addDestination}
-                saving={savingPlace}
-              />
-            )}
-          </SettingsPanelRow>
-          <SettingsPanelRow layout="block">
-            <p className="text-xs text-muted-foreground">
-              {received === null
-                ? "Geniro's background service has not received these settings yet — sharing is off until it does."
-                : "Geniro's background service is using these settings."}{' '}
-              Pages are encrypted on this Mac; only the scrambled copy is
-              uploaded, and the key travels in the link after #.
-            </p>
-          </SettingsPanelRow>
+          )}
         </SettingsPanel>
+        <ShowAllButton
+          total={current.destinations.length}
+          limit={SHOWN_LIMIT}
+          expanded={placesExpanded}
+          onToggle={() => setPlacesExpanded(!placesExpanded)}
+          noun="places"
+        />
       </SettingsGroup>
 
-      <SettingsGroup
-        title="Expiry"
-        description="Take links down automatically after a while."
-        hint="A shared link works until you revoke it. This can revoke old ones for you, so a page does not stay open to anyone with the link forever.">
+      <Dialog
+        open={draft !== null}
+        onClose={() => setDraft(null)}
+        title="Add a place"
+        flush>
+        {draft === null ? null : (
+          <DestinationForm
+            draft={draft}
+            onChange={setDraft}
+            onCancel={() => setDraft(null)}
+            onSave={addDestination}
+            saving={savingPlace}
+          />
+        )}
+      </Dialog>
+
+      <SettingsGroup title="Expiry">
         <SettingsPanel>
           <SettingsPanelRow
-            label="Revoke shared pages"
+            {...settingRow(SHARING_SETTINGS.autoRevoke)}
             htmlFor="settings-share-auto-revoke"
-            description="Counted from when a page was first shared. Its link stops working; checked every few hours while Geniro runs."
-            hint="Pick how long a page stays shared. Once it is older than that, Geniro deletes the uploaded copy and the link stops opening for everyone. It cannot be undone, so leave it on Never if you want links to last until you decide.">
+            description="Counted from when a page was first shared. Its link stops working; checked every few hours while Geniro runs.">
             <Select
               id="settings-share-auto-revoke"
               className="w-44"
@@ -607,195 +791,102 @@ export function Sharing({
 
       <SettingsGroup
         title="Shared pages"
-        description={
-          shares.length === 0
-            ? 'Nothing is shared right now.'
-            : `${shares.length} ${shares.length === 1 ? 'page is' : 'pages are'} shared right now.`
-        }
-        hint="Every page that has been shared and not yet revoked. Copy the link again from here, or revoke one to take it down.">
+        count={shares.length === 0 ? null : shares.length}
+        hint={SHARED_HINT}
+        actions={
+          shares.length === 0 ? null : (
+            <ConfirmActionButton
+              variant="destructive"
+              size="sm"
+              title="Revoke every shared page at once, including the ones not shown."
+              question={`Revoke all ${shares.length} links?`}
+              description="Every shared page is deleted where it was uploaded, and none of the links opens again. This cannot be undone."
+              confirmLabel="Revoke all"
+              busyLabel="Revoking…"
+              onConfirm={revokeAll}>
+              Revoke all
+            </ConfirmActionButton>
+          )
+        }>
         <SettingsPanel>
-          <SettingsPanelRow layout="block">
-            {shares.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Nothing shared yet.
+          {shares.length === 0 ? (
+            <SettingsPanelRow layout="block">
+              <p className="m-0 text-[13px] text-muted-foreground">
+                Nothing is shared right now.
               </p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {shownShares.map((share) => (
-                  <li
-                    key={share.id}
-                    className="flex min-w-0 items-center gap-2 text-sm">
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate">{share.title}</span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        Shared{' '}
+            </SettingsPanelRow>
+          ) : (
+            <ul className="m-0 list-none divide-y divide-border p-0">
+              {shownShares.map((share) => (
+                <li
+                  key={share.id}
+                  data-slot="sharing-share"
+                  className="min-h-[46px] px-[14px] py-[9px]">
+                  <Row gap={2.5}>
+                    <span
+                      aria-hidden="true"
+                      className="flex size-[28px] shrink-0 items-center justify-center rounded-[7px] bg-accent text-muted-foreground">
+                      <FileText className="size-[14px]" />
+                    </span>
+                    <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
+                      <RowText className="block text-[13px] font-medium">
+                        {share.title}
+                      </RowText>
+                      <RowText className="block text-[12px] text-muted-foreground">
+                        {share.destinationName} · Shared{' '}
                         <time dateTime={share.createdAt}>
                           {formatDateTime(share.createdAt)}
-                        </time>{' '}
-                        ·{' '}
+                        </time>
                         {share.sharedVersion > 0
-                          ? `v${share.sharedVersion} · `
+                          ? ` · v${share.sharedVersion}`
                           : ''}
-                        {share.sharedBy === 'agent' ? 'by an agent' : 'by you'}{' '}
-                        · {share.destinationName}
+                        {` · ${share.sharedBy === 'agent' ? 'by an agent' : 'by you'}`}
                         {SHARE_STATUS_NOTE[share.status] ?? ''}
-                      </span>
-                    </span>
-                    <span className="flex shrink-0 gap-1">
-                      {share.sharedVersion === 0 ? null : links[share.id] ===
-                        undefined ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          title="Build this page's full link, key included, so you can copy it."
-                          onClick={() => showLink(share.id)}>
-                          Get link
-                        </Button>
-                      ) : (
-                        <CopyButton
-                          text={links[share.id] ?? ''}
-                          label="Copy link"
-                        />
-                      )}
-                      <ConfirmActionButton
-                        title="Delete the uploaded copy so the link stops opening."
-                        question="Revoke this link?"
-                        description="The shared page is deleted where it was uploaded, and the link stops opening for everyone who has it. This cannot be undone."
-                        confirmLabel="Revoke"
-                        busyLabel="Revoking…"
-                        onConfirm={() => revoke(share.id)}>
-                        Revoke
-                      </ConfirmActionButton>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <ShowAllButton
-              total={shares.length}
-              limit={SHOWN_LIMIT}
-              expanded={sharesExpanded}
-              onToggle={() => setSharesExpanded(!sharesExpanded)}
-              noun="pages"
-            />
-            {shares.length > 0 && (
-              <ConfirmActionButton
-                className="mt-2 self-start"
-                title="Revoke every shared page at once, including the ones not shown."
-                question={`Revoke all ${shares.length} links?`}
-                description="Every shared page is deleted where it was uploaded, and none of the links opens again. This cannot be undone."
-                confirmLabel="Revoke all"
-                busyLabel="Revoking…"
-                onConfirm={revokeAll}>
-                Revoke all
-              </ConfirmActionButton>
-            )}
-          </SettingsPanelRow>
+                      </RowText>
+                    </div>
+                    {share.sharedVersion === 0 ? null : links[share.id] ===
+                      undefined ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        title="Build this page's full link, key included, so you can copy it."
+                        onClick={() => showLink(share.id)}>
+                        Get link
+                      </Button>
+                    ) : (
+                      <CopyButton
+                        text={links[share.id] ?? ''}
+                        label="Copy link"
+                        showLabel
+                      />
+                    )}
+                    <ConfirmActionButton
+                      variant="ghost"
+                      size="sm"
+                      title="Delete the uploaded copy so the link stops opening."
+                      question="Revoke this link?"
+                      description="The shared page is deleted where it was uploaded, and the link stops opening for everyone who has it. This cannot be undone."
+                      confirmLabel="Revoke"
+                      busyLabel="Revoking…"
+                      onConfirm={() => revoke(share.id)}>
+                      Revoke
+                    </ConfirmActionButton>
+                  </Row>
+                </li>
+              ))}
+            </ul>
+          )}
         </SettingsPanel>
+        <ShowAllButton
+          total={shares.length}
+          limit={SHOWN_LIMIT}
+          expanded={sharesExpanded}
+          onToggle={() => setSharesExpanded(!sharesExpanded)}
+          noun="pages"
+        />
       </SettingsGroup>
     </SettingsGroups>
-  );
-}
-
-/** The tail a shared page's line gets for a status other than live. */
-const SHARE_STATUS_NOTE: Partial<Record<Share['status'], string>> = {
-  'revoke-failed': ' · revoke failed',
-  'awaiting-sign-in': ' · waiting on sign-in',
-  failed: ' · not shared',
-};
-
-interface Chip {
-  tone: 'success' | 'warning' | 'muted';
-  icon: 'check' | 'alert' | 'spin' | 'none';
-  text: string;
-}
-
-const NOT_CHECKED: Chip = { tone: 'muted', icon: 'none', text: 'Not checked' };
-const CHECKING: Chip = { tone: 'muted', icon: 'spin', text: 'Checking…' };
-const CHECK_CHIP: Record<ShareCheckResultDto['state'], Chip> = {
-  'signed-in': { tone: 'success', icon: 'check', text: 'Signed in' },
-  'sign-in-required': {
-    tone: 'warning',
-    icon: 'alert',
-    text: 'Sign-in required',
-  },
-  'check-failed': { tone: 'warning', icon: 'alert', text: 'Check failed' },
-  'not-set-up': { tone: 'muted', icon: 'none', text: 'Sign-in not set up' },
-};
-
-/**
- * One destination's sign-in, as its row shows it: a chip saying whether its
- * CLI is signed in — only once Check is pressed, since opening the page runs
- * nothing — and "Sign in to …" when it is not.
- */
-function SignInStatus({
-  destination,
-  state,
-  api,
-  onSettled,
-}: {
-  destination: ShareDestination;
-  state: CheckState | undefined;
-  api: SharesClient | null;
-  onSettled: (session: ShareSignInSessionDto) => void;
-}): React.JSX.Element {
-  const result = state?.kind === 'answered' ? state.result : null;
-  const chip: Chip =
-    state === undefined
-      ? NOT_CHECKED
-      : state.kind === 'checking'
-        ? CHECKING
-        : state.kind === 'error'
-          ? CHECK_CHIP['check-failed']
-          : // A state a newer daemon added reads as a failed check.
-            (CHECK_CHIP[state.result.state] ?? CHECK_CHIP['check-failed']);
-  const detail =
-    state?.kind === 'error' ? state.detail : (result?.detail ?? null);
-  const label = result?.signIn?.label ?? destination.name;
-  return (
-    <div className="flex flex-col gap-1">
-      <p
-        role="status"
-        className={cn(
-          'flex items-center gap-1.5 text-xs',
-          chip.tone === 'success' && 'text-success',
-          chip.tone === 'warning' && 'text-warning',
-          chip.tone === 'muted' && 'text-muted-foreground',
-        )}>
-        {chip.icon === 'check' && (
-          <Check aria-hidden="true" className="size-3.5 shrink-0" />
-        )}
-        {chip.icon === 'alert' && (
-          <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-        )}
-        {chip.icon === 'spin' && (
-          <Loader2
-            aria-hidden="true"
-            className="size-3.5 shrink-0 animate-spin"
-          />
-        )}
-        {chip.icon === 'none' && (
-          <CircleDashed aria-hidden="true" className="size-3.5 shrink-0" />
-        )}
-        <span className="shrink-0 whitespace-nowrap">{chip.text}</span>
-        {detail !== null && result?.state !== 'signed-in' && (
-          <span
-            className="min-w-0 truncate text-muted-foreground"
-            title={detail}>
-            — {detail}
-          </span>
-        )}
-      </p>
-      {result?.state === 'sign-in-required' && (
-        <SignInAction
-          api={api}
-          destinationId={destination.id}
-          label={label}
-          onSettled={onSettled}
-        />
-      )}
-    </div>
   );
 }
 
@@ -830,158 +921,160 @@ function DestinationForm({
     </Field>
   );
   return (
-    <div className="mt-2 flex flex-col gap-3" data-slot="sharing-form">
-      <Field
-        label="Kind of place"
-        htmlFor={`${id}-kind`}
-        help="Which program uploads the encrypted page: Google Cloud's gcloud, Amazon's aws, or a program of your own. Geniro runs it with the sign-in you already have on this Mac and keeps no password of its own.">
-        <Select
-          id={`${id}-kind`}
-          value={draft.kind}
-          groups={[
-            {
-              label: 'Upload with',
-              items: (Object.keys(KIND_LABEL) as Kind[]).map((kind) => ({
-                value: kind,
-                label: KIND_LABEL[kind],
-              })),
-            },
-          ]}
-          onValueChange={(kind) => onChange({ ...draft, kind: kind as Kind })}
-        />
-      </Field>
-      {field(
-        'name',
-        'Name',
-        'Company artifacts',
-        'Only for you: how this place is listed here and in the Share to picker.',
-      )}
-      {field(
-        'linkBase',
-        'Link address',
-        'https://artifacts.example.com',
-        'The web address the uploaded pages are opened from. A shared link is this address, then the folder below (if any), then a random name for the page, then the key after #.',
-        'Use a domain of your own. A shared one (storage.googleapis.com, s3.amazonaws.com) lets any other page on it read the key from a link.',
-      )}
-      {draft.kind === 'command' ? (
-        <>
-          <Field
-            label="Upload command"
-            htmlFor={`${id}-upload`}
-            help={
+    <>
+      <div
+        className="flex flex-col gap-[12px] px-[16px] pt-[12px]"
+        data-slot="sharing-form">
+        <Field
+          label="Kind of place"
+          htmlFor={`${id}-kind`}
+          help="Which program uploads the encrypted page: Google Cloud's gcloud, Amazon's aws, or a program of your own. Geniro runs it with the sign-in you already have on this Mac and keeps no password of its own.">
+          <div id={`${id}-kind`}>
+            <SegmentedControl
+              ariaLabel="Kind of place"
+              options={(Object.keys(KIND_SHORT) as Kind[]).map((kind) => ({
+                id: kind,
+                label: KIND_SHORT[kind],
+              }))}
+              value={draft.kind}
+              disabled={saving}
+              onSelect={(kind) => onChange({ ...draft, kind })}
+            />
+          </div>
+        </Field>
+        {field(
+          'name',
+          'Name',
+          'Company artifacts',
+          'Only for you: how this place is listed here and in the Share to picker.',
+        )}
+        {field(
+          'linkBase',
+          'Link address',
+          'https://artifacts.example.com',
+          'The web address the uploaded pages are opened from. A shared link is this address, then the folder below (if any), then a random name for the page, then the key after #.',
+          'Use a domain of your own. A shared one (storage.googleapis.com, s3.amazonaws.com) lets any other page on it read the key from a link.',
+        )}
+        {draft.kind === 'command' ? (
+          <>
+            <Field
+              label="Upload command"
+              htmlFor={`${id}-upload`}
+              help={
+                <>
+                  The program that uploads a page, then its arguments, one per
+                  line. It is run directly, never through a shell. {'{file}'}{' '}
+                  becomes the encrypted page on this Mac and {'{object}'} the
+                  name it gets in storage.
+                </>
+              }>
+              <Textarea
+                id={`${id}-upload`}
+                placeholder={'/usr/local/bin/upload\n--src={file}\n{object}'}
+                value={draft.upload}
+                onChange={(event) =>
+                  onChange({ ...draft, upload: event.target.value })
+                }
+              />
+            </Field>
+            <Field
+              label="Remove command"
+              htmlFor={`${id}-remove`}
+              hint={
+                <>
+                  One argument per line; run directly, never through a shell.
+                  {' {object}'} is the name of the page in storage.
+                </>
+              }>
+              <Textarea
+                id={`${id}-remove`}
+                placeholder={'/usr/local/bin/delete\n{object}'}
+                value={draft.remove}
+                onChange={(event) =>
+                  onChange({ ...draft, remove: event.target.value })
+                }
+              />
+            </Field>
+            <p className="text-xs font-medium">Sign-in (optional)</p>
+            <Field
+              label="Login command"
+              htmlFor={`${id}-login`}
+              hint="One argument per line, never a shell. Without it a program named gcloud or aws signs in as that CLI does.">
+              <Textarea
+                id={`${id}-login`}
+                placeholder={'/usr/local/bin/upload\nlogin'}
+                value={draft.login}
+                onChange={(event) =>
+                  onChange({ ...draft, login: event.target.value })
+                }
+              />
+            </Field>
+            <Field
+              label="Sign-in required when output contains"
+              htmlFor={`${id}-patterns`}
+              hint="One phrase per line, any case. A failed upload whose output contains one offers Sign in instead of failing.">
+              <Textarea
+                id={`${id}-patterns`}
+                placeholder={'session expired\nnot logged in'}
+                value={draft.patterns}
+                onChange={(event) =>
+                  onChange({ ...draft, patterns: event.target.value })
+                }
+              />
+            </Field>
+          </>
+        ) : (
+          <>
+            {field(
+              'bucket',
+              'Bucket',
+              'company-share',
+              'The storage bucket pages are uploaded to. It must already exist, and your own sign-in must be allowed to write to it.',
+            )}
+            {field(
+              'prefix',
+              'Folder in the bucket',
+              'reports (optional)',
+              'An optional folder inside the bucket, so shared pages stay apart from everything else in it.',
+            )}
+            {draft.kind === 's3' && (
               <>
-                The program that uploads a page, then its arguments, one per
-                line. It is run directly, never through a shell. {'{file}'}{' '}
-                becomes the encrypted page on this Mac and {'{object}'} the name
-                it gets in storage.
+                {field(
+                  'profile',
+                  'AWS profile',
+                  'default (optional)',
+                  'Which of your aws sign-ins to upload with. Empty uses the default one.',
+                )}
+                {field(
+                  'region',
+                  'AWS region',
+                  'eu-west-1 (optional)',
+                  'The region the bucket lives in. Empty lets aws use its own default.',
+                )}
               </>
-            }>
-            <Textarea
-              id={`${id}-upload`}
-              placeholder={'/usr/local/bin/upload\n--src={file}\n{object}'}
-              value={draft.upload}
-              onChange={(event) =>
-                onChange({ ...draft, upload: event.target.value })
-              }
-            />
-          </Field>
-          <Field
-            label="Remove command"
-            htmlFor={`${id}-remove`}
-            hint={
-              <>
-                One argument per line; run directly, never through a shell.
-                {' {object}'} is the name of the page in storage.
-              </>
-            }>
-            <Textarea
-              id={`${id}-remove`}
-              placeholder={'/usr/local/bin/delete\n{object}'}
-              value={draft.remove}
-              onChange={(event) =>
-                onChange({ ...draft, remove: event.target.value })
-              }
-            />
-          </Field>
-          <p className="text-xs font-medium">Sign-in (optional)</p>
-          <Field
-            label="Login command"
-            htmlFor={`${id}-login`}
-            hint="One argument per line, never a shell. Without it a program named gcloud or aws signs in as that CLI does.">
-            <Textarea
-              id={`${id}-login`}
-              placeholder={'/usr/local/bin/upload\nlogin'}
-              value={draft.login}
-              onChange={(event) =>
-                onChange({ ...draft, login: event.target.value })
-              }
-            />
-          </Field>
-          <Field
-            label="Sign-in required when output contains"
-            htmlFor={`${id}-patterns`}
-            hint="One phrase per line, any case. A failed upload whose output contains one offers Sign in instead of failing.">
-            <Textarea
-              id={`${id}-patterns`}
-              placeholder={'session expired\nnot logged in'}
-              value={draft.patterns}
-              onChange={(event) =>
-                onChange({ ...draft, patterns: event.target.value })
-              }
-            />
-          </Field>
-        </>
-      ) : (
-        <>
-          {field(
-            'bucket',
-            'Bucket',
-            'company-share',
-            'The storage bucket pages are uploaded to. It must already exist, and your own sign-in must be allowed to write to it.',
-          )}
-          {field(
-            'prefix',
-            'Folder in the bucket',
-            'reports (optional)',
-            'An optional folder inside the bucket, so shared pages stay apart from everything else in it.',
-          )}
-          {draft.kind === 's3' && (
-            <>
-              {field(
-                'profile',
-                'AWS profile',
-                'default (optional)',
-                'Which of your aws sign-ins to upload with. Empty uses the default one.',
-              )}
-              {field(
-                'region',
-                'AWS region',
-                'eu-west-1 (optional)',
-                'The region the bucket lives in. Empty lets aws use its own default.',
-              )}
-            </>
-          )}
-        </>
-      )}
-      <div className="flex gap-2">
+            )}
+          </>
+        )}
+      </div>
+      <div className="flex items-center justify-end gap-[8px] border-t border-border px-[16px] py-[12px]">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={saving}
+          title="Close this form without saving the place."
+          onClick={onCancel}>
+          Cancel
+        </Button>
         <Button
           type="button"
           size="sm"
           disabled={saving}
           title="Save this place. Nothing is uploaded until a page is shared."
           onClick={onSave}>
-          Save place
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={saving}
-          title="Close this form without saving the place."
-          onClick={onCancel}>
-          Cancel
+          Add place
         </Button>
       </div>
-    </div>
+    </>
   );
 }

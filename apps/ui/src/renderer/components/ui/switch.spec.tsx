@@ -147,4 +147,31 @@ describe('Switch geometry', () => {
       travel: 18,
     });
   });
+
+  it('takes the phone size below sm by default and keeps sm small everywhere', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => {
+      root.render(
+        <>
+          <Switch checked onCheckedChange={() => undefined} aria-label="d" />
+          <Switch
+            size="sm"
+            checked
+            onCheckedChange={() => undefined}
+            aria-label="s"
+          />
+        </>,
+      );
+    });
+    const [standard, small] = host.querySelectorAll('[data-slot="switch"]');
+    expect(standard?.className).toContain('max-sm:w-[40px]');
+    expect(standard?.firstElementChild?.className).toContain(
+      'max-sm:translate-x-[18px]',
+    );
+    expect(small?.className).not.toContain('max-sm:');
+    act(() => root.unmount());
+    host.remove();
+  });
 });

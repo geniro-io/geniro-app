@@ -258,7 +258,23 @@ describe('MemoryRow', () => {
     expect(body.className).toContain('line-clamp-2');
   });
 
-  it('says how the threads used an entry under its provenance, with the figures that are above zero', () => {
+  function readItem(el: HTMLElement): HTMLElement {
+    const item = Array.from(
+      el.querySelectorAll<HTMLElement>(
+        '[data-slot="provenance-line"] span[title]',
+      ),
+    ).find(
+      (span) =>
+        span.textContent === 'never read' ||
+        span.textContent?.startsWith('read '),
+    );
+    if (item === undefined) {
+      throw new Error('the provenance line has no read item');
+    }
+    return item;
+  }
+
+  it("puts how the threads used an entry in the read item's tooltip, with the figures above zero", () => {
     const el = render(
       <MemoryRow
         entry={memoryEntry()}
@@ -272,14 +288,13 @@ describe('MemoryRow', () => {
         }}
       />,
     );
-    const line = el.querySelector('[data-slot="memory-track"]')!;
-    expect(line.textContent).toBe(
+    expect(readItem(el).getAttribute('title')).toContain(
       'Shown in 3 runs · read 2 · helped 1 · not useful 0',
     );
-    expect(line.className).toContain('text-muted-foreground');
+    expect(el.textContent).not.toContain('Shown in');
   });
 
-  it('leaves the track line out while every figure is zero or the list carries none', () => {
+  it('leaves the usage figures out of the tooltip while every figure is zero or the list carries none', () => {
     const zero = {
       memoryId: 'memory-1',
       indexShows: 0,
@@ -288,18 +303,20 @@ describe('MemoryRow', () => {
       notUseful: 0,
     };
     expect(
-      render(
-        <MemoryRow entry={memoryEntry()} projectName={null} track={zero} />,
-      ).querySelector('[data-slot="memory-track"]'),
-    ).toBeNull();
+      readItem(
+        render(
+          <MemoryRow entry={memoryEntry()} projectName={null} track={zero} />,
+        ),
+      ).getAttribute('title'),
+    ).not.toContain('Shown in');
     expect(
-      render(
-        <MemoryRow entry={memoryEntry()} projectName={null} />,
-      ).querySelector('[data-slot="memory-track"]'),
-    ).toBeNull();
+      readItem(
+        render(<MemoryRow entry={memoryEntry()} projectName={null} />),
+      ).getAttribute('title'),
+    ).not.toContain('Shown in');
   });
 
-  it('reads one run in the singular', () => {
+  it("reads one run in the singular in the read item's tooltip", () => {
     const el = render(
       <MemoryRow
         entry={memoryEntry()}
@@ -313,9 +330,24 @@ describe('MemoryRow', () => {
         }}
       />,
     );
-    expect(
-      el.querySelector('[data-slot="memory-track"]')!.textContent,
-    ).toContain('Shown in 1 run · read 0');
+    expect(readItem(el).getAttribute('title')).toContain(
+      'Shown in 1 run · read 0',
+    );
+  });
+
+  it("puts a waiting entry's buttons after its text on a phone, beside it from sm up", () => {
+    const el = render(
+      <MemoryRow
+        entry={memoryEntry()}
+        projectName={null}
+        waiting
+        onForget={() => undefined}
+      />,
+    );
+    const forget = Array.from(el.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Forget',
+    )!;
+    expect(forget.parentElement!.className).toContain('max-sm:order-3');
   });
 
   it('gives a forgotten entry its reason and the day it is deleted for good', () => {

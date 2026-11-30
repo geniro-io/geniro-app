@@ -102,6 +102,7 @@ export function MemoryRow({
   const isForgotten = entry.status === 'forgotten';
   const forgottenNote = isForgotten ? forgottenNoteOf(entry) : null;
   const trackLine = track === undefined ? null : trackLineOf(track);
+  const spanFull = waiting ? 'sm:col-span-2' : 'col-span-2';
 
   const own: MemoryRowAction[] = [
     ...(isActive && onIndexed !== undefined
@@ -210,11 +211,19 @@ export function MemoryRow({
       )}>
       {waiting ? <AttentionBar /> : null}
       {leading}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex min-w-0 items-start gap-2">
-          <span className="min-w-0 flex-1 text-[13px] font-medium break-words">
-            {entry.title}
-          </span>
+      <div
+        className={cn(
+          'grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1',
+          waiting && 'max-sm:grid-cols-1',
+        )}>
+        <span className="min-w-0 text-[13px] font-medium break-words">
+          {entry.title}
+        </span>
+        <div
+          className={cn(
+            'flex min-w-0 items-start gap-2',
+            waiting && 'max-sm:order-3 max-sm:justify-self-start',
+          )}>
           {(showStatus && !isActive) || (showReach && isActive) ? (
             <MemoryStatusBadge
               status={entry.status}
@@ -292,30 +301,28 @@ export function MemoryRow({
           text={entry.body}
           lines={2}
           slot="memory-body"
-          className="text-[12.5px] text-muted-foreground"
+          className={cn(spanFull, 'text-[12.5px] text-muted-foreground')}
         />
-        <ProvenanceLine
-          entry={entry}
-          projectName={projectName}
-          teamName={teamName}
-          compact
-        />
+        <div className={cn('min-w-0', spanFull)}>
+          <ProvenanceLine
+            entry={entry}
+            projectName={projectName}
+            teamName={teamName}
+            compact
+            readNote={trackLine}
+          />
+        </div>
         {forgottenNote === null ? null : (
           <ClampedText
             text={forgottenNote}
             lines={2}
             slot="memory-forget-note"
-            className="text-xs text-muted-foreground"
+            className={cn(spanFull, 'text-xs text-muted-foreground')}
           />
         )}
-        {trackLine === null ? null : (
-          <p
-            data-slot="memory-track"
-            className="m-0 text-xs text-muted-foreground">
-            {trackLine}
-          </p>
+        {details === null || details === undefined ? null : (
+          <div className={cn('min-w-0', spanFull)}>{details}</div>
         )}
-        {details}
       </div>
       {asking?.confirm === undefined ? null : (
         <ConfirmDialog

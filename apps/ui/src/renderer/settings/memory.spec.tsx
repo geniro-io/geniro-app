@@ -700,7 +700,7 @@ describe('Memory', () => {
     expect(await memoryRowActions(rowOf('m1'))).toContain('Edit');
   });
 
-  it('shows each entry the figures its track record gives, from the list page that carries it', async () => {
+  it("shows each entry's figures in its read item's tooltip, from the list page that carries them", async () => {
     const api = fakeApi();
     api.listMemories.mockImplementation(() =>
       Promise.resolve({
@@ -719,9 +719,12 @@ describe('Memory', () => {
     );
     await render({ api });
 
-    expect(rowOf('m1').textContent).toContain(
-      'Shown in 2 runs · read 1 · helped 0 · not useful 3',
-    );
+    expect(
+      rowOf('m1').querySelector(
+        '[title*="Shown in 2 runs · read 1 · helped 0 · not useful 3"]',
+      ),
+    ).not.toBeNull();
+    expect(rowOf('m1').textContent).not.toContain('Shown in');
   });
 
   it('re-reads the list once for a burst of memory announcements', async () => {
@@ -2425,7 +2428,7 @@ describe('Memory clean up', () => {
       '#settings-memory-remove-not-useful',
     )!;
     expect(document.body.textContent).toContain(
-      'When three more threads mark an entry not useful than helped, it is forgotten — any entry, kept ones included. It stays restorable under Forgotten for 30 days, then is deleted for good.',
+      'Forgotten when three more threads mark an entry not useful than helped; restorable for 30 days.',
     );
     expect(toggle.getAttribute('aria-checked')).toBe('true');
 
@@ -2452,7 +2455,7 @@ describe('Memory clean up', () => {
     const api = await render();
     await press(topTab('Settings'));
     expect(document.body.textContent).toContain(
-      'Never deletes, never asks a model, never touches kept entries or entries with a warning.',
+      'Moves them to Forgotten, with Undo. Never deletes, never asks a model.',
     );
 
     await choose('Forget cold entries automatically', 'After 30 days');
@@ -2993,31 +2996,26 @@ describe('Memory waiting-for-review block', () => {
     ).toBeNull();
   });
 
-  it('counts waiting entries and lessons together and says what they are', async () => {
+  it('counts waiting entries and lessons together on the Waiting for review tab, with no banner above the entries', async () => {
     await render({
       api: fakeApi(undefined, undefined, { ...SUMMARY, pending: 2 }),
       lessonsApi: lessonsApiOf(3, 0),
     });
 
-    const block = document.querySelector('[data-slot="memory-waiting-block"]')!;
-    expect(block.textContent).toContain('5 waiting for your review');
-    expect(block.textContent).toContain(
-      '2 notes agents saved and 3 lessons a reflection found',
-    );
-    expect(entriesFigures()).toContain('5 waiting for review');
+    expect(topTab('Waiting for review').textContent).toContain('5');
+    expect(
+      document.querySelector('[data-slot="memory-waiting-block"]'),
+    ).toBeNull();
   });
 
-  it('opens the Waiting for review tab on Review now, on the entries side', async () => {
+  it('opens the Waiting for review tab on its entries side, reading the waiting list', async () => {
     const api = await render();
     expect(
       document.querySelector('[data-slot="memory-waiting-tab"]'),
     ).toBeNull();
 
-    await press(button(document.body, 'Review now'));
+    await press(topTab('Waiting for review'));
 
-    expect(topTab('Waiting for review').getAttribute('aria-selected')).toBe(
-      'true',
-    );
     expect(segment('Entries').getAttribute('aria-pressed')).toBe('true');
     expect(
       entriesGroup().querySelector('[data-memory-handle="m2"]'),
@@ -3039,31 +3037,46 @@ describe('Memory waiting-for-review block', () => {
     expect(explained).not.toContain('No agent sees these');
   });
 
-  it('returns to the entries side on Review now when entries wait too', async () => {
-    await render({ lessonsApi: lessonsApiOf(2, 0) });
-    await press(topTab('Waiting for review'));
-    await press(segment('Lessons'));
-    expect(segment('Lessons').getAttribute('aria-pressed')).toBe('true');
-    await press(topTab('Entries'));
-
-    await press(button(document.body, 'Review now'));
-
-    expect(segment('Entries').getAttribute('aria-pressed')).toBe('true');
-    expect(segment('Lessons').getAttribute('aria-pressed')).toBe('false');
-  });
-
   it('opens on the Lessons side when only lessons wait', async () => {
     await render({
       api: fakeApi(undefined, undefined, { ...SUMMARY, pending: 0 }),
       lessonsApi: lessonsApiOf(2, 0),
     });
 
-    await press(button(document.body, 'Review now'));
+    await press(topTab('Waiting for review'));
 
     expect(segment('Lessons').getAttribute('aria-pressed')).toBe('true');
     expect(
       entriesGroup().querySelectorAll('[data-slot="waiting-lesson"]'),
     ).toHaveLength(2);
+  });
+
+  it('names the tab Waiting below sm, and never Waiting for review there', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    });
+    try {
+      await render();
+
+      const labels = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="tab"]'),
+        (tab) => tab.textContent?.trim() ?? '',
+      );
+      expect(labels.some((label) => label.startsWith('Waiting'))).toBe(true);
+      expect(
+        labels.some((label) => label.startsWith('Waiting for review')),
+      ).toBe(false);
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });
 

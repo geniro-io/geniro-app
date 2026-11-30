@@ -74,12 +74,15 @@ export function ProvenanceLine({
   projectName,
   teamName = null,
   compact = false,
+  readNote = null,
 }: {
   entry: MemoryEntry;
   projectName: string | null;
   teamName?: string | null;
   /** One line, cut with an ellipsis. */
   compact?: boolean;
+  /** Added to the read item's tooltip. */
+  readNote?: string | null;
 }): React.JSX.Element {
   const scope =
     entry.projectId !== null
@@ -88,12 +91,12 @@ export function ProvenanceLine({
         ? (teamName ?? entry.teamSlug)
         : 'Global';
   const type = TYPE_TAG[entry.type];
+  const updated = `${entry.handle} · ${changedLabel(entry.updatedAt)} · ${formatDateTime(entry.updatedAt)}`;
+  const readTitle = readNote === null ? updated : `${updated} · ${readNote}`;
   const parts: React.ReactNode[] = [
     scope,
     <Who key="who" entry={entry} />,
-    <span
-      key="read"
-      title={`${entry.handle} · ${changedLabel(entry.updatedAt)} · ${formatDateTime(entry.updatedAt)}`}>
+    <span key="read" title={readTitle}>
       {readLabel(entry.lastUsedAt)}
     </span>,
   ];

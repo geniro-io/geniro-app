@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 
 import {
   CLI_KINDS,
@@ -7,10 +7,10 @@ import {
   DEFAULT_LESSONS,
   type LessonsMode,
   type LessonsSettings,
-  type MemoryAgentWrites,
   type MemoryTriageConfig,
   type Settings,
 } from '../../shared/contracts';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   CapabilitiesDto,
   LessonsSpendDto,
@@ -22,8 +22,7 @@ import { TargetSelect } from '../chats/target-select';
 import { ErrorBanner } from '../components/error-banner';
 import { SettingsGroup } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
-import { SegmentedControl } from '../components/ui/segmented-control';
-import { Switch } from '../components/ui/switch';
+import { Select } from '../components/ui/select';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -40,16 +39,18 @@ const SPEND_REFRESH_MS = 30_000;
 
 const NO_TEAMS: readonly { slug: string; name: string }[] = [];
 
-const REFLECTION_MODES: { id: LessonsMode; label: string }[] = [
-  { id: 'off', label: 'Off' },
-  { id: 'auto', label: 'Automatically when a thread is archived' },
+const REFLECTION_MODES = [
+  { value: 'off', label: 'Off' },
+  { value: 'auto', label: 'Automatically when a thread is archived' },
 ];
+
+const CHECK_OFF = 'off';
 
 type ReflectorSource = 'same' | 'chosen';
 
-const REFLECTOR_SOURCES: { id: ReflectorSource; label: string }[] = [
-  { id: 'same', label: 'Same as the thread' },
-  { id: 'chosen', label: 'Choose an agent' },
+const REFLECTOR_SOURCES = [
+  { value: 'same', label: 'Same as the thread' },
+  { value: 'chosen', label: 'Choose an agent' },
 ];
 
 type Profiles = Pick<Settings, 'recentConfigDirs' | 'configProfiles'>;
@@ -58,14 +59,8 @@ function counted(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function lessonsDescription(agentWrites: MemoryAgentWrites | null): string {
-  const reads =
-    'When you archive a chat, a model reads it and notes up to three lessons from what went wrong.';
-  if (agentWrites === 'pending') {
-    return `${reads} Every lesson waits for your review.`;
-  }
-  return `${reads} Lessons for memory are saved at once; the rest wait for your review.`;
-}
+const LESSONS_DESCRIPTION =
+  'When you archive a chat, a model reads it and notes up to three lessons from what went wrong.';
 
 const FAILURE_WORDS: Record<LessonsSpendDtoFailedInnerCauseEnum, string> = {
   limit: "your agent's usage limit was reached",
@@ -176,7 +171,6 @@ export function LessonsSettingsPanel({
   knowledgeApi = null,
   client,
   remote,
-  agentWrites,
 }: {
   agentsApi: DaemonApis['agents'] | null;
   capabilities: CapabilitiesDto | null;
@@ -187,7 +181,6 @@ export function LessonsSettingsPanel({
   knowledgeApi?: DaemonApis['knowledge'] | null;
   client: Pick<DaemonClient, 'onLessonsChanged'> | null;
   remote: boolean;
-  agentWrites: MemoryAgentWrites | null;
 }): React.JSX.Element {
   const [lessons, setLessons] = useState<LessonsSettings | null>(null);
   const [profiles, setProfiles] = useState<Profiles>({
@@ -268,12 +261,45 @@ export function LessonsSettingsPanel({
 
   const reflectorSource: ReflectorSource =
     current.reflector === null ? 'same' : 'chosen';
-  const checkOn = current.checker !== null;
+  const checkerValue =
+    current.checker === null ? CHECK_OFF : current.checker.agent;
+  const agentIdentities = useContext(AgentIdentityContext);
+  const checkerOptions = [
+    { value: CHECK_OFF, label: 'Off' },
+    ...pickable.map((kind) => ({
+      value: kind,
+      label: `${agentShortName(agentIdentities, kind)} · default model`,
+    })),
+  ];
+
+  const chooseReflector = (source: ReflectorSource): void => {
+    if (source === 'same') {
+      if (current.reflector !== null) {
+        save({ ...current, reflector: null });
+      }
+      return;
+    }
+    const first = firstChoice();
+    if (current.reflector === null && first !== null) {
+      save({ ...current, reflector: first });
+    }
+  };
+
+  const chooseChecker = (target: string): void => {
+    if (target === CHECK_OFF) {
+      save({ ...current, checker: null });
+      return;
+    }
+    if (current.checker !== null && current.checker.agent === target) {
+      return;
+    }
+    pickAgent(target, (choice) => save({ ...current, checker: choice }));
+  };
 
   return (
     <SettingsGroup
       title="Lessons"
-      description={lessonsDescription(agentWrites)}
+      description={LESSONS_DESCRIPTION}
       hint="When you archive a chat, Geniro can have a model read it and note what went wrong in it, such as a mistake the agent made twice. Each note is a lesson: a short rule with the quote it rests on. A lesson becomes useful once it is saved to memory, to project instructions or to a member's instructions, and you decide which on the card.">
       {error === null ? null : (
         <ErrorBanner
@@ -287,42 +313,36 @@ export function LessonsSettingsPanel({
           {...settingRow(MEMORY_SETTINGS.reflections)}
           hint="A reflection is a model reading one finished chat to find lessons. Automatically means it happens by itself whenever you archive a chat, and it uses your agent's account, so it costs a little each time. Off stops that. You can still press Reflect now on any chat."
           description="Off: lessons are found only when you press Reflect now on a chat.">
-          <SegmentedControl
-            ariaLabel="Reflections"
-            options={REFLECTION_MODES}
+          <Select
+            aria-label="Reflections"
+            className="w-[286px] max-w-full"
+            groups={[{ items: REFLECTION_MODES }]}
             value={current.mode}
             disabled={disabled}
-            onSelect={(mode) => save({ ...current, mode })}
+            onValueChange={(mode) =>
+              save({ ...current, mode: mode as LessonsMode })
+            }
           />
         </SettingsPanelRow>
         <SettingsPanelRow
-          layout="block"
           {...settingRow(MEMORY_SETTINGS.memoryModel)}
           hint="Which agent and model do the memory work. Same as the thread uses exactly what that chat ran with, so you need to set nothing. Choose an agent lets you pick a cheaper or different one for all reflections; the list shows only agents installed on this Mac."
           description="The agent that reads chats for lessons.">
           <div
-            className="flex min-w-0 flex-col items-start gap-2"
+            className="flex min-w-0 flex-col items-end gap-2"
             inert={disabled}>
-            <SegmentedControl
-              ariaLabel="Memory model"
-              options={REFLECTOR_SOURCES}
+            <Select
+              aria-label="Memory model"
+              className="w-48"
+              groups={[{ items: REFLECTOR_SOURCES }]}
               value={reflectorSource}
               disabled={disabled}
-              onSelect={(source) => {
-                if (source === 'same') {
-                  if (current.reflector !== null) {
-                    save({ ...current, reflector: null });
-                  }
-                  return;
-                }
-                const first = firstChoice();
-                if (current.reflector === null && first !== null) {
-                  save({ ...current, reflector: first });
-                }
-              }}
+              onValueChange={(source) =>
+                chooseReflector(source as ReflectorSource)
+              }
             />
             {current.reflector === null ? null : (
-              <div className="flex min-w-0 flex-wrap items-center gap-1">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
                 <TargetSelect
                   value={current.reflector.agent}
                   teams={NO_TEAMS}
@@ -349,45 +369,19 @@ export function LessonsSettingsPanel({
         </SettingsPanelRow>
         <SettingsPanelRow
           {...settingRow(MEMORY_SETTINGS.checkFoundLessons)}
-          hint="Turn it on to have a second model double-check each lesson before it is saved. It catches weak or wrong lessons but adds a small cost per lesson. Leave it off if you review lessons yourself anyway."
-          htmlFor="settings-lessons-check"
           description="A second model checks each lesson before it is saved.">
-          <Switch
-            id="settings-lessons-check"
-            checked={checkOn}
-            disabled={disabled}
-            onCheckedChange={(on) => {
-              const first = firstChoice();
-              if (on) {
-                if (first !== null) {
-                  save({ ...current, checker: first });
-                }
-                return;
-              }
-              save({ ...current, checker: null });
-            }}
-          />
-        </SettingsPanelRow>
-        {current.checker === null ? null : (
-          <SettingsPanelRow
-            layout="block"
-            {...settingRow(MEMORY_SETTINGS.checkedWith)}
-            hint="The agent and model that do the double-check. A cheaper one costs less but judges less well. Its cost is counted apart from the reflection's."
-            description="The agent that double-checks lessons.">
-            <div
-              className="flex min-w-0 flex-wrap items-center gap-1"
-              inert={disabled}>
-              <TargetSelect
-                value={current.checker.agent}
-                teams={NO_TEAMS}
-                cliDetections={cliDetections}
-                aria-label="Check agent"
-                onChange={(target) =>
-                  pickAgent(target, (choice) =>
-                    save({ ...current, checker: choice }),
-                  )
-                }
-              />
+          <div
+            className="flex min-w-0 flex-col items-end gap-2"
+            inert={disabled}>
+            <Select
+              aria-label="Check found lessons with"
+              className="w-48"
+              groups={[{ items: checkerOptions }]}
+              value={checkerValue}
+              disabled={disabled}
+              onValueChange={chooseChecker}
+            />
+            {current.checker === null ? null : (
               <ChoiceModelSettings
                 value={current.checker}
                 onChange={(next) => save({ ...current, checker: next })}
@@ -397,14 +391,10 @@ export function LessonsSettingsPanel({
                 recentConfigDirs={profiles.recentConfigDirs}
                 configProfiles={profiles.configProfiles}
               />
-            </div>
-          </SettingsPanelRow>
-        )}
-        <SettingsPanelRow
-          layout="block"
-          label="Spend"
-          hint="How much reflections and checks have cost so far on your agents' accounts, for today and this month. The figures are what each agent reports; a run it gives no cost for counts as nothing and is listed separately."
-          description="What lessons have cost on your agents' accounts.">
+            )}
+          </div>
+        </SettingsPanelRow>
+        <SettingsPanelRow layout="block" label="Spend">
           <SpendReadout spend={spend} />
         </SettingsPanelRow>
         <LessonsHistory

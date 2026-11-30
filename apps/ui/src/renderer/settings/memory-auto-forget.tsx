@@ -107,7 +107,7 @@ export function MemoryAutoForgetRow({
         htmlFor="settings-memory-auto-forget"
         description={
           days === null || days === undefined
-            ? 'Moves them to Forgotten, with Undo. Never deletes, never asks a model, never touches kept entries or entries with a warning.'
+            ? 'Moves them to Forgotten, with Undo. Never deletes, never asks a model.'
             : `Runs once a day and moves them to Forgotten, with Undo.${figure === null ? '' : ` Would forget ${entries(figure.forget)} now.`}`
         }>
         <Select

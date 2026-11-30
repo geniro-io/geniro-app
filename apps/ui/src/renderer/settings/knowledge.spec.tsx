@@ -9,6 +9,7 @@ import {
   type Settings,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import type { DaemonApis } from '../daemon-api';
 import { Knowledge } from './knowledge';
 
 (
@@ -40,11 +41,24 @@ async function settle(): Promise<void> {
   });
 }
 
-async function render(onOpenKnowledge?: () => void): Promise<void> {
+async function render(
+  onOpenKnowledge?: () => void,
+  apis: DaemonApis | null = null,
+): Promise<void> {
   await act(async () => {
-    root.render(<Knowledge onOpenKnowledge={onOpenKnowledge} />);
+    root.render(
+      <Knowledge apis={apis} client={null} onOpenKnowledge={onOpenKnowledge} />,
+    );
   });
   await settle();
+}
+
+function countsApis(counts: { active: number; waiting: number }): DaemonApis {
+  return {
+    knowledge: {
+      knowledgeCounts: vi.fn().mockResolvedValue({ ...counts, places: [] }),
+    },
+  } as unknown as DaemonApis;
 }
 
 async function press(target: HTMLElement): Promise<void> {
@@ -165,6 +179,41 @@ describe('Knowledge settings', () => {
 });
 
 describe('Knowledge settings — documents', () => {
+  it('reads its counts line from the same counts the rail reads', async () => {
+    install({ enabled: true, agentWrites: 'review' });
+    await render(() => undefined, countsApis({ active: 12, waiting: 2 }));
+
+    expect(container.textContent).toContain(
+      '12 documents · 2 waiting for review',
+    );
+    expect(container.textContent).not.toContain(
+      'The documents themselves: read, edit and review what agents propose.',
+    );
+  });
+
+  it('keeps the plain sentence until the counts load', async () => {
+    install({ enabled: true, agentWrites: 'review' });
+    await render(() => undefined);
+
+    expect(container.textContent).toContain(
+      'The documents themselves: read, edit and review what agents propose.',
+    );
+  });
+
+  it('gives the Open Knowledge button the Documents hint as its title, with no "?"', async () => {
+    install({ enabled: true, agentWrites: 'review' });
+    await render(() => undefined);
+
+    const open = [
+      ...container.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent?.trim() === 'Open Knowledge')!;
+    expect(open.getAttribute('title')).toContain(
+      'Knowledge documents are longer notes',
+    );
+    expect(
+      container.querySelector('button[aria-label="About Documents"]'),
+    ).toBeNull();
+  });
   it('opens the Knowledge page from the Documents row', async () => {
     install({ enabled: true, agentWrites: 'review' });
     const onOpenKnowledge = vi.fn();
@@ -192,11 +241,14 @@ describe('Knowledge settings — explanations', () => {
     install({ enabled: true, agentWrites: 'review' });
     await render(() => undefined);
 
-    for (const label of ['Agent knowledge', 'Agent writes', 'Documents']) {
+    for (const label of ['Agent knowledge', 'Agent writes']) {
       expect(
         container.querySelector(`button[aria-label="About ${label}"]`),
         label,
       ).not.toBeNull();
     }
+    expect(
+      container.querySelector('button[aria-label="About Documents"]'),
+    ).toBeNull();
   });
 });

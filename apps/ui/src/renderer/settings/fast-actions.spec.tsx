@@ -310,8 +310,10 @@ describe('FastActionsPane — explanations and long lists', () => {
   it('explains what a fast action is and titles every button', () => {
     render();
     expect(
-      container.querySelector('button[aria-label="About Your actions"]'),
-    ).not.toBeNull();
+      [...container.querySelectorAll('h2')]
+        .find((h) => h.textContent === 'Your actions')
+        ?.getAttribute('title'),
+    ).toBeTruthy();
     expect(button('New action').title).toContain('Write a new fast action');
     expect(button('Edit Review the branch').title).toContain('name or text');
     expect(button('Delete Review the branch').title).toContain(

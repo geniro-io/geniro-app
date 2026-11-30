@@ -749,12 +749,17 @@ describe('RemoteAccess — explanations', () => {
     geniro.getRemoteAccess.mockResolvedValue(LISTENING);
     await mount();
 
-    for (const label of [
+    for (const group of [
       'Open on a device',
-      'Internet address',
       'Pairing code',
       'Paired devices',
     ]) {
+      const heading = [...container.querySelectorAll('h2')].find(
+        (h) => h.textContent === group,
+      );
+      expect(heading?.getAttribute('title'), group).toBeTruthy();
+    }
+    for (const label of ['Internet address']) {
       expect(aboutTrigger(label), label).not.toBeNull();
     }
     const regenerate = [...container.querySelectorAll('button')].find((b) =>

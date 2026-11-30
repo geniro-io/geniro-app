@@ -272,6 +272,7 @@ export function SystemAnalysisPage({
           </SettingsPanelRow>
           <SettingsPanelRow
             {...settingRow(SYSTEM_ANALYSIS_SETTINGS.threads)}
+            action
             description={
               <span data-slot="system-analysis-totals">{threadsText}</span>
             }
@@ -279,8 +280,8 @@ export function SystemAnalysisPage({
             <Button
               type="button"
               size="sm"
-              variant="outline"
-              title="List the threads this analysis would read, with what they show."
+              variant="ghost"
+              title={SYSTEM_ANALYSIS_SETTINGS.threads.hint}
               disabled={scope === null}
               onClick={() => setThreadsOpen(true)}>
               Show threads

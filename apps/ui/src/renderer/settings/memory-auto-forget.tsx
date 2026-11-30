@@ -112,7 +112,7 @@ export function MemoryAutoForgetRow({
         }>
         <Select
           id="settings-memory-auto-forget"
-          className="w-44"
+          className="w-auto"
           groups={AUTO_FORGET_OPTIONS}
           value={
             days === null || days === undefined ? AUTO_FORGET_OFF : String(days)

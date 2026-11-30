@@ -197,7 +197,7 @@ function SearchResults({
                 type="button"
                 data-setting-result={entry.id}
                 onClick={() => onPick(entry)}
-                className="mx-[8px] flex min-h-row min-w-0 flex-1 items-center gap-[8px] rounded-control px-[8px] py-[5px] text-left transition-colors duration-fast ease-standard hover:bg-card focus-outline max-sm:mx-0 max-sm:rounded-none max-sm:px-[14px] max-sm:hover:bg-accent">
+                className="mx-[8px] flex min-h-row min-w-0 flex-1 items-center gap-[8px] rounded-control px-[8px] text-left transition-colors duration-fast ease-standard hover:bg-card focus-outline max-sm:mx-0 max-sm:rounded-none max-sm:px-[14px] max-sm:hover:bg-accent">
                 <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
                   <span className="truncate text-[13px] text-foreground max-sm:text-[15px]">
                     {entry.label}

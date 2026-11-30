@@ -279,7 +279,7 @@ export function MemoryRow({
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 title="More actions for this entry"
-                className="-my-1 shrink-0 rounded-control text-muted-foreground opacity-0 transition-opacity group-hover/memory-row:opacity-100 group-focus-within/memory-row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100 [&_svg]:size-4"
+                className="-my-1 shrink-0 rounded-control text-muted-foreground [&_svg]:size-4"
                 onClick={() => setMenuOpen((open) => !open)}>
                 <MoreHorizontal aria-hidden="true" />
               </Button>

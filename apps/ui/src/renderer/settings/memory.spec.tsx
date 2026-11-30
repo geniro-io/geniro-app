@@ -3102,22 +3102,26 @@ describe('Memory lessons counts', () => {
 });
 
 describe('Memory explanations', () => {
-  it('explains each settings group and each labelled row with a help hint', async () => {
+  it('explains each settings group on its title and each labelled row with a help hint', async () => {
     await render();
     await press(topTab('Settings'));
 
-    for (const subject of [
+    for (const group of [
       'Memory settings',
       'Clean up',
       'Import, export and reset',
+    ]) {
+      const heading = [...document.querySelectorAll('h2')].find(
+        (h) => h.textContent === group,
+      );
+      expect(heading?.getAttribute('title'), group).toBeTruthy();
+    }
+    for (const subject of [
       'Shared memory',
       'Agent notes',
       "Each CLI's own memory off",
       'Forget cold entries automatically',
       'Remove entries agents mark as not useful',
-      'Import',
-      'Export',
-      'Forget all',
     ]) {
       expect(
         document.querySelector(`button[aria-label="About ${subject}"]`),
@@ -3126,13 +3130,41 @@ describe('Memory explanations', () => {
     }
   });
 
-  it('explains the lessons group on the Lessons tab', async () => {
+  it('draws no "?" on the Import, Export and Forget all rows: their buttons carry the hint', async () => {
+    await render();
+    await press(topTab('Settings'));
+
+    expect(
+      document.querySelector('button[aria-label="About Import"]'),
+    ).toBeNull();
+    expect(
+      document.querySelector('button[aria-label="About Export"]'),
+    ).toBeNull();
+    expect(
+      document.querySelector('button[aria-label="About Forget all"]'),
+    ).toBeNull();
+    expect(button(document.body, 'Import…').getAttribute('title')).toContain(
+      'Claude and other CLIs keep their own notes',
+    );
+    expect(button(document.body, 'Export…').getAttribute('title')).toContain(
+      'Markdown text file',
+    );
+    expect(button(document.body, 'Forget all').getAttribute('title')).toContain(
+      'Hides every entry from every agent at once',
+    );
+  });
+
+  it('explains the lessons group on its title on the Lessons tab', async () => {
     await render();
     await press(topTab('Lessons'));
 
+    const heading = [...document.querySelectorAll('h2')].find(
+      (h) => h.textContent === 'Lessons',
+    );
+    expect(heading?.getAttribute('title')).toBeTruthy();
     expect(
       document.querySelector('button[aria-label="About Lessons"]'),
-    ).not.toBeNull();
+    ).toBeNull();
   });
 });
 

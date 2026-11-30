@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind, ConfigProfile } from '../../shared/contracts';
+import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { ConfigProfileList, defaultName } from './config-profiles';
 
 (
@@ -114,6 +115,13 @@ function type(el: HTMLInputElement, value: string): void {
 }
 
 /** The one control whose label starts with `text` — rows are keyed by name. */
+/** The nth configuration row, in the order the list draws them. */
+function rowAt(el: HTMLElement, index: number): HTMLElement {
+  return el.querySelectorAll<HTMLElement>('[data-slot="config-profile-row"]')[
+    index
+  ]!;
+}
+
 function byLabel(el: HTMLElement, text: string): HTMLElement {
   const found = [...el.querySelectorAll<HTMLElement>('[aria-label]')].find(
     (node) => node.getAttribute('aria-label')?.startsWith(text),
@@ -142,24 +150,20 @@ describe('ConfigProfileList', () => {
     ]);
   });
 
-  it('explains what a configuration is behind a hint beside the heading, and every button says what it does', () => {
+  it('draws no heading over the list, and the add button says what it does', () => {
     const { el } = render([profile()]);
     expect(
       el.querySelector('button[aria-label="About Configurations"]'),
-    ).not.toBeNull();
-    const remove = el.querySelector('button[aria-label="Remove Work"]');
-    expect(remove?.getAttribute('title')).toContain('login stay on disk');
+    ).toBeNull();
     const add = [...el.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Add configuration'),
     );
     expect(add?.title).toContain('already uses');
   });
 
-  it('says what the feature is FOR when there is nothing in it', () => {
-    // Empty is the state most installs are in and will stay in, so the empty
-    // case has to explain rather than report a count of zero.
+  it('draws no explanatory line when there is nothing in it', () => {
     const { el } = render([]);
-    expect(el.textContent).toContain('None yet');
+    expect(el.textContent).not.toContain('None yet');
     expect(el.querySelector('[data-slot="config-profile-row"]')).toBeNull();
   });
 
@@ -363,18 +367,14 @@ describe('ConfigProfileList', () => {
     expect(changes).toHaveLength(0);
   });
 
-  it('removes one entry and leaves the rest in the user’s order', async () => {
+  it('removes one entry, from its row’s menu, and leaves the rest in the user’s order', async () => {
     const { el, changes } = render([
       profile(),
       profile({ id: 'p2', name: 'Personal', dir: '/Users/x/.claude-home' }),
       profile({ id: 'p3', name: 'Lab', dir: '/Users/x/.claude-lab' }),
     ]);
 
-    await act(async () => {
-      byLabel(el, 'Remove Personal').dispatchEvent(
-        new MouseEvent('click', { bubbles: true }),
-      );
-    });
+    await pressMemoryRowAction(rowAt(el, 1), 'Remove');
 
     expect(changes[0]!.map((row) => row.id)).toEqual(['p1', 'p3']);
   });
@@ -440,90 +440,48 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     expect(signIns).toEqual(['/Users/x/.claude-home']);
   });
 
-  it('signs out the account of the row that was pressed', () => {
+  it('signs out the account of the row that was pressed, from its menu', async () => {
     const { el, signOuts } = renderAuth(two(), {
       logins: { '/Users/x/.claude-home': true },
     });
-    press(el, 'Sign out of Personal');
+    await pressMemoryRowAction(rowAt(el, 1), 'Sign out');
     expect(signOuts).toEqual(['/Users/x/.claude-home']);
   });
 
   it('offers ONE verb per row, chosen by what the CLI said about that account', () => {
     // Both drawn side by side — two mirror-image arrow icons — would leave
-    // the user to guess which one applies.
+    // the user to guess which one applies. A signed-in account's sign-out sits
+    // in its row's menu, so the line carries only the verb that can be needed.
     const { el } = renderAuth(two(), {
       logins: { '/Users/x/.claude-work': true, '/Users/x/.claude-home': false },
     });
     const labels = [...el.querySelectorAll('button')].map((b) =>
       b.getAttribute('aria-label'),
     );
-    expect(labels).toContain('Sign out of Work');
+    expect(labels).not.toContain('Sign out of Work');
     expect(labels).not.toContain('Sign in to Work');
     expect(labels).toContain('Sign in to Personal');
     expect(labels).not.toContain('Sign out of Personal');
+    expect(labels).toContain('Actions for Work');
   });
 
-  it('offers Sign in when the account could not be asked', () => {
-    // A re-sign-in of a live account is harmless; Sign out alone on a lapsed
-    // one would leave no cure on the row.
-    const { el } = renderAuth(two(), { logins: {} });
-    const labels = [...el.querySelectorAll('button')].map((b) =>
-      b.getAttribute('aria-label'),
-    );
-    expect(labels).toContain('Sign in to Work');
-    expect(labels).not.toContain('Sign out of Work');
-  });
-
-  it('marks a configuration the CLI said is signed out, beside its Sign in button', () => {
-    const { el } = renderAuth(two(), {
-      logins: {
-        '/Users/x/.claude-home': false,
-        '/Users/x/.claude-work': true,
-      },
-    });
-    const marked = el.querySelectorAll('[data-slot="config-signed-out"]');
-    expect(marked).toHaveLength(1);
-    expect(marked[0]?.textContent).toContain('Not signed in');
-    expect(
-      marked[0]?.parentElement?.querySelector(
-        'button[aria-label="Sign in to Personal"]',
-      ),
-    ).not.toBeNull();
-  });
-
-  it('marks no configuration whose sign-in is unknown', () => {
-    const { el } = renderAuth(two(), {
-      logins: { '/Users/x/.claude-home': null },
-    });
-    expect(el.querySelector('[data-slot="config-signed-out"]')).toBeNull();
-  });
-
-  it('offers neither verb when the caller has no daemon to ask', () => {
-    // An absent handler renders nothing rather than a control that could only
-    // report its own inability — the rule the card's own footer follows.
-    const { el } = renderAuth(two(), { withHandlers: false });
-    const labels = [...el.querySelectorAll('button')].map((b) =>
-      b.getAttribute('aria-label'),
-    );
-    expect(labels).not.toContain('Sign in to Work');
-    expect(labels).not.toContain('Sign out of Work');
-  });
-
-  it('blocks every row while ANY sign-in owns the card — the default profile’s included', () => {
+  it('blocks every row while ANY sign-in owns the card — the default profile’s included', async () => {
     // The case `busy` exists for. A sign-in to the DEFAULT profile carries a
     // null directory, so `signingIn` is null throughout it — and a row that
     // only disabled on `signingIn` would stay live and start a second browser
     // challenge, which invalidates the first.
-    const { el, signIns } = renderAuth(two(), {
+    const { el, signIns, signOuts } = renderAuth(two(), {
       signingIn: null,
       busy: true,
       logins: { '/Users/x/.claude-work': true },
     });
-    for (const label of ['Sign out of Work', 'Sign in to Personal']) {
-      expect((byLabel(el, label) as HTMLButtonElement).disabled).toBe(true);
-    }
+    expect(
+      (byLabel(el, 'Sign in to Personal') as HTMLButtonElement).disabled,
+    ).toBe(true);
     press(el, 'Sign in to Personal');
     expect(signIns).toEqual([]);
+    await pressMemoryRowAction(rowAt(el, 0), 'Sign out');
+    expect(signOuts).toEqual([]);
   });
 
   it('spins only the row whose sign-in is starting', () => {

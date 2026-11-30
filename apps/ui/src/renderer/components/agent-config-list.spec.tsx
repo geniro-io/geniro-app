@@ -9,6 +9,7 @@ import type {
   CliUpdateState,
 } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__tests__/agent-identities';
+import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { AgentIdentityContext } from '../agent-identity';
 import { AgentConfigList, cliUpdateRow, statusFor } from './agent-config-list';
 import type { StatusTone } from './status-dot';
@@ -124,26 +125,23 @@ describe('statusFor', () => {
   it.each([
     {
       profileLogins: { '/a': true, '/b': false },
-      label: 'Configuration not signed in',
+      name: 'one configuration signed out',
     },
     {
       profileLogins: { '/a': false, '/b': false },
-      label: '2 configurations not signed in',
+      name: 'two configurations signed out',
     },
-  ])(
-    'warns about a signed-out configuration when the default profile is fine: $label',
-    ({ profileLogins, label }) => {
-      const clis = [
-        det('claude', { loggedIn: true, profileLogins }),
-        det('cursor-agent'),
-      ];
-      expect(statusFor(clis, 'claude')).toEqual({
-        label,
-        tone: 'warn',
-        version: '1.2.3',
-      });
-    },
-  );
+  ])('reads the default setup alone, with $name', ({ profileLogins }) => {
+    const clis = [
+      det('claude', { loggedIn: true, profileLogins }),
+      det('cursor-agent'),
+    ];
+    expect(statusFor(clis, 'claude')).toEqual({
+      label: 'Ready',
+      tone: 'ok',
+      version: '1.2.3',
+    });
+  });
 
   it('keeps the default profile’s own sign-in warning ahead of a configuration’s', () => {
     const clis = [
@@ -170,6 +168,12 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 /** The buttons a user sees: a phone's copy of an action is hidden on desktop. */
+/** The default setup's line of the nth CLI, in the order the list draws them. */
+const defaultSetupRow = (el: HTMLElement, index: number): HTMLElement =>
+  el.querySelectorAll<HTMLElement>('[data-slot="agent-default-profile"]')[
+    index
+  ]!;
+
 const shownButtons = (el: HTMLElement): HTMLButtonElement[] =>
   [...el.querySelectorAll('button')].filter((b) => !b.closest('.hidden'));
 
@@ -303,7 +307,7 @@ describe('AgentConfigList — the account control matches the reported state', (
       }));
   }
 
-  it('offers SIGN OUT, not sign in, to a CLI that reports itself signed in', () => {
+  it('offers SIGN OUT, not sign in, to a CLI that reports itself signed in — behind its ⋯ menu', async () => {
     // THE REPORTED DEFECT. The card offered Sign in to every detected CLI,
     // including one the probe had just confirmed signed in — an action the user
     // cannot need, on the screen they check to see whether setup is done.
@@ -314,28 +318,23 @@ describe('AgentConfigList — the account control matches the reported state', (
         {...baseProps}
         clis={[
           det('claude', { loggedIn: true }),
-          det('cursor-agent', { loggedIn: true }),
+          det('cursor-agent', { loggedIn: false }),
         ]}
         onSignIn={onSignIn}
         onSignOut={onSignOut}
       />,
     );
 
-    const found = accountButtons(el);
-    expect(found.map((f) => f.label)).toEqual(['Sign out', 'Sign out']);
+    // The signed-in default setup keeps no button on its line; only the
+    // signed-out CLI offers Sign in, once, on its row.
+    expect(accountButtons(el).map((f) => f.label)).toEqual(['Sign in']);
 
-    act(() => {
-      found[1]!.button.dispatchEvent(
-        new MouseEvent('click', { bubbles: true }),
-      );
-    });
-    // The kind is what localizes it: two Sign out buttons would also pass a
-    // count-only assertion with both wired to the first card.
-    expect(onSignOut).toHaveBeenCalledWith('cursor-agent');
+    await pressMemoryRowAction(defaultSetupRow(el, 0), 'Sign out');
+    expect(onSignOut).toHaveBeenCalledWith('claude');
     expect(onSignIn).not.toHaveBeenCalled();
   });
 
-  it('offers SIGN IN to a CLI that reports itself signed out', () => {
+  it('offers SIGN IN to a CLI that reports itself signed out, on its row', () => {
     const onSignIn = vi.fn();
     const onSignOut = vi.fn();
     const el = render(
@@ -350,13 +349,9 @@ describe('AgentConfigList — the account control matches the reported state', (
       />,
     );
 
-    // One of each, and on the right cards — a component that keyed the label off
-    // anything but this field would put them the wrong way round and still show
-    // one of each.
-    expect(accountButtons(el).map((f) => f.label)).toEqual([
-      'Sign in',
-      'Sign out',
-    ]);
+    // One visible Sign in, on the signed-out CLI's row: the copy in its body is
+    // hidden on a desktop, and the signed-in CLI offers no button on its line.
+    expect(accountButtons(el).map((f) => f.label)).toEqual(['Sign in']);
     act(() => {
       accountButtons(el)[0]!.button.dispatchEvent(
         new MouseEvent('click', { bubbles: true }),
@@ -430,7 +425,7 @@ describe('AgentConfigList — the account control matches the reported state', (
     expect(onSignOut).not.toHaveBeenCalled();
   });
 
-  it('names the PROFILE it is reporting on, for a CLI whose account is per-profile', () => {
+  it('names the default setup after the profile it reports on, for a CLI whose account is per-profile', () => {
     // The ambiguity this closes: the row's probe and its button both run with no
     // config directory, so they are about the DEFAULT profile — while a chat can
     // run under another one, on another subscription. Unqualified, a user whose
@@ -445,22 +440,15 @@ describe('AgentConfigList — the account control matches the reported state', (
         ]}
         onSignIn={vi.fn()}
         onSignOut={vi.fn()}
-        // Only the kinds the daemon calls per-profile get the prefix; for any
+        // Only the kinds the daemon calls per-profile get the name; for any
         // other it would invent a distinction the CLI does not have.
         profileScopedKinds={new Set(['claude'])}
       />,
     );
 
-    const text = el.textContent ?? '';
-    expect(text).toContain(
-      'Default profile · signed in through the claude CLI',
-    );
-    // And NOT on the CLI that has no profiles — the whole point of driving this
-    // from the daemon's capability rather than applying it to every card.
-    expect(text).toContain('Signed in through the cursor-agent CLI');
-    expect(text).not.toContain(
-      'Default profile · signed in through the cursor',
-    );
+    expect(defaultSetupRow(el, 0).textContent).toContain('Default profile');
+    expect(defaultSetupRow(el, 1).textContent).not.toContain('Default profile');
+    expect(defaultSetupRow(el, 1).textContent).toContain('cursor-agent');
   });
 
   it('adds no profile qualifier when nothing says the account is per-profile', () => {
@@ -503,21 +491,14 @@ describe('cliUpdateRow', () => {
     checkUnavailableReason: null,
   };
 
-  it('offers the press when the CLI cannot be asked, and says why', () => {
+  it('offers the press, with no line of its own, when the CLI cannot be asked', () => {
     // claude's shape, and the case the whole three-state design exists for:
     // running its updater IS its only check, so an unaskable CLI must still
     // offer the button. Collapse `null` into "no update" and the one CLI that
     // can never advertise one loses its only way to be updated.
-    const row = cliUpdateRow(
-      { ...nothingKnown, checkUnavailableReason: 'claude has no check.' },
-      undefined,
-    );
+    const row = cliUpdateRow(nothingKnown, undefined);
 
-    expect(row).toEqual({
-      text: 'claude has no check.',
-      tone: 'muted',
-      offer: true,
-    });
+    expect(row).toEqual({ text: '', tone: 'muted', offer: true });
   });
 
   it('offers nothing when the CLI answered that it is up to date', () => {
@@ -880,7 +861,16 @@ describe('AgentConfigList — the install band', () => {
   });
 
   it('explains what Install, the path field and the status mean', () => {
-    const el = render(<AgentConfigList {...baseProps} onInstall={vi.fn()} />);
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude'),
+          det('cursor-agent', { found: false, path: null, version: null }),
+        ]}
+        onInstall={vi.fn()}
+      />,
+    );
 
     expect(installButtons(el)[0]!.title).toContain('installer');
     expect(
@@ -889,8 +879,10 @@ describe('AgentConfigList — the install band', () => {
     expect(
       el.querySelector('button[aria-label="About Binary path"]'),
     ).not.toBeNull();
+    // The status hint explains a found CLI's default setup; a CLI not on this
+    // Mac has no account to explain.
     expect(el.querySelectorAll('[data-slot="agent-status-help"]')).toHaveLength(
-      2,
+      1,
     );
   });
 
@@ -1017,5 +1009,119 @@ describe('AgentConfigList — the card header', () => {
     for (const name of names(el)) {
       expect(name.querySelector('svg.lucide-bot')).not.toBeNull();
     }
+  });
+});
+
+describe('AgentConfigList — the update press, More settings and the row layout', () => {
+  const baseProps = {
+    open: { claude: true, 'cursor-agent': true },
+    onToggle: vi.fn(),
+    binaryPaths: {},
+    onBinaryPathChange: vi.fn(),
+    onBrowse: vi.fn(),
+  };
+
+  const groupOf = (el: HTMLElement, index: number): HTMLElement =>
+    el.querySelectorAll<HTMLElement>('[data-slot="agent-row-group"]')[index]!;
+
+  const buttonsNamed = (scope: ParentNode, text: string): HTMLButtonElement[] =>
+    [...scope.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (b) => b.textContent?.trim() === text,
+    );
+
+  it('puts the Update press on the row only for an update the CLI says is waiting', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[
+          det('claude', {
+            update: {
+              available: true,
+              latestVersion: '2.0.0',
+              checkUnavailableReason: null,
+            },
+          }),
+          det('cursor-agent'),
+        ]}
+        onUpdate={vi.fn()}
+      />,
+    );
+
+    const row = groupOf(el, 0).querySelector<HTMLElement>(
+      '[data-slot="agent-row"]',
+    )!;
+    expect(buttonsNamed(row, 'Update')).toHaveLength(1);
+    expect(row.textContent).toContain('Update available · 2.0.0');
+  });
+
+  it('keeps a CLI that cannot be asked off its row: its press is the one ghost action in its body', () => {
+    const el = render(
+      <AgentConfigList {...baseProps} clis={bothFound} onUpdate={vi.fn()} />,
+    );
+
+    const row = groupOf(el, 0).querySelector<HTMLElement>(
+      '[data-slot="agent-row"]',
+    )!;
+    expect(buttonsNamed(row, 'Update')).toHaveLength(0);
+    const band = groupOf(el, 0).querySelector<HTMLElement>(
+      '[data-slot="cli-update"]',
+    )!;
+    expect(buttonsNamed(band, 'Update')).toHaveLength(1);
+    expect(band.textContent).not.toContain('no check');
+  });
+
+  it('keeps More settings closed, and its options and binary path behind it, when the agent has its own settings', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { loggedIn: true })]}
+        agentSettings={{ claude: <span>Let claude drive your browser</span> }}
+      />,
+    );
+
+    expect(el.textContent).not.toContain('Let claude drive your browser');
+    expect(el.querySelector('#agent-path-claude')).toBeNull();
+    const more = buttonsNamed(el, 'More settings')[0]!;
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => {
+      more.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(el.textContent).toContain('Let claude drive your browser');
+    expect(el.querySelector('#agent-path-claude')).not.toBeNull();
+  });
+
+  it('draws the binary path in the body, with no fold, for a caller that passes no settings of the agent', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { loggedIn: true })]}
+      />,
+    );
+
+    expect(el.querySelector('#agent-path-claude')).not.toBeNull();
+    expect(buttonsNamed(el, 'More settings')).toHaveLength(0);
+  });
+
+  it('lets the version give way first on a narrow row: the name and the state never shrink', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        clis={[det('claude', { loggedIn: false })]}
+      />,
+    );
+
+    const row = groupOf(el, 0).querySelector<HTMLElement>(
+      '[data-slot="agent-row"]',
+    )!;
+    expect(row.querySelector('[data-slot="agent-name"]')!.className).toContain(
+      'shrink-0',
+    );
+    expect(row.querySelector('[data-slot="agent-state"]')!.className).toContain(
+      'shrink-0',
+    );
+    expect(row.querySelector('.type-mono')!.className).toContain('truncate');
   });
 });

@@ -364,7 +364,7 @@ export function WorkingRow({
   );
 }
 
-interface AwaitedCall {
+export interface AwaitedCall {
   callee: string | null;
   callId: string;
   more: number;

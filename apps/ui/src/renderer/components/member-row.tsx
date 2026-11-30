@@ -46,8 +46,8 @@ export function MemberRow({
         ...(selected ? { 'data-selected': 'true' } : {}),
       }}
       className={cn(
-        'rounded-none px-[12px] py-[9px] transition-colors duration-fast ease-standard hover:bg-accent/50 max-sm:py-[11px]',
-        selected && 'bg-accent hover:bg-accent',
+        'rounded-none px-[12px] py-[9px] transition-colors duration-fast ease-standard is-hover:bg-accent/50 max-sm:py-[11px]',
+        selected && 'bg-accent is-hover:bg-accent',
       )}
       contentClassName="flex-row items-center gap-[12px]">
       <span className="flex shrink-0 items-center">{avatar}</span>

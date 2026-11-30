@@ -114,7 +114,7 @@ function responsibleOf(
 
 /** One row of the stage list: a press, a tint on hover, its centre line shared. */
 const ROW =
-  'flex min-h-row w-full min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[4px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard hover:bg-accent/50 focus-outline disabled:opacity-60';
+  'flex min-h-row w-full min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[4px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline disabled:opacity-60';
 
 /** The stage's own row: its number, title, who answers for it, its goal and where it goes next. */
 export function StageCard({

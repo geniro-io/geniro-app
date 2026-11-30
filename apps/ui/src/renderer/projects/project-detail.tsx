@@ -497,19 +497,20 @@ export function ProjectDetail({
               </SettingsPanelRow>
             </SettingsPanel>
           ) : null}
-          <ProjectSummary
-            project={project}
-            teams={sources.teams}
-            queue={queue}
-          />
-          <TabStrip
-            tabs={TABS}
-            value={tab}
-            onSelect={setTab}
-            label="Project sections"
-            idPrefix="project"
-            className="-mt-[8px]"
-          />
+          <div className="flex flex-col gap-[12px]">
+            <ProjectSummary
+              project={project}
+              teams={sources.teams}
+              queue={queue}
+            />
+            <TabStrip
+              tabs={TABS}
+              value={tab}
+              onSelect={setTab}
+              label="Project sections"
+              idPrefix="project"
+            />
+          </div>
 
           <div
             role="tabpanel"

@@ -215,10 +215,10 @@ export function NewTaskDialog({
       fullScreen={phone}
       title={
         phone ? (
-          <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="flex min-w-0 flex-1 items-center gap-[8px]">
             <span>New task</span>
             {projectName === null ? null : (
-              <span className="truncate text-xs font-normal text-muted-foreground">
+              <span className="truncate text-[11.5px] font-normal text-muted-foreground">
                 {projectName}
               </span>
             )}
@@ -229,19 +229,19 @@ export function NewTaskDialog({
         )
       }
       className="max-w-[540px]">
-      <div data-slot="new-task" className="flex flex-col gap-3">
+      <div data-slot="new-task" className="flex flex-col gap-[11px]">
         <Input
           id="new-task-title"
           aria-label="Task title"
           placeholder="Task title"
-          className="border-transparent bg-transparent px-1 text-[17px] font-semibold leading-snug hover:bg-accent/50"
+          className="border-transparent bg-transparent px-[4px] text-[17px] font-semibold leading-snug is-hover:bg-accent/50"
           value={title}
           onChange={(event) => {
             setTitle(event.target.value);
           }}
         />
 
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-[8px]">
           <Label htmlFor="new-task-description" className="sr-only">
             Description
           </Label>
@@ -311,14 +311,14 @@ export function NewTaskDialog({
         />
 
         {phone ? null : (
-          <div className="flex items-center gap-2 border-t border-border pt-3">
+          <div className="flex items-center gap-[8px] border-t border-border pt-[11px]">
             {projectName === null ? null : (
               <span
                 data-slot="new-task-project"
-                className="inline-flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                className="inline-flex min-w-0 items-center gap-[8px] text-[11.5px] text-muted-foreground">
                 <span
                   aria-hidden
-                  className="size-2 shrink-0 rounded-full bg-muted-foreground"
+                  className="size-[8px] shrink-0 rounded-full bg-muted-foreground"
                 />
                 <span className="truncate">{projectName}</span>
               </span>
@@ -364,7 +364,7 @@ function RunsAsLine({
         onClick={() => {
           setOpen((current) => !current);
         }}
-        className="flex min-w-0 items-center gap-1.5 self-start rounded-md px-1 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
+        className="flex min-w-0 items-center gap-[6px] self-start rounded-md px-[4px] py-[2px] text-[11.5px] text-muted-foreground is-hover:bg-accent is-hover:text-foreground">
         <span className="text-hint">Runs as</span>
         {who === null ? null : <MemberAvatar name={who} size={20} />}
         <span className="truncate text-foreground">{who ?? 'No agent'}</span>
@@ -389,8 +389,8 @@ function RunsAsLine({
         side="bottom"
         align="start"
         label="Runs as"
-        className="w-[420px] p-3">
-        <div className="flex flex-col gap-2">
+        className="w-[420px] p-[11px]">
+        <div className="flex flex-col gap-[8px]">
           <TaskRunConfigRows
             value={value}
             onChange={onChange}

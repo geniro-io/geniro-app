@@ -68,13 +68,13 @@ export function PageHeader({
                 type="button"
                 data-slot="page-header-parent"
                 onClick={onBack}
-                className="shrink-0 cursor-pointer rounded-sm text-sm font-normal whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:hidden">
+                className="shrink-0 cursor-pointer rounded-sm text-[13px] font-normal whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:hidden">
                 {parent}
               </button>
             ) : (
               <span
                 className={cn(
-                  'shrink-0 text-sm font-normal whitespace-nowrap text-muted-foreground',
+                  'shrink-0 text-[13px] font-normal whitespace-nowrap text-muted-foreground',
                   onBack !== undefined && 'max-sm:hidden',
                 )}>
                 {parent}
@@ -95,7 +95,7 @@ export function PageHeader({
           {title}
         </h2>
         {count === null || count === undefined ? null : (
-          <span className="shrink-0 text-sm font-normal text-hint tabular-nums">
+          <span className="shrink-0 text-[13px] font-normal text-hint tabular-nums">
             {count}
           </span>
         )}

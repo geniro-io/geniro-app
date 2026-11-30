@@ -88,7 +88,7 @@ function UsedByRow({
         active={false}
         activateLabel={scope.projectName}
         onActivate={() => onOpen(scope.projectId)}
-        className="rounded-none px-[12px] py-[9px] transition-colors duration-fast ease-standard hover:bg-accent/50"
+        className="rounded-none px-[12px] py-[9px] transition-colors duration-fast ease-standard is-hover:bg-accent/50"
         contentClassName="flex-row items-center gap-[12px]">
         {name}
         <ChevronRight

@@ -287,8 +287,10 @@ export function KpiTile({
     );
   }
   return (
-    <div data-slot="kpi-tile" className="flex min-w-0 flex-col gap-1.5 p-5">
-      <span className="text-xs font-medium tracking-[0.02em] text-muted-foreground uppercase">
+    <div
+      data-slot="kpi-tile"
+      className="flex min-w-0 flex-col gap-[6px] p-[19px]">
+      <span className="text-[11.5px] font-medium tracking-[0.02em] text-muted-foreground uppercase">
         {caption}
       </span>
       <span
@@ -299,11 +301,11 @@ export function KpiTile({
         title={value ?? undefined}>
         {value ?? '—'}
       </span>
-      <span className="h-6">
+      <span className="h-[23px]">
         {trend === null ? null : <Sparkline values={trend} color={color} />}
       </span>
       {note === null ? null : (
-        <span className="text-xs text-muted-foreground">{note}</span>
+        <span className="text-[11.5px] text-muted-foreground">{note}</span>
       )}
     </div>
   );

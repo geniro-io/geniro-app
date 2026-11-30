@@ -174,21 +174,21 @@ export function LabelInstructionsDialog({
                 key={row.id}
                 data-slot="label-instruction"
                 className={cn(
-                  'flex min-h-[40px] min-w-0 items-center gap-2.5 px-3',
+                  'flex min-h-[40px] min-w-0 items-center gap-[9px] px-[11px]',
                   index > 0 && 'border-t border-border',
                   draft?.id === row.id && 'bg-accent',
                 )}>
                 <span
                   aria-hidden
                   className={cn(
-                    'size-2 shrink-0 rounded-full',
+                    'size-[8px] shrink-0 rounded-full',
                     labelDotClass(row.label),
                   )}
                 />
-                <span className="shrink-0 text-xs font-medium">
+                <span className="shrink-0 text-[11.5px] font-medium">
                   {row.label}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">
                   {row.instructions.split('\n')[0]}
                 </span>
                 <span className="shrink-0 text-[11px] text-hint">
@@ -216,7 +216,7 @@ export function LabelInstructionsDialog({
         {draft === null ? null : (
           <div
             data-slot="label-instruction-editor"
-            className="flex flex-col gap-3 rounded-card bg-card p-3">
+            className="flex flex-col gap-[11px] rounded-card bg-card p-[11px]">
             <div className="flex flex-col gap-1.5">
               <Label>Label</Label>
               <LabelEditor
@@ -227,8 +227,8 @@ export function LabelInstructionsDialog({
                 }}
               />
             </div>
-            <div className="flex gap-3">
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <div className="flex gap-[11px]">
+              <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
                 <Label>Applies to</Label>
                 <Select
                   aria-label="Applies to"
@@ -286,12 +286,12 @@ export function LabelInstructionsDialog({
           </div>
         )}
 
-        <div className="flex items-center gap-2 border-t border-border pt-3">
+        <div className="flex items-center gap-[8px] border-t border-border pt-[11px]">
           {draft === null ? (
             <Button
               variant="ghost"
               size="sm"
-              className="gap-1 px-2 text-muted-foreground"
+              className="gap-[4px] px-[8px] text-muted-foreground"
               disabled={api === null}
               onClick={() => {
                 setDraft({
@@ -301,7 +301,7 @@ export function LabelInstructionsDialog({
                   instructions: '',
                 });
               }}>
-              <Plus className="size-3.5" aria-hidden />
+              <Plus className="size-[13px]" aria-hidden />
               Add instructions
             </Button>
           ) : null}
@@ -342,7 +342,7 @@ function RowActions({
         onClick={() => {
           setOpen((current) => !current);
         }}>
-        <MoreHorizontal className="size-3.5" aria-hidden />
+        <MoreHorizontal className="size-[13px]" aria-hidden />
       </Button>
       <Menu
         open={open}

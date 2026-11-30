@@ -201,7 +201,7 @@ function DueChip({
         {value === null ? null : (
           <button
             type="button"
-            className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+            className="shrink-0 text-xs text-muted-foreground is-hover:text-foreground"
             onClick={() => {
               onCommit(null);
             }}>

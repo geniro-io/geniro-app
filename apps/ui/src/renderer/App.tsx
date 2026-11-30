@@ -1064,9 +1064,12 @@ export function App(): React.JSX.Element {
                         ) : null}
                       </div>
                       <div
+                        data-slot="tasks-view"
                         className={cn(
-                          'min-h-0 flex-1 max-sm:flex max-sm:flex-col',
-                          (view !== 'tasks' || showStartup) && 'hidden',
+                          'min-h-0 flex-1',
+                          view !== 'tasks' || showStartup
+                            ? 'hidden'
+                            : 'max-sm:flex max-sm:flex-col',
                         )}>
                         {/* The board has no page header of its own yet, and a
                         phone has no title bar to name it. */}

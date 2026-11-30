@@ -875,6 +875,19 @@ describe('App — phone pages and the tab bar', () => {
     ).toBe('Chats');
   });
 
+  it('never lays the hidden board out on a phone, and gives it a title of its own', async () => {
+    const tasksView = (): Element =>
+      container.querySelector('[data-slot="tasks-view"]')!;
+    expect(tasksView().classList.contains('hidden')).toBe(true);
+    expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
+    expect(tasksView().querySelector('h2')?.textContent).toBe('Tasks');
+
+    // No daemon in this spec, so the startup screen keeps every view hidden.
+    await pressTab('Tasks');
+    expect(tasksView().classList.contains('hidden')).toBe(true);
+    expect(tasksView().classList.contains('max-sm:flex')).toBe(false);
+  });
+
   it('opens More from its tab, and a row opens its view while More stays the current tab', async () => {
     await pressTab('More');
     expect(container.querySelector('[data-slot="more-page"]')).not.toBeNull();

@@ -5,6 +5,7 @@ import {
   resourceAlertCulprit,
   resourceAlertHeadline,
   resourceAlertNotice,
+  resourceAlertParts,
 } from './resource-alert-text';
 
 const GIB = 1024 ** 3;
@@ -96,6 +97,23 @@ describe('resource alert text', () => {
     expect(notice.kind).toBe('resource-alert');
     expect(notice.title).toHaveLength(120);
     expect(notice.body).toHaveLength(240);
+  });
+
+  it('splits the strip line into its headline and its culprit', () => {
+    expect(resourceAlertParts(alert(), name)).toEqual({
+      headline: '“CI-1033” is using 9.0 GB.',
+      culprit: 'CLAUDE · middle runs python3 (8.0 GB): python3 x.py',
+    });
+  });
+
+  it('gives low disk and an alert without a command no culprit', () => {
+    expect(resourceAlertParts(alert({ kind: 'low-disk' }), name)).toEqual({
+      headline: 'Only 1.5 GB free on the disk.',
+      culprit: null,
+    });
+    expect(
+      resourceAlertParts(alert({ command: null }), name).culprit,
+    ).toBeNull();
   });
 
   it('opens no thread from a notification that blames none', () => {

@@ -1328,9 +1328,7 @@ describe('Projects page', () => {
       [...settings.querySelectorAll('section[aria-label]')].map((section) =>
         section.getAttribute('aria-label'),
       ),
-    ).toEqual(
-      expect.arrayContaining(['Runs as', 'Task board']) as unknown as string[],
-    );
+    ).toEqual(expect.arrayContaining(['Runs as', 'Task board']));
     expect(settings.textContent).toContain('Run configurations');
     expect(settings.textContent).toContain('Lessons from threads');
     expect(

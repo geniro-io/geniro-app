@@ -3,7 +3,7 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MemberRow } from './member-row';
+import { MemberDisclosureRow, MemberRow } from './member-row';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -103,5 +103,118 @@ describe('MemberRow', () => {
     const row = host.querySelector('[data-slot="member-row"]')!;
     expect(row.getAttribute('data-selected')).toBe('true');
     expect(row.className).toContain('bg-accent');
+  });
+});
+
+describe('MemberRow markup', () => {
+  it('keeps the default row markup the Teams list draws', () => {
+    const host = mount(
+      <MemberRow
+        label="Open Mira"
+        onOpen={() => {}}
+        avatar={<i data-slot="face" />}
+        name="Mira"
+        role="Manager"
+        marks={<span data-slot="mark">first message</span>}
+      />,
+    );
+    const row = host.querySelector<HTMLElement>('[data-slot="member-row"]')!;
+    expect(row.className).toContain('rounded-none px-[12px] py-[9px]');
+    expect(
+      host.querySelector('[data-slot="face"]')?.parentElement?.className,
+    ).toBe('flex shrink-0 items-center');
+    const name = [...host.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Mira',
+    )!;
+    expect(name.className).toBe(
+      'min-w-[64px] truncate text-[13px] leading-[18px] font-medium max-sm:text-[15px]',
+    );
+    expect(name.parentElement?.className).toBe(
+      'flex min-w-0 items-center gap-[6px]',
+    );
+    const role = [...host.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Manager',
+    )!;
+    expect(role.className).toBe(
+      'truncate text-[12.5px] leading-[17px] text-muted-foreground max-sm:text-[13.5px]',
+    );
+  });
+});
+
+describe('MemberDisclosureRow', () => {
+  it('draws no press when there is nothing to open', () => {
+    const host = mount(
+      <MemberDisclosureRow avatar={null} name="Mira" role="Manager" />,
+    );
+    expect(
+      host.querySelector('[data-slot="member-disclosure-row"]'),
+    ).not.toBeNull();
+    expect(host.querySelector('button')).toBeNull();
+  });
+
+  it('opens its panel from its press, which reports the toggle', () => {
+    const onToggle = vi.fn();
+    const host = mount(
+      <MemberDisclosureRow
+        avatar={null}
+        name="Mira"
+        open={false}
+        onToggle={onToggle}>
+        <span>Character: careful</span>
+      </MemberDisclosureRow>,
+    );
+    const press = host.querySelector<HTMLButtonElement>(
+      'button[aria-expanded]',
+    )!;
+    expect(press.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      host.querySelector('[data-slot="member-disclosure-panel"]'),
+    ).toBeNull();
+    act(() => press.click());
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      root!.render(
+        <ul>
+          <MemberDisclosureRow
+            avatar={null}
+            name="Mira"
+            open
+            onToggle={onToggle}>
+            <span>Character: careful</span>
+          </MemberDisclosureRow>
+        </ul>,
+      );
+    });
+    expect(
+      host
+        .querySelector('button[aria-expanded]')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(
+      host.querySelector('[data-slot="member-disclosure-panel"]')?.textContent,
+    ).toBe('Character: careful');
+  });
+
+  it('draws a gone row dimmed, with its name struck', () => {
+    const host = mount(
+      <MemberDisclosureRow avatar={null} name="Legacy bot" gone />,
+    );
+    const row = host.querySelector<HTMLElement>(
+      '[data-slot="member-disclosure-row"]',
+    )!;
+    expect(row.getAttribute('data-gone')).toBe('true');
+    expect(row.className).toContain('opacity-60');
+    expect(host.querySelector('span.line-through')?.textContent).toBe(
+      'Legacy bot',
+    );
+  });
+
+  it('leaves a live row without a gone mark', () => {
+    const host = mount(<MemberDisclosureRow avatar={null} name="Mira" />);
+    const row = host.querySelector<HTMLElement>(
+      '[data-slot="member-disclosure-row"]',
+    )!;
+    expect(row.hasAttribute('data-gone')).toBe(false);
   });
 });

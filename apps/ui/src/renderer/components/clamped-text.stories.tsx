@@ -34,6 +34,18 @@ export const TenLines: Story = {
   },
 };
 
+export const WithLead: Story = {
+  args: {
+    className: 'text-[12px] leading-[1.45] text-muted-foreground',
+    lead: (
+      <>
+        <span className="font-medium text-foreground">Why</span>
+        {' · '}
+      </>
+    ),
+  },
+};
+
 export const Short: Story = {
   args: { text: 'Plans a change, builds it and ships a pull request.' },
 };

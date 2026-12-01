@@ -40,6 +40,7 @@ export function ShowAllButton({
   onToggle,
   noun,
   nounOne = noun,
+  label: labelOverride,
   className,
 }: {
   total: number | null;
@@ -50,19 +51,23 @@ export function ShowAllButton({
   noun: string;
   /** The noun for a list of one ("entry"). */
   nounOne?: string;
+  /** Words of the press in place of the counted ones ("Show 3 more"). */
+  label?: string;
   className?: string;
 }): React.JSX.Element | null {
   if (total !== null && total <= limit) {
     return null;
   }
   const count = total === null ? '' : `${total.toLocaleString()} `;
-  const label = expanded
-    ? limit === 0
-      ? `Hide ${noun}`
-      : 'Show fewer'
-    : limit === 0
-      ? `Show ${count}${total === 1 ? nounOne : noun}`
-      : `Show all ${count}${noun}`;
+  const label =
+    labelOverride ??
+    (expanded
+      ? limit === 0
+        ? `Hide ${noun}`
+        : 'Show fewer'
+      : limit === 0
+        ? `Show ${count}${total === 1 ? nounOne : noun}`
+        : `Show all ${count}${noun}`);
   return (
     <Button
       type="button"

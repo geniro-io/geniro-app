@@ -8,9 +8,9 @@ import {
   REPLACE_TO_AUTO_PROPOSAL as LEGACY_REPLACE_TO_AUTO_PROPOSAL,
 } from '../__fixtures__/team-proposals';
 import { openReceipt } from '../__tests__/receipt';
-import { settleStageGraphs } from '../__tests__/settle-stage-graphs';
-import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import {
+  BIG_TEAM_CHANGE,
+  BIG_TEAM_PROPOSAL,
   BILLING_OVERLAY,
   MOVE_TO_PROJECT_PROPOSAL,
   OVERLAY_ONLY_PROPOSAL,
@@ -99,17 +99,39 @@ const card = (
 const proposalCard = (el: HTMLElement): HTMLElement | null =>
   el.querySelector('[data-slot="team-proposal-card"]');
 
-const rosterRow = (el: HTMLElement, id: string): HTMLElement =>
-  el.querySelector(`[data-agent="${id}"]`)!;
-
-const openAgents = (el: HTMLElement): void => {
-  const fold = el.querySelector<HTMLButtonElement>(
-    '[data-slot="team-proposal-agents"] > button',
+const memberRow = (el: HTMLElement, id: string): HTMLElement =>
+  el.querySelector<HTMLElement>(
+    '[data-member="' + id + '"], [data-agent="' + id + '"]',
   )!;
-  if (fold.getAttribute('aria-expanded') !== 'true') {
-    click(fold);
+
+const openMember = (el: HTMLElement, id: string): void => {
+  const press = memberRow(el, id).querySelector<HTMLButtonElement>(
+    'button[aria-expanded]',
+  )!;
+  if (press.getAttribute('aria-expanded') !== 'true') {
+    click(press);
   }
 };
+
+const chipKeys = (el: HTMLElement): string[] =>
+  [
+    ...el.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="team-change-chips"] button[data-change]',
+    ),
+  ].map((chip) => chip.dataset.change!);
+
+const chipOf = (el: HTMLElement, key: string): HTMLButtonElement | null =>
+  el.querySelector<HTMLButtonElement>(
+    '[data-slot="team-change-chips"] button[data-change="' + key + '"]',
+  );
+
+const blockRow = (el: HTMLElement, id: string): HTMLElement =>
+  el.querySelector<HTMLElement>('li[data-block="' + id + '"]')!;
+
+const foldOf = (el: HTMLElement, section: string): HTMLButtonElement | null =>
+  el.querySelector<HTMLButtonElement>(
+    '[data-slot="' + section + '"] button[data-slot="show-all"]',
+  );
 
 describe('TeamProposalCard', () => {
   it('draws the team card for a row recorded before the rename as propose_workflow', () => {
@@ -135,70 +157,87 @@ describe('TeamProposalCard', () => {
   it('draws a card raised while teams were node graphs as members', () => {
     const created = render(card({ input: LEGACY_NEW_PROPOSAL }));
     expect(proposalCard(created)).not.toBeNull();
-    expect(created.textContent).toContain('2 members · first message to coder');
+    expect(created.textContent).toContain('Agent proposes a new team');
+    expect(
+      created.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toContain('2 members');
+    expect(
+      created.querySelector('[data-member="coder"]')?.textContent,
+    ).toContain('first message');
     unmount();
 
     const el = render(card({ input: LEGACY_REPLACE_TO_AUTO_PROPOSAL }));
-    expect(el.textContent).toContain('3 members · first message to Coder');
-    openAgents(el);
-    expect(rosterRow(el, 'coder').textContent).toContain('Blocks: Style');
-    expect(
-      [...el.querySelectorAll('[data-slot="team-diff"] li')].map(
-        (row) => row.textContent,
-      )[0],
-    ).toContain('tester added');
+    expect(el.textContent).toContain('Agent proposes a change to Review Pair');
+    openMember(el, 'coder');
+    expect(memberRow(el, 'coder').textContent).toContain('Style');
+    expect(chipKeys(el)[0]).toBe('member:tester');
   });
 
   it('shows a member’s public role in its roster row and keeps its private instructions off the card', () => {
     const el = render(card());
-    openAgents(el);
-    const coder = rosterRow(el, 'coder').textContent;
-    expect(coder).toContain('Writes the change');
-    expect(coder).not.toContain('Implement the change the trigger describes');
+    expect(memberRow(el, 'coder').textContent).toContain('Writes the change');
+    expect(memberRow(el, 'coder').textContent).not.toContain(
+      'Implement the change the trigger describes',
+    );
+    openMember(el, 'tester');
+    expect(memberRow(el, 'tester').textContent).toContain('Runs the suite');
+    expect(el.textContent).not.toContain('Run the suite and report failures.');
   });
 
   it('marks every auto agent in its roster row', () => {
     const el = render(card());
-    openAgents(el);
-    expect(rosterRow(el, 'coder').textContent).toContain('Runs without asking');
-    // The tester asks by its own setting; its second member does not.
-    expect(rosterRow(el, 'tester').textContent).toContain(
-      'member 2: Runs without asking',
+    expect(memberRow(el, 'coder').textContent).toContain('Runs without asking');
+    expect(memberRow(el, 'reviewer').textContent).toContain('Asks first');
+    expect(
+      memberRow(el, 'coder').querySelector('.text-warning'),
+    ).not.toBeNull();
+    expect(memberRow(el, 'reviewer').querySelector('.text-warning')).toBeNull();
+    openMember(el, 'tester');
+    expect(memberRow(el, 'tester').textContent).toContain(
+      'Accepts edits, asks for the rest',
     );
-    expect(rosterRow(el, 'reviewer').textContent).not.toContain(
+    expect(memberRow(el, 'tester').textContent).toContain(
       'Runs without asking',
     );
   });
 
   it('lists approval → auto changes first in the diff', () => {
     const el = render(card());
-    const rows = [
-      ...el.querySelectorAll('[data-slot="team-diff"] li'),
-    ] as HTMLElement[];
-    expect(rows.length).toBeGreaterThan(2);
-    expect(rows.slice(0, 2).map((row) => row.dataset.toAuto)).toEqual([
-      'true',
-      'true',
+    const chips = [
+      ...el.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="team-change-chips"] button[data-change]',
+      ),
+    ];
+    expect(chips.length).toBeGreaterThan(2);
+    expect(chips.slice(0, 2).map((chip) => chip.dataset.change)).toEqual([
+      'member:tester',
+      'member:coder',
     ]);
-    expect(rows[0]!.textContent).toContain('tester added');
-    expect(rows[1]!.textContent).toContain('coder · approval: ask → auto');
-    expect(rows.slice(2).every((row) => row.dataset.toAuto === undefined)).toBe(
-      true,
+    expect(
+      chips.slice(0, 2).every((chip) => chip.dataset.toAuto === 'true'),
+    ).toBe(true);
+    expect(
+      chips.slice(2).every((chip) => chip.dataset.toAuto === undefined),
+    ).toBe(true);
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Approval: Asks first → Runs without asking',
     );
   });
 
-  const diffRow = (el: HTMLElement, text: string): HTMLElement =>
-    [...el.querySelectorAll<HTMLElement>('[data-slot="team-diff"] li')].find(
-      (row) => row.textContent?.includes(text),
-    )!;
-
-  it('shows what an added instruction block says, whom it addresses and its title', () => {
+  it('marks an added instruction block New, with its title and whom it addresses', () => {
     const el = render(card());
-    const row = diffRow(el, 'block style added');
-    expect(row.textContent).toContain('title: Style');
-    expect(row.textContent).toContain('audience: ["coder"]');
-    expect(row.textContent).toContain(
-      'text: Follow the repository conventions in AGENTS.md.',
+    const block = blockRow(el, 'style');
+    expect(block.textContent).toContain('Style');
+    expect(block.querySelector('[data-slot="change-tag"]')?.textContent).toBe(
+      'New',
+    );
+    expect(block.textContent).toContain('Coder');
+  });
+
+  it('shows what an added instruction block says', () => {
+    const el = render(card());
+    expect(blockRow(el, 'style').textContent).toContain(
+      'Follow the repository conventions in AGENTS.md.',
     );
   });
 
@@ -207,8 +246,11 @@ describe('TeamProposalCard', () => {
       team: { instructionBlocks: Record<string, unknown>[] };
       diff: Record<string, unknown>;
     };
-    const text = `Read the whole diff before review.\n${'Name every file and line. '.repeat(4)}`;
-    const old = `Merge only green pull requests. ${'Never skip the checks. '.repeat(4)}`;
+    const text =
+      'Read the whole diff before review.\n' +
+      'Name every file and line. '.repeat(4);
+    const old =
+      'Merge only green pull requests. ' + 'Never skip the checks. '.repeat(4);
     const el = render(
       card({
         input: {
@@ -237,21 +279,20 @@ describe('TeamProposalCard', () => {
         },
       }),
     );
-    const sideOf = (rowText: string) =>
-      diffRow(el, rowText).querySelector(
-        '[data-slot="team-diff-entry"] [data-slot="team-diff-value"]',
-      )?.textContent;
-    expect(sideOf('block style added')).toBe(`+after: ${text}`);
-    expect(sideOf('block merge removed')).toBe(`−before: ${old}`);
+    expect(blockRow(el, 'style').textContent).toContain(text);
+    expect(blockRow(el, 'merge').textContent).toContain(old);
   });
 
-  it('shows what an added agent is set to, on a card recorded before removed entries were quoted too', () => {
+  it('marks an added agent New, on a card recorded before removed entries were quoted too', () => {
     const el = render(card({ input: LEGACY_REPLACE_TO_AUTO_PROPOSAL }));
-    const row = diffRow(el, 'tester added');
-    expect(row.textContent).toContain('name: Tester');
+    expect(memberRow(el, 'tester').textContent).toContain('Tester');
+    expect(
+      memberRow(el, 'tester').querySelector('[data-slot="change-tag"]')
+        ?.textContent,
+    ).toBe('New');
   });
 
-  it('shows what a removed instruction block said and a team field’s old and new value', () => {
+  it('shows a removed instruction block struck through and a team field’s old and new value', () => {
     const input = REPLACE_TO_AUTO_PROPOSAL as { diff: Record<string, unknown> };
     const el = render(
       card({
@@ -283,20 +324,74 @@ describe('TeamProposalCard', () => {
         },
       }),
     );
-    expect(diffRow(el, 'block scope removed').textContent).toContain(
-      'text: Touch only the files the task names.',
+    expect(
+      blockRow(el, 'scope').querySelector('span.line-through')?.textContent,
+    ).toBe('Scope');
+    expect(el.querySelector('[data-slot="team-line"]')?.textContent).toContain(
+      'Description: A coder and a reviewer. → A coder, a tester and a reviewer.',
     );
-    expect(diffRow(el, 'team description').textContent).toContain(
-      'team description: A coder and a reviewer. → A coder, a tester and a reviewer.',
+  });
+
+  it('shows what a removed instruction block said', () => {
+    const input = REPLACE_TO_AUTO_PROPOSAL as { diff: Record<string, unknown> };
+    const el = render(
+      card({
+        input: {
+          ...input,
+          diff: {
+            ...input.diff,
+            removedBlocks: [
+              {
+                id: 'scope',
+                fields: [
+                  { field: 'title', before: '"Scope"', after: '(unset)' },
+                  {
+                    field: 'text',
+                    before: '"Touch only the files the task names."',
+                    after: '(unset)',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
     );
+    expect(blockRow(el, 'scope').textContent).toContain(
+      'Touch only the files the task names.',
+    );
+  });
+
+  it('marks a removed instruction block data-gone', () => {
+    const el = render(
+      card({
+        input: {
+          ...(REPLACE_TO_AUTO_PROPOSAL as object),
+          diff: {
+            ...(REPLACE_TO_AUTO_PROPOSAL as { diff: object }).diff,
+            removedBlocks: [
+              {
+                id: 'scope',
+                fields: [
+                  { field: 'title', before: '"Scope"', after: '(unset)' },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(blockRow(el, 'scope').getAttribute('data-gone')).toBe('true');
   });
 
   it('says what a new team is, with no diff and no overwrite warning', () => {
     const el = render(card({ input: RECORDED_NEW_PROPOSAL }));
     expect(el.textContent).toContain('Review Pair');
     expect(el.textContent).toContain('New');
-    expect(el.textContent).toContain('2 members · first message to Coder');
-    expect(el.querySelector('[data-slot="team-diff"]')).toBeNull();
+    expect(
+      el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('2 members');
+    expect(el.querySelector('[data-slot="team-change-chips"]')).toBeNull();
     expect(el.textContent).not.toContain('Approving overwrites');
   });
 
@@ -308,7 +403,7 @@ describe('TeamProposalCard', () => {
     expect(
       el.querySelector('[data-slot="team-proposal-reason"]')?.textContent,
     ).toBe(
-      'The user asked for tests before review.\nThe coder waited on every edit, so it now runs unattended.',
+      'Why · The user asked for tests before review.\nThe coder waited on every edit, so it now runs unattended.',
     );
   });
 
@@ -342,7 +437,9 @@ describe('TeamProposalCard', () => {
     const shared = el.querySelector('[data-slot="team-proposal-shared"]');
     const overlay = el.querySelector('[data-slot="team-proposal-overlay"]');
     expect(shared?.querySelector('h4')?.textContent).toBe('Shared team');
-    expect(shared?.querySelector('[data-slot="team-diff"]')).not.toBeNull();
+    expect(
+      shared?.querySelector('[data-slot="team-change-chips"]'),
+    ).not.toBeNull();
     expect(overlay?.querySelector('h4')?.textContent).toBe('Billing overlay');
     expect(
       overlay?.querySelector('[data-slot="unified-diff"]')?.textContent,
@@ -360,7 +457,7 @@ describe('TeamProposalCard', () => {
   it('hides the shared team section when only the overlay changes', () => {
     const el = render(card({ input: OVERLAY_ONLY_PROPOSAL }));
     expect(el.querySelector('[data-slot="team-proposal-shared"]')).toBeNull();
-    expect(el.querySelector('[data-slot="team-diff"]')).toBeNull();
+    expect(el.querySelector('[data-slot="team-change-chips"]')).toBeNull();
     expect(
       el.querySelector('[data-slot="team-proposal-overlay"]'),
     ).not.toBeNull();
@@ -643,27 +740,24 @@ describe('TeamProposalCard', () => {
     expect(buttonNamed(el, 'Approve')!.disabled).toBe(false);
   });
 
-  it('draws the stages a proposal walks and names each stage change', async () => {
-    stubResizeObserver();
+  it('draws the stages a proposal walks and names each stage change', () => {
     const el = render(card({ input: STAGES_PROPOSAL }));
-    await settleStageGraphs(el);
-    expect(el.textContent).toContain(
-      '2 members · first message to Coder · 3 stages',
-    );
-    const stages = el.querySelector('[data-slot="team-proposal-stages"]');
+    const path = el.querySelector('[data-slot="team-proposal-stages"]')!;
     expect(
-      stages
-        ?.querySelector('[data-slot="stage-graph-canvas"]')
-        ?.getAttribute('aria-label'),
-    ).toMatch(/Plan.*Build.*Review/);
-    const rows = [...el.querySelectorAll('[data-slot="team-diff"] li')].map(
-      (row) => row.textContent,
-    );
-    expect(rows).toEqual([
-      'addedstage review addedtitle: Reviewgoal: The reviewer approved the change.responsible: ["reviewer"]',
-      'changedstage build · next: ["ship"] → ["review"]',
-      'removedstage ship removedtitle: Shipgoal: The change is merged.',
-    ]);
+      [...path.querySelectorAll('li[data-stage-id]')].map((row) =>
+        row.getAttribute('data-stage-id'),
+      ),
+    ).toEqual(['plan', 'build', 'review', 'ship']);
+    expect(
+      path.querySelector('li[data-stage-id="ship"]')?.getAttribute('data-gone'),
+    ).toBe('true');
+    expect(
+      path.querySelector('li[data-stage-id="build"] s')?.textContent,
+    ).toContain('Ship');
+    expect(
+      path.querySelector('li[data-stage-id="build"]')?.textContent,
+    ).toContain('Review');
+    expect(chipKeys(el)).toEqual(['stage:review', 'stage:build', 'stage:ship']);
   });
 
   it('shows every stage title and the text its agents read, on a new team too', () => {
@@ -682,19 +776,27 @@ describe('TeamProposalCard', () => {
       },
     };
     const el = render(card({ input: created }));
+    expect(
+      el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('2 members · 3 stages');
+    expect(el.querySelector('li[data-stage-id="plan"]')?.textContent).toContain(
+      'The approach is agreed.',
+    );
+    expect(
+      el.querySelector('li[data-stage-id="build"]')?.textContent,
+    ).toContain('The change is implemented with tests.');
+    expect(
+      el.querySelector('li[data-stage-id="review"]')?.textContent,
+    ).toContain('The reviewer approved the change.');
+    expect(el.querySelector('[data-slot="stage-path-how"]')).toBeNull();
     click(
       el.querySelector<HTMLButtonElement>(
-        '[data-slot="team-proposal-stage-fold"] > button',
+        'li[data-stage-id="build"] > button[aria-expanded]',
       )!,
     );
-    const items = [
-      ...el.querySelectorAll('[data-slot="team-proposal-stage-text"] > li'),
-    ].map((item) => item.textContent);
-    expect(items).toEqual([
-      'PlanGoal The approach is agreed.',
-      'BuildWrite the tests first.Goal The change is implemented with tests.',
-      'ReviewGoal The reviewer approved the change.',
-    ]);
+    expect(
+      el.querySelector('[data-slot="stage-path-how"]')?.textContent,
+    ).toContain('Write the tests first.');
   });
 
   it('draws no stages block for a team without stages', () => {
@@ -730,51 +832,78 @@ describe('TeamProposalCard', () => {
     expect(buttonNamed(el, 'Approve')!.disabled).toBe(true);
   });
 
-  it('folds the agents, still showing the ones a replacement changes', () => {
-    const el = render(card({ input: RECORDED_REPLACE_PROPOSAL }));
-    const fold = el.querySelector<HTMLButtonElement>(
-      '[data-slot="team-proposal-agents"] > button',
-    )!;
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(fold.textContent).toBe('2 agents · 1 changed, 1 more');
+  it('folds the members, still showing the ones a replacement changes', () => {
+    const el = render(card({ input: BIG_TEAM_CHANGE }));
     const shown = () =>
-      [...el.querySelectorAll<HTMLElement>('[data-agent]')].map(
-        (row) => row.dataset.agent,
-      );
-    expect(shown()).toEqual(['reviewer']);
-    expect(rosterRow(el, 'reviewer').textContent).toContain('Changed');
-
-    click(fold);
-    expect(fold.textContent).toBe('2 agents');
-    expect(shown()).toEqual(['coder', 'reviewer']);
+      [
+        ...el.querySelectorAll<HTMLElement>(
+          '[data-slot="team-proposal-members"] li[data-member]',
+        ),
+      ].map((row) => row.dataset.member);
+    expect(foldOf(el, 'team-proposal-members')?.textContent).toBe(
+      'Show 3 more unchanged',
+    );
+    expect(shown()).toEqual([
+      'intake',
+      'mira',
+      'fixer',
+      'release',
+      'scribe',
+      'legacy-bot',
+    ]);
+    expect(
+      memberRow(el, 'release').querySelector('[data-slot="change-tag"]')
+        ?.textContent,
+    ).toBe('Changed');
+    click(foldOf(el, 'team-proposal-members')!);
+    expect(foldOf(el, 'team-proposal-members')?.textContent).toBe('Show fewer');
+    expect(shown()).toEqual([
+      'intake',
+      'mira',
+      'fixer',
+      'docwriter',
+      'verifier',
+      'reviewer',
+      'release',
+      'scribe',
+      'legacy-bot',
+    ]);
   });
 
   it('marks the agents a replacement adds and names their instruction blocks', () => {
     const el = render(card());
-    openAgents(el);
-    expect(rosterRow(el, 'coder').textContent).toContain('Changed');
-    expect(rosterRow(el, 'tester').textContent).toContain('New');
-    expect(rosterRow(el, 'coder').textContent).toContain('Blocks: Style');
-    expect(rosterRow(el, 'tester').textContent).not.toContain('Blocks:');
+    expect(
+      memberRow(el, 'coder').querySelector('[data-slot="change-tag"]')
+        ?.textContent,
+    ).toBe('Changed');
+    expect(
+      memberRow(el, 'tester').querySelector('[data-slot="change-tag"]')
+        ?.textContent,
+    ).toBe('New');
+    openMember(el, 'coder');
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Team instructions it gets',
+    );
+    expect(memberRow(el, 'coder').textContent).toContain('Style');
+    openMember(el, 'tester');
+    expect(memberRow(el, 'tester').textContent).not.toContain(
+      'Team instructions it gets',
+    );
   });
 
-  it('folds the agents of a new team too, none of them marked', () => {
+  it('draws the agents of a new team unfolded, none of them marked', () => {
     const created = render(card({ input: RECORDED_NEW_PROPOSAL }));
-    const fold = created.querySelector<HTMLButtonElement>(
-      '[data-slot="team-proposal-agents"] > button',
-    )!;
-    expect(fold.textContent).toBe('2 agents');
-    expect(created.querySelector('[data-agent]')).toBeNull();
-    click(fold);
-    expect(
-      created.querySelector('[data-agent="coder"]')?.textContent,
-    ).not.toMatch(/Changed|New/);
+    expect(foldOf(created, 'team-proposal-members')).toBeNull();
+    expect(created.querySelector('[data-slot="change-tag"]')).toBeNull();
+    expect(memberRow(created, 'coder').textContent).toContain('Coder');
   });
 
   it('draws a long changed value as its two sides, one under the other', () => {
     const input = REPLACE_TO_AUTO_PROPOSAL as { diff: Record<string, unknown> };
-    const before = `…report the result. ${'Never push to main. '.repeat(4)}…`;
-    const after = `…report the result. ${'Save verified notes. '.repeat(4)}…`;
+    const before =
+      '…report the result. ' + 'Never push to main. '.repeat(4) + '…';
+    const after =
+      '…report the result. ' + 'Save verified notes. '.repeat(4) + '…';
     const el = render(
       card({
         input: {
@@ -797,64 +926,291 @@ describe('TeamProposalCard', () => {
         },
       }),
     );
-    const row = [
-      ...el.querySelectorAll<HTMLElement>('[data-slot="team-diff"] li'),
-    ].find((item) => item.textContent?.includes('reviewer · instructions'))!;
-    const value = row.querySelector('[data-slot="team-diff-value"]')!;
-    expect(value.textContent).toBe(`−before: ${before}+after: ${after}`);
-    expect(row.textContent).not.toContain('→');
+    expect(memberRow(el, 'reviewer').textContent).toContain(
+      'Instructions changed — open to see',
+    );
+    openMember(el, 'reviewer');
+    const sides = memberRow(el, 'reviewer').querySelector(
+      '[data-slot="team-change-sides"]',
+    );
+    expect(sides?.textContent).toBe(
+      '− before: ' + before + '+ after: ' + after,
+    );
+    expect(memberRow(el, 'reviewer').textContent).not.toContain('→');
   });
 
-  it('folds the stage text, still showing the stages a replacement adds or changes', () => {
-    const el = render(card({ input: STAGES_PROPOSAL }));
-    const fold = el.querySelector<HTMLButtonElement>(
-      '[data-slot="team-proposal-stage-fold"] > button',
+  it('names who proposes each card and counts what it holds, Agent when no one is named', () => {
+    const created = render(card({ input: RECORDED_NEW_PROPOSAL }));
+    expect(created.textContent).toContain('Agent proposes a new team');
+    expect(
+      created.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('2 members');
+    unmount();
+
+    const named = render(
+      card({ input: RECORDED_NEW_PROPOSAL, requester: 'Nick Fury' }),
+    );
+    expect(named.textContent).toContain('Nick Fury proposes a new team');
+    unmount();
+
+    const replaced = render(card({ input: REPLACE_TO_AUTO_PROPOSAL }));
+    expect(replaced.textContent).toContain(
+      'Agent proposes a change to Review Pair',
+    );
+    expect(
+      replaced.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('5 changes');
+    unmount();
+
+    const started = render(
+      card({ toolName: RUN_TEAM, input: RUN_START_PROPOSAL }),
+    );
+    expect(started.textContent).toContain('Agent proposes running a team here');
+    expect(
+      started.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('2 agents beside this chat');
+    unmount();
+
+    const changed = render(
+      card({ toolName: RUN_TEAM, input: RUN_CHANGE_PROPOSAL }),
+    );
+    expect(changed.textContent).toContain(
+      'Agent proposes changing the running team',
+    );
+    expect(
+      changed.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('3 changes');
+  });
+
+  it('draws members as rows with their role, cli · model · effort and approval', () => {
+    const el = render(card());
+    const coder = memberRow(el, 'coder');
+    expect(coder.getAttribute('data-slot')).toBe('member-disclosure-row');
+    expect(coder.textContent).toContain('Writes the change');
+    expect(coder.textContent).toContain('claude · sonnet · high');
+    expect(coder.textContent).toContain('Runs without asking');
+  });
+
+  it('opens a member onto its character, pool and team instructions, never its private instructions whole', () => {
+    const el = render(card({ input: BIG_TEAM_PROPOSAL }));
+    expect(memberRow(el, 'mira').textContent).not.toContain('MIRA-PRIVATE');
+    openMember(el, 'mira');
+    const panel = memberRow(el, 'mira').querySelector(
+      '[data-slot="member-disclosure-panel"]',
     )!;
-    expect(fold.textContent).toBe('3 stages · 2 changed, 1 more');
-    const shown = () =>
-      [...el.querySelectorAll<HTMLElement>('[data-stage]')].map((item) => [
-        item.dataset.stage,
-        item.querySelector('[data-slot="tag"]')?.textContent ?? null,
-      ]);
-    expect(shown()).toEqual([
-      ['build', 'Changed'],
-      ['review', 'New'],
-    ]);
-    click(fold);
-    expect(shown()).toEqual([
-      ['plan', null],
-      ['build', 'Changed'],
-      ['review', 'New'],
-    ]);
+    expect(panel.textContent).toContain('Character');
+    expect(panel.textContent).toContain(
+      'Careful and brief; asks for the failing test first.',
+    );
+    expect(panel.textContent).toContain('Pool');
+    expect(panel.textContent).toContain('codex · gpt-5');
+    expect(panel.textContent).toContain('Team instructions it gets');
+    expect(panel.textContent).toContain('Repository rules');
+    expect(memberRow(el, 'mira').textContent).not.toContain('MIRA-PRIVATE');
   });
 
-  it('folds the stage text of a replacement that leaves the stages as they were', () => {
-    const input = STAGES_PROPOSAL as { diff: Record<string, unknown> };
+  it('pressing a change chip unfolds a folded member list', () => {
+    const el = render(card({ input: BIG_TEAM_CHANGE }));
+    expect(el.querySelector('li[data-member="docwriter"]')).toBeNull();
+    click(chipOf(el, 'member:release')!);
+    expect(el.querySelector('li[data-member="docwriter"]')).not.toBeNull();
+    expect(foldOf(el, 'team-proposal-members')?.textContent).toBe('Show fewer');
+  });
+
+  it('brings the row a chip names into view and flashes it, for a member, a stage, a block and the team line', () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const changeEl = render(card({ input: BIG_TEAM_CHANGE }));
+    click(chipOf(changeEl, 'member:release')!);
+    const release = memberRow(changeEl, 'release');
+    expect(scrolled.at(-1)).toBe(release);
+    expect(release.className).toContain('cc-flash');
+    unmount();
+
+    const autoEl = render(card());
+    click(chipOf(autoEl, 'block:style')!);
+    expect(scrolled.at(-1)).toBe(blockRow(autoEl, 'style'));
+    expect(blockRow(autoEl, 'style').className).toContain('cc-flash');
+    click(chipOf(autoEl, 'team:description')!);
+    const line = autoEl.querySelector('[data-slot="team-line"]')!;
+    expect(scrolled.at(-1)).toBe(line);
+    expect(line.className).toContain('cc-flash');
+    expect(blockRow(autoEl, 'style').className).not.toContain('cc-flash');
+    unmount();
+
+    const stagesEl = render(card({ input: STAGES_PROPOSAL }));
+    click(chipOf(stagesEl, 'stage:review')!);
+    const review = stagesEl.querySelector('li[data-stage-id="review"]')!;
+    expect(scrolled.at(-1)).toBe(review);
+    expect(review.className).toContain('cc-flash');
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it('names on each chip what a change touches, and draws a removed block with the members it reached', () => {
+    const el = render(card({ input: BIG_TEAM_CHANGE }));
+    expect(chipOf(el, 'member:release')?.textContent).toContain(
+      '— technical settings',
+    );
+    expect(chipOf(el, 'member:scribe')?.textContent).toContain(
+      'runs without asking',
+    );
+    expect(chipOf(el, 'block:old-note')?.textContent).toContain(
+      '− instruction block “Old note”',
+    );
+    expect(blockRow(el, 'old-note').textContent).toContain('Legacy bot');
+  });
+
+  it('shows seven members whole, and folds an eighth into Show 2 more', () => {
+    const body = BIG_TEAM_PROPOSAL as { team: { members: unknown[] } };
+    const seven = render(
+      card({
+        input: {
+          ...body,
+          team: { ...body.team, members: body.team.members.slice(0, 7) },
+        },
+      }),
+    );
+    expect(foldOf(seven, 'team-proposal-members')).toBeNull();
+    expect(seven.querySelectorAll('li[data-member]')).toHaveLength(7);
+    unmount();
+
+    const eight = render(card({ input: BIG_TEAM_PROPOSAL }));
+    expect(foldOf(eight, 'team-proposal-members')?.textContent).toBe(
+      'Show 2 more',
+    );
+    expect(eight.querySelectorAll('li[data-member]')).toHaveLength(6);
+  });
+
+  it('lists a removed member, stage and block struck through, after the kept rows', () => {
+    const el = render(card({ input: BIG_TEAM_CHANGE }));
+    const legacy = el.querySelector<HTMLElement>(
+      'li[data-member="legacy-bot"]',
+    )!;
+    expect(legacy.dataset.gone).toBe('true');
+    expect(legacy.querySelector('span.line-through')?.textContent).toBe(
+      'Legacy bot',
+    );
+    const stage = el.querySelector<HTMLElement>(
+      'li[data-stage-id="legacy-gate"]',
+    )!;
+    expect(stage.dataset.gone).toBe('true');
+    expect(stage.querySelector('span.line-through')?.textContent).toBe(
+      'Legacy gate',
+    );
+    expect(
+      blockRow(el, 'old-note').querySelector('span.line-through')?.textContent,
+    ).toBe('Old note');
+    const members = [
+      ...el.querySelectorAll<HTMLElement>(
+        '[data-slot="team-proposal-members"] li[data-member]',
+      ),
+    ].map((row) => row.dataset.member);
+    expect(members.at(-1)).toBe('legacy-bot');
+  });
+
+  it('draws the stage path: the first message names its member, a fork reads X or Y, the last stage ends the run', () => {
+    const el = render(card({ input: BIG_TEAM_PROPOSAL }));
+    const path = el.querySelector('[data-slot="stage-path"]')!;
+    const entry = path.querySelector('li')!;
+    expect(entry.textContent).toContain('First message');
+    expect(entry.textContent).toContain('Intake');
+    expect(
+      path.querySelector('li[data-stage-id="triage"]')?.textContent,
+    ).toContain('Fix or Docs');
+    expect(
+      path.querySelector('li[data-stage-id="fix"]')?.textContent,
+    ).toContain('3a');
+    expect(
+      path.querySelector('li[data-stage-id="docs"]')?.textContent,
+    ).toContain('3b');
+    click(foldOf(el, 'team-proposal-stages')!);
+    expect(
+      el.querySelector('li[data-stage-id="notify"]')?.textContent,
+    ).toContain('ends the run');
+    unmount();
+
+    const changed = render(card({ input: BIG_TEAM_CHANGE }));
+    const approve = changed.querySelector(
+      '[data-slot="stage-path"] li[data-stage-id="approve"]',
+    )!;
+    expect(approve.querySelector('s')?.textContent).toContain('Ship');
+    expect(approve.textContent).toContain('Ship or Notify');
+  });
+
+  it('lists each team instruction block with Everyone or the members it reaches', () => {
+    const el = render(card({ input: BIG_TEAM_PROPOSAL }));
+    expect(blockRow(el, 'rules').textContent).toContain('Everyone');
+    expect(blockRow(el, 'fix-notes').textContent).toContain('Fixer, Docs');
+  });
+
+  it('folds the stages, still showing the ones a replacement adds or changes', () => {
+    const el = render(card({ input: BIG_TEAM_CHANGE }));
+    const stages = () =>
+      [
+        ...el.querySelectorAll<HTMLElement>(
+          '[data-slot="team-proposal-stages"] li[data-stage-id]',
+        ),
+      ].map((row) => row.dataset.stageId);
+    expect(foldOf(el, 'team-proposal-stages')?.textContent).toBe(
+      'Show 3 more unchanged',
+    );
+    expect(stages()).toEqual([
+      'intake',
+      'triage',
+      'docs',
+      'fix',
+      'review',
+      'approve',
+      'legacy-gate',
+    ]);
+    click(foldOf(el, 'team-proposal-stages')!);
+    expect(stages()).toEqual([
+      'intake',
+      'triage',
+      'docs',
+      'fix',
+      'verify',
+      'review',
+      'approve',
+      'ship',
+      'notify',
+      'legacy-gate',
+    ]);
+    expect(
+      el.querySelector('li[data-stage-id="approve"]')?.textContent,
+    ).toContain('Ship or Notify');
+  });
+
+  it('folds the stages of a replacement that changes none of them, without unchanged wording', () => {
+    const input = BIG_TEAM_CHANGE as { diff: Record<string, unknown> };
     const el = render(
       card({
         input: {
           ...input,
           diff: {
-            ...input.diff,
+            identical: false,
+            teamFields: [],
+            addedMembers: [],
+            removedMembers: [],
+            changedMembers: [],
+            addedBlocks: [],
+            removedBlocks: [],
+            changedBlocks: [],
             addedStages: [],
             removedStages: [],
             changedStages: [],
-            teamFields: [],
           },
         },
       }),
     );
-    const fold = el.querySelector<HTMLButtonElement>(
-      '[data-slot="team-proposal-stage-fold"] > button',
-    )!;
-    expect(fold.textContent).toBe('3 stages, unchanged');
+    expect(foldOf(el, 'team-proposal-stages')?.textContent).toBe('Show 2 more');
     expect(
-      el.querySelector('[data-slot="team-proposal-stage-text"]'),
+      el.querySelector(
+        '[data-slot="team-proposal-stages"] [data-slot="change-tag"]',
+      ),
     ).toBeNull();
-    click(fold);
-    expect(
-      el.querySelector('[data-slot="team-proposal-stage-text"]'),
-    ).not.toBeNull();
   });
 
   it('falls back to the permission body for an unparseable payload', () => {
@@ -878,11 +1234,13 @@ describe('TeamProposalCard', () => {
       );
       openReceipt(el);
       expect(el.textContent).toContain('✓ Saved as “review-pair”');
+      expect(el.textContent).toContain('Review Pair · saved as review-pair');
       click(buttonNamed(el, 'Open team')!);
       expect(onOpenTeam).toHaveBeenCalledWith('review-pair');
-      openAgents(el);
-      expect(rosterRow(el, 'coder')).not.toBeNull();
-      expect(el.querySelector('[data-slot="team-diff"]')).not.toBeNull();
+      expect(memberRow(el, 'coder')).not.toBeNull();
+      expect(
+        el.querySelector('[data-slot="team-change-chips"]'),
+      ).not.toBeNull();
     });
 
     it('says a card that wrote only the overlay saved that overlay, and opens its project rather than the team', () => {
@@ -1016,19 +1374,24 @@ describe('run_team cards', () => {
     const el = render(startCard());
 
     expect(proposalCard(el)?.getAttribute('data-mode')).toBe('run-start');
-    expect(el.textContent).toContain('Run a team in this chat');
-    expect(el.textContent).toContain('2 agents beside this chat');
+    expect(el.textContent).toContain('Agent proposes running a team here');
+    expect(
+      el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('2 agents beside this chat');
     const plan = el.querySelector('[data-slot="run-team-plan"]')!;
     expect(plan.querySelectorAll('li')).toHaveLength(3);
     expect(plan.textContent).toContain('This chat merges the two results');
-    expect(rosterRow(el, 'agent').textContent).toContain('This chat — manager');
-    expect(rosterRow(el, 'agent').textContent).toContain('claude · default');
-    expect(rosterRow(el, 'coder').textContent).toContain(
-      'Change the parser and the card',
+    expect(memberRow(el, 'agent').textContent).toContain('This chat');
+    expect(memberRow(el, 'agent').textContent).toContain('claude · default');
+    expect(memberRow(el, 'agent').textContent).toContain(
+      'Coordinates the team',
     );
-    expect(rosterRow(el, 'coder').textContent).toContain('claude · sonnet');
-    expect(rosterRow(el, 'reviewer').textContent).toContain('codex · default');
-    expect(rosterRow(el, 'reviewer').textContent).toContain(
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Task Change the parser and the card',
+    );
+    expect(memberRow(el, 'coder').textContent).toContain('claude · sonnet');
+    expect(memberRow(el, 'reviewer').textContent).toContain('codex · default');
+    expect(memberRow(el, 'reviewer').textContent).toContain(
       'Runs without asking',
     );
     expect(buttonNamed(el, 'Start')?.disabled).toBe(false);
@@ -1069,24 +1432,98 @@ describe('run_team cards', () => {
     const el = render(changeCard());
 
     expect(proposalCard(el)?.getAttribute('data-mode')).toBe('run-change');
-    expect(el.textContent).toContain('Change the running team');
     expect(el.textContent).toContain(
-      'Tester — Runs the checks · claude · default',
+      'Agent proposes changing the running team',
     );
-    expect(el.textContent).toContain('runs without asking');
-    expect(el.textContent).toContain(
-      'Reviewer — finishes its current call, then leaves',
-    );
-    expect(el.textContent).toContain(
-      'Coder · role: Writes the change → Writes the change and its tests',
-    );
-    expect(el.textContent).toContain('Coder · instructions');
-    expect(el.textContent).toContain('ask before touching the daemon');
     expect(
-      el.querySelectorAll('[data-slot="team-diff-value"]').length,
-    ).toBeGreaterThan(0);
+      el.querySelector('[data-slot="team-proposal-count"]')?.textContent,
+    ).toBe('3 changes');
+    expect(chipKeys(el)).toEqual([
+      'member:tester',
+      'member:reviewer',
+      'member:coder',
+    ]);
+    expect(
+      memberRow(el, 'tester').querySelector('[data-slot="change-tag"]')
+        ?.textContent,
+    ).toBe('New');
+    expect(memberRow(el, 'tester').textContent).toContain(
+      'Task Run the test suite after each change',
+    );
+    expect(memberRow(el, 'tester').textContent).toContain(
+      'Runs without asking',
+    );
+    expect(memberRow(el, 'reviewer').getAttribute('data-gone')).toBe('true');
+    expect(memberRow(el, 'reviewer').textContent).toContain(
+      'Finishes its current call, then leaves',
+    );
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Role: Writes the change → Writes the change and its tests',
+    );
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Instructions changed — open to see',
+    );
+    openMember(el, 'coder');
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'ask before touching the daemon',
+    );
     expect(buttonNamed(el, 'Apply')).toBeDefined();
     expect(buttonNamed(el, 'Decline')).toBeDefined();
+  });
+
+  it('brings a run change row into view from its chip, and invents no CLI or approval for an agent the run team does not list', () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const el = render(changeCard());
+    click(chipOf(el, 'member:coder')!);
+    expect(scrolled.at(-1)).toBe(memberRow(el, 'coder'));
+    expect(memberRow(el, 'coder').className).toContain('cc-flash');
+    const reviewer = memberRow(el, 'reviewer');
+    expect(reviewer.textContent).toContain(
+      'Finishes its current call, then leaves',
+    );
+    expect(reviewer.textContent).not.toContain('Asks first');
+    expect(reviewer.textContent).not.toContain('claude');
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it('names a model change as was → now, and quotes a long instruction change as an excerpt', () => {
+    const input = RUN_CHANGE_PROPOSAL as { changes: Record<string, unknown>[] };
+    const before = 'Stay in the parser. '.repeat(20) + 'Ask first.';
+    const after =
+      'Stay in the parser. '.repeat(20) + 'Ask before every daemon call.';
+    const el = render(
+      card({
+        toolName: RUN_TEAM,
+        input: {
+          ...input,
+          changes: [
+            {
+              op: 'update',
+              memberId: 'coder',
+              name: 'Coder',
+              fields: [
+                { field: 'model', before: 'sonnet', after: 'opus' },
+                { field: 'instructions', before, after },
+              ],
+              task: null,
+            },
+          ],
+        },
+      }),
+    );
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Model: sonnet → opus',
+    );
+    openMember(el, 'coder');
+    expect(memberRow(el, 'coder').textContent).toContain('Ask first.');
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Ask before every daemon call.',
+    );
+    expect(memberRow(el, 'coder').textContent).not.toContain(before);
+    expect(memberRow(el, 'coder').textContent).not.toContain(after);
   });
 
   it('says what became of a start', () => {

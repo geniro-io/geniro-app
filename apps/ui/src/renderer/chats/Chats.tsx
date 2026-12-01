@@ -427,6 +427,7 @@ import {
   threadQuestionRelayOfRow,
 } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
+import { runLabel } from './thread-row-parts';
 import type { ThreadStartReader } from './thread-start-card';
 import {
   forgetThread,
@@ -842,25 +843,13 @@ const ARCHIVE_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
  */
 const OLDER_PAGES_PER_PRESS = 5;
 
+/** What a thread's row state is read from — the list's row, or a search hit's thread. */
+type StatusRun = Pick<ChatRun, 'id' | 'status' | 'awaiting' | 'monitorsOpen'>;
+
 /** The identity of the top entry on screen, or null when there is none. */
 function topEntryKey(entries: readonly TranscriptEntry[]): string | null {
   const first = entries[0];
   return first === undefined ? null : transcriptEntryKey(first);
-}
-
-/**
- * A run's sidebar label: its custom title when renamed, else the NAME of the
- * team it ran (falling back to the slug once the team is deleted),
- * else the agent driving the 1:1 chat.
- */
-function runLabel(run: ChatRun, teamNames: Map<string, string>): string {
-  if (run.title) {
-    return run.title;
-  }
-  if (run.teamId && run.teamOrigin !== 'chat') {
-    return teamNames.get(run.teamId) ?? run.teamId;
-  }
-  return run.agentKind ?? 'chat';
 }
 
 /**
@@ -9863,7 +9852,7 @@ export function Chats({
    * ever say MORE than the row, never contradict it into looking finished.
    */
   const rowRunStatus = useLatestCallback(
-    (run: ChatRun, liveTurn: boolean): RunStatusKind =>
+    (run: StatusRun, liveTurn: boolean): RunStatusKind =>
       displayRunStatus({
         status: run.status,
         streaming: liveTurn,
@@ -9896,11 +9885,11 @@ export function Chats({
    * every run, or focusing a thread moves it.
    */
   const unfocusedRunStatus = useLatestCallback(
-    (run: ChatRun): RunStatusKind => rowRunStatus(run, false),
+    (run: StatusRun): RunStatusKind => rowRunStatus(run, false),
     [rowRunStatus],
   );
   const sidebarRunStatus = useLatestCallback(
-    (run: ChatRun): RunStatusKind =>
+    (run: StatusRun): RunStatusKind =>
       run.id === activeRunId ? activeRunStatus : unfocusedRunStatus(run),
     [activeRunId, activeRunStatus, unfocusedRunStatus],
   );
@@ -12838,6 +12827,8 @@ export function Chats({
                       open={globalSearchOpen}
                       chatApi={chatApi}
                       embeddingsApi={apis.embeddings}
+                      teamNames={teamNames}
+                      statusOf={sidebarRunStatus}
                       onClose={() => setGlobalSearchOpen(false)}
                       onJump={openGlobalSearchHit}
                     />

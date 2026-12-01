@@ -9784,6 +9784,35 @@ export type GlobalChatSearchResult = z.infer<
   typeof GlobalChatSearchResultSchema
 >;
 
+/** What the chat list's row reads of a thread, for a search hit drawn as that row. */
+export const ChatSearchThreadSchema = RunWireSchema.pick({
+  id: true,
+  status: true,
+  awaiting: true,
+  monitorsOpen: true,
+  title: true,
+  agentKind: true,
+  teamId: true,
+  teamOrigin: true,
+  chatTeamSize: true,
+  taskIdentifier: true,
+  pullRequests: true,
+}).meta({ id: 'ChatSearchThread' });
+export type ChatSearchThread = z.infer<typeof ChatSearchThreadSchema>;
+
+/**
+ * The search route's answer: the hits, and each thread they are in once. The
+ * MCP tool answers the hits alone.
+ */
+export const GlobalChatSearchPageSchema = GlobalChatSearchResultSchema.extend({
+  runs: z
+    .array(ChatSearchThreadSchema)
+    .describe(
+      'Each thread a hit is in, once, with what the chat list draws on its row; a thread deleted since the match is left out',
+    ),
+});
+export type GlobalChatSearchPage = z.infer<typeof GlobalChatSearchPageSchema>;
+
 export const ChatContextQuerySchema = z.object({
   runId: z.string().uuid().describe("The hit's runId."),
   itemId: z.string().min(1).max(200).describe("The hit's itemId."),

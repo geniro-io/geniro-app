@@ -3747,6 +3747,89 @@ export interface ChatSearchResultDto {
 /**
  * 
  * @export
+ * @interface ChatSearchThread
+ */
+export interface ChatSearchThread {
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    id: string;
+    /**
+     * 
+     * @type {RunStatus}
+     * @memberof ChatSearchThread
+     */
+    status: RunStatus;
+    /**
+     * 
+     * @type {RunAwaiting}
+     * @memberof ChatSearchThread
+     */
+    awaiting: RunAwaiting | null;
+    /**
+     * Monitors this run has running; 0 when none are
+     * @type {number}
+     * @memberof ChatSearchThread
+     */
+    monitorsOpen: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    title: string | null;
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof ChatSearchThread
+     */
+    agentKind: AgentKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    teamId: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    teamOrigin: ChatSearchThreadTeamOriginEnum | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ChatSearchThread
+     */
+    chatTeamSize: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ChatSearchThread
+     */
+    taskIdentifier: string | null;
+    /**
+     * Pull requests this run opened, as captured from the agent output, and those its CLI recorded it touching; oldest first
+     * @type {Array<DisplayedPullRequest>}
+     * @memberof ChatSearchThread
+     */
+    pullRequests: Array<DisplayedPullRequest>;
+}
+
+
+/**
+ * @export
+ */
+export const ChatSearchThreadTeamOriginEnum = {
+    Chat: 'chat'
+} as const;
+export type ChatSearchThreadTeamOriginEnum = typeof ChatSearchThreadTeamOriginEnum[keyof typeof ChatSearchThreadTeamOriginEnum];
+
+/**
+ * 
+ * @export
  * @interface ChatTimelineDto
  */
 export interface ChatTimelineDto {
@@ -7515,6 +7598,12 @@ export interface GlobalChatSearchResultDto {
      * @memberof GlobalChatSearchResultDto
      */
     partialReason: string | null;
+    /**
+     * Each thread a hit is in, once, with what the chat list draws on its row; a thread deleted since the match is left out
+     * @type {Array<ChatSearchThread>}
+     * @memberof GlobalChatSearchResultDto
+     */
+    runs: Array<ChatSearchThread>;
 }
 /**
  * 

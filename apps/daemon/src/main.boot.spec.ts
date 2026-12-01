@@ -114,7 +114,11 @@ describe('the daemon boots and serves', () => {
       headers: auth(),
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ hits: [], partialReason: null });
+    expect(await res.json()).toEqual({
+      hits: [],
+      partialReason: null,
+      runs: [],
+    });
   });
 
   it('runs the migrations before the schema sync', async () => {

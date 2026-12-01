@@ -23348,6 +23348,7 @@ describe('Chats — searching every chat', () => {
     api.searchAllChats.mockResolvedValue({
       hits: [hitIn('r2', 12)],
       partialReason: null,
+      runs: [],
     });
     const container = await mount(makeClient().client);
     await clickRun(container, 'My chat');
@@ -23375,6 +23376,7 @@ describe('Chats — searching every chat', () => {
     api.searchAllChats.mockResolvedValue({
       hits: [hitIn('r2', 12)],
       partialReason: null,
+      runs: [],
     });
     const container = await mount(makeClient().client);
     await clickRun(container, 'My chat');
@@ -23401,6 +23403,7 @@ describe('Chats — searching every chat', () => {
     api.searchAllChats.mockResolvedValue({
       hits: [hitIn('r2', 12, false)],
       partialReason: null,
+      runs: [],
     });
     const container = await mount(makeClient().client);
     await pickScope(container, 'Archived only');
@@ -23417,6 +23420,7 @@ describe('Chats — searching every chat', () => {
     api.searchAllChats.mockResolvedValue({
       hits: [hitIn('r2', 12, true)],
       partialReason: null,
+      runs: [],
     });
     await mount(makeClient().client);
     await pickHit();
@@ -23439,6 +23443,7 @@ describe('Chats — searching every chat', () => {
     api.searchAllChats.mockResolvedValue({
       hits: [hitIn('r2', 12)],
       partialReason: null,
+      runs: [],
     });
     const container = await mount(makeClient().client);
     await clickRun(container, 'My chat');

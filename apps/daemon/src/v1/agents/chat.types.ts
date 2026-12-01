@@ -2877,16 +2877,27 @@ export const ReplyLanguageSchema = z
 
 /**
  * The user's switches for each CLI (`AdapterConfig.options`), keyed by agent
- * kind and then option id. Sent by the client at run creation — the values
- * live in the Electron process's `settings.json`, which the daemon never
- * opens — and SNAPSHOTTED onto the run, so flipping a switch changes the next
- * run rather than one already open. An absent agent or id means the client
- * did not say, which each adapter reads as that option's declared default,
- * never as off.
+ * kind and then option id. The values live in Electron's `settings.json`, which
+ * the daemon never opens: Electron pushes them (`PUT /v1/agents/options`,
+ * `AgentOptionsConfigSchema`), and every turn reads the current set, so a flip
+ * reaches open chats, cards and team members from their next turn. A run still
+ * records the copy it was created with, used only until the first push. An
+ * absent agent or id means the client did not say, which each adapter reads as
+ * that option's declared default, never as off.
  */
 export const AgentOptionsSchema = z
   .record(z.string(), z.record(z.string(), z.boolean()))
   .meta({ id: 'AgentOptions' });
+
+/**
+ * The body of `PUT /v1/agents/options`: the whole set of switches, replacing
+ * whatever the daemon held.
+ *
+ * TWIN PARSER: `AgentOptionsConfig` in `apps/ui/src/main/agent-options-push.ts`.
+ */
+export const AgentOptionsConfigSchema = z.object({
+  options: AgentOptionsSchema,
+});
 
 /**
  * The bounds of an auto-compact threshold. The ceiling exists because past it a

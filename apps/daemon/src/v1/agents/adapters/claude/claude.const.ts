@@ -621,14 +621,13 @@ export const CLAUDE_SESSION_STATE_EVENTS_ENV =
  * user's own browser through Anthropic's Chrome extension.
  *
  * Probe-verified on 2.1.234: absent from a headless turn's tool list, and all
- * 22 present with this set.
+ * 22 present with this set. Re-probed on 2.1.332: 20 tools, deferred behind the
+ * CLI's own tool search (loaded when the model asks), and a session resumed with
+ * this set gains them.
  *
- * OFF unless the user asks for it, which is the difference from the two above.
- * They restore a handful of tools that work on their own; this one registers a
- * whole toolbelt that does nothing at all without the extension installed and a
- * browser running it — and it is 22 tool schemas in every prompt of every turn,
- * paid for on each. So it is one of this adapter's options
- * ({@link CLAUDE_BROWSER_TOOLS_OPTION}), off unless the user turns it on.
+ * On by default, and the user can switch it off (user decision, 2026-12-01). It
+ * is one of this adapter's options ({@link CLAUDE_BROWSER_TOOLS_OPTION}), and
+ * the option is what decides it for each turn.
  */
 export const CLAUDE_BROWSER_TOOLS_ENV = 'CLAUDE_CODE_ENABLE_CFC';
 

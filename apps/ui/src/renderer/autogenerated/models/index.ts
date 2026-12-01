@@ -1443,6 +1443,32 @@ export interface AgentOptionsCapability {
 /**
  * 
  * @export
+ * @interface AgentOptionsConfigDto
+ */
+export interface AgentOptionsConfigDto {
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof AgentOptionsConfigDto
+     */
+    options: { [key: string]: { [key: string]: boolean; }; };
+}
+/**
+ * 
+ * @export
+ * @interface AgentOptionsConfigDtoOutput
+ */
+export interface AgentOptionsConfigDtoOutput {
+    /**
+     * 
+     * @type {{ [key: string]: { [key: string]: boolean; }; }}
+     * @memberof AgentOptionsConfigDtoOutput
+     */
+    options: { [key: string]: { [key: string]: boolean; }; };
+}
+/**
+ * 
+ * @export
  * @interface AgentSession
  */
 export interface AgentSession {

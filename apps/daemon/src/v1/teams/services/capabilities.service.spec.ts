@@ -445,12 +445,12 @@ describe('CapabilitiesService — each CLI’s own switches', () => {
     );
   });
 
-  it('states the two shipped switches with the defaults their runs have always had', () => {
+  it('states the two shipped switches with their defaults', () => {
     expect(
       options()
         .get('claude')
         ?.map((option) => [option.id, option.defaultValue]),
-    ).toEqual([['browserTools', false]]);
+    ).toEqual([['browserTools', true]]);
     expect(
       options()
         .get('cursor-agent')

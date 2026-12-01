@@ -274,6 +274,7 @@ import { ActionPublishService } from './action-publish.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import { AgentEventBus } from './agent-events.bus';
 import { AgentMcpService } from './agent-mcp.service';
+import { AgentOptionsService } from './agent-options.service';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AnalysisBroker } from './analysis.broker';
 import { AnalysisReportsService } from './analysis-reports.service';
@@ -980,6 +981,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional()
     private readonly questionAttachments?: QuestionAttachmentsService,
     @Optional() private readonly heldWork?: HeldWorkService,
+    // Optional for the positional specs.
+    @Optional() private readonly agentOptionsLive?: AgentOptionsService,
   ) {}
 
   /**
@@ -6835,11 +6838,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // the team's brief reads differently now, so an unchanged brief keeps
       // the conversation's CLI process.
       const teamInstructions = settings.teamInstructions ?? undefined;
-      // Off the ROW for the same reason, and only this run's own CLI's slice —
-      // an id the slice does not carry reads as that option's default, which
-      // is the right reading of a run created before the option existed.
+      // The user's current switches, not the row's: a flip reaches this chat from
+      // its next turn and replaces its kept process (`sessionKey`). Only this
+      // run's own CLI's slice rides the turn; an id the slice does not carry
+      // reads as that option's default.
+      const runOptions = readAgentOptions(settings.agentOptions);
       const agentOptions = settings.agentKind
-        ? readAgentOptions(settings.agentOptions)[settings.agentKind]
+        ? this.agentOptionsLive
+          ? this.agentOptionsLive.forTurn(settings.agentKind, runOptions)
+          : runOptions[settings.agentKind]
         : undefined;
 
       // Store the bytes BEFORE persisting the item: the payload records only

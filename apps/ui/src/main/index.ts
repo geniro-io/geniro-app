@@ -20,6 +20,7 @@ import {
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { themeWindowBackground } from '../shared/themes';
+import { AgentOptionsPush } from './agent-options-push';
 import { installApplicationMenu } from './app-menu';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import { AutopilotConductor } from './autopilot-conductor';
@@ -210,6 +211,11 @@ const keptSessionConfigPush = new KeptSessionConfigPush((message) => {
     source: 'kept-session-config',
   });
 });
+const agentOptionsPush = new AgentOptionsPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'agent-options',
+  });
+});
 const commandCenterInstructionsPush = new CommandCenterInstructionsPush(
   (message) => {
     void reportMainLog(supervisor.getHandle(), 'warn', message, {
@@ -257,6 +263,9 @@ onSettingsWritten((settings) => {
   void keptSessionConfigPush.pushIfChanged(supervisor.getHandle(), {
     idleMinutes: settings.keptSessionIdleMinutes,
     limit: settings.keptSessionLimit,
+  });
+  void agentOptionsPush.pushIfChanged(supervisor.getHandle(), {
+    options: settings.agentOptions,
   });
   void commandCenterInstructionsPush.pushIfChanged(supervisor.getHandle(), {
     instructions: settings.commandCenterInstructions,
@@ -858,6 +867,7 @@ function pushDaemonConfig(handle: DaemonHandle): void {
     idleMinutes: settings.keptSessionIdleMinutes,
     limit: settings.keptSessionLimit,
   });
+  void agentOptionsPush.push(handle, { options: settings.agentOptions });
   void commandCenterInstructionsPush.push(handle, {
     instructions: settings.commandCenterInstructions,
   });

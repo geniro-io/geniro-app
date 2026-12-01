@@ -2489,7 +2489,8 @@ export abstract class AgentAdapter {
 
   /**
    * One of this CLI's own {@link AdapterConfig.options} for a turn: what the
-   * run snapshotted, else the option's declared default.
+   * turn carries (the user's current switches), else the option's declared
+   * default.
    *
    * Throws on an id this CLI does not declare. That can only be a typo in the
    * adapter, and answering `false` for it would switch a feature off with
@@ -2737,6 +2738,12 @@ export abstract class AgentAdapter {
       // the live process was never spawned with. Omitting it would mean the
       // threshold silently never applied to the chat that had already started.
       this.autoCompactArgs(input).join(' '),
+      // Every switch the CLI declares, resolved for this turn. Each is spawn-time
+      // env or argv, or a frame fixed for the process, so a process spawned under
+      // one value cannot serve a turn that flipped it.
+      this.getConfig().options.map((option) =>
+        this.agentOption(input, option.id),
+      ),
     ]);
   }
 

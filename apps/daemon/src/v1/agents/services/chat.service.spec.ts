@@ -234,6 +234,12 @@ class FakeRunDao {
   async getById(id: string): Promise<Run | null> {
     return this.runs.get(id) ?? null;
   }
+  /** Mirrors the one shape `runWiresOf` asks: rows by id, in no set order. */
+  async getAll(where: { id: { $in: string[] } }): Promise<Run[]> {
+    return [...this.runs.values()].filter((run) =>
+      where.id.$in.includes(run.id),
+    );
+  }
   async hardDeleteIncludingSoftDeleted(where: { id: string }): Promise<number> {
     this.hardDeleted.push(where);
     if (this.purgeGate) {
@@ -6631,6 +6637,22 @@ describe('ChatService', () => {
           (r) => r.id,
         ),
       ).toEqual([first.id]);
+    });
+  });
+
+  describe('runWiresOf', () => {
+    it('answers the runs asked for in that order, team runs and archived ones included, leaving out an unknown id', async () => {
+      const { service, runDao } = setup();
+      const chat = await service.createChat({ agentKind: 'claude', cwd: dir });
+      const team = await runDao.create({ teamId: 'wf-1', status: 'completed' });
+      await service.archive(chat.id);
+
+      const wires = await service.runWiresOf([team.id, 'gone', chat.id]);
+
+      expect(wires.map((wire) => wire.id)).toEqual([team.id, chat.id]);
+      expect(wires[0]?.teamId).toBe('wf-1');
+      expect(wires[1]?.archivedAt).not.toBeNull();
+      expect(await service.runWiresOf([])).toEqual([]);
     });
   });
 

@@ -4046,6 +4046,30 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
+   * These runs as the chat list draws them, whatever their kind — chats and
+   * team runs, archived ones included — in the order asked; an id with no live
+   * run is left out.
+   */
+  async runWiresOf(runIds: readonly string[]): Promise<RunWire[]> {
+    if (runIds.length === 0) {
+      return [];
+    }
+    const em = this.em.fork();
+    const runs = await this.runDao.getAll(
+      { id: { $in: [...runIds] } },
+      { disableIdentityMap: true },
+      em,
+    );
+    await this.pullRequests.sync(runs, em);
+    const previews = await this.wireReads(runs, em);
+    const byId = new Map(runs.map((run) => [run.id, run]));
+    return runIds.flatMap((runId) => {
+      const run = byId.get(runId);
+      return run === undefined ? [] : [this.toRunWire(run, previews.of(runId))];
+    });
+  }
+
+  /**
    * Run-level rename shared by BOTH run kinds — the sidebar lists chat and
    * team runs together, so this route deliberately skips the chat-kind
    * guard the message/cancel routes apply: `title` is a run-row property,

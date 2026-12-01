@@ -995,3 +995,41 @@ describe('RunConfigPicker — the section, its open configuration and its row', 
     ).toBe('Beta');
   });
 });
+
+describe('RunConfigSummary — the line a configuration reads as', () => {
+  it('reads agent, model, folder and approval in that order, then its branch and project', async () => {
+    const { RunConfigSummary } = await import('./run-config-picker');
+    await act(async () =>
+      root.render(
+        <RunConfigSummary
+          config={config({
+            cwd: '/Users/dev/code/atlas',
+            model: 'sonnet',
+            approval: 'ask',
+            branch: 'main',
+          })}
+          projectName="Atlas"
+        />,
+      ),
+    );
+
+    expect(container.textContent).toMatch(
+      /^claude·sonnet·.+atlas·asks before commands·main·Atlas$/,
+    );
+  });
+
+  it('shows the folder and the approval wording on a line of its own, without a project', async () => {
+    const { RunConfigSummary } = await import('./run-config-picker');
+    await act(async () =>
+      root.render(
+        <RunConfigSummary
+          config={config({ cwd: '/Users/dev/geniro-app', approval: 'auto' })}
+          projectName={null}
+        />,
+      ),
+    );
+
+    expect(container.textContent).toContain('/Users/dev/geniro-app');
+    expect(container.textContent).toContain('auto-approves');
+  });
+});

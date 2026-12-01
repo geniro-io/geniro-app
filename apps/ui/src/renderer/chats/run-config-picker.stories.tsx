@@ -133,9 +133,6 @@ function Picker(props: {
       onReorder={() => undefined}
       onClose={() => undefined}
       showProject={props.onProjectPage !== true}
-      homeFolder={
-        props.onProjectPage === true ? null : '/Users/me/code/atlas-web'
-      }
     />
   );
 }

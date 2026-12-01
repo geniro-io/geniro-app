@@ -239,6 +239,30 @@ async function pressTwice(rowName: string, label = 'Delete…'): Promise<void> {
 }
 
 describe('Storage', () => {
+  it('reads the window cache and app state rows as the design does', async () => {
+    const withAppState = usage();
+    withAppState.groups.push({
+      id: StorageGroupIdEnum.AppState,
+      bytes: 68 * 1024,
+      entries: [{ name: 'app-state.json', bytes: 68 * 1024 }],
+      clean: [],
+    });
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(withAppState)),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    expect(rowNamed('Window cache').textContent).toContain(
+      'Rebuilt as you use the app.',
+    );
+    expect(rowNamed('App state').textContent).toContain(
+      'Files Geniro needs to run. Kept.',
+    );
+  });
+
   it("measures the desktop app's share from the names the daemon did not claim", async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),

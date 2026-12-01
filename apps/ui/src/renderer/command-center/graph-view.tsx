@@ -914,6 +914,7 @@ function GraphCanvas({
         new Set(
           blocks.flatMap((block) => [
             headingIdOf(block.id),
+            ...block.items.map((item) => item.id),
             ...(block.footer === undefined ? [] : [block.footer.id]),
           ]),
         ),

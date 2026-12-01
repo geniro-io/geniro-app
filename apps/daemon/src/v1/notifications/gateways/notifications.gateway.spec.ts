@@ -8,7 +8,10 @@ import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-del
 import { FakeUnrecordedSpendStore } from '../../agents/services/__tests__/fake-unrecorded-spend-store';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
-import { CardReportsService } from '../../agents/services/card-reports.service';
+import {
+  CARD_REPORT_WAIT_MS,
+  CardReportsService,
+} from '../../agents/services/card-reports.service';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import type { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
@@ -89,6 +92,48 @@ function wireItem(runId: string, seq: number): ItemWire {
     payload: { text: 'hi' },
     createdAt: new Date(0).toISOString(),
   };
+}
+
+function gatewayFor(
+  approvals: ApprovalRegistry,
+  cardReports: CardReportsService,
+): NotificationsGateway {
+  return new NotificationsGateway(
+    runtime,
+    new AgentEventBus(),
+    approvals,
+    new WsPresenceService(),
+    debugLog(),
+    new UsageEventBus(),
+    new TaskEventBus(),
+    partials(),
+    subagents(),
+    new ShareEventBus(),
+    new MemoryEventBus(),
+    new ProjectEventBus(),
+    new KnowledgeEventBus(),
+    new ResourceAlertEventBus(),
+    new BrowserBridgeService(),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    cardReports,
+  );
+}
+
+function trackedCard(approvals: ApprovalRegistry, requestId: string): void {
+  approvals.track({
+    runId: 'r1',
+    memberId: 'n1',
+    requestId,
+    toolName: 'save_settings',
+    input: {},
+    question: false,
+    respond: vi.fn(() => true),
+  });
 }
 
 describe('NotificationsGateway', () => {
@@ -934,58 +979,78 @@ describe('verdict round-trip', () => {
     version: '0',
   } as unknown as RuntimeInfo;
 
-  it('hands a settings card report to the report service, and refuses a malformed one', async () => {
+  it('hands a settings card report on only from the window that applied the card', () => {
+    const approvals = new ApprovalRegistry();
+    trackedCard(approvals, 'req-8');
     const cardReports = new CardReportsService();
-    const gw = new NotificationsGateway(
-      runtime,
-      new AgentEventBus(),
-      new ApprovalRegistry(),
-      new WsPresenceService(),
-      debugLog(),
-      new UsageEventBus(),
-      new TaskEventBus(),
-      partials(),
-      subagents(),
-      new ShareEventBus(),
-      new MemoryEventBus(),
-      new ProjectEventBus(),
-      new KnowledgeEventBus(),
-      new ResourceAlertEventBus(),
-      new BrowserBridgeService(),
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      cardReports,
-    );
-
-    const waiting = cardReports.waitFor('req-8');
-    gw.cardReport({
-      runId: 'r1',
-      requestId: 'req-8',
-      outcome: 'not-saved',
-      reason: 'a setting moved since the card was shown',
-    });
-    expect(await waiting).toEqual({
-      runId: 'r1',
-      requestId: 'req-8',
-      outcome: 'not-saved',
-      reason: 'a setting moved since the card was shown',
-    });
-
     const report = vi.spyOn(cardReports, 'report');
-    gw.cardReport({ runId: 'r1', requestId: 'req-9', outcome: 'maybe' });
-    gw.cardReport({
+    const gw = gatewayFor(approvals, cardReports);
+    const window = { id: 'window-a' } as unknown as Socket;
+    const otherWindow = { id: 'window-b' } as unknown as Socket;
+    const saved = {
       runId: 'r1',
-      requestId: 'req-9',
+      requestId: 'req-8',
       outcome: 'saved',
-      revision: 42,
+      revision: 'rev-2',
+    };
+
+    expect(
+      gw.verdict({ runId: 'r1', requestId: 'req-8', allow: true }, window),
+    ).toEqual({
+      event: 'verdict_ack',
+      data: { runId: 'r1', requestId: 'req-8', status: 'applied' },
     });
-    gw.cardReport(null);
+    gw.cardReport(saved, otherWindow);
+    expect(report).not.toHaveBeenCalled();
+    gw.cardReport({ ...saved, outcome: 'maybe' }, window);
+    expect(report).not.toHaveBeenCalled();
+    gw.cardReport(saved, window);
+    expect(report).toHaveBeenCalledWith(saved);
+    gw.cardReport(saved, window);
+    expect(report).toHaveBeenCalledTimes(1);
+    gw.onModuleDestroy();
+  });
+
+  it('refuses a settings card report for a card no window applied', () => {
+    const cardReports = new CardReportsService();
+    const report = vi.spyOn(cardReports, 'report');
+    const gw = gatewayFor(new ApprovalRegistry(), cardReports);
+
+    gw.cardReport({ runId: 'r1', requestId: 'req-9', outcome: 'saved' }, {
+      id: 'window-a',
+    } as unknown as Socket);
+
     expect(report).not.toHaveBeenCalled();
     gw.onModuleDestroy();
+  });
+
+  it('refuses a settings card report that comes after the wait the daemon gives the card', () => {
+    vi.useFakeTimers();
+    try {
+      const approvals = new ApprovalRegistry();
+      trackedCard(approvals, 'req-10');
+      const cardReports = new CardReportsService();
+      const report = vi.spyOn(cardReports, 'report');
+      const gw = gatewayFor(approvals, cardReports);
+      const window = { id: 'window-a' } as unknown as Socket;
+      gw.verdict({ runId: 'r1', requestId: 'req-10', allow: true }, window);
+
+      vi.advanceTimersByTime(CARD_REPORT_WAIT_MS);
+      gw.cardReport(
+        {
+          runId: 'r1',
+          requestId: 'req-10',
+          outcome: 'saved',
+          revision: 'rev-3',
+        },
+        window,
+      );
+
+      expect(report).not.toHaveBeenCalled();
+      gw.onModuleDestroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('routes a valid verdict to the approval registry and acks applied', () => {

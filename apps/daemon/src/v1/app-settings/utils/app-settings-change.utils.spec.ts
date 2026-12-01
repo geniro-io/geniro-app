@@ -52,16 +52,29 @@ const base: AppSettingsValues = {
   memory: { enabled: true, agentWrites: 'active', nativeMemoryOff: false },
   knowledge: { enabled: true, agentWrites: 'direct' },
   lessons: { mode: 'off', reflector: null, checker: null },
-  keptSessionIdleMinutes: 60,
   semanticSearch: {
     enabled: false,
     sources: { memory: true, knowledge: true, chats: true },
     chatWindowDays: null,
   },
+  keptSessionIdleMinutes: 60,
   keptSessionLimit: null,
 };
 
 const dirs = configDirsOf(base);
+/** Longer than any clamp a card could have cut to. */
+const long = 'Keep the answer short and cite the file. '.repeat(10);
+
+function cardOf(
+  patch: SettingsPatchInput,
+  projects: ReadonlyMap<string, string> = new Map(),
+) {
+  const planned = planSettingsChange(base, patch, dirs, projects);
+  if (!planned.ok) {
+    throw new Error(planned.message);
+  }
+  return settingsCardOf('rev-1', base, planned).input;
+}
 
 describe('planSettingsChange', () => {
   it('plans only the field that changed, and the card patches and expects just that field', () => {
@@ -84,29 +97,26 @@ describe('planSettingsChange', () => {
     expect(input.primary).toBe('Apply');
   });
 
-  it('resolves a profile token to its folder, and shows the profile by name on the card', () => {
-    const planned = planSettingsChange(
-      base,
-      {
-        runConfigs: {
-          update: [
-            { id: 'run-1', configDir: configDirToken('/profiles/home') },
-          ],
-        },
+  it('names a run configuration by its profile name and never shows the folder path of the profile', () => {
+    const input = cardOf({
+      runConfigs: {
+        update: [{ id: 'run-1', configDir: configDirToken('/profiles/home') }],
       },
-      dirs,
-    );
-    expect(planned.ok).toBe(true);
-    if (!planned.ok) {
-      return;
-    }
-    const { input } = settingsCardOf('rev-1', base, planned);
+    });
+
+    expect(input.changes).toEqual([
+      {
+        label: 'Run configuration: Atlas',
+        was: 'CLI profile: Work',
+        becomes: 'CLI profile: Home',
+        tag: 'changed',
+      },
+    ]);
     const patch = input.settings?.patch as {
       runConfigs: { configDir: string }[];
     };
     expect(patch.runConfigs[0]?.configDir).toBe('/profiles/home');
-    expect(input.changes?.[0]?.becomes).toBe('Atlas');
-    expect(JSON.stringify(input.changes)).not.toContain('/profiles');
+    expect(JSON.stringify(input.changes)).not.toContain('/profiles/');
   });
 
   it('refuses a token that names no profile of the settings, with no card', () => {
@@ -130,20 +140,108 @@ describe('planSettingsChange', () => {
     });
   });
 
-  it('adds a fast action with a minted id, and refuses to remove an id that is not there', () => {
-    const added = planSettingsChange(
-      base,
-      { fastActions: { add: [{ name: 'Ship', description: 'Open the PR' }] } },
-      dirs,
-    );
-    expect(added.ok).toBe(true);
-    if (added.ok) {
-      expect(added.values.fastActions).toHaveLength(2);
-      expect(added.values.fastActions[1]?.id).toMatch(/\S+/);
-    }
+  it('writes a changed fast action in full, never cut', () => {
+    expect(
+      cardOf({ fastActions: { update: [{ id: 'fa-1', description: long }] } })
+        .changes,
+    ).toEqual([
+      {
+        label: 'Fast action: Review',
+        was: 'Description: Review the diff',
+        becomes: `Description: ${long}`,
+        tag: 'changed',
+      },
+    ]);
+  });
+
+  it('writes an added fast action out in full, and refuses to remove an id that is not there', () => {
+    expect(
+      cardOf({
+        fastActions: { add: [{ name: 'Ship', description: 'Open the PR' }] },
+      }).changes,
+    ).toEqual([
+      {
+        label: 'Fast action: Ship',
+        was: null,
+        becomes: 'Name: Ship\nDescription: Open the PR',
+        tag: 'added',
+      },
+    ]);
     expect(
       planSettingsChange(base, { fastActions: { remove: ['nope'] } }, dirs),
     ).toMatchObject({ ok: false, code: 'UNKNOWN_ITEM' });
+  });
+
+  it('writes custom instructions in full, never cut', () => {
+    expect(cardOf({ customInstructions: long }).changes).toEqual([
+      { label: 'Custom instructions', was: null, becomes: long, tag: 'added' },
+    ]);
+  });
+
+  it('names a removed run configuration as removed', () => {
+    expect(cardOf({ runConfigs: { remove: ['run-1'] } }).changes).toEqual([
+      {
+        label: 'Run configuration: Atlas',
+        was: 'Atlas',
+        becomes: null,
+        tag: 'removed',
+      },
+    ]);
+  });
+
+  it('shows the model a run configuration changes to, beside the one it had', () => {
+    expect(
+      cardOf({ runConfigs: { update: [{ id: 'run-1', model: 'sonnet-x' }] } })
+        .changes,
+    ).toEqual([
+      {
+        label: 'Run configuration: Atlas',
+        was: 'Model: default',
+        becomes: 'Model: sonnet-x',
+        tag: 'changed',
+      },
+    ]);
+  });
+
+  it("shows a run configuration's project by its name", () => {
+    expect(
+      cardOf(
+        { runConfigs: { update: [{ id: 'run-1', projectId: 'proj-1' }] } },
+        new Map([['proj-1', 'Atlas project']]),
+      ).changes?.[0],
+    ).toMatchObject({
+      was: 'Project: none',
+      becomes: 'Project: Atlas project',
+      tag: 'changed',
+    });
+  });
+
+  it('writes an added run configuration out in full, and warns that it runs without asking', () => {
+    const input = cardOf({
+      runConfigs: {
+        add: [
+          {
+            name: 'Nightly',
+            cwd: '/work/nightly',
+            target: 'claude',
+            configDir: configDirToken('/profiles/home'),
+            approval: 'auto',
+          },
+        ],
+      },
+    });
+
+    expect(input.changes?.[0]).toMatchObject({
+      label: 'Run configuration: Nightly',
+      was: null,
+      tag: 'added',
+    });
+    expect(input.changes?.[0]?.becomes).toContain('Approval: auto');
+    expect(input.changes?.[0]?.becomes).toContain('CLI profile: Home');
+    expect(input.notices).toEqual([
+      'Nightly runs without asking',
+      'Nightly runs under another CLI profile, which may be another account',
+    ]);
   });
 
   it('refuses a value the settings schema does not hold, before any card', () => {
@@ -152,82 +250,35 @@ describe('planSettingsChange', () => {
     ).toMatchObject({ ok: false, code: 'INVALID_SETTINGS' });
   });
 
-  it('names the macOnly field and the reflections notice when lessons turn to auto', () => {
-    const planned = planSettingsChange(
-      base,
-      { lessons: { mode: 'auto' } } satisfies SettingsPatchInput,
-      dirs,
-    );
-    expect(planned.ok).toBe(true);
-    if (!planned.ok) {
-      return;
-    }
-    const { input } = settingsCardOf('rev-1', base, planned);
+  it('names lessons as a Mac-only change and warns when reflections turn on by themselves', () => {
+    const input = cardOf({ lessons: { mode: 'auto' } });
+
     expect(input.settings?.macOnly).toEqual(['lessons']);
     expect(input.notices).toEqual([
       'Reflections run by themselves when a thread is archived, and each one spends agent time.',
     ]);
   });
 
-  it('gives a run configuration that runs without asking its notice', () => {
-    const planned = planSettingsChange(
-      base,
-      {
-        runConfigs: {
-          add: [
-            {
-              name: 'Nightly',
-              cwd: '/work/nightly',
-              target: 'claude',
-              configDir: configDirToken('/profiles/home'),
-              approval: 'auto',
-            },
-          ],
-        },
-      },
-      dirs,
-    );
-    expect(planned.ok).toBe(true);
-    if (!planned.ok) {
-      return;
-    }
-    expect(settingsCardOf('rev-1', base, planned).input.notices).toEqual([
-      'Nightly runs without asking',
-    ]);
-  });
-});
-
-describe('search by meaning and CLI profiles on the card', () => {
   it('turns search by meaning on as a Mac-only change, and warns that its model downloads', () => {
-    const planned = planSettingsChange(
-      base,
-      { semanticSearch: { enabled: true } },
-      dirs,
-    );
-    expect(planned.ok).toBe(true);
-    if (!planned.ok) {
-      return;
-    }
-    const { input, plan } = settingsCardOf('rev-1', base, planned);
+    const input = cardOf({ semanticSearch: { enabled: true } });
+
     expect(input.settings?.macOnly).toEqual(['semanticSearch']);
     expect(input.settings?.patch).toMatchObject({
       semanticSearch: { enabled: true },
     });
-    expect(plan).toMatchObject({
-      patch: { semanticSearch: { enabled: true } },
-    });
-    expect(input.notices).toEqual([
-      'Search by meaning downloads its search model on this Mac when it is switched on.',
-    ]);
     expect(input.changes).toEqual([
       { label: 'Search by meaning', was: 'off', becomes: 'on', tag: 'changed' },
     ]);
+    expect(input.notices).toEqual([
+      'Search by meaning downloads its search model on this Mac when it is switched on.',
+    ]);
   });
+});
 
-  it('names an added CLI profile by its name and its folder', () => {
-    const planned = planSettingsChange(
-      base,
-      {
+describe('CLI profiles on the card', () => {
+  it('writes an added profile with its name and its folder', () => {
+    expect(
+      cardOf({
         configProfiles: {
           add: [
             {
@@ -238,43 +289,58 @@ describe('search by meaning and CLI profiles on the card', () => {
             },
           ],
         },
+      }).changes,
+    ).toEqual([
+      {
+        label: 'CLI profile: Scratch',
+        was: null,
+        becomes:
+          'Name: Scratch\nAgent: claude\nColour: teal\nFolder: /profiles/scratch',
+        tag: 'added',
       },
-      dirs,
-    );
-    expect(planned.ok).toBe(true);
-    if (!planned.ok) {
-      return;
-    }
-    const { input } = settingsCardOf('rev-1', base, planned);
-    expect(input.changes?.[0]).toMatchObject({
-      label: 'CLI profiles',
-      was: 'Work, Home',
-      becomes: 'Work, Home, Scratch (/profiles/scratch)',
-    });
+    ]);
   });
 
-  it('names a changed and a removed CLI profile by its name alone', () => {
-    const renamed = planSettingsChange(
-      base,
-      { configProfiles: { update: [{ id: 'cp-2', name: 'Household' }] } },
-      dirs,
-    );
-    const removed = planSettingsChange(
-      base,
-      { configProfiles: { remove: ['cp-2'] } },
-      dirs,
-    );
+  it('names a renamed profile by its old and new name', () => {
     expect(
-      renamed.ok && settingsCardOf('rev-1', base, renamed).input.changes?.[0],
-    ).toMatchObject({
-      becomes: 'Work, Household',
+      cardOf({
+        configProfiles: { update: [{ id: 'cp-2', name: 'Household' }] },
+      }).changes,
+    ).toEqual([
+      {
+        label: 'CLI profile: Household',
+        was: 'Name: Home',
+        becomes: 'Name: Household',
+        tag: 'changed',
+      },
+    ]);
+  });
+
+  it('names a removed profile by its name alone', () => {
+    expect(cardOf({ configProfiles: { remove: ['cp-2'] } }).changes).toEqual([
+      {
+        label: 'CLI profile: Home',
+        was: 'Home',
+        becomes: null,
+        tag: 'removed',
+      },
+    ]);
+  });
+
+  it('says a moved folder changed, without writing either path', () => {
+    const input = cardOf({
+      configProfiles: { update: [{ id: 'cp-2', dir: '/profiles/elsewhere' }] },
     });
-    expect(
-      removed.ok && settingsCardOf('rev-1', base, removed).input.changes?.[0],
-    ).toMatchObject({
-      was: 'Work, Home',
-      becomes: 'Work',
-    });
+
+    expect(input.changes).toEqual([
+      {
+        label: 'CLI profile: Home',
+        was: 'Folder: previous folder',
+        becomes: 'Folder: new folder',
+        tag: 'changed',
+      },
+    ]);
+    expect(JSON.stringify(input.changes)).not.toContain('/profiles/');
   });
 });
 

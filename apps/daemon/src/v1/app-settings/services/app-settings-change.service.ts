@@ -11,6 +11,7 @@ import {
   type ResourceCardPress,
   ResourceCardService,
 } from '../../agents/services/resource-card.service';
+import { ProjectsService } from '../../projects/services/projects.service';
 import {
   AppSettingsValuesSchema,
   type SettingsPatchInput,
@@ -21,6 +22,10 @@ import {
 } from '../utils/app-settings-change.utils';
 import { configDirsOf } from '../utils/app-settings-tokens';
 import { AppSettingsSnapshotService } from './app-settings-snapshot.service';
+
+/** Answered when no window reports the change: the write may still have landed. */
+const UNCONFIRMED_REASON =
+  'the app did not confirm the change; it may have been applied — read the settings before proposing it again';
 
 /**
  * `save_settings`'s card and write. The card is the whole check: its Apply is
@@ -36,6 +41,7 @@ export class AppSettingsChangeService implements OnModuleInit {
     private readonly resources: ResourceCardService,
     private readonly snapshots: AppSettingsSnapshotService,
     private readonly reports: CardReportsService,
+    private readonly projects: ProjectsService,
   ) {}
 
   onModuleInit(): void {
@@ -52,10 +58,14 @@ export class AppSettingsChangeService implements OnModuleInit {
           'the app has not sent its settings to the daemon yet; the user changes them in Settings',
       };
     }
+    const projects = new Map(
+      (await this.projects.list()).map((project) => [project.id, project.name]),
+    );
     const planned = planSettingsChange(
       snapshot.settings,
       args,
       configDirsOf(snapshot.settings),
+      projects,
     );
     if (!planned.ok) {
       return { ok: false, code: planned.code, message: planned.message };
@@ -79,10 +89,7 @@ export class AppSettingsChangeService implements OnModuleInit {
   ): Promise<HostResourceOutcome> {
     const report = await this.reports.waitFor(press.requestId);
     if (report === null) {
-      return {
-        status: 'not-saved',
-        reason: 'the app did not confirm the change',
-      };
+      return { status: 'not-saved', reason: UNCONFIRMED_REASON };
     }
     if (report.outcome === 'not-saved') {
       return {

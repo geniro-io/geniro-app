@@ -599,24 +599,31 @@ export function updateSettings(patch: Partial<Settings>): Settings {
 export type SettingsApplyResult =
   { ok: true; settings: Settings } | { ok: false; reason: 'changed' };
 
+/** Whether every key `patch` names still holds the value `expected` gives it. */
+export function settingsHeld(
+  patch: Partial<Settings>,
+  expected: Partial<Settings>,
+): boolean {
+  const current = readSettings();
+  return (Object.keys(patch) as (keyof Settings)[]).every(
+    (key) => key in expected && isDeepStrictEqual(current[key], expected[key]),
+  );
+}
+
 /**
  * Writes `patch` only while every key it names still holds the value `expected`
- * gives it. The read, the comparison and the write run in one synchronous block,
- * so no other write lands between the check and the write.
+ * gives it. The check and the write run in one synchronous block, so no other
+ * write lands between them.
  */
 export function updateSettingsIfHeld(
   patch: Partial<Settings>,
   expected: Partial<Settings>,
 ): SettingsApplyResult {
-  const current = readSettings();
-  const keys = Object.keys(patch) as (keyof Settings)[];
-  const moved = keys.some(
-    (key) =>
-      !(key in expected) || !isDeepStrictEqual(current[key], expected[key]),
-  );
-  if (moved) {
+  if (!settingsHeld(patch, expected)) {
     return { ok: false, reason: 'changed' };
   }
+  const current = readSettings();
+  const keys = Object.keys(patch) as (keyof Settings)[];
   return {
     ok: true,
     settings: writeSettings({ ...current, ...patch }, new Set(keys)),

@@ -511,6 +511,12 @@ describe('StandScenariosSeeder', () => {
       expect(byName.get('Atlas (states)')).toMatchObject({
         taskKey: 'ATS',
         autopilotEnabled: false,
+        teamSlug: LIBRARY_TEAM,
+        description: expect.stringContaining('Payments service'),
+      });
+      expect(byName.get('Atlas (stopped)')).toMatchObject({
+        description: null,
+        teamSlug: null,
       });
       expect(byName.get('Atlas (stopped)')).toMatchObject({
         autopilotEnabled: true,
@@ -522,17 +528,24 @@ describe('StandScenariosSeeder', () => {
       expect(untilMs - Date.now()).toBeLessThanOrEqual(181 * 60_000);
     });
 
-    it('puts one card in each state, each linked to its run both ways', async () => {
+    it('puts one run card in each state, each linked to its run both ways, and cards nobody ran in the other columns', async () => {
       await seed(['board-states']);
       const em = db.em.fork();
       const cards = await boardCards();
-      expect(cards.map((card) => [card.number, card.status])).toEqual([
-        [1, 'in_progress'],
-        [2, 'in_review'],
-        [3, 'in_review'],
-        [4, 'failed'],
+      expect(
+        cards.map((card) => [card.number, card.status, card.runId !== null]),
+      ).toEqual([
+        [1, 'in_progress', true],
+        [2, 'in_review', true],
+        [3, 'in_review', true],
+        [4, 'failed', true],
+        [5, 'todo', false],
+        [6, 'todo', false],
+        [7, 'backlog', false],
+        [8, 'done', false],
+        [9, 'done', false],
       ]);
-      for (const card of cards) {
+      for (const card of cards.filter((each) => each.runId !== null)) {
         const run = await em.findOneOrFail(Run, card.runId ?? '');
         expect(run.taskId).toBe(card.id);
         expect(run.taskIdentifier).toBe(`ATS-${card.number}`);
@@ -1322,6 +1335,16 @@ describe('StandScenariosSeeder', () => {
   });
 
   describe('the team in the library', () => {
+    it('is put there for the board states too, whose project runs as it', async () => {
+      await seed(['board-states']);
+
+      expect(
+        (await new TeamStoreService({ teamsDir: libraryDir }).list()).map(
+          (summary) => summary.slug,
+        ),
+      ).toEqual([LIBRARY_TEAM]);
+    });
+
     it('is listed under its slug, carrying the document its run was made from', async () => {
       await seed(['waterfall-figures']);
 

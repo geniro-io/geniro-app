@@ -52,6 +52,17 @@ const queue = (
   eligible: [],
   blocked: [],
   active: [],
+  statusCounts:
+    running + waiting === 0
+      ? {}
+      : {
+          backlog: 3,
+          todo: 3,
+          in_progress: 1,
+          in_review: 2,
+          done: 7,
+          failed: 1,
+        },
 });
 
 const meta = {

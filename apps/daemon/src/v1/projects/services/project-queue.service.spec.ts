@@ -133,6 +133,27 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     expect(queue.cap).toBe(2);
   });
 
+  it('counts every live card by its column, naming the empty ones and leaving deleted cards out', async () => {
+    await addTask('idea', 'backlog', 0);
+    await addTask('next', 'todo', 0);
+    await addTask('also next', 'todo', 1);
+    await addTask('shipped', 'done', 0);
+    const gone = await addTask('deleted', 'in_review', 0);
+    gone.deletedAt = new Date();
+    await em.flush();
+
+    const queue = await service.readRaw(projectId);
+
+    expect(queue.statusCounts).toEqual({
+      backlog: 1,
+      todo: 2,
+      in_progress: 0,
+      in_review: 0,
+      done: 1,
+      failed: 0,
+    });
+  });
+
   // The handout is what the conductor cuts a worktree from, and it runs in
   // another process with only the raw read in hand — so the project's own
   // folder rides the raw answer directly (unresolved), and it is

@@ -15,8 +15,9 @@ export const LIBRARY_GRID_CLASS =
  * `menu` (the ⋯) takes the aside's slot while the card is hovered or holds
  * focus, so nothing moves. Then the `title` (14/600, cut with an ellipsis),
  * a `sub` line, the description over two lines (its height kept when it is
- * shorter; "No description" when there is none) and the footer: `footer` at
- * the left, `footerAside` at the right, 12px in the hint colour. The whole
+ * shorter; "No description" when there is none), an optional `meter` row (a
+ * project's board at a glance) and the footer: `footer` at the left,
+ * `footerAside` at the right, 12px in the hint colour. The whole
  * card opens the item (`NavListItem`); hover is a tint only.
  */
 export function LibraryCard({
@@ -28,6 +29,7 @@ export function LibraryCard({
   title,
   sub,
   description,
+  meter,
   footer,
   footerAside,
   data,
@@ -41,6 +43,7 @@ export function LibraryCard({
   title?: React.ReactNode;
   sub?: React.ReactNode;
   description: string | null;
+  meter?: React.ReactNode;
   footer?: React.ReactNode;
   footerAside?: React.ReactNode;
   data?: Readonly<Record<`data-${string}`, string>>;
@@ -100,6 +103,11 @@ export function LibraryCard({
           ? 'No description'
           : description}
       </p>
+      {meter === undefined || meter === null ? null : (
+        <div data-slot="library-card-meter" className="min-w-0">
+          {meter}
+        </div>
+      )}
       <div className="mt-[2px] flex min-h-[20px] min-w-0 items-center gap-[8px] text-[12px] text-hint tabular-nums">
         <div className="flex min-w-0 flex-1 items-center gap-[8px] truncate">
           {footer}

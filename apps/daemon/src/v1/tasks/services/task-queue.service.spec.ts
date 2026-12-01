@@ -166,6 +166,23 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     await em.flush();
   }
 
+  it('answers how many cards stand in each column of the board', async () => {
+    await addTask('waiting', 'todo', 0);
+    await addTask('reviewing', 'in_review', 0);
+    await addTask('broke', 'failed', 0);
+
+    const queue = await service.read(projectId);
+
+    expect(queue.statusCounts).toEqual({
+      backlog: 0,
+      todo: 1,
+      in_progress: 0,
+      in_review: 1,
+      done: 0,
+      failed: 1,
+    });
+  });
+
   it('hands out the intake column, oldest first, when nothing is running', async () => {
     await addTask('second', 'todo', 1);
     await addTask('first', 'todo', 0);

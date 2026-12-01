@@ -128,6 +128,7 @@ function aQueue(
     eligible: [],
     blocked: [],
     active: [],
+    statusCounts: {},
   };
 }
 
@@ -330,6 +331,11 @@ function press(el: HTMLElement, key: string): void {
 const field = (id: string): HTMLTextAreaElement =>
   document.body.querySelector<HTMLTextAreaElement>(`#${id}`)!;
 
+const addDescriptionButton = (): HTMLButtonElement =>
+  [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
+    (button) => button.textContent === 'Add description',
+  )!;
+
 const buttonNamed = (name: string): HTMLButtonElement =>
   document.body.querySelector<HTMLButtonElement>(
     `button[aria-label="${name}"]`,
@@ -432,7 +438,7 @@ describe('Projects page', () => {
     expect(first!.textContent).toContain('GEN');
     expect(
       first!.querySelector('[title="/Users/me/code/geniro"]')?.textContent,
-    ).toBe('/Users/me/code/geniro');
+    ).toBe('…/code/geniro');
     expect(first!.textContent).not.toContain('configuration');
     expect(
       first!.querySelector('[data-slot="project-card-queue"]')?.textContent,
@@ -1308,6 +1314,82 @@ describe('Projects page', () => {
     expect(teamsApi.listTeamOverlays).not.toHaveBeenCalled();
   });
 
+  it('draws two tabs, Instructions and Settings, and Settings holds who runs it, the board, configurations, lessons and knowledge', async () => {
+    const el = await mountOpen();
+
+    expect(
+      [...el.querySelectorAll('[role="tab"]')].map((tab) =>
+        tab.textContent?.trim(),
+      ),
+    ).toEqual(['Instructions', 'Settings']);
+    const settings = el.querySelector<HTMLElement>('#project-panel-settings')!;
+    expect(settings.getAttribute('role')).toBe('tabpanel');
+    expect(
+      [...settings.querySelectorAll('section[aria-label]')].map((section) =>
+        section.getAttribute('aria-label'),
+      ),
+    ).toEqual(expect.arrayContaining(['Runs as', 'Task board']));
+    expect(settings.textContent).toContain('Run configurations');
+    expect(settings.textContent).toContain('Lessons from threads');
+    expect(
+      settings.querySelector('[data-slot="project-knowledge"]'),
+    ).not.toBeNull();
+  });
+
+  it('offers a one-agent project a team: picking one points it at the team and clears the agent’s own settings', async () => {
+    teamsApi.listTeams.mockResolvedValue([
+      { slug: 'crew', name: 'Crew', memberCount: 3 },
+    ] as never);
+    projectsApi.updateProject.mockResolvedValue(
+      aProject({ teamSlug: 'crew', agentKind: null }),
+    );
+    const el = await mountOpen();
+
+    const offer = el.querySelector<HTMLElement>(
+      'section[aria-label="Runs as"] [data-slot="project-team-offer"]',
+    )!;
+    await act(async () => {
+      offer.querySelector<HTMLButtonElement>('[data-menu-trigger]')!.click();
+    });
+    const crew = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((option) => option.textContent?.includes('Crew'))!;
+    expect(crew.textContent).toContain('3 members');
+    await act(async () => {
+      crew.click();
+    });
+    await settle();
+
+    expect(projectsApi.updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: {
+        agentKind: null,
+        teamSlug: 'crew',
+        model: null,
+        effort: null,
+        contextWindow: null,
+        modelParameters: null,
+        approval: null,
+        configDir: null,
+      },
+    });
+  });
+
+  it('sends a one-agent project to Teams when the library has no team to offer', async () => {
+    teamsApi.listTeams.mockResolvedValue([]);
+    const onOpenTeams = vi.fn();
+    const el = await mountOpen({ onOpenTeams });
+
+    const offer = el.querySelector<HTMLElement>(
+      '[data-slot="project-team-offer"]',
+    )!;
+    expect(offer.querySelector('[data-menu-trigger]')).toBeNull();
+    await act(async () => {
+      buttonReading('Open Teams').click();
+    });
+    expect(onOpenTeams).toHaveBeenCalledTimes(1);
+  });
+
   it('opens the project’s own chat from the page’s header on the Chats screen, drawing no dock', async () => {
     projectsApi.openProjectChat.mockResolvedValue({ id: 'chat-1' });
     const onOpenThread = vi.fn();
@@ -1490,6 +1572,26 @@ describe('Projects page', () => {
       expect(section.textContent).not.toContain('Be brief.');
     });
 
+    it('draws the team in the Settings tab right after who runs it, and offers no other team', async () => {
+      const el = await mountOpen();
+
+      const settings = el.querySelector<HTMLElement>(
+        '#project-panel-settings',
+      )!;
+      const runsAs = settings.querySelector('section[aria-label="Runs as"]')!;
+      const team = settings.querySelector('[data-slot="project-team"]')!;
+      const board = settings.querySelector('section[aria-label="Task board"]')!;
+      expect(
+        runsAs.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        team.compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        settings.querySelector('[data-slot="project-team-offer"]'),
+      ).toBeNull();
+    });
+
     it('adds a block with an empty overlay, narrows it to a member, and saves it to the overlay, never the team', async () => {
       const el = await mountOpen();
 
@@ -1619,8 +1721,65 @@ describe('Projects page', () => {
       expect(el.textContent).toContain('1 changed for One');
     });
 
+    it('shows No description yet in place of an empty field, and opens the field focused from Add description', async () => {
+      const el = await mountOpen();
+      expect(field('project-description')).toBeNull();
+      expect(
+        el.querySelector('[data-slot="project-description-empty"]')
+          ?.textContent,
+      ).toBe('No description yet.');
+
+      act(() => addDescriptionButton().click());
+
+      expect(document.activeElement).toBe(field('project-description'));
+      expect(
+        el.querySelector('[data-slot="project-description-empty"]'),
+      ).toBeNull();
+
+      act(() => field('project-description').blur());
+
+      expect(field('project-description')).toBeNull();
+      expect(addDescriptionButton()).not.toBeNull();
+    });
+
+    it('shows a description that has text in its field, and goes back to No description yet once it is cleared and left', async () => {
+      projectsApi.listProjects.mockResolvedValue([
+        aProject({ description: 'Billing API' }),
+      ]);
+      const el = await mountOpen();
+      expect(field('project-description').value).toBe('Billing API');
+      expect(
+        el.querySelector('[data-slot="project-description-empty"]'),
+      ).toBeNull();
+
+      act(() => field('project-description').focus());
+      type(field('project-description'), '');
+      expect(field('project-description')).not.toBeNull();
+      act(() => field('project-description').blur());
+
+      expect(field('project-description')).toBeNull();
+      expect(
+        el.querySelector('[data-slot="project-description-empty"]'),
+      ).not.toBeNull();
+    });
+
+    it('shows the folder in the summary by its last two names, the whole path on hover', async () => {
+      projectsApi.listProjects.mockResolvedValue([
+        aProject({ folder: '/Users/me/Desktop/Projects/Billing/api' }),
+      ]);
+      const el = await mountOpen();
+      const folder = el.querySelector(
+        '[data-slot="project-summary"] [data-slot="project-folder"]',
+      );
+      expect(folder?.textContent).toBe('…/Billing/api');
+      expect(folder?.getAttribute('title')).toBe(
+        '/Users/me/Desktop/Projects/Billing/api',
+      );
+    });
+
     it('keeps the description on one line: Enter is not a line break', async () => {
       await mountOpen();
+      act(() => addDescriptionButton().click());
       const enter = new KeyboardEvent('keydown', {
         key: 'Enter',
         bubbles: true,

@@ -314,6 +314,7 @@ export class TaskQueueService {
       // autopilot on to find out why nothing happens has been told nothing.
       blocked,
       active: raw.active,
+      statusCounts: raw.statusCounts,
     };
   }
 }

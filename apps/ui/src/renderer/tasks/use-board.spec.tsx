@@ -319,6 +319,7 @@ describe('a card held for a worktree failure', () => {
       eligible: [],
       blocked: [worktreeHold('t1', retryInMs)],
       active: [],
+      statusCounts: {},
     });
 
     async function openBoard(): Promise<ReturnType<typeof vi.fn>> {

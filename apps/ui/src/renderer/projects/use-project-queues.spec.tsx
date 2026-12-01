@@ -35,6 +35,7 @@ const queue = (
   eligible: [],
   blocked: [],
   active: [],
+  statusCounts: {},
   ...over,
 });
 
@@ -226,6 +227,35 @@ describe('useProjectQueues', () => {
     expect(readProjectQueue).toHaveBeenCalledTimes(2);
     expect(before?.get('p-app')?.running).toBe(1);
     expect(held.at(-1)).toBe(before);
+  });
+
+  it('takes a read whose column counts alone moved, so the card’s board bar follows', async () => {
+    readProjectQueue.mockImplementation(async ({ projectId }) =>
+      queue(projectId, {
+        running: 1,
+        waiting: 3,
+        statusCounts: { todo: 3, done: 1 },
+      }),
+    );
+    await mount(['p-app']);
+    const before = held.at(-1);
+    readProjectQueue.mockImplementation(async ({ projectId }) =>
+      queue(projectId, {
+        running: 1,
+        waiting: 3,
+        statusCounts: { todo: 3, done: 2 },
+      }),
+    );
+
+    act(() => {
+      for (const listener of taskListeners) {
+        listener(taskChanged('p-app'));
+      }
+    });
+    await afterReread();
+
+    expect(held.at(-1)).not.toBe(before);
+    expect(held.at(-1)?.get('p-app')?.statusCounts.done).toBe(2);
   });
 
   it('reads every project again at once after a reconnect', async () => {

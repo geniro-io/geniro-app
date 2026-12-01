@@ -99,6 +99,13 @@ export function ProjectInstructionsForm({
 }): React.JSX.Element {
   const [texts, setTexts] = useState<Texts>(() => textsOf(project));
   const [drift, setDrift] = useState(false);
+  const [addingDescription, setAddingDescription] = useState(false);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (addingDescription) {
+      descriptionRef.current?.focus();
+    }
+  }, [addingDescription]);
   const textsRef = useRef(texts);
   textsRef.current = texts;
   const savedRef = useRef<Texts>(textsOf(project));
@@ -245,6 +252,8 @@ export function ProjectInstructionsForm({
     };
   }, [actionsRef, reload, retry]);
 
+  const showDescription = addingDescription || texts.description !== '';
+
   const tokens = texts.blocks.reduce(
     (sum, block) => sum + (blockSizes?.get(block.id)?.approxTokens ?? 0),
     0,
@@ -270,27 +279,54 @@ export function ProjectInstructionsForm({
       ) : null}
       <div className="flex flex-col gap-[8px]">
         <div className="flex min-h-[28px] items-center gap-[8px]">
-          <Label htmlFor="project-description" className="type-group-title">
-            Description
-          </Label>
-          <span className="ml-auto text-[12px] text-hint">
-            what this project is
-          </span>
+          {showDescription ? (
+            <Label htmlFor="project-description" className="type-group-title">
+              Description
+            </Label>
+          ) : (
+            <span className="type-group-title">Description</span>
+          )}
+          {showDescription ? (
+            <span className="ml-auto text-[12px] text-hint">
+              what this project is
+            </span>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="ml-auto gap-[6px] text-muted-foreground"
+              onClick={() => setAddingDescription(true)}>
+              <Plus aria-hidden="true" className="size-[14px]" />
+              Add description
+            </Button>
+          )}
         </div>
-        <Textarea
-          id="project-description"
-          aria-label="Project description"
-          rows={1}
-          maxLength={DESCRIPTION_MAX}
-          className="min-h-[32px] py-[6px] leading-[20px] [field-sizing:content]"
-          value={texts.description}
-          onChange={(event) => edit({ description: event.target.value })}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-            }
-          }}
-        />
+        {showDescription ? (
+          <Textarea
+            ref={descriptionRef}
+            id="project-description"
+            aria-label="Project description"
+            rows={1}
+            maxLength={DESCRIPTION_MAX}
+            className="min-h-[32px] py-[6px] leading-[20px] [field-sizing:content]"
+            value={texts.description}
+            onChange={(event) => edit({ description: event.target.value })}
+            onFocus={() => setAddingDescription(true)}
+            onBlur={() => setAddingDescription(false)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+              }
+            }}
+          />
+        ) : (
+          <p
+            data-slot="project-description-empty"
+            className="m-0 text-[12.5px] leading-[1.45] text-hint">
+            No description yet.
+          </p>
+        )}
       </div>
       <div className="flex flex-col gap-[8px]">
         <div className="flex min-h-[28px] items-center gap-[8px]">

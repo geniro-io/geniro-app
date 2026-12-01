@@ -458,6 +458,7 @@ export interface ProjectQueueRaw {
   cap: number;
   running: number;
   waiting: number;
+  statusCounts: Record<TaskStatus, number>;
   breakerOpen: boolean;
   failureStreak: number;
   /** Set while the autopilot waits out a spent usage limit. */
@@ -570,6 +571,11 @@ export const ProjectQueueSchema = z.object({
     .array(ActiveTaskSchema)
     .describe(
       'The cards whose agent is working right now, in no particular order — `running` is this list’s length',
+    ),
+  statusCounts: z
+    .record(TaskStatusSchema, z.number().int())
+    .describe(
+      'How many of the project’s live cards stand in each column, every column named',
     ),
 });
 export type ProjectQueue = z.infer<typeof ProjectQueueSchema>;

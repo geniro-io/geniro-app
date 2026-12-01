@@ -48,6 +48,34 @@ describe('LibraryCard', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
+  it('puts the meter between the description and the footer, and draws no meter row without one', () => {
+    const host = mount(
+      <LibraryCard
+        label="Open Atlas"
+        onOpen={() => {}}
+        top={null}
+        description="Payments."
+        meter={<span>12 tasks</span>}
+        footer="Dev Team"
+      />,
+    );
+    const meter = host.querySelector('[data-slot="library-card-meter"]');
+    expect(meter?.textContent).toBe('12 tasks');
+    expect(meter?.previousElementSibling?.textContent).toBe('Payments.');
+    expect(meter?.nextElementSibling?.textContent).toBe('Dev Team');
+    act(() => root?.unmount());
+
+    const bare = mount(
+      <LibraryCard
+        label="Open Dev Team"
+        onOpen={() => {}}
+        top={null}
+        description={null}
+      />,
+    );
+    expect(bare.querySelector('[data-slot="library-card-meter"]')).toBeNull();
+  });
+
   it('says No description in the hint colour when there is none', () => {
     const host = mount(
       <LibraryCard

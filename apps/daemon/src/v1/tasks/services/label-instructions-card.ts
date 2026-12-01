@@ -187,7 +187,7 @@ export class SaveLabelInstructionsCard
       rows: [
         { label: 'Label', value: next.label },
         { label: 'Scope', value: scope },
-        { label: 'Instructions', value: clipCardText(next.instructions) },
+        { label: 'Instructions', value: next.instructions },
       ],
     };
   }
@@ -217,8 +217,8 @@ export class SaveLabelInstructionsCard
     if (was.instructions !== next.instructions) {
       changes.push({
         label: 'Instructions',
-        was: clipCardText(was.instructions),
-        becomes: clipCardText(next.instructions),
+        was: was.instructions,
+        becomes: next.instructions,
         tag: 'changed',
       });
     }

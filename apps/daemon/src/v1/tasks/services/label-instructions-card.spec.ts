@@ -101,6 +101,37 @@ describe('SaveLabelInstructionsCard', () => {
     });
   });
 
+  it('shows the whole instruction text on a create card and a change card, never cut', async () => {
+    const f = fakes();
+    const long = 'Answer in one short line and cite the failing file. '.repeat(
+      12,
+    );
+    const created = await f.save.prepare({
+      label: 'urgent',
+      instructions: long,
+    });
+    const changed = await f.save.prepare({
+      id: 'li-1',
+      label: 'bug',
+      projectId: 'p-1',
+      instructions: long,
+    });
+    if (!created.ok || !changed.ok) {
+      throw new Error('expected both cards');
+    }
+    expect(created.card.input.rows).toContainEqual({
+      label: 'Instructions',
+      value: long,
+    });
+    expect(changed.card.input.changes).toContainEqual(
+      expect.objectContaining({
+        label: 'Instructions',
+        was: 'Check the logs first.',
+        becomes: long,
+      }),
+    );
+  });
+
   it('saves a change to the row the card showed', async () => {
     const f = fakes();
     const prepared = await f.save.prepare({

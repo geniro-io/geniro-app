@@ -424,12 +424,13 @@ export function ResourceChangeBody({
           {card.rows.map((row) => (
             <Fragment key={row.label}>
               <dt className="whitespace-nowrap text-hint">{row.label}</dt>
-              <dd
-                className={cn(
-                  'm-0 min-w-0 break-words text-foreground',
-                  row.path === true && 'type-mono',
-                )}>
-                {row.value}
+              <dd className="m-0 min-w-0 break-words text-foreground">
+                <ClampedText
+                  slot="resource-value"
+                  text={row.value}
+                  lines={4}
+                  className={row.path === true ? 'type-mono' : undefined}
+                />
               </dd>
             </Fragment>
           ))}

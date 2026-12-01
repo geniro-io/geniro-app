@@ -266,7 +266,8 @@ describe('project resource cards (in-memory sqlite)', () => {
 
     expect(await saveProject.write(planOf(prepared), press)).toEqual({
       status: 'not-saved',
-      reason: 'the project changed after this card was shown',
+      reason:
+        'the project changed after this card was shown: model is now "haiku"',
     });
     expect((await service.get(project.id)).model).toBe('haiku');
   });

@@ -122,10 +122,46 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
       };
     } catch (error) {
       if (error instanceof BaseException) {
-        return { status: 'not-saved', reason: reasonOf(error) };
+        return {
+          status: 'not-saved',
+          reason:
+            error.code === 'PROJECT_CHANGED'
+              ? await this.movedReasonOf(
+                  String(plan.projectId),
+                  plan.expected as ProjectExpectation,
+                )
+              : reasonOf(error),
+        };
       }
       throw error;
     }
+  }
+
+  /** Which shown fields moved and what they hold now, so the agent describes the project as it stands. */
+  private async movedReasonOf(
+    projectId: string,
+    expected: ProjectExpectation,
+  ): Promise<string> {
+    const project = await this.projects.get(projectId).catch(() => null);
+    if (project === null) {
+      return 'the project is gone';
+    }
+    const moved = Object.entries(expected)
+      .filter(
+        ([field, shown]) =>
+          JSON.stringify(project[field as ExpectableProjectField] ?? null) !==
+          JSON.stringify(shown ?? null),
+      )
+      .map(([field]) =>
+        field === 'configDir'
+          ? 'configDir changed'
+          : field +
+            ' is now ' +
+            JSON.stringify(project[field as ExpectableProjectField] ?? null),
+      );
+    return moved.length === 0
+      ? 'the project changed after this card was shown'
+      : 'the project changed after this card was shown: ' + moved.join(', ');
   }
 
   private async planOf(args: SaveProjectArgs): Promise<ResourceCardPrepared> {

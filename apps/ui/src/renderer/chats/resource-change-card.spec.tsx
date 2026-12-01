@@ -498,7 +498,23 @@ describe('the card header and rows', () => {
     const value = [...el.querySelectorAll('dd')].find(
       (dd) => dd.textContent === folder,
     );
-    expect(value?.className).toContain('type-mono');
+    expect(value?.querySelector('.type-mono')?.textContent).toBe(folder);
+  });
+
+  it('folds a long create-row value with Show more instead of cutting it', () => {
+    const long = 'Answer in one short line and cite the failing file. '.repeat(
+      12,
+    );
+    const { el } = renderCard('save_label_instructions', {
+      ...createInput,
+      resource: 'label_instructions',
+      rows: [{ label: 'Instructions', value: long }],
+    });
+    const value = [...el.querySelectorAll('dd')].find((dd) =>
+      dd.textContent?.includes('cite the failing file'),
+    );
+    expect(value?.querySelector('[data-slot="resource-value"]')).not.toBeNull();
+    expect(value?.textContent).toContain(long.trim());
   });
 
   it('reads a long value whole through Show more', () => {

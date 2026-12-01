@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import type {
@@ -493,13 +492,12 @@ function profileRows(
       );
       continue;
     }
-    // A changed profile is named, not its folder: the folder moves show only as a change.
     const differing = differingFields(shown(was), shown(profile));
     const wasLines = differing.map(([old]) => old);
     const nowLines = differing.map(([, next]) => next);
     if (was.dir !== profile.dir) {
-      wasLines.push(['Folder', 'previous folder']);
-      nowLines.push(['Folder', 'new folder']);
+      wasLines.push(['Folder', was.dir]);
+      nowLines.push(['Folder', profile.dir]);
     }
     if (wasLines.length > 0) {
       rows.push(textRow(label, linesOf(wasLines), linesOf(nowLines)));
@@ -544,12 +542,22 @@ function runConfigFields(
   ];
 }
 
-/** A profile's name, else its folder's own name: never the path. */
+/**
+ * What the card shows for a run configuration's profile folder: the profile's
+ * name, with its folder when another profile shares that name, and the folder
+ * itself when no profile names it. The card is read by the user, never the agent.
+ */
 function profileNameOf(
   dir: string,
   profiles: readonly ConfigProfile[],
 ): string {
-  return profiles.find((profile) => profile.dir === dir)?.name ?? basename(dir);
+  const named = profiles.find((profile) => profile.dir === dir);
+  if (named === undefined) {
+    return dir;
+  }
+  const shared =
+    profiles.filter((profile) => profile.name === named.name).length > 1;
+  return shared ? `${named.name} (${dir})` : named.name;
 }
 
 function settingsLine(parameters: Record<string, string>): string {

@@ -327,7 +327,7 @@ describe('CLI profiles on the card', () => {
     ]);
   });
 
-  it('says a moved folder changed, without writing either path', () => {
+  it('shows both folders of a profile whose folder moves, since Apply writes it', () => {
     const input = cardOf({
       configProfiles: { update: [{ id: 'cp-2', dir: '/profiles/elsewhere' }] },
     });
@@ -335,12 +335,44 @@ describe('CLI profiles on the card', () => {
     expect(input.changes).toEqual([
       {
         label: 'CLI profile: Home',
-        was: 'Folder: previous folder',
-        becomes: 'Folder: new folder',
+        was: 'Folder: /profiles/home',
+        becomes: 'Folder: /profiles/elsewhere',
         tag: 'changed',
       },
     ]);
-    expect(JSON.stringify(input.changes)).not.toContain('/profiles/');
+  });
+
+  it('tells apart two profiles that share a name, so a switch between them still draws a row', () => {
+    const shared: AppSettingsValues = {
+      ...base,
+      configProfiles: base.configProfiles.map((profile) => ({
+        ...profile,
+        name: 'Work',
+      })),
+    };
+    const planned = planSettingsChange(
+      shared,
+      {
+        runConfigs: {
+          update: [
+            { id: 'run-1', configDir: configDirToken('/profiles/home') },
+          ],
+        },
+      },
+      configDirsOf(shared),
+    );
+    if (!planned.ok) {
+      throw new Error(planned.message);
+    }
+
+    expect(settingsCardOf('rev-1', shared, planned).input.changes).toEqual([
+      {
+        label: 'Run configuration: Atlas',
+        was: 'CLI profile: Work (/profiles/work)',
+        becomes: 'CLI profile: Work (/profiles/home)',
+        tag: 'changed',
+      },
+    ]);
   });
 });
 

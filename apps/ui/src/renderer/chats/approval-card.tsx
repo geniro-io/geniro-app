@@ -53,10 +53,12 @@ import {
   resourceCardOf,
   ResourceChangeBody,
   resourceHeaderOf,
+  resourceIconOf,
   resourceReceiptDetailOf,
   resourceVerbOf,
   SETTINGS_APPLY_ANSWER,
   settingsWaitForMac,
+  wasAppliedByThisWindow,
 } from './resource-change-card';
 import { TeamProposalCard } from './team-proposal-card';
 import { readProposalOutcome, readTeamProposal } from './team-proposal-payload';
@@ -1434,6 +1436,7 @@ function PermissionCard({
   toolName,
   input,
   requester,
+  requestId,
   folder,
   verdictTime,
   options,
@@ -1450,6 +1453,8 @@ function PermissionCard({
   input: unknown;
   /** Who asks, as the card names it; absent, "Agent". */
   requester: string | null;
+  /** The request's id: a settled settings card names this window's own Apply. */
+  requestId: string | null;
   /** The gallery's title row, drawn in place of the card's own header. */
   headline?: React.ReactNode;
   /** The gallery's age line, drawn at the foot of the body. */
@@ -1608,7 +1613,13 @@ function PermissionCard({
     <TranscriptCard needsYou={verdict === null && !expired}>
       {headline ?? (
         <TranscriptCardHeader
-          icon={<ShieldQuestion aria-hidden="true" />}
+          icon={
+            resource === null ? (
+              <ShieldQuestion aria-hidden="true" />
+            ) : (
+              resourceIconOf(resource)
+            )
+          }
           title={headerTitle}
           meta={
             resourceHeader?.meta ??
@@ -1753,14 +1764,22 @@ function PermissionCard({
   if (verdict === null) {
     return card;
   }
+  const appliedHere = requestId !== null && wasAppliedByThisWindow(requestId);
   return (
-    <AnsweredReceipt
-      outcome={verdict && !notSaved}
-      verb={receiptVerb}
-      time={verdictTime}
-      detail={receiptDetail}>
-      {card}
-    </AnsweredReceipt>
+    <>
+      <AnsweredReceipt
+        outcome={verdict && !notSaved}
+        verb={receiptVerb}
+        time={verdictTime}
+        detail={receiptDetail}>
+        {card}
+      </AnsweredReceipt>
+      {appliedHere ? (
+        <p className="m-0 px-[12px] pb-[6px] text-[12.5px] text-hint">
+          Applied by this window.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -2088,6 +2107,7 @@ export function ApprovalCard({
       toolName={toolName}
       input={input}
       requester={requester}
+      requestId={requestId ?? null}
       folder={folder}
       verdictTime={verdictTime}
       options={readApprovalOptions(options)}

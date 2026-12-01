@@ -2715,6 +2715,8 @@ export type ResourceCardAction =
 export interface ResourceCardRow {
   label: string;
   value: string;
+  /** A folder or file path, drawn in the monospace face. */
+  path?: true;
 }
 
 /** One was → becomes row of a change card. */
@@ -2723,6 +2725,8 @@ export interface ResourceCardChange {
   was: string | null;
   becomes: string | null;
   tag: 'added' | 'changed' | 'removed';
+  /** The values are folder or file paths, drawn in the monospace face. */
+  path?: true;
 }
 
 /** One consequence row of a delete card. */
@@ -2730,6 +2734,8 @@ export interface ResourceCardConsequence {
   kind: 'deleted' | 'kept' | 'affected';
   label: string;
   detail?: string;
+  /** The detail is a file path, drawn in the monospace face. */
+  path?: true;
 }
 
 /** One member of a team an import card shows. */

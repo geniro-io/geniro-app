@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
+import { RunDao } from '../../agents/dao/run.dao';
 import { RunGroupDao } from '../../agents/dao/run-group.dao';
 import type { ResourceCardAdapter } from '../../agents/services/resource-card.service';
 import { LabelInstructionDao } from '../../tasks/dao/label-instruction.dao';
@@ -34,6 +35,7 @@ export class ProjectResourceCards {
     groups: RunGroupDao,
     taskDao: TaskDao,
     labels: LabelInstructionDao,
+    runs: RunDao,
   ) {
     const seams: ProjectCardSeams = {
       profileName: (configDir) => this.profiles.profileName(configDir),
@@ -41,7 +43,7 @@ export class ProjectResourceCards {
       teamExists: (slug) => this.teamCheck(slug),
     };
     this.save = new SaveProjectCardAdapter(projects, groups, seams);
-    this.remove = new DeleteProjectCardAdapter(projects, taskDao, labels);
+    this.remove = new DeleteProjectCardAdapter(projects, taskDao, labels, runs);
   }
 
   adapters(): ResourceCardAdapter[] {

@@ -478,3 +478,80 @@ describe('settingsApplyOfRow', () => {
     ).toBeNull();
   });
 });
+
+describe('the card header and rows', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('draws the glyph of its resource and action in the header', () => {
+    const { el } = renderCard('save_project', createInput);
+    expect(el.querySelector('svg.lucide-folder-plus')).not.toBeNull();
+  });
+
+  it('draws a folder path whole in the monospace face', () => {
+    const folder = '/Users/sergey/code/atlas';
+    const { el } = renderCard('save_project', {
+      ...createInput,
+      rows: [{ label: 'Default folder', value: folder, path: true }],
+    });
+    const value = [...el.querySelectorAll('dd')].find(
+      (dd) => dd.textContent === folder,
+    );
+    expect(value?.className).toContain('type-mono');
+  });
+
+  it('reads a long value whole through Show more', () => {
+    // A clamped box reports its clamped height; the whole text shows only
+    // once the clamp is lifted for the reading.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        return this.style.display === 'block' ? 200 : 40;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40);
+    const { el } = renderCard('save_project', {
+      ...changeInput,
+      changes: [
+        {
+          label: 'Default agent or team',
+          was: null,
+          becomes: 'x'.repeat(400),
+          tag: 'added',
+        },
+      ],
+    });
+    expect(buttonNamed(el, 'Show more')).toBeDefined();
+  });
+});
+
+describe('a settings card this window applied', () => {
+  it('says so under the settled card', async () => {
+    window.geniro = createPreloadStub({
+      applySettingsChange: vi.fn(async (): Promise<SettingsChangeResult> => ({
+        ok: true,
+        revision: 'rev-3',
+      })),
+    });
+    const { port, sendCardReport, ack } = fakePort();
+    applySettingsWhenAcked(port, 'run-9', 'req-9', settings);
+    ack({ runId: 'run-9', requestId: 'req-9', status: 'applied' });
+    await vi.waitFor(() => expect(sendCardReport).toHaveBeenCalled());
+
+    const { el } = renderCard('save_settings', settingsInput, {
+      requestId: 'req-9',
+      verdict: true,
+      verdictTime: null,
+    });
+    expect(el.textContent).toContain('Applied by this window.');
+  });
+
+  it('does not say so for a card another window applied', () => {
+    const { el } = renderCard('save_settings', settingsInput, {
+      requestId: 'req-other',
+      verdict: true,
+      verdictTime: null,
+    });
+    expect(el.textContent).not.toContain('Applied by this window.');
+  });
+});

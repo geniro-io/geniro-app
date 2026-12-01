@@ -39,23 +39,19 @@ export const CARD_FIELD_LABELS: Readonly<Record<CardField, string>> = {
   autopilotMaxConcurrent: 'Autopilot runs at once',
 };
 
-/** The order a create card lists its rows in. */
-const CREATE_ORDER: readonly CardField[] = [
-  'name',
-  'folder',
-  'agentKind',
-  'teamSlug',
-  'approval',
-  'model',
+/** The fields a create card lists after its eight rows, each only once it is set. */
+const CREATE_EXTRA_FIELDS: readonly CardField[] = [
   'effort',
   'contextWindow',
   'modelParameters',
-  'configDir',
-  'groupId',
-  'autopilotEnabled',
   'autopilotIntakeStatus',
   'autopilotMaxConcurrent',
 ];
+
+/** The path flag a row or a change carries when its field holds a folder. */
+function pathOf(field: CardField): { path: true } | Record<string, never> {
+  return field === 'folder' ? { path: true } : {};
+}
 
 /** Names a card shows in place of an id or a path. */
 export interface CardNames {
@@ -90,18 +86,46 @@ export function displayValue(
   }
 }
 
-/** The rows of a create card: every field the card sets, autopilot only while it is on. */
+/** The rows of a create card: every field a project is created with, an unset one as its default. */
 export function createRows(
   values: Partial<Record<CardField, unknown>>,
   names: CardNames,
 ): ResourceCardRow[] {
-  return CREATE_ORDER.flatMap((field) => {
-    if (field === 'autopilotEnabled' && values[field] !== true) {
-      return [];
+  const shown = (field: CardField): string | null =>
+    displayValue(field, values[field], names);
+  const rows: ResourceCardRow[] = [
+    { label: CARD_FIELD_LABELS.name, value: shown('name') ?? '' },
+    {
+      label: CARD_FIELD_LABELS.folder,
+      value: shown('folder') ?? 'none',
+      ...pathOf('folder'),
+    },
+    {
+      label: 'Default agent or team',
+      value: shown('teamSlug') ?? shown('agentKind') ?? 'none',
+    },
+    {
+      label: CARD_FIELD_LABELS.approval,
+      value: shown('approval') ?? 'default',
+    },
+    { label: CARD_FIELD_LABELS.model, value: shown('model') ?? 'default' },
+    {
+      label: CARD_FIELD_LABELS.configDir,
+      value: shown('configDir') ?? 'default',
+    },
+    { label: CARD_FIELD_LABELS.groupId, value: shown('groupId') ?? 'none' },
+    {
+      label: CARD_FIELD_LABELS.autopilotEnabled,
+      value: shown('autopilotEnabled') ?? 'off',
+    },
+  ];
+  for (const field of CREATE_EXTRA_FIELDS) {
+    const value = shown(field);
+    if (value !== null) {
+      rows.push({ label: CARD_FIELD_LABELS[field], value });
     }
-    const value = displayValue(field, values[field], names);
-    return value === null ? [] : [{ label: CARD_FIELD_LABELS[field], value }];
-  });
+  }
+  return rows;
 }
 
 /** The was → becomes rows of a change card, one per changed field. */
@@ -117,6 +141,7 @@ export function changeRows(
       was: before,
       becomes: after,
       tag: before === null ? 'added' : after === null ? 'removed' : 'changed',
+      ...pathOf(field),
     };
   });
 }

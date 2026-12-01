@@ -1,3 +1,9 @@
+import {
+  isRunProposal,
+  type ParsedLibraryProposal,
+  readTeamProposal,
+} from '../team-proposal-payload';
+
 /**
  * `propose_team` card payloads — the `input` of the `approval_request` row —
  * in the member shape a team has today. Each diff is what the daemon's
@@ -451,3 +457,352 @@ export const RUN_CHANGE_PROPOSAL: unknown = {
     },
   ],
 };
+
+const BIG_INTAKE = {
+  'id': 'intake',
+  'name': 'Intake',
+  'agent': 'claude',
+  'approval': 'ask',
+  'role': 'Takes the first message',
+};
+
+const BIG_MIRA = {
+  'id': 'mira',
+  'name': 'Mira',
+  'agent': 'claude',
+  'model': 'opus',
+  'effort': 'high',
+  'approval': 'acceptEdits',
+  'role': 'Plans the work',
+  'character': 'Careful and brief; asks for the failing test first.',
+  'instructions':
+    'MIRA-PRIVATE: plan in three lines and never widen the scope.',
+  'pool': [
+    { 'agent': 'codex', 'model': 'gpt-5', 'approval': 'auto' },
+    { 'agent': 'cursor-agent', 'approval': 'acceptEdits' },
+  ],
+};
+
+const BIG_FIXER = {
+  'id': 'fixer',
+  'name': 'Fixer',
+  'agent': 'claude',
+  'model': 'sonnet',
+  'effort': 'high',
+  'approval': 'auto',
+  'role': 'Makes the change',
+  'instructions': 'FIXER-PRIVATE: keep the diff to the files the bug names.',
+};
+
+const BIG_DOCS = {
+  'id': 'docwriter',
+  'name': 'Docs',
+  'agent': 'codex',
+  'approval': 'ask',
+  'role': 'Writes the docs',
+};
+
+const BIG_VERIFIER = {
+  'id': 'verifier',
+  'name': 'Verifier',
+  'agent': 'claude',
+  'approval': 'acceptEdits',
+  'role': 'Runs the checks',
+};
+
+const BIG_REVIEWER = {
+  'id': 'reviewer',
+  'name': 'Reviewer',
+  'agent': 'claude',
+  'approval': 'ask',
+  'role': 'Reads the diff',
+};
+
+const BIG_RELEASE = {
+  'id': 'release',
+  'name': 'Release captain of the nightly train',
+  'agent': 'claude',
+  'approval': 'ask',
+  'role': 'Cuts the release',
+  'character': 'Keeps the train on time.',
+};
+
+const BIG_SCRIBE = {
+  'id': 'scribe',
+  'name': 'Scribe',
+  'agent': 'claude',
+  'approval': 'ask',
+  'role': 'Writes the release notes',
+};
+
+const BIG_STAGES = [
+  {
+    'id': 'intake',
+    'title': 'Intake',
+    'goal': 'The request is understood.',
+    'responsible': ['intake'],
+    'next': ['triage'],
+  },
+  {
+    'id': 'triage',
+    'title': 'Triage',
+    'goal': 'The change is sized.',
+    'responsible': ['intake'],
+    'next': ['fix', 'docs'],
+  },
+  {
+    'id': 'fix',
+    'title': 'Fix',
+    'goal': 'The fix is written with tests.',
+    'responsible': ['fixer'],
+    'next': ['verify'],
+    'howToWork': 'Write the failing test first.\nThen the fix.',
+  },
+  {
+    'id': 'docs',
+    'title': 'Docs',
+    'goal': 'The docs match the change.',
+    'responsible': ['docwriter'],
+    'next': ['verify'],
+  },
+  {
+    'id': 'verify',
+    'title': 'Verify',
+    'goal': 'The checks pass.',
+    'responsible': ['verifier'],
+    'next': ['review'],
+  },
+  {
+    'id': 'review',
+    'title': 'Review',
+    'goal': 'The reviewer approved it.',
+    'responsible': ['reviewer'],
+    'next': ['approve'],
+  },
+  {
+    'id': 'approve',
+    'title': 'Approve',
+    'goal': '',
+    'responsible': ['release'],
+    'next': ['ship'],
+  },
+  {
+    'id': 'ship',
+    'title': 'Ship',
+    'goal': 'The change is merged.',
+    'responsible': ['release', 'scribe'],
+    'next': ['notify'],
+  },
+  {
+    'id': 'notify',
+    'title': 'Notify',
+    'goal': 'The team is told.',
+    'responsible': ['scribe'],
+  },
+];
+
+const BIG_BLOCKS = [
+  {
+    'id': 'rules',
+    'title': 'Repository rules',
+    'text': 'Use pnpm and keep the diff small.',
+    'audience': 'everyone',
+  },
+  {
+    'id': 'fix-notes',
+    'title': 'Fix notes',
+    'text': 'Write the failing test first.',
+    'audience': ['fixer', 'docwriter'],
+  },
+];
+
+const BIG_MEMBERS = [
+  BIG_INTAKE,
+  BIG_MIRA,
+  BIG_FIXER,
+  BIG_DOCS,
+  BIG_VERIFIER,
+  BIG_REVIEWER,
+  BIG_RELEASE,
+  BIG_SCRIBE,
+];
+
+/** A new team of eight agents, nine stages with a fork that re-joins, and blocks for everyone and for two. */
+export const BIG_TEAM_PROPOSAL: unknown = {
+  'mode': 'create',
+  'autoAgents': ['Fixer (fixer)'],
+  'summary':
+    'Takes a change from the first message to the release notes, with fixes and docs in parallel.',
+  'slug': 'release-train',
+  'team': {
+    'name': 'Release train',
+    'description':
+      'Takes a change from the first message to the release notes.',
+    'mode': 'lead',
+    'members': BIG_MEMBERS,
+    'triggers': [{ 'kind': 'first-message', 'member': 'intake' }],
+    'instructionBlocks': BIG_BLOCKS,
+    'stages': BIG_STAGES,
+  },
+};
+
+const BIG_CHANGE_MEMBERS = [
+  BIG_INTAKE,
+  BIG_MIRA,
+  BIG_FIXER,
+  BIG_DOCS,
+  BIG_VERIFIER,
+  BIG_REVIEWER,
+  {
+    ...BIG_RELEASE,
+    'mcpDisabled': ['github'],
+    'modelParameters': { 'reasoning': 'high' },
+    'configDir': '/Users/me/work/claude',
+  },
+  { ...BIG_SCRIBE, 'approval': 'auto' },
+];
+
+/** A replacement of the eight-agent team: members changed past the sixth row, one removed, the stage order changed, one approval made automatic. */
+export const BIG_TEAM_CHANGE: unknown = {
+  'mode': 'replace',
+  'autoAgents': ['Scribe (scribe)'],
+  'summary':
+    'Retires the legacy bot and gate, and lets the scribe run without asking.',
+  'reason': 'The release notes need no approval any more.',
+  'slug': 'release-train',
+  'replacesName': 'Release train',
+  'diff': {
+    'identical': false,
+    'teamFields': [
+      {
+        'field': 'stages',
+        'before':
+          '["intake","triage","fix","docs","verify","review","approve","ship","notify"]',
+        'after':
+          '["intake","triage","docs","fix","verify","review","approve","ship","notify"]',
+      },
+    ],
+    'addedMembers': [],
+    'removedMembers': [
+      {
+        'id': 'legacy-bot',
+        'fields': [
+          { 'field': 'name', 'before': '"Legacy bot"', 'after': '(unset)' },
+          {
+            'field': 'role',
+            'before': '"Triages old issues"',
+            'after': '(unset)',
+          },
+          { 'field': 'agent', 'before': '"claude"', 'after': '(unset)' },
+          { 'field': 'model', 'before': '"haiku"', 'after': '(unset)' },
+          { 'field': 'approval', 'before': '"auto"', 'after': '(unset)' },
+        ],
+      },
+    ],
+    'changedMembers': [
+      {
+        'id': 'release',
+        'fields': [
+          { 'field': 'mcpDisabled', 'before': '[]', 'after': '["github"]' },
+          {
+            'field': 'modelParameters',
+            'before': '(unset)',
+            'after': '{"reasoning":"high"}',
+          },
+          {
+            'field': 'configDir',
+            'before': '(unset)',
+            'after': '"/Users/me/work/claude"',
+          },
+        ],
+      },
+      {
+        'id': 'scribe',
+        'fields': [
+          { 'field': 'approval', 'before': '"ask"', 'after': '"auto"' },
+        ],
+      },
+    ],
+    'addedBlocks': [],
+    'removedBlocks': [
+      {
+        'id': 'old-note',
+        'fields': [
+          { 'field': 'title', 'before': '"Old note"', 'after': '(unset)' },
+          {
+            'field': 'text',
+            'before': '"Retired in the last release."',
+            'after': '(unset)',
+          },
+        ],
+      },
+    ],
+    'changedBlocks': [],
+    'addedStages': [],
+    'removedStages': [
+      {
+        'id': 'legacy-gate',
+        'fields': [
+          { 'field': 'title', 'before': '"Legacy gate"', 'after': '(unset)' },
+          {
+            'field': 'goal',
+            'before': '"Manual sign-off by the owner."',
+            'after': '(unset)',
+          },
+        ],
+      },
+    ],
+    'changedStages': [
+      {
+        'id': 'review',
+        'fields': [
+          {
+            'field': 'goal',
+            'before': '"The reviewer approved it."',
+            'after': '"The reviewer approved it and the tests."',
+          },
+        ],
+      },
+      {
+        'id': 'approve',
+        'fields': [
+          {
+            'field': 'next',
+            'before': '["ship"]',
+            'after': '["ship","notify"]',
+          },
+        ],
+      },
+    ],
+  },
+  'baseHash': 'c0ffee12',
+  'team': {
+    'name': 'Release train',
+    'description':
+      'Takes a change from the first message to the release notes.',
+    'mode': 'lead',
+    'members': BIG_CHANGE_MEMBERS,
+    'triggers': [{ 'kind': 'first-message', 'member': 'intake' }],
+    'instructionBlocks': BIG_BLOCKS,
+    'stages': [
+      BIG_STAGES[0],
+      BIG_STAGES[1],
+      BIG_STAGES[3],
+      BIG_STAGES[2],
+      BIG_STAGES[4],
+      { ...BIG_STAGES[5], 'goal': 'The reviewer approved it and the tests.' },
+      { ...BIG_STAGES[6], 'next': ['ship', 'notify'] },
+      BIG_STAGES[7],
+      BIG_STAGES[8],
+    ],
+  },
+};
+
+/** A library card's parsed proposal, for stories and checks that read one as the card does. */
+export function parsedLibraryOf(input: unknown): ParsedLibraryProposal {
+  const proposal = readTeamProposal(input);
+  if (proposal === null || isRunProposal(proposal)) {
+    throw new Error('expected a library proposal');
+  }
+  return proposal;
+}

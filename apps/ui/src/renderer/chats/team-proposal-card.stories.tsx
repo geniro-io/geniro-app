@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 
 import {
+  BIG_TEAM_CHANGE,
+  BIG_TEAM_PROPOSAL,
   MOVE_TO_PROJECT_PROPOSAL,
   OVERLAY_ONLY_PROPOSAL,
   RECORDED_NEW_PROPOSAL,
@@ -156,4 +158,29 @@ export const RunChangeNotApplied: Story = {
       reason: 'the running team changed after this was proposed',
     },
   },
+};
+
+/** A new team of eight agents, nine stages with a fork that re-joins, and blocks for everyone and for two. */
+export const BigTeam: Story = {
+  args: { input: BIG_TEAM_PROPOSAL },
+};
+
+/** A replacement of the eight-agent team: changes past the sixth row, one removed, a reordered stage list. */
+export const BigTeamChange: Story = {
+  args: { input: BIG_TEAM_CHANGE },
+};
+
+export const PhoneNew: Story = {
+  args: { input: BIG_TEAM_PROPOSAL },
+  decorators: [(story) => <div className="w-[390px]">{story()}</div>],
+};
+
+export const PhoneChange: Story = {
+  args: { input: BIG_TEAM_CHANGE },
+  decorators: [(story) => <div className="w-[390px]">{story()}</div>],
+};
+
+export const PhoneRunStart: Story = {
+  args: { toolName: RUN_TEAM, input: RUN_START_PROPOSAL },
+  decorators: [(story) => <div className="w-[390px]">{story()}</div>],
 };

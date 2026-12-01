@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { TriangleAlert, Zap } from 'lucide-react';
+import { useState } from 'react';
 
 import { ThemePair } from '../__stories__/sheet';
 import { MemberAvatar } from './member-avatar';
-import { MemberRow } from './member-row';
+import { MemberDisclosureRow, MemberRow } from './member-row';
 import { SettingsList } from './settings-panel';
 import { Tag } from './ui/tag';
 import { WarnPill } from './warn-pill';
@@ -93,4 +94,38 @@ export const Sheet: Story = {
       <Rows />
     </ThemePair>
   ),
+};
+
+function Disclosures(): React.JSX.Element {
+  const [open, setOpen] = useState<string | null>('mira');
+  return (
+    <SettingsList className="w-[720px] overflow-hidden">
+      <MemberDisclosureRow
+        avatar={<MemberAvatar name="Mira" colorKey="mira" size={24} />}
+        name="Mira"
+        marks={<Tag icon={<Zap />}>first message</Tag>}
+        role="Manager — runs the work and answers the user"
+        run="claude · fable · high"
+        approval={<span>Asks first</span>}
+        open={open === 'mira'}
+        onToggle={() => setOpen(open === 'mira' ? null : 'mira')}>
+        <span className="block">Character: careful and brief</span>
+        <span className="block">
+          Team instructions it gets: Repository rules
+        </span>
+      </MemberDisclosureRow>
+      <MemberDisclosureRow
+        avatar={<MemberAvatar name="Legacy bot" colorKey="legacy" size={24} />}
+        name="Legacy bot"
+        marks={<Tag>Removed</Tag>}
+        role="Triages old issues"
+        gone
+      />
+    </SettingsList>
+  );
+}
+
+/** A member row that opens in place (its panel shows what the row leaves out), and a removed member struck through. */
+export const Disclosure: Story = {
+  render: () => <Disclosures />,
 };

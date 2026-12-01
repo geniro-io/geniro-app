@@ -7,7 +7,10 @@ import {
   type ThreadIdentity,
 } from '../components/thread-head';
 import { ApprovalCard } from './approval-card';
-import { ThreadQuestionCard } from './thread-question-card';
+import {
+  type RelayedQuestionLine,
+  ThreadQuestionCard,
+} from './thread-question-card';
 import {
   type ThreadContextReader,
   ThreadContextReaderContext,
@@ -103,7 +106,12 @@ export const NotDelivered: Story = {
   args: { verdict: true, outcome: 'not-delivered' },
 };
 
-export const Closed: Story = { args: { expired: true } };
+const ASKED: RelayedQuestionLine = {
+  heading: 'Flag',
+  line: 'Should the fallback viewer ship behind a flag?',
+};
+
+export const Closed: Story = { args: { expired: true, question: ASKED } };
 
 export const UnknownThread: Story = {
   args: { relay: { ...RELAY, threadRunId: 'thread-unknown' } },

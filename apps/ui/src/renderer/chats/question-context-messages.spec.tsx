@@ -47,6 +47,7 @@ afterEach(() => {
 function drawWith(
   reader: ThreadContextReader | null,
   requestId = 'req-1',
+  folded = false,
 ): void {
   act(() => {
     root.render(
@@ -54,6 +55,7 @@ function drawWith(
         <QuestionContextMessages
           threadRunId="thread-1"
           threadRequestId={requestId}
+          folded={folded}
         />
       </ThreadContextReaderContext.Provider>,
     );
@@ -63,8 +65,13 @@ function drawWith(
 function draw(
   read: ThreadContextReader['read'] | null,
   requestId = 'req-1',
+  folded = false,
 ): void {
-  drawWith(read === null ? null : stubThreadContextReader(read), requestId);
+  drawWith(
+    read === null ? null : stubThreadContextReader(read),
+    requestId,
+    folded,
+  );
 }
 
 const FIVE_LINES = (name: string): string =>
@@ -165,6 +172,35 @@ describe('QuestionContextMessages', () => {
     draw(reader, 'req-2');
 
     expect(reader).toHaveBeenLastCalledWith('thread-1', 'req-2');
+  });
+
+  it('reads nothing on mount when folded, and reads once on Show a few messages', async () => {
+    const reader = vi.fn().mockResolvedValue(MESSAGES);
+    draw(reader, 'req-1', true);
+    await settle();
+
+    expect(reader).not.toHaveBeenCalled();
+    expect(context()).toBeNull();
+    expect(toggle().textContent).toBe('Show a few messages');
+
+    act(() => toggle().click());
+    expect(reader).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(
+      container.querySelectorAll(
+        '[data-slot="thread-question-context-message"]',
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('stays folded and reads nothing when its question changes while folded', async () => {
+    const reader = vi.fn().mockResolvedValue(MESSAGES);
+    draw(reader, 'req-1', true);
+    draw(reader, 'req-2', true);
+    await settle();
+
+    expect(reader).not.toHaveBeenCalled();
+    expect(toggle().textContent).toBe('Show a few messages');
   });
 
   it('says the thread said nothing when no message came before the question', async () => {

@@ -88,6 +88,7 @@ function ContextMessages({
 /**
  * The messages a relayed question's thread sent right before it, read as they
  * stand and drawn expanded, with a toggle that folds them and reads them again.
+ * Folded, they start hidden and nothing is read until the toggle is pressed.
  * Drawn wherever the question is answered: the manager chat's card and the
  * canvas popover. Nothing is drawn where no reader is provided.
  *
@@ -103,6 +104,7 @@ export function QuestionContextMessages({
   threadRequestId,
   attachments,
   attachmentsVariant = 'preview',
+  folded = false,
 }: {
   threadRunId: string;
   /** The question's request id; null reads the thread's newest messages. */
@@ -110,14 +112,20 @@ export function QuestionContextMessages({
   /** Undefined for a question written before attachments existed. */
   attachments?: QuestionAttachmentSet;
   attachmentsVariant?: 'preview' | 'chips';
+  /** Starts hidden: nothing is read until the toggle is pressed. */
+  folded?: boolean;
 }): React.JSX.Element | null {
   const readContext = useContext(ThreadContextReaderContext);
-  const [context, setContext] = useState<ContextState>({ kind: 'loading' });
+  const [context, setContext] = useState<ContextState>(
+    folded ? { kind: 'hidden' } : { kind: 'loading' },
+  );
+  const hiddenRef = useRef(folded);
   const reading = useRef(0);
   const load = useLatestCallback((): void => {
     if (readContext === null) {
       return;
     }
+    hiddenRef.current = false;
     const read = (reading.current += 1);
     setContext({ kind: 'loading' });
     readContext.read(threadRunId, threadRequestId).then(
@@ -134,7 +142,9 @@ export function QuestionContextMessages({
     );
   }, [readContext, threadRunId, threadRequestId]);
   useEffect(() => {
-    load();
+    if (!hiddenRef.current) {
+      load();
+    }
     return () => {
       reading.current += 1;
     };
@@ -149,6 +159,7 @@ export function QuestionContextMessages({
       return;
     }
     reading.current += 1;
+    hiddenRef.current = true;
     setContext({ kind: 'hidden' });
   };
   return (

@@ -76,6 +76,12 @@ const button = (label: string): HTMLButtonElement | undefined =>
     (candidate) => candidate.textContent === label,
   );
 
+const askedLines = (): HTMLElement[] => [
+  ...container.querySelectorAll<HTMLElement>(
+    '[data-slot="thread-question-asked"]',
+  ),
+];
+
 function renderCard(
   input: unknown,
   over: Partial<React.ComponentProps<typeof ApprovalCard>> = {},
@@ -392,8 +398,140 @@ describe('a thread question relayed into the manager chat', () => {
     expect(container.textContent).toContain(
       'No longer open — answered in the thread, or its turn ended.',
     );
-    expect(container.textContent).not.toContain('Which cache should I clear?');
+    expect(container.textContent).not.toContain('Redis');
     expect(container.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('names a closed question by its header and its first line only', () => {
+    renderCard(
+      {
+        ...RELAYED_QUESTION,
+        questions: [
+          {
+            ...RELAYED_QUESTION.questions[0]!,
+            question:
+              'Which cache should I clear?\nThe shared one or the local copy?',
+          },
+        ],
+      },
+      { expired: true },
+    );
+    const [line] = askedLines();
+    expect(line?.textContent).toContain('Cache');
+    expect(line?.textContent).toContain('Which cache should I clear?');
+    expect(line?.textContent).not.toContain(
+      'The shared one or the local copy?',
+    );
+    expect(line?.title).toBe('Cache · Which cache should I clear?');
+  });
+
+  it('ends a closed question’s line with how many more the same answer asks', () => {
+    renderCard(
+      {
+        ...RELAYED_QUESTION,
+        questions: [
+          ...RELAYED_QUESTION.questions,
+          {
+            question: 'Restart the worker too?',
+            header: 'Worker',
+            options: RELAYED_QUESTION.questions[0]!.options,
+            multiSelect: false,
+          },
+        ],
+      },
+      { expired: true },
+    );
+    expect(askedLines()[0]?.title).toBe(
+      'Cache · Which cache should I clear? (+1 more)',
+    );
+  });
+
+  it('reads nothing for a closed question on mount, and its messages on Show a few messages', async () => {
+    const reader = vi.fn().mockResolvedValue([
+      { seq: 4, role: 'user', text: 'Clear the cache' },
+      { seq: 5, role: 'assistant', text: 'Two caches could be meant' },
+    ]);
+    act(() =>
+      root.render(
+        <ThreadContextReaderContext.Provider
+          value={stubThreadContextReader(reader)}>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={RELAYED_QUESTION}
+            requestId="relay-1"
+            verdict={null}
+            expired
+            onRespond={vi.fn()}
+          />
+        </ThreadContextReaderContext.Provider>,
+      ),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const showMessages = (): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>(
+        '[data-slot="thread-question-show-context"]',
+      )!;
+
+    expect(reader).not.toHaveBeenCalled();
+    expect(showMessages().textContent).toBe('Show a few messages');
+
+    act(() => showMessages().click());
+    expect(reader).toHaveBeenCalledTimes(1);
+    expect(reader).toHaveBeenCalledWith('thread-1', 'req-1');
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      container.querySelectorAll(
+        '[data-slot="thread-question-context-message"]',
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('tells two closed questions of one thread apart by their own lines', () => {
+    act(() =>
+      root.render(
+        <>
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={RELAYED_QUESTION}
+            requestId="relay-1"
+            verdict={null}
+            expired
+            onRespond={vi.fn()}
+          />
+          <ApprovalCard
+            toolName={THREAD_QUESTION_CARD}
+            input={{
+              ...RELAYED_QUESTION,
+              questions: [
+                {
+                  question: 'Restart the worker too?',
+                  header: 'Worker',
+                  options: RELAYED_QUESTION.questions[0]!.options,
+                  multiSelect: false,
+                },
+              ],
+            }}
+            requestId="relay-2"
+            verdict={null}
+            expired
+            onRespond={vi.fn()}
+          />
+        </>,
+      ),
+    );
+    expect(askedLines().map((line) => line.title)).toEqual([
+      'Cache · Which cache should I clear?',
+      'Worker · Restart the worker too?',
+    ]);
+  });
+
+  it('draws no asked line for a closed relayed permission', () => {
+    renderCard(RELAYED_PERMISSION, { expired: true });
+    expect(askedLines()).toHaveLength(0);
   });
 
   it('says when an answer did not reach the thread', () => {

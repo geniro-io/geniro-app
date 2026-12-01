@@ -3,6 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
 import { Spinner } from './spinner';
+import { cn } from './utils';
 
 /**
  * The sheet's button: 28px, radius 7, 12.5/500. Hover and press change tone
@@ -95,7 +96,7 @@ function Button({
       data-size={size ?? 'default'}
       aria-busy={busy || undefined}
       disabled={disabled || busy}
-      className={buttonVariants({ variant, size, className })}
+      className={cn(buttonVariants({ variant, size, className }))}
       ref={setRef}
       {...rest}>
       {spinning ? (

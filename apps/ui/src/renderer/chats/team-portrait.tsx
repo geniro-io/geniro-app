@@ -63,7 +63,7 @@ export function ApprovalText({
   mode: ApprovalMode;
 }): React.JSX.Element {
   return mode === 'auto' ? (
-    <span className="inline-flex items-center gap-1 font-medium text-warning">
+    <span className="inline-flex items-center gap-1 text-warning">
       <ShieldAlert aria-hidden="true" className="size-3 shrink-0" />
       {APPROVAL_LABEL.auto}
     </span>
@@ -138,7 +138,7 @@ function WasLine({ line }: { line: ChangeLine }): React.JSX.Element {
       {line.label}: <s className="text-hint">{line.before}</s>
       {' → '}
       {line.toAuto ? (
-        <span className="inline-flex items-center gap-[3px] font-medium text-warning">
+        <span className="inline-flex items-center gap-[3px] text-warning">
           <ShieldAlert aria-hidden="true" className="size-[12px] shrink-0" />
           {line.after}
         </span>
@@ -895,8 +895,7 @@ function BlockRow({
       />
       <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
         <span className="flex min-h-[20px] flex-wrap items-center gap-[6px]">
-          <span
-            className={cn('text-[13px] break-words', gone && 'line-through')}>
+          <span className={cn('break-words', gone && 'line-through')}>
             {title}
           </span>
           {change === undefined ? null : <ChangeTag kind={change.kind} />}

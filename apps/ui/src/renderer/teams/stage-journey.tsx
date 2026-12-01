@@ -604,7 +604,7 @@ export function StagePath({
         const content = (
           <>
             <PathRail first={false} last={index === rowCount - 1} />
-            <StageNumber className="relative z-[1] mt-[-1px] bg-accent text-foreground">
+            <StageNumber className="relative z-[1] mt-[-1px] bg-secondary text-[10.5px] font-semibold text-foreground">
               {shortNumber(entry)}
             </StageNumber>
             <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
@@ -685,7 +685,7 @@ export function StagePath({
               first={false}
               last={drawn.length + index === rowCount - 1}
             />
-            <StageNumber className="relative z-[1] mt-[-1px] bg-accent text-muted-foreground">
+            <StageNumber className="relative z-[1] mt-[-1px] bg-secondary text-[10.5px] font-semibold text-muted-foreground">
               −
             </StageNumber>
             <span className="flex min-w-0 flex-1 flex-col gap-[2px]">

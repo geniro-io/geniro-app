@@ -99,12 +99,16 @@ export const TeamChangeChips = memo(function TeamChangeChips({
         <ul className="m-0 flex list-none flex-wrap gap-[6px] p-0">
           {changes.map((change) => (
             <li key={change.key} className="flex max-w-full min-w-0">
-              <Chip asChild interactive look="h" tone="active">
+              <Chip
+                asChild
+                interactive
+                look="h"
+                tone="active"
+                className="h-auto min-h-control max-w-full gap-[5px] rounded-md py-[3px] text-[12px] whitespace-normal is-hover:bg-secondary">
                 <button
                   type="button"
                   data-change={change.key}
                   data-to-auto={change.toAuto || undefined}
-                  className="h-auto max-w-full min-h-[24px] gap-[5px] rounded-md py-[3px] text-[12px] whitespace-normal is-hover:bg-secondary max-sm:min-h-[32px] max-sm:text-[13.5px]"
                   onClick={() => onJump(change)}>
                   <span
                     aria-hidden="true"

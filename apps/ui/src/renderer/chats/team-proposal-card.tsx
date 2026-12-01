@@ -308,7 +308,7 @@ function LibraryTeamCard({
       />
       <div
         ref={rootRef}
-        className="flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px]">
+        className="flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px] text-[13px] max-sm:text-[15px]">
         <div
           data-slot="team-line"
           data-jump-key="team:line"
@@ -767,7 +767,7 @@ function RunTeamCard({
       />
       <div
         ref={rootRef}
-        className="flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px]">
+        className="flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px] text-[13px] max-sm:text-[15px]">
         <ProposalWords proposal={proposal} />
         <HazardWarning hazards={gate.hazards} subject="this proposal" />
         {proposal.mode === 'run-start' ? (
@@ -781,10 +781,10 @@ function RunTeamCard({
                 jumpKey="team:plan"
                 flash={false}
               />
-              <ol className="m-0 flex list-none flex-col gap-[4px] p-0 text-[13px]">
+              <ol className="m-0 flex list-none flex-col gap-[4px] p-0">
                 {proposal.plan.map((line, index) => (
                   <li key={index} className="flex min-w-0 gap-[8px]">
-                    <span className="mt-[1px] flex size-[18px] shrink-0 items-center justify-center rounded-pill bg-accent text-[10.5px] font-medium tabular-nums">
+                    <span className="mt-[1px] flex size-[18px] shrink-0 items-center justify-center rounded-pill bg-secondary text-[10.5px] tabular-nums">
                       {index + 1}
                     </span>
                     <span className="min-w-0 break-words">{line}</span>

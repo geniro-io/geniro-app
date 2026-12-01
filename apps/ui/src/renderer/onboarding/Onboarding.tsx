@@ -2,12 +2,13 @@ import {
   ArrowRight,
   Check,
   ChevronLeft,
-  GitBranch,
+  CircleAlert,
+  Compass,
   Info,
   MessageSquare,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
+  Users,
 } from 'lucide-react';
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -33,9 +34,8 @@ import { Logo } from '../components/logo';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { OptionIndicator, OptionList } from '../components/ui/option-list';
-import { ProgressBar } from '../components/ui/progress-bar';
 import { Select } from '../components/ui/select';
-import { Tag } from '../components/ui/tag';
+import { Skeleton } from '../components/ui/skeleton';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -71,13 +71,13 @@ const ROUTES = [
   },
   {
     value: 'team',
-    Icon: GitBranch,
+    Icon: Users,
     title: 'Create a team',
-    detail: 'Connect agents with clear roles in a graph.',
+    detail: 'Bring several agents together, each with a role.',
   },
   {
     value: 'explore',
-    Icon: Sparkles,
+    Icon: Compass,
     title: 'Explore Geniro',
     detail: 'Look around first and set things up later.',
   },
@@ -86,22 +86,22 @@ const METHODS = [
   {
     value: 'ai',
     title: 'Build with AI',
-    detail: 'Describe the team. An agent helps you assemble its graph.',
+    detail: 'Describe the team. An agent helps you assemble it.',
   },
   {
     value: 'example',
     title: 'Start with an example',
-    detail: 'Planner → Builder → Reviewer. Edit each role to fit your work.',
+    detail: 'Planner, Builder, Reviewer. Edit each role to fit your work.',
   },
   {
     value: 'graph',
-    title: 'Draw a graph',
-    detail: 'Start with an empty canvas and connect the agents yourself.',
+    title: 'Start empty',
+    detail: 'Add the members yourself.',
   },
   {
     value: 'import',
     title: 'Import YAML',
-    detail: 'Bring an existing team into the graph editor.',
+    detail: 'Bring an existing team in.',
   },
 ] as const;
 
@@ -295,6 +295,7 @@ export function Onboarding({
   const readyAgents =
     clis?.filter((cli) => cli.found && cli.loggedIn !== false) ?? [];
   const blocked = busy || settingUp || !loaded;
+  const agentMissing = progress.route !== 'explore' && !ready;
   const nameOf = (kind: CliKind): string => agentShortName(identities, kind);
   const move = (step: OnboardingProgress['step']): void => {
     setProgress((prev) => ({ ...prev, step }));
@@ -379,60 +380,73 @@ export function Onboarding({
       <div
         data-slot="onboarding"
         className="flex h-full min-h-0 flex-col bg-background pt-11 text-foreground md:flex-row">
-        <aside className="flex shrink-0 flex-col border-b border-border bg-card px-4 py-3 md:w-72 md:border-r md:border-b-0 md:px-5 md:py-6">
-          <div className="hidden px-3 md:block">
-            <Logo size="hero" className="-ml-1.5 max-w-full" />
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+        <aside className="flex shrink-0 flex-col border-b border-border bg-sidebar md:w-[248px] md:border-r md:border-b-0">
+          <div className="hidden px-[18px] pt-[18px] pb-[16px] md:block">
+            <Logo size="topbar" className="h-[30px]" />
+            <p className="mt-[12px] text-[12.5px] leading-[1.45] text-hint">
               A little setup.
               <br />A lot you can build.
             </p>
           </div>
           <nav
             aria-label="Setup steps"
-            className="flex gap-2 md:mt-8 md:flex-col md:gap-1">
+            className="flex gap-[8px] p-[8px] md:flex-col md:gap-[2px] md:px-[8px] md:pt-0">
             {STEPS.map((label, index) => (
               <Button
                 key={label}
-                variant={progress.step === index ? 'secondary' : 'ghost'}
-                className="min-w-0 flex-1 justify-start gap-2 whitespace-normal px-2 py-2 text-left md:flex-none md:gap-3 md:px-3 md:py-2.5"
+                variant="ghost"
+                className={cn(
+                  'h-auto min-w-0 flex-1 justify-start gap-[10px] rounded-lg px-[10px] py-[8px] text-left font-normal whitespace-normal md:flex-none',
+                  progress.step === index && 'bg-accent',
+                )}
                 disabled={blocked}
                 aria-current={progress.step === index ? 'step' : undefined}
                 onClick={() => move(index as OnboardingProgress['step'])}>
                 <span
                   className={cn(
-                    'flex size-6 shrink-0 items-center justify-center rounded-full border border-border text-xs',
-                    progress.step === index &&
-                      'border-primary bg-primary text-primary-foreground',
-                    index < progress.step &&
-                      'border-primary/20 bg-primary/10 text-primary',
+                    'flex size-[20px] shrink-0 items-center justify-center rounded-full text-[11px] leading-none font-semibold',
+                    progress.step === index
+                      ? 'bg-primary text-primary-foreground'
+                      : index < progress.step
+                        ? 'bg-accent text-success'
+                        : 'border-[1.5px] border-hint text-muted-foreground',
                   )}>
                   {index < progress.step ? (
-                    <Check className="size-3.5" />
+                    <Check aria-hidden="true" className="size-[11px]" />
                   ) : (
                     index + 1
                   )}
                 </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-xs md:text-sm">
+                <span className="flex min-w-0 flex-col">
+                  <span
+                    className={cn(
+                      'truncate text-[13px] leading-[18px] font-medium',
+                      progress.step >= index
+                        ? 'text-foreground'
+                        : 'text-muted-foreground',
+                    )}>
                     {label}
                   </span>
-                  <span className="mt-0.5 hidden truncate text-xs font-normal text-muted-foreground md:block">
+                  <span className="mt-px hidden truncate text-[12px] leading-[16px] font-normal text-hint md:block">
                     {STEP_DETAILS[index]}
                   </span>
                 </span>
               </Button>
             ))}
           </nav>
-          <div className="mt-auto hidden px-3 pt-8 md:block">
-            <p className="flex items-start gap-2 text-xs font-medium leading-relaxed">
-              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-              <span>
+          <div className="mt-auto hidden px-[18px] pt-[24px] pb-[16px] md:block">
+            <p className="flex items-start gap-[9px] text-[12px] leading-[1.45]">
+              <ShieldCheck
+                aria-hidden="true"
+                className="mt-px size-[14px] shrink-0 text-muted-foreground"
+              />
+              <span className="font-medium">
                 On your computer.
                 <br />
                 In your control.
               </span>
             </p>
-            <p className="mt-1.5 pl-6 text-xs leading-relaxed text-muted-foreground">
+            <p className="mt-[4px] pl-[23px] text-[12px] leading-[1.45] text-hint">
               Nothing starts working until you send a task.
             </p>
           </div>
@@ -440,64 +454,81 @@ export function Onboarding({
         <main
           aria-label="Onboarding guide"
           className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header className="shrink-0 border-b border-border">
+            <div className="mx-auto flex h-page-header w-full max-w-[728px] items-center gap-[14px] px-6">
+              <span className="text-[13px] font-semibold whitespace-nowrap">
+                Step {progress.step + 1} of 4
+              </span>
+              <span
+                aria-hidden="true"
+                className="flex shrink-0 items-center gap-[4px]">
+                {STEPS.map((label, index) => (
+                  <span
+                    key={label}
+                    data-slot="step-segment"
+                    data-on={index <= progress.step ? 'true' : undefined}
+                    className={cn(
+                      'block h-[3px] w-[26px] rounded-full bg-accent',
+                      index <= progress.step && 'bg-foreground',
+                    )}
+                  />
+                ))}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[12.5px] text-hint">
+                {STEPS[progress.step]}
+              </span>
+              {onClose ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={blocked}
+                  onClick={() => {
+                    window.clearTimeout(saveTimer.current);
+                    setBusy(true);
+                    void save({ onboardingProgress: progress })
+                      .then(() => onClose())
+                      .catch((err: unknown) => setError(String(err)))
+                      .finally(() => setBusy(false));
+                  }}>
+                  Close guide
+                </Button>
+              ) : (
+                <Logo size="nav" className="md:hidden" />
+              )}
+            </div>
+          </header>
           <div
             ref={scroller}
             className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-            <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-center px-6 py-7 lg:px-12 lg:py-10">
-              <div className="mb-7 flex items-center justify-between gap-4">
-                <div className="space-y-2.5">
-                  <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
-                    Step {progress.step + 1} of 4 · {STEPS[progress.step]}
+            <div className="mx-auto flex w-full max-w-[728px] flex-col px-6 pt-[28px] pb-[28px]">
+              <div
+                key={progress.step}
+                className="flex animate-fade-in flex-col gap-[18px]">
+                <div className="flex flex-col gap-[8px]">
+                  <h1
+                    ref={heading}
+                    tabIndex={-1}
+                    className="type-screen-title outline-none">
+                    {
+                      [
+                        'Your agents. One place to build.',
+                        'Connect your agents',
+                        'A setup for every side of your work',
+                        'What would you like to do first?',
+                      ][progress.step]
+                    }
+                  </h1>
+                  <p className="text-[13.5px] leading-[1.5] text-muted-foreground">
+                    {
+                      [
+                        'Chat with a coding agent, or bring several agents together into a team. Let’s get you ready.',
+                        'Use the coding agents you already know. Connect one to get started, or add more later.',
+                        'Use each agent’s default setup, or add profiles to keep accounts, instructions, and tools separate.',
+                        'Start small with a chat, assemble a team, or take a look around. Nothing runs until you send a task.',
+                      ][progress.step]
+                    }
                   </p>
-                  <ProgressBar
-                    fraction={(progress.step + 1) / STEPS.length}
-                    label="Setup progress"
-                    className="max-w-40"
-                  />
                 </div>
-                {onClose ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={blocked}
-                    onClick={() => {
-                      window.clearTimeout(saveTimer.current);
-                      setBusy(true);
-                      void save({ onboardingProgress: progress })
-                        .then(() => onClose())
-                        .catch((err: unknown) => setError(String(err)))
-                        .finally(() => setBusy(false));
-                    }}>
-                    Close guide
-                  </Button>
-                ) : (
-                  <Logo size="nav" className="md:hidden" />
-                )}
-              </div>
-              <h1
-                ref={heading}
-                tabIndex={-1}
-                className="max-w-2xl text-3xl font-semibold leading-tight tracking-tight outline-none lg:text-4xl">
-                {
-                  [
-                    'Your agents. One place to build.',
-                    'Connect your agents',
-                    'A setup for every side of your work',
-                    'What would you like to do first?',
-                  ][progress.step]
-                }
-              </h1>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                {
-                  [
-                    'Chat with a coding agent, or bring several agents together into a team. Let’s get you ready.',
-                    'Use the coding agents you already know. Connect one to get started, or add more later.',
-                    'Use each agent’s default setup, or add profiles to keep accounts, instructions, and tools separate.',
-                    'Start small with a chat, assemble a team, or take a look around. Nothing runs until you send a task.',
-                  ][progress.step]
-                }
-              </p>
-              <div className="mt-7">
                 {progress.step === 0 ? <OnboardingOverview /> : null}
                 {progress.step === 1 ? (
                   <>
@@ -536,8 +567,8 @@ export function Onboarding({
                           : undefined
                       }
                     />
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pl-1">
-                      <p className="text-xs text-muted-foreground">
+                    <div className="flex min-h-[28px] flex-wrap items-center justify-between gap-[8px]">
+                      <p className="text-[12.5px] text-hint">
                         Installed one just now? Geniro finds it on its own.
                       </p>
                       <Button
@@ -553,115 +584,114 @@ export function Onboarding({
                   </>
                 ) : null}
                 {progress.step === 2 ? (
-                  <>
-                    <Card className="divide-y divide-border p-0 shadow-none">
-                      {CLI_KINDS.map((kind) => {
-                        const reason =
-                          configDirCapability.unavailableReasonFor(kind);
-                        const own = profiles.filter(
-                          (profile) => profile.agent === kind,
-                        );
-                        const list =
-                          reason === null ? (
-                            <ConfigProfileList
-                              compact
-                              agent={kind}
-                              profiles={own}
-                              onChange={(next) => changeProfiles(kind, next)}
-                              onPickDirectory={() =>
-                                window.geniro.pickProjectFolder()
-                              }
-                              onSignIn={
-                                apis
-                                  ? (dir) => void login.start(kind, dir)
-                                  : undefined
-                              }
-                              signingIn={
-                                login.starting?.kind === kind
-                                  ? login.starting.configDir
-                                  : null
-                              }
-                              busy={blocked}
-                              logins={
-                                clis?.find((cli) => cli.kind === kind)
-                                  ?.profileLogins ?? {}
-                              }
-                            />
-                          ) : null;
-                        return (
-                          <div key={kind} className="px-5 py-4">
-                            <div className="flex items-center gap-3">
-                              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
-                                <AgentGlyph
-                                  icon={agentIconName(identities, kind)}
-                                />
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <h2 className="text-sm font-medium">
-                                  {nameOf(kind)}
-                                </h2>
-                                <p
-                                  className="truncate text-xs text-muted-foreground"
-                                  title={reason ?? undefined}>
-                                  {reason !== null
-                                    ? 'Profiles aren’t available for this agent'
-                                    : loading
-                                      ? 'Checking profile support…'
-                                      : own.length === 0
-                                        ? 'Default setup'
-                                        : `Default setup + ${own.length} ${own.length === 1 ? 'profile' : 'profiles'}`}
-                                </p>
-                              </div>
-                              {reason !== null ? (
-                                <Tag className="rounded-full" title={reason}>
-                                  Not available
-                                </Tag>
-                              ) : own.length === 0 ? (
-                                list
-                              ) : null}
+                  <Card className="divide-y divide-border overflow-hidden p-0 shadow-none">
+                    {CLI_KINDS.map((kind) => {
+                      const reason =
+                        configDirCapability.unavailableReasonFor(kind);
+                      const own = profiles.filter(
+                        (profile) => profile.agent === kind,
+                      );
+                      const profilesOpen = reason === null && !loading;
+                      const list = profilesOpen ? (
+                        <ConfigProfileList
+                          compact
+                          agent={kind}
+                          profiles={own}
+                          onChange={(next) => changeProfiles(kind, next)}
+                          onPickDirectory={() =>
+                            window.geniro.pickProjectFolder()
+                          }
+                          onSignIn={
+                            apis
+                              ? (dir) => void login.start(kind, dir)
+                              : undefined
+                          }
+                          signingIn={
+                            login.starting?.kind === kind
+                              ? login.starting.configDir
+                              : null
+                          }
+                          busy={blocked}
+                          logins={
+                            clis?.find((cli) => cli.kind === kind)
+                              ?.profileLogins ?? {}
+                          }
+                        />
+                      ) : null;
+                      const summary = loading
+                        ? 'Checking profile support…'
+                        : reason !== null
+                          ? 'Profiles aren’t available for this agent'
+                          : own.length === 0
+                            ? 'Default setup'
+                            : 'Default setup + ' +
+                              own.length +
+                              (own.length === 1 ? ' profile' : ' profiles');
+                      return (
+                        <div key={kind} className="px-[14px] py-[10px]">
+                          <div className="flex min-h-[44px] items-center gap-[12px]">
+                            <span className="flex size-[28px] shrink-0 items-center justify-center rounded-control bg-accent text-muted-foreground">
+                              <AgentGlyph
+                                icon={agentIconName(identities, kind)}
+                              />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <h2 className="truncate text-[13px] leading-[18px] font-medium">
+                                {nameOf(kind)}
+                              </h2>
+                              <p
+                                className="truncate text-[12px] leading-[16px] text-muted-foreground"
+                                title={reason ?? undefined}>
+                                {summary}
+                              </p>
                             </div>
-                            {own.length > 0 ? (
-                              <div className="mt-3 pl-11">{list}</div>
-                            ) : null}
-                            {login.login?.kind === kind ? (
-                              <div className="mt-3 pl-11">
-                                <CliLoginProgress
-                                  variant="inline"
-                                  session={login.login.session}
-                                  error={login.error}
-                                  onSubmitCode={(code) =>
-                                    void login.submitCode(code)
-                                  }
-                                  onCancel={() => void login.cancel()}
-                                  onDismiss={login.dismiss}
-                                />
-                              </div>
+                            {loading ? (
+                              <Skeleton variant="button" className="w-[86px]" />
+                            ) : own.length === 0 ? (
+                              list
                             ) : null}
                           </div>
-                        );
-                      })}
-                    </Card>
-                    <p className="mt-3 flex items-center gap-2 pl-1 text-xs text-muted-foreground">
-                      <Info aria-hidden="true" className="size-3.5 shrink-0" />
-                      Using one account per agent? Skip this step — profiles
-                      live in Settings → Agents too.
-                    </p>
-                  </>
+                          {own.length > 0 ? (
+                            <div className="mt-[8px] pl-[40px]">{list}</div>
+                          ) : null}
+                          {login.login?.kind === kind ? (
+                            <div className="mt-[10px] pl-[40px]">
+                              <CliLoginProgress
+                                variant="inline"
+                                session={login.login.session}
+                                error={login.error}
+                                onSubmitCode={(code) =>
+                                  void login.submitCode(code)
+                                }
+                                onCancel={() => void login.cancel()}
+                                onDismiss={login.dismiss}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </Card>
+                ) : null}
+                {progress.step === 2 ? (
+                  <p className="flex min-h-[28px] items-center gap-[8px] text-[12.5px] text-hint">
+                    <Info aria-hidden="true" className="size-3.5 shrink-0" />
+                    Using one account per agent? Skip this step — profiles live
+                    in Settings → Agents too.
+                  </p>
                 ) : null}
                 {progress.step === 3 ? (
                   <Card className="divide-y divide-border overflow-hidden p-0 shadow-none">
                     {ROUTES.map(({ value, Icon: icon, title, detail }) => {
                       const chosen = progress.route === value;
                       return (
-                        <div
-                          key={value}
-                          className={cn(chosen && 'bg-primary/5')}>
+                        <div key={value} className={cn(chosen && 'bg-accent')}>
                           <Button
                             variant="ghost"
                             disabled={blocked}
                             aria-pressed={chosen}
                             className={cn(
-                              'w-full justify-start gap-4 whitespace-normal rounded-none px-5 py-4 text-left font-normal',
+                              'h-auto w-full justify-start gap-[12px] rounded-none px-[14px] py-[12px] text-left font-normal whitespace-normal',
                               chosen && 'hover:bg-transparent',
                             )}
                             onClick={() =>
@@ -669,68 +699,63 @@ export function Onboarding({
                             }>
                             <span
                               className={cn(
-                                'flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors',
-                                chosen && 'bg-primary/15 text-primary',
+                                'flex size-[28px] shrink-0 items-center justify-center rounded-[7px] bg-background text-muted-foreground',
+                                chosen && 'text-foreground',
                               )}>
                               {createElement(icon, {
                                 className: 'size-4',
                                 'aria-hidden': true,
                               })}
                             </span>
-                            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                              <span className="text-sm font-medium">
+                            <span className="flex min-w-0 flex-1 flex-col gap-px">
+                              <span className="text-[13px] leading-[18px] font-medium">
                                 {title}
                               </span>
-                              <span className="text-xs text-muted-foreground">
+                              <span className="text-[12.5px] leading-[17px] text-muted-foreground">
                                 {detail}
                               </span>
                             </span>
                             <OptionIndicator arity="one" chosen={chosen} />
                           </Button>
                           {chosen && value !== 'explore' ? (
-                            <div className="flex flex-col gap-5 pr-5 pb-5 pl-[72px]">
+                            <div className="flex flex-col gap-[14px] pt-[2px] pr-[14px] pb-[14px] pl-[54px]">
                               {value === 'team' ? (
                                 <>
-                                  <div className="flex flex-col gap-2">
-                                    <p className="text-sm font-medium">
-                                      How would you like to build it?
-                                    </p>
-                                    <OptionList
-                                      label="How to build the team"
-                                      arity="one"
-                                      className="-ml-2"
-                                      disabled={blocked}
-                                      options={METHODS.map((m) => m.title)}
-                                      details={METHODS.map((m) => m.detail)}
-                                      selected={METHODS.filter(
-                                        (m) => m.value === progress.teamMethod,
-                                      ).map((m) => m.title)}
-                                      onPick={(picked) => {
-                                        const method = METHODS.find(
-                                          (m) => m.title === picked,
-                                        );
-                                        if (method) {
-                                          setProgress((prev) => ({
-                                            ...prev,
-                                            teamMethod: method.value,
-                                          }));
-                                        }
-                                      }}
-                                    />
-                                  </div>
+                                  <OptionList
+                                    label="How to build the team"
+                                    arity="one"
+                                    className="-ml-2"
+                                    disabled={blocked}
+                                    options={METHODS.map((m) => m.title)}
+                                    details={METHODS.map((m) => m.detail)}
+                                    selected={METHODS.filter(
+                                      (m) => m.value === progress.teamMethod,
+                                    ).map((m) => m.title)}
+                                    onPick={(picked) => {
+                                      const method = METHODS.find(
+                                        (m) => m.title === picked,
+                                      );
+                                      if (method) {
+                                        setProgress((prev) => ({
+                                          ...prev,
+                                          teamMethod: method.value,
+                                        }));
+                                      }
+                                    }}
+                                  />
                                   {progress.teamMethod === 'ai' ? (
-                                    <div className="flex flex-col gap-2">
+                                    <div className="flex flex-col gap-[8px]">
                                       <label
                                         htmlFor="team-brief"
-                                        className="text-sm font-medium">
+                                        className="text-[12.5px] font-medium">
                                         What should your team do?{' '}
-                                        <span className="font-normal text-muted-foreground">
+                                        <span className="font-normal text-hint">
                                           (optional)
                                         </span>
                                       </label>
                                       <Textarea
                                         id="team-brief"
-                                        rows={3}
+                                        rows={2}
                                         maxLength={4000}
                                         disabled={blocked}
                                         placeholder="For example: plan a feature, implement it, then review the changes."
@@ -742,7 +767,7 @@ export function Onboarding({
                                           }))
                                         }
                                       />
-                                      <p className="text-xs text-muted-foreground">
+                                      <p className="text-[12px] text-hint">
                                         Your description opens as a draft in the
                                         team’s AI chat. Review it and send when
                                         you’re ready.
@@ -751,11 +776,11 @@ export function Onboarding({
                                   ) : null}
                                 </>
                               ) : null}
-                              {readyAgents.length > 1 ? (
-                                <div className="flex flex-col items-start gap-2">
+                              {readyAgents.length > 0 ? (
+                                <div className="flex flex-col items-start gap-[6px]">
                                   <label
                                     htmlFor="first-agent"
-                                    className="text-sm font-medium">
+                                    className="text-[12.5px] font-medium">
                                     Agent
                                   </label>
                                   <Select
@@ -797,17 +822,11 @@ export function Onboarding({
                                       }))
                                     }
                                   />
-                                  <span className="text-xs text-muted-foreground">
+                                  <span className="text-[12px] text-hint">
                                     You can switch agents any time.
                                   </span>
                                 </div>
-                              ) : (
-                                <p className="text-sm text-muted-foreground">
-                                  {ready && progress.agent
-                                    ? `Your agent: ${nameOf(progress.agent)}. You can switch agents any time.`
-                                    : 'Connect an agent in step 2 first, or choose Explore Geniro.'}
-                                </p>
-                              )}
+                              ) : null}
                             </div>
                           ) : null}
                         </div>
@@ -816,8 +835,17 @@ export function Onboarding({
                   </Card>
                 ) : null}
               </div>
+            </div>
+          </div>
+          {(progress.step === 3 && agentMissing) || error ? (
+            <div className="mx-auto flex w-full max-w-[728px] shrink-0 flex-col gap-[8px] px-6 pb-[12px]">
+              {progress.step === 3 && agentMissing ? (
+                <OnboardingNotice>
+                  Connect an agent in step 2 first, or choose Explore Geniro.
+                </OnboardingNotice>
+              ) : null}
               {error ? (
-                <div className="mt-6 space-y-2">
+                <>
                   <ErrorBanner
                     message="We couldn’t complete that setup action. Your choices are still here."
                     onDismiss={() => setError(null)}
@@ -848,12 +876,12 @@ export function Onboarding({
                     </summary>
                     <p className="mt-2 break-words">{error}</p>
                   </details>
-                </div>
+                </>
               ) : null}
             </div>
-          </div>
-          <footer className="shrink-0 border-t border-border bg-background">
-            <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-3 px-6 py-4 lg:px-12">
+          ) : null}
+          <footer className="h-[56px] shrink-0 border-t border-border">
+            <div className="mx-auto flex h-full w-full max-w-[728px] items-center justify-between gap-[8px] px-6">
               <Button
                 variant="ghost"
                 disabled={blocked || progress.step === 0}
@@ -863,7 +891,7 @@ export function Onboarding({
                 <ChevronLeft className="size-4" />
                 Back
               </Button>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-[8px]">
                 {progress.step === 1 ? (
                   <Button
                     variant="ghost"
@@ -897,6 +925,7 @@ export function Onboarding({
                   </Button>
                 ) : (
                   <Button
+                    busy={busy}
                     disabled={
                       blocked || (progress.route !== 'explore' && !ready)
                     }
@@ -911,5 +940,23 @@ export function Onboarding({
         </main>
       </div>
     </AgentIdentityContext.Provider>
+  );
+}
+
+function OnboardingNotice({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <p
+      role="alert"
+      className="flex items-start gap-[10px] rounded-[9px] bg-destructive-soft py-[9px] pr-[10px] pl-[12px] text-[12.5px] leading-[1.45] text-foreground">
+      <CircleAlert
+        aria-hidden="true"
+        className="mt-[2px] size-[15px] shrink-0 text-destructive"
+      />
+      <span className="min-w-0">{children}</span>
+    </p>
   );
 }

@@ -31,6 +31,8 @@ import {
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { HOST_BOARD_TOOLS } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
+import { RunGroupDao } from '../../agents/dao/run-group.dao';
+import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import type * as LocalMediaRoots from '../../agents/utils/local-media-roots';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -40,6 +42,7 @@ import {
 } from '../../projects/projects.types';
 import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
+import { RunGroup } from '../../runs/entity/run-group.entity';
 import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
@@ -105,7 +108,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
         dbName: ':memory:',
-        entities: [Project, Task, Run, Item, LabelInstruction],
+        entities: [Project, Task, Run, Item, LabelInstruction, RunGroup],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,
         namingStrategy: UnderscoreNamingStrategy,
@@ -127,6 +130,8 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     projectDao = new ProjectDao(em);
     runDao = new RunDao(em);
     const labelInstructions = new LabelInstructionDao(em);
+    const groups = new RunGroupDao(em);
+    const resources = new ResourceCardBroker();
     const events = new TaskEventBus();
     changes = [];
     events.allChanges().subscribe((event) => changes.push(event));
@@ -192,6 +197,9 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       new TaskFilesService(em, taskDao, tasks, attachments),
       teams,
       vocabulary,
+      resources,
+      groups,
+      labelInstructions,
     );
     service.onModuleInit();
     project = await projectDao.create({
@@ -222,7 +230,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   });
 
   const call = (name: string, args: Record<string, unknown>, runId = 'chat') =>
-    broker.call(runId, name, args);
+    broker.call({ runId, memberId: 'chat', conversationId: null }, name, args);
 
   /** A card in `in_progress`, worked by `runId`. */
   const working = async (
@@ -316,7 +324,9 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     // What it will run as, and what of that is the project's, so the agent
     // can report it.
     expect(answer.text).toContain(
-      'It runs on claude, in folder /tmp/geniro-task-board-tool-spec (from the project), with model=(not set), effort=(not set), approval=(not set), configDir=/tmp/profiles/work (from the project).',
+      'It runs on claude, in folder /tmp/geniro-task-board-tool-spec (from the project), with model=(not set), effort=(not set), approval=(not set), configDir=' +
+        configDirToken('/tmp/profiles/work') +
+        ' (from the project).',
     );
     const [stored] = await taskDao.listForProject(project.id, orm.em.fork());
     expect(stored).toMatchObject({
@@ -1473,6 +1483,28 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
         cards: expect.objectContaining({ backlog: 1, todo: 0 }),
       }),
     ]);
+  });
+
+  it('adds the sidebar groups and the global label instructions only when asked, and refuses an unknown extra', async () => {
+    await new RunGroupDao(em).create({ name: 'Boards', position: 0 });
+    await new LabelInstructionDao(em).create({
+      projectId: null,
+      label: 'urgent',
+      instructions: 'drop everything',
+    });
+
+    const plain = await call('list_projects', {});
+    const extra = await call('list_projects', {
+      include: ['groups', 'label_instructions'],
+    });
+
+    expect(plain.text).not.toContain('The sidebar groups');
+    expect(extra.text).toContain('The sidebar groups');
+    expect(extra.text).toContain('Boards');
+    expect(extra.text).toContain('drop everything');
+    expect(await call('list_projects', { include: ['nope'] })).toMatchObject({
+      isError: true,
+    });
   });
 
   it('shows a project’s configDir as its token, never the path', async () => {

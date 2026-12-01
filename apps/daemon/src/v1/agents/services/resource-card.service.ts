@@ -1,5 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 
+import { ProjectResourceCards } from '../../projects/services/project-resource-cards';
 import type {
   HostResourceCard,
   HostResourceCardTool,
@@ -60,13 +66,32 @@ export interface ResourceCardAdapter<TArgs = unknown> {
 
 /** The registry every resource tool prepares through and every press writes through. */
 @Injectable()
-export class ResourceCardService {
+export class ResourceCardService implements OnModuleInit {
   private readonly logger = new Logger(ResourceCardService.name);
   private readConfigProfiles: () => readonly ConfigProfileRef[] = () => [];
   private readonly adapters = new Map<
     HostResourceCardTool,
     ResourceCardAdapter
   >();
+
+  constructor(
+    @Optional() private readonly projectCards?: ProjectResourceCards,
+  ) {}
+
+  /** The project cards register here, since `v1/projects` is imported by `v1/agents`, not the other way round. */
+  onModuleInit(): void {
+    if (this.projectCards === undefined) {
+      return;
+    }
+    this.projectCards.useProfiles({
+      profileName: (configDir) => this.profileName(configDir),
+      profileDirs: () =>
+        this.configProfiles().map((profile) => profile.configDir),
+    });
+    for (const adapter of this.projectCards.adapters()) {
+      this.register(adapter);
+    }
+  }
 
   /** Install where the user's CLI profiles are read from (the settings snapshot `v1/app-settings` holds). */
   useConfigProfiles(read: () => readonly ConfigProfileRef[]): void {

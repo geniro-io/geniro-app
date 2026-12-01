@@ -616,3 +616,38 @@ export type ExpectableProjectField =
 export type ProjectExpectation = Partial<
   Pick<ProjectWire, ExpectableProjectField>
 >;
+
+/** `save_project`'s arguments: a create when `projectId` is absent, else a change to that project. */
+export interface SaveProjectArgs {
+  projectId?: string;
+  name: string;
+  folder: string;
+  groupId?: string;
+  agentKind?: AgentKind;
+  model?: string;
+  effort?: string;
+  contextWindow?: string;
+  modelParameters?: Record<string, string>;
+  approval?: ChatApprovalMode;
+  /** A `<set:…>` token from `list_projects` or `read_teams`, restored to its path by the card. */
+  configDir?: string;
+  teamSlug?: string;
+  autopilotEnabled?: boolean;
+  autopilotIntakeStatus?: TaskStatus;
+  autopilotMaxConcurrent?: number;
+}
+
+export interface DeleteProjectArgs {
+  projectId: string;
+}
+
+/**
+ * What a project card reads from the modules it does not import: the user's
+ * CLI profiles (named by the settings snapshot, or by their folder), and
+ * whether a team slug names a library team.
+ */
+export interface ProjectCardSeams {
+  profileName(configDir: string): string;
+  profileDirs(): readonly string[];
+  teamExists(slug: string): Promise<boolean>;
+}

@@ -3926,10 +3926,14 @@ describe('McpServerService — the board tools', () => {
       title: 'Ship it',
     });
 
-    expect(call).toHaveBeenCalledWith('run-1', 'create_task', {
-      project: 'GEN',
-      title: 'Ship it',
-    });
+    expect(call).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'run-1' }),
+      'create_task',
+      {
+        project: 'GEN',
+        title: 'Ship it',
+      },
+    );
     expect(result.isError).toBe(false);
     expect(result.content[0]?.text).toBe('Created GEN-54 in backlog.');
   });

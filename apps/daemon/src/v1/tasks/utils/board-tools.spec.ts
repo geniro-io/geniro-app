@@ -48,7 +48,7 @@ describe('BOARD_TOOLS — the listing is the whole manual', () => {
   });
 
   it('accepts exactly the arguments each schema lists', () => {
-    expect(boardToolArgs('list_projects')).toEqual(['project']);
+    expect(boardToolArgs('list_projects')).toEqual(['project', 'include']);
     expect(boardToolArgs('get_task')).toEqual(['task', 'key', 'task_id', 'id']);
     expect(boardToolArgs('update_task').slice(0, 4)).toEqual([
       'task',

@@ -9,6 +9,7 @@ import { ProjectDao } from './dao/project.dao';
 import { ProjectInstructionChangeDao } from './dao/project-instruction-change.dao';
 import { ProjectEventBus } from './services/project-events.bus';
 import { ProjectQueueService } from './services/project-queue.service';
+import { ProjectResourceCards } from './services/project-resource-cards';
 import { ProjectRootsService } from './services/project-roots.service';
 import { ProjectScopeService } from './services/project-scope.service';
 import { ProjectsService } from './services/projects.service';
@@ -48,6 +49,7 @@ import { ProjectsService } from './services/projects.service';
     RunGroupDao,
     LabelInstructionDao,
     ProjectsService,
+    ProjectResourceCards,
     ProjectQueueService,
     ProjectRootsService,
     ProjectScopeService,
@@ -60,6 +62,7 @@ import { ProjectsService } from './services/projects.service';
     ProjectRootsService,
     ProjectScopeService,
     ProjectsService,
+    ProjectResourceCards,
   ],
 })
 export class ProjectsModule {}

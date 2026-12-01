@@ -1,0 +1,176 @@
+import type {
+  ResourceCardChange,
+  ResourceCardRow,
+} from '../../agents/chat.types';
+import { configDirToken } from '../../teams/utils/config-dir-redaction';
+import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../projects.types';
+
+/** The fields a project card shows, each under the label its row carries. */
+export type CardField =
+  | 'name'
+  | 'folder'
+  | 'groupId'
+  | 'agentKind'
+  | 'teamSlug'
+  | 'approval'
+  | 'model'
+  | 'effort'
+  | 'contextWindow'
+  | 'modelParameters'
+  | 'configDir'
+  | 'autopilotEnabled'
+  | 'autopilotIntakeStatus'
+  | 'autopilotMaxConcurrent';
+
+export const CARD_FIELD_LABELS: Readonly<Record<CardField, string>> = {
+  name: 'Name',
+  folder: 'Default folder',
+  groupId: 'Group',
+  agentKind: 'Default agent',
+  teamSlug: 'Default team',
+  approval: 'Approval mode',
+  model: 'Model',
+  effort: 'Effort',
+  contextWindow: 'Context window',
+  modelParameters: 'Model parameters',
+  configDir: 'CLI profile',
+  autopilotEnabled: 'Autopilot',
+  autopilotIntakeStatus: 'Autopilot intake',
+  autopilotMaxConcurrent: 'Autopilot runs at once',
+};
+
+/** The order a create card lists its rows in. */
+const CREATE_ORDER: readonly CardField[] = [
+  'name',
+  'folder',
+  'agentKind',
+  'teamSlug',
+  'approval',
+  'model',
+  'effort',
+  'contextWindow',
+  'modelParameters',
+  'configDir',
+  'groupId',
+  'autopilotEnabled',
+  'autopilotIntakeStatus',
+  'autopilotMaxConcurrent',
+];
+
+/** Names a card shows in place of an id or a path. */
+export interface CardNames {
+  groupName(groupId: string): string;
+  profileName(configDir: string): string;
+}
+
+/** A field's value as the card shows it, or null for one that holds nothing. */
+export function displayValue(
+  field: CardField,
+  value: unknown,
+  names: CardNames,
+): string | null {
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
+  switch (field) {
+    case 'groupId':
+      return names.groupName(String(value));
+    case 'configDir':
+      return names.profileName(String(value));
+    case 'autopilotEnabled':
+      return value === true ? 'on' : 'off';
+    case 'modelParameters': {
+      const entries = Object.entries(value as Record<string, string>);
+      return entries.length === 0
+        ? null
+        : entries.map(([key, text]) => key + '=' + text).join(', ');
+    }
+    default:
+      return String(value);
+  }
+}
+
+/** The rows of a create card: every field the card sets, autopilot only while it is on. */
+export function createRows(
+  values: Partial<Record<CardField, unknown>>,
+  names: CardNames,
+): ResourceCardRow[] {
+  return CREATE_ORDER.flatMap((field) => {
+    if (field === 'autopilotEnabled' && values[field] !== true) {
+      return [];
+    }
+    const value = displayValue(field, values[field], names);
+    return value === null ? [] : [{ label: CARD_FIELD_LABELS[field], value }];
+  });
+}
+
+/** The was → becomes rows of a change card, one per changed field. */
+export function changeRows(
+  changes: readonly { field: CardField; was: unknown; becomes: unknown }[],
+  names: CardNames,
+): ResourceCardChange[] {
+  return changes.map(({ field, was, becomes }) => {
+    const before = displayValue(field, was, names);
+    const after = displayValue(field, becomes, names);
+    return {
+      label: CARD_FIELD_LABELS[field],
+      was: before,
+      becomes: after,
+      tag: before === null ? 'added' : after === null ? 'removed' : 'changed',
+    };
+  });
+}
+
+/**
+ * The info strip: only what changes rights or spending — autopilot turned on
+ * or set to a new intake or concurrency, and approval that runs without asking.
+ */
+export function noticesOf(
+  next: {
+    autopilotEnabled: boolean;
+    autopilotIntakeStatus: string;
+    autopilotMaxConcurrent: number;
+    approval: string | null;
+  },
+  changed: ReadonlySet<CardField>,
+): string[] {
+  const notices: string[] = [];
+  const autopilotMoved =
+    changed.has('autopilotEnabled') ||
+    changed.has('autopilotMaxConcurrent') ||
+    changed.has('autopilotIntakeStatus');
+  if (next.autopilotEnabled && autopilotMoved) {
+    notices.push(
+      'Autopilot starts agents on the cards in ' +
+        next.autopilotIntakeStatus +
+        ' by itself, ' +
+        String(next.autopilotMaxConcurrent) +
+        ' at a time.',
+    );
+  }
+  if (next.approval === 'auto' && changed.has('approval')) {
+    notices.push(
+      'Runs without asking: the agent runs every tool without a question.',
+    );
+  }
+  return notices;
+}
+
+/** What a create card assumes for the autopilot fields it leaves unset. */
+export const AUTOPILOT_CREATE_DEFAULTS = {
+  intake: 'todo',
+  maxConcurrent: PROJECT_DEFAULT_MAX_CONCURRENT,
+} as const;
+
+/** The folder a `<set:…>` token names among the given folders, or null when none does. */
+export function folderOfToken(
+  token: string,
+  folders: readonly string[],
+): string | null {
+  return folders.find((folder) => configDirToken(folder) === token) ?? null;
+}
+
+/** A profile folder's own name: what a card shows when the user named no profile for it. */
+export function folderNameOf(configDir: string): string {
+  return configDir.split('/').filter(Boolean).at(-1) ?? configDir;
+}

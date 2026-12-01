@@ -29,14 +29,12 @@ export const ChatsWaiting: Story = {
   args: { counts: { chats: 3 } },
 };
 
-export const SettingsNeedsSignIn: Story = {
-  args: { warnings: { settings: '1 account needs sign-in' } },
-};
-
-export const CountAndSignInWarning: Story = {
+export const SettingsWaiting: Story = {
   args: {
-    counts: { chats: 3, settings: 2 },
-    warnings: { settings: '1 account needs sign-in' },
+    counts: { chats: 3, settings: 4 },
+    details: {
+      settings: '1 account needs sign-in · 3 waiting for your review',
+    },
   },
 };
 

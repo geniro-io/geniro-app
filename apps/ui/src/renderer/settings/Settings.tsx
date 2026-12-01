@@ -88,6 +88,7 @@ import { AGENTS_SETTINGS } from './catalog/agents';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { GENERAL_SETTINGS } from './catalog/general';
 import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
+import { MEMORY_SETTINGS } from './catalog/memory';
 import { ChangelogPage } from './changelog';
 import { ConfigProfileList, newConfigProfile } from './config-profiles';
 import { type FastActionDraft, FastActionsPane } from './fast-actions';
@@ -106,6 +107,10 @@ import { PluginsSettings } from './plugins-settings';
 import { RemoteAccess } from './remote-access';
 import { SearchSettings } from './search';
 import {
+  settingsWaitingCounts,
+  settingsWaitingTitles,
+} from './settings-attention';
+import {
   type CatalogEntry,
   searchSettings,
   settingRow,
@@ -113,7 +118,6 @@ import {
 import { SettingsNav } from './settings-nav';
 import { SettingsSaveContext, useSettingsSaveState } from './settings-save';
 import {
-  type MemoryTab,
   SECTION_LABEL,
   SECTION_LEAD,
   type SettingsSection,
@@ -124,7 +128,6 @@ import { SystemAnalysisPage } from './system-analysis';
 import {
   countCliSignInsNeeded,
   countCliUpdatesAvailable,
-  signInsNeededText,
 } from './use-cli-attention';
 import { useCliUpdates } from './use-cli-updates';
 
@@ -247,11 +250,12 @@ const NO_PROJECTS: ProjectDto[] = [];
 
 export type { SettingsSection } from './settings-sections';
 
-/** The content column: 680px of content on the pages' shared left edge. */
-const SETTINGS_COLUMN = 'w-full max-w-[728px] px-[24px] max-sm:px-[16px]';
+/** The content column: 680px of content, centred in the pane right of the menu. */
+const SETTINGS_COLUMN =
+  'mx-auto w-full max-w-[728px] px-[24px] max-sm:px-[16px]';
 
 /** How long a row found by search stays tinted. */
-const FOUND_HIGHLIGHT_MS = 1600;
+const FOUND_HIGHLIGHT_MS = 2500;
 
 /** How long a search jump waits for its row to be drawn (a section reads its data first). */
 const FOUND_WAIT_MS = 3000;
@@ -267,11 +271,10 @@ const FOUND_WAIT_MS = 3000;
  */
 export function Settings({
   handle,
-  section = 'agents',
+  section = 'general',
   onSectionChange,
   sectionOpen = false,
   onSectionOpenChange,
-  onOpenOnboarding,
   client = null,
   memoryFocus = null,
   onMemoryFocusDone,
@@ -312,7 +315,6 @@ export function Settings({
    */
   sectionOpen?: boolean;
   onSectionOpenChange?: (open: boolean) => void;
-  onOpenOnboarding?: () => void;
   onClisDetected?: (detections: CliDetection[]) => void;
   /** Open a chat on the Chats screen — a system analysis's report. */
   onOpenThread?: (runId: string) => void;
@@ -344,24 +346,20 @@ export function Settings({
   const cliUpdates = useCliUpdates(() => {
     void window.geniro.detectClis().then(showClis);
   });
-  const cliUpdatesAvailable =
-    clis === null ? 0 : countCliUpdatesAvailable(clis);
-  const cliSignInsNeeded = clis === null ? 0 : countCliSignInsNeeded(clis);
-  const agentsWaiting = cliUpdatesAvailable + cliSignInsNeeded;
+  const waitingInput = {
+    cliUpdatesAvailable: clis === null ? 0 : countCliUpdatesAvailable(clis),
+    cliSignInsNeeded: clis === null ? 0 : countCliSignInsNeeded(clis),
+    memoryWaiting,
+  };
+  const waiting = settingsWaitingCounts(waitingInput);
+  const waitingTitles = settingsWaitingTitles(waitingInput);
   const navCounts: Partial<Record<SettingsSection, number>> = {
-    agents: agentsWaiting,
-    memory: memoryWaiting ?? 0,
+    agents: waiting.agents,
+    memory: waiting.memory,
   };
   const navCountTitles: Partial<Record<SettingsSection, string>> = {
-    agents: [
-      cliUpdatesAvailable > 0
-        ? `${cliUpdatesAvailable} agent ${cliUpdatesAvailable === 1 ? 'update' : 'updates'} available`
-        : null,
-      cliSignInsNeeded > 0 ? signInsNeededText(cliSignInsNeeded) : null,
-    ]
-      .filter((line) => line !== null)
-      .join(' · '),
-    memory: `${memoryWaiting ?? 0} waiting for your review`,
+    agents: waitingTitles.agents,
+    memory: waitingTitles.memory,
   };
   const readyAgents =
     clis === null
@@ -392,24 +390,28 @@ export function Settings({
     );
   const [searchQuery, setSearchQuery] = useState('');
   const searchResults = useMemo(
-    () => searchSettings(SETTINGS_CATALOG, searchQuery, isRemoteRuntime()),
-    [searchQuery],
+    () =>
+      searchSettings(SETTINGS_CATALOG, searchQuery, isRemoteRuntime()).filter(
+        (entry) =>
+          entry.id !== MEMORY_SETTINGS.waitingForReview.id ||
+          (memoryWaiting ?? 0) > 0,
+      ),
+    [searchQuery, memoryWaiting],
   );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [found, setFound] = useState<CatalogEntry | null>(null);
-  const [memoryTab, setMemoryTab] = useState<MemoryTab>('entries');
   const [seenChangelog, setSeenChangelog] = useState<string | null>(null);
   const pickSetting = useLatestCallback(
     (entry: CatalogEntry): void => {
       onSectionChange?.(entry.section);
       onSectionOpenChange?.(true);
-      if (entry.tab !== undefined) {
-        setMemoryTab(entry.tab);
-      }
       setFound(entry);
     },
     [onSectionChange, onSectionOpenChange],
   );
+  const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const highlightedRow = useRef<HTMLElement | null>(null);
+  useEffect(() => () => clearTimeout(highlightTimer.current), []);
   useEffect(() => {
     const pane = scrollRef.current;
     if (found === null || found.section !== section || pane === null) {
@@ -419,9 +421,15 @@ export function Settings({
     const show = (row: HTMLElement): void => {
       setFound(null);
       row.scrollIntoView({ block: 'center' });
+      clearTimeout(highlightTimer.current);
+      if (highlightedRow.current !== null) {
+        delete highlightedRow.current.dataset.highlight;
+      }
+      highlightedRow.current = row;
       row.dataset.highlight = 'true';
-      setTimeout(() => {
+      highlightTimer.current = setTimeout(() => {
         delete row.dataset.highlight;
+        highlightedRow.current = null;
       }, FOUND_HIGHLIGHT_MS);
     };
     const ready = pane.querySelector<HTMLElement>(selector);
@@ -1406,7 +1414,9 @@ export function Settings({
           results={searchResults}
           onPick={pickSetting}
           resultCount={(entry) =>
-            entry.tab === 'waiting' ? (memoryWaiting ?? 0) : 0
+            entry.id === MEMORY_SETTINGS.waitingForReview.id
+              ? waiting.memory
+              : 0
           }
           onBack={onLeave}
         />
@@ -1702,20 +1712,6 @@ export function Settings({
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>
-                  {onOpenOnboarding ? (
-                    <SettingsPanel>
-                      <SettingsPanelRow
-                        label="Getting started"
-                        description="Revisit agent setup, profiles, and your first team.">
-                        <Button
-                          variant="secondary"
-                          title="Open the guide that walks you through installing and signing in to agents, profiles and your first team. Nothing you already set is changed."
-                          onClick={onOpenOnboarding}>
-                          Open setup guide
-                        </Button>
-                      </SettingsPanelRow>
-                    </SettingsPanel>
-                  ) : null}
                 </SettingsGroups>
               ) : section === 'instructions' ? (
                 <SettingsGroups>
@@ -2104,8 +2100,6 @@ export function Settings({
                 />
               ) : section === 'memory' ? (
                 <Memory
-                  tab={memoryTab}
-                  onTabChange={setMemoryTab}
                   api={apis?.memories ?? null}
                   client={client}
                   teams={apis?.teams ?? null}

@@ -20,7 +20,9 @@ export const Default: Story = {};
 
 export const SettingsWaiting: Story = {
   args: {
-    counts: { settings: 2 },
-    warnings: { settings: '1 account needs sign-in' },
+    counts: { settings: 4 },
+    details: {
+      settings: '1 account needs sign-in · 3 waiting for your review',
+    },
   },
 };

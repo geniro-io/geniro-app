@@ -27,7 +27,7 @@ function rail(
   options: {
     onNavigate?: (next: AppView) => void;
     counts?: Partial<Record<AppView, number>>;
-    warnings?: Partial<Record<AppView, string>>;
+    details?: Partial<Record<AppView, string>>;
   } = {},
 ): HTMLDivElement {
   act(() => {
@@ -43,7 +43,7 @@ function rail(
         view={view}
         onNavigate={options.onNavigate ?? (() => undefined)}
         counts={options.counts}
-        warnings={options.warnings}
+        details={options.details}
       />,
     );
   });
@@ -125,22 +125,24 @@ describe('NavRail', () => {
     ).toBeNull();
   });
 
-  it('marks Settings with the warning dot and keeps its count beside it', () => {
+  it('draws Settings as one count and names what it is made of', () => {
     const el = rail('chats', {
-      counts: { settings: 2 },
-      warnings: { settings: '1 account needs sign-in' },
+      counts: { settings: 4 },
+      details: {
+        settings: '1 account needs sign-in · 3 waiting for your review',
+      },
     });
-    const settings = byName(el, 'Settings, 2 waiting, 1 account needs sign-in');
-
-    expect(settings.querySelector('[data-slot="nav-warning"]')).not.toBeNull();
-    expect(settings.querySelector('[data-slot="nav-count"]')?.textContent).toBe(
-      '2',
+    const settings = byName(
+      el,
+      'Settings, 4 waiting: 1 account needs sign-in · 3 waiting for your review',
     );
-    expect(el.querySelectorAll('[data-slot="nav-warning"]')).toHaveLength(1);
-  });
 
-  it('draws no warning dot where no warning is given', () => {
-    expect(rail('chats').querySelector('[data-slot="nav-warning"]')).toBeNull();
+    expect(settings.querySelector('[data-slot="nav-count"]')?.textContent).toBe(
+      '4',
+    );
+    expect(settings.title).toBe(
+      'Settings, 1 account needs sign-in · 3 waiting for your review',
+    );
   });
 
   it('has no collapse control and no logo, only its destinations', () => {

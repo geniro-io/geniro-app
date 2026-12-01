@@ -733,6 +733,7 @@ export function Storage({
             summaryOf(text),
           )}
           size={formatBytes(group.bytes) ?? '0 B'}
+          bytes={group.bytes}
           share={share}
           quiet={group.bytes === 0 && group.clean.length === 0}
           action={
@@ -776,6 +777,7 @@ export function Storage({
               description={firstSentence(WORKTREES_ABOUT)}
               hint={WORKTREES_ABOUT}
               size={formatBytes(sum(worktrees)) ?? '0 B'}
+              bytes={sum(worktrees)}
               share={share}
               fold={{
                 label:
@@ -830,6 +832,7 @@ export function Storage({
               description={firstSentence(MODEL_ABOUT)}
               hint={detailsHint(MODEL_ABOUT, undefined, [searchModel])}
               size={formatBytes(searchModel.bytes) ?? '0 B'}
+              bytes={searchModel.bytes}
               share={share}
               action={
                 <ConfirmActionButton
@@ -864,6 +867,7 @@ export function Storage({
               description={firstSentence(APP_DATA_ABOUT)}
               hint={detailsHint(APP_DATA_ABOUT, undefined, appData)}
               size={formatBytes(sum(appData)) ?? '0 B'}
+              bytes={sum(appData)}
               share={share}
             />
           ),
@@ -881,6 +885,7 @@ export function Storage({
               description={firstSentence(CACHE_ABOUT)}
               hint={detailsHint(CACHE_ABOUT, undefined, browserCache)}
               size={formatBytes(sum(browserCache)) ?? '0 B'}
+              bytes={sum(browserCache)}
               share={share}
               action={
                 <>

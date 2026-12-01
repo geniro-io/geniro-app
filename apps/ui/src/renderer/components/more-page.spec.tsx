@@ -26,7 +26,7 @@ function render(
   options: {
     onNavigate?: (view: AppView) => void;
     counts?: Partial<Record<AppView, number>>;
-    warnings?: Partial<Record<AppView, string>>;
+    details?: Partial<Record<AppView, string>>;
   } = {},
 ): HTMLDivElement {
   act(() => {
@@ -41,7 +41,7 @@ function render(
       <MorePage
         onNavigate={options.onNavigate ?? (() => undefined)}
         counts={options.counts}
-        warnings={options.warnings}
+        details={options.details}
       />,
     );
   });
@@ -77,31 +77,29 @@ describe('MorePage', () => {
     ]);
   });
 
-  it('announces a row’s count and warning, and draws them on that row', () => {
+  it('announces a row’s count and what it is made of, and draws the count on that row', () => {
     const el = render({
-      counts: { projects: 2 },
-      warnings: { settings: 'needs sign-in' },
+      counts: { projects: 2, settings: 4 },
+      details: { settings: '1 account needs sign-in' },
     });
     const projects = rows(el).find(
       (row) => row.getAttribute('aria-label') === 'Projects, 2 waiting',
     );
     const settings = rows(el).find(
-      (row) => row.getAttribute('aria-label') === 'Settings, needs sign-in',
+      (row) =>
+        row.getAttribute('aria-label') ===
+        'Settings, 4 waiting: 1 account needs sign-in',
     );
 
     expect(
       projects?.querySelector('[data-slot="nav-count"]')?.textContent,
     ).toBe('2');
-    expect(settings?.querySelector('[data-slot="nav-warning"]')).not.toBeNull();
     expect(
-      rows(el).filter((row) => row.querySelector('[data-slot="nav-count"]')),
-    ).toHaveLength(1);
+      settings?.querySelector('[data-slot="nav-count"]')?.textContent,
+    ).toBe('4');
   });
 
-  it('draws no count or warning on a row that has none', () => {
-    const el = render();
-
-    expect(el.querySelector('[data-slot="nav-count"]')).toBeNull();
-    expect(el.querySelector('[data-slot="nav-warning"]')).toBeNull();
+  it('draws no count on a row that has none', () => {
+    expect(render().querySelector('[data-slot="nav-count"]')).toBeNull();
   });
 });

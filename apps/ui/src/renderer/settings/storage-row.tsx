@@ -19,6 +19,28 @@ const FIGURES_CLASS = 'flex min-w-0 items-center gap-[14px] @[28rem]:contents';
 const ROW_CLASS =
   'flex min-h-[46px] flex-col gap-[6px] px-[14px] py-[8px] @[28rem]:grid @[28rem]:grid-cols-[minmax(0,1fr)_110px_62px_116px] @[28rem]:items-center @[28rem]:gap-x-[14px] max-lg:@[28rem]:grid-cols-[minmax(0,1fr)_64px_58px_104px] max-lg:@[28rem]:gap-x-[10px]';
 
+export const STORAGE_LARGE_BYTES = 1024 ** 3;
+export const STORAGE_VERY_LARGE_BYTES = 5 * 1024 ** 3;
+
+type SizeTone = 'large' | 'very-large';
+
+function sizeToneOf(bytes: number | null): SizeTone | null {
+  if (bytes === null || bytes < STORAGE_LARGE_BYTES) {
+    return null;
+  }
+  return bytes >= STORAGE_VERY_LARGE_BYTES ? 'very-large' : 'large';
+}
+
+const SIZE_TONE_LABEL: Record<SizeTone, string> = {
+  large: 'Large',
+  'very-large': 'Very large',
+};
+
+const SIZE_TONE_FILL: Record<SizeTone, string> = {
+  large: 'bg-attention',
+  'very-large': 'bg-destructive',
+};
+
 const SIZE_WIDTH_CLASS = '@[28rem]:w-[62px] max-lg:@[28rem]:w-[58px]';
 const ACTION_WIDTH_CLASS = '@[28rem]:w-[116px] max-lg:@[28rem]:w-[104px]';
 
@@ -29,6 +51,8 @@ export interface StorageRowProps {
   /** The rest of its explanation, behind the "?" after the name. */
   hint?: ReactNode;
   size: string;
+  /** The part's bytes; from 1 GiB the bar takes the attention tone, from 5 GiB the destructive one. */
+  bytes?: number | null;
   /** The bar's length in percent of the page's largest part, or null for no bar. */
   share: number | null;
   /** Holds nothing: the name reads as a muted line. */
@@ -45,6 +69,7 @@ export function StorageRow({
   description,
   hint,
   size,
+  bytes = null,
   share,
   quiet = false,
   action,
@@ -53,11 +78,14 @@ export function StorageRow({
 }: StorageRowProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const foldId = useId();
+  const tone = sizeToneOf(bytes);
+  const toneText =
+    tone === null ? undefined : SIZE_TONE_LABEL[tone] + ' — ' + size;
   return (
     <div
       data-slot="storage-row"
       data-setting-id={settingId}
-      className="flex flex-col transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-accent">
+      className="flex flex-col transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-info-soft">
       <div className={ROW_CLASS}>
         <div className="flex min-w-0 basis-full flex-col gap-[1px] @[28rem]:basis-auto">
           <span className="flex min-w-0 items-center gap-[6px]">
@@ -82,10 +110,19 @@ export function StorageRow({
             {share === null ? null : (
               <span
                 data-slot="storage-bar"
-                aria-hidden="true"
+                data-size-tone={tone ?? undefined}
+                role={tone === null ? undefined : 'img'}
+                aria-label={toneText}
+                title={toneText}
+                aria-hidden={tone === null ? 'true' : undefined}
                 className="block h-[6px] w-full overflow-hidden rounded-[3px] bg-accent">
                 <span
-                  className="block h-full rounded-[3px] bg-muted-foreground"
+                  className={cn(
+                    'block h-full rounded-[3px]',
+                    tone === null
+                      ? 'bg-muted-foreground'
+                      : SIZE_TONE_FILL[tone],
+                  )}
                   style={{ width: share + '%' }}
                 />
               </span>

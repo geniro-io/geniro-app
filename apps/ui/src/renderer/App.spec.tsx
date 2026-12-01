@@ -1301,7 +1301,7 @@ describe('App — the menu counts what waits on you', () => {
 
   function tabLabel(label: string): string | null {
     const tab = container.querySelector<HTMLButtonElement>(
-      `[data-slot="bottom-tab-bar"] button[title="${label}"]`,
+      `[data-slot="bottom-tab-bar"] button[title^="${label}"]`,
     );
     expect(tab, `${label} in the tab bar`).not.toBeNull();
     return tab!.getAttribute('aria-label');
@@ -1353,7 +1353,7 @@ describe('App — the menu counts what waits on you', () => {
 
     expect(tabLabel('Chats')).toBe('Chats, 3 waiting');
     expect(tabLabel('Tasks')).toBe('Tasks');
-    expect(tabLabel('More')).toBe('More, 9 waiting');
+    expect(tabLabel('More')).toBe('More, 9 waiting: 4 waiting for your review');
 
     await act(async () => {
       container
@@ -1370,7 +1370,7 @@ describe('App — the menu counts what waits on you', () => {
     ).not.toBeNull();
     expect(
       container.querySelector(
-        'nav[aria-label="More"] button[aria-label="Settings, 4 waiting"]',
+        'nav[aria-label="More"] button[aria-label="Settings, 4 waiting: 4 waiting for your review"]',
       ),
     ).not.toBeNull();
     expect(

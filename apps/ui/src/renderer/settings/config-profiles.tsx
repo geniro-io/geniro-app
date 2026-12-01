@@ -195,7 +195,7 @@ export function ConfigProfileList({
                   title="The colour that marks this configuration wherever it is picked."
                   value={profile.color}
                   variant="ghost"
-                  className="w-[24px] shrink-0 justify-center px-0"
+                  className="w-[24px] shrink-0 justify-start px-0"
                   leadingIcon={<PaletteDot color={profile.color} size="sm" />}
                   triggerLabel=""
                   groups={[
@@ -292,7 +292,7 @@ export function ConfigProfileList({
       {/* Withheld at the cap rather than failing on press: the write would be
           refused by the schema and the user would be told nothing. */}
       {!compact && profiles.length < MAX_CONFIG_PROFILES ? (
-        <div className="flex flex-wrap gap-[4px]">
+        <div className="-ml-[8px] flex flex-wrap gap-[4px]">
           {onCreateNew ? (
             <Button
               type="button"

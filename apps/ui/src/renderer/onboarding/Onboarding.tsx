@@ -114,11 +114,9 @@ const METHODS = [
 export function Onboarding({
   onDone,
   identities,
-  onClose,
 }: {
   onDone: (destination: FirstLaunch) => void;
   identities: readonly AgentIdentityCapability[];
-  onClose?: () => void;
 }): React.JSX.Element {
   const [progress, setProgress] = useState<OnboardingProgress>(INITIAL);
   const [loaded, setLoaded] = useState(false);
@@ -471,24 +469,7 @@ export function Onboarding({
               <span className="min-w-0 flex-1 truncate text-[12.5px] text-hint">
                 {STEPS[progress.step]}
               </span>
-              {onClose ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={blocked}
-                  onClick={() => {
-                    window.clearTimeout(saveTimer.current);
-                    setBusy(true);
-                    void save({ onboardingProgress: progress })
-                      .then(() => onClose())
-                      .catch((err: unknown) => setError(String(err)))
-                      .finally(() => setBusy(false));
-                  }}>
-                  Close guide
-                </Button>
-              ) : (
-                <Logo size="nav" className="md:hidden" />
-              )}
+              <Logo size="nav" className="md:hidden" />
             </div>
           </header>
           <div

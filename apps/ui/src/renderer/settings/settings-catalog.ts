@@ -1,4 +1,4 @@
-import type { MemoryTab, SettingsSection } from './settings-sections';
+import type { SettingsSection } from './settings-sections';
 
 /**
  * One searchable setting: the label and hint its row draws. A row spreads
@@ -9,8 +9,6 @@ export interface SettingDescriptor {
   readonly label: string;
   /** Paragraphs are separated by a blank line. */
   readonly hint: string;
-  /** The Memory tab the row stands on. */
-  readonly tab?: MemoryTab;
   /** Left out of a paired device's screen, so left out of its search too. */
   readonly desktopOnly?: boolean;
 }

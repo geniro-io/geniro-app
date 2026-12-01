@@ -39,7 +39,7 @@ A Geniro Plugin is a block in the chat's right panel, under the agent cards: one
 - Runs `["/bin/sh", "-c", command]` through `runManagedCommand` in the folder, with the plugin's timeout, 1 MiB output kept from the head, `endGroupOnExit`, `buildChildEnv` inside the runner and ProcessRegistry label `plugin:<slug>`. No run-tag env: a plugin's command is not the run's work.
 - Single flight per (slug, folder): a second caller joins the first run.
 - The last result per (slug, folder), `{at, data, error, exitCode, stderrTail}`, lives in memory only and is lost on restart.
-- `force` is the user's own ask — ↻, Try again, Settings' Run now (user decision): it always runs, never answered from the cache, and joins a run already in flight instead of starting a second.
+- `force` is the user's own ask — ↻ and Try again (user decision): it always runs, never answered from the cache, and joins a run already in flight instead of starting a second.
 - Without `force` (the block's open and its timer), the cached result answers while it is fresh: younger than `refresh_minutes`, never under a minute (`PLUGIN_MIN_REFRESH_MS`), counted from when its run STARTED, less `PLUGIN_REFRESH_SLACK_MS` so a tick that arrives on the minute still runs. Counting from `at` (when the command ended) let a 1-minute timer run every 2 minutes.
 - The refresh right after a button press skips the cache and waits for a run already in flight, then runs again.
 - stdout must parse as JSON; otherwise the result's `error` says so, with the first 2 KB. A failed run is a result with `data: null` and its `error`, never a thrown error. stderr and error text pass `redactSecrets` and are cut to 4 KB.
@@ -56,7 +56,7 @@ A Geniro Plugin is a block in the chat's right panel, under the agent cards: one
 ## Routes and events
 
 - All token-gated with no `DesktopOnlyGuard`: a paired device may refresh, press, approve, re-folder and delete (user decisions 10 and 10.1). Only Show file in Finder stays desktop-only.
-- `controllers/plugins.controller.ts`; `GET /v1/plugins/for-run/:runId` is declared before `:slug`. `POST :slug/run` runs in a thread's folder; `POST :slug/run-in-folder {folder, force?}` runs in a folder the user picked in Settings, with the same checks (an absolute folder that exists, `~/` expanded, else `PLUGIN_FOLDER_INVALID`; then folder match, approval, enabled) and the same per-(slug, folder) cache, so chats in that folder show its result. A route change means `pnpm generate:api` with the regenerated client committed.
+- `controllers/plugins.controller.ts`; `GET /v1/plugins/for-run/:runId` is declared before `:slug`. `POST :slug/run` runs in a thread's folder; there is no run in a folder picked outside a chat (user decision 2026-12-01: a block runs in the chats of its folders, nowhere else). A route change means `pnpm generate:api` with the regenerated client committed.
 - `plugins_changed {slug | null}` goes out after every store write geniro makes.
 
 ## save_plugin
@@ -79,4 +79,4 @@ A Geniro Plugin is a block in the chat's right panel, under the agent cards: one
 - A button with `confirm: true` opens the confirm dialog with its command line, folder and plugin; the others run at once.
 - States: loading, error (with Try again), empty, file changed (last data dimmed, "Plugin file changed · not run since", Review).
 - Review shows the approved text against the current one as a diff; Approve posts `{hash}`.
-- Settings → Plugins (`settings/plugins-settings.tsx`): one row per plugin with its folders, last run (a failed one with its error, in the error colour), its buttons with the ones that ask first marked, its switch, Run now in a folder, Edit folders, Show file in Finder (desktop only) and Delete. Edit folders suggests the recent chat folders. Run now offers the plugin's folders, then the recent chat folders (`Settings.recentFolders`), and Choose a folder…; it is unavailable for a plugin that is off or not approved. Its result is shown in the dialog.
+- Settings → Plugins (`settings/plugins-settings.tsx`): one row per plugin with its folders, last run (a failed one with its error, in the error colour), its buttons with the ones that ask first marked, its switch, Edit folders, Show file in Finder (desktop only) and Delete. Edit folders suggests the recent chat folders (`Settings.recentFolders`). A `changed` plugin shows Review… in its row and its menu: the block's own `PluginReviewDialog` and approve, so the same gate holds wherever it is approved.

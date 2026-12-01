@@ -89,7 +89,7 @@ export function SettingsList({
  * 15px label.
  */
 const settingsPanelRow = cva(
-  'flex min-h-row px-[14px] py-[10px] transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-accent max-sm:min-h-[52px]',
+  'flex min-h-row px-[14px] py-[10px] transition-colors duration-base ease-standard first:rounded-t-card last:rounded-b-card data-[highlight=true]:bg-info-soft max-sm:min-h-[52px]',
   {
     variants: {
       /**

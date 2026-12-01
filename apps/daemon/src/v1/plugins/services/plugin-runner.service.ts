@@ -17,10 +17,7 @@ import {
 } from '../../agents/utils/managed-command';
 import { maskedTail, SECRET_MARGIN } from '../../agents/utils/masked-tail';
 import { isWithinDirectory } from '../../agents/utils/path-within';
-import {
-  existingDirectory,
-  resolveValidDirectory,
-} from '../../agents/utils/resolve-directory';
+import { existingDirectory } from '../../agents/utils/resolve-directory';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import { ProjectRootsService } from '../../projects/services/project-roots.service';
 import {
@@ -37,7 +34,6 @@ import {
   type PluginRunResult,
   type StoredPlugin,
 } from '../plugins.types';
-import { resolvePluginFolder } from '../utils/plugin-file';
 import { PluginStoreService } from './plugin-store.service';
 
 /** The shell line form every plugin command and button runs as. */
@@ -159,8 +155,7 @@ export class PluginRunnerService {
   }
 
   /**
-   * The plugin's data in this run's folder. `force` (the user's ↻ or Run
-   * now) always runs, joining a run already in flight; otherwise the cached
+   * The plugin's data in this run's folder. `force` (the user's ↻) always runs, joining a run already in flight; otherwise the cached
    * result answers while it is fresh — counted from when its run started,
    * `refresh_minutes` and never under a minute, less a few seconds' slack
    * so a timer tick on the dot still runs.
@@ -171,22 +166,6 @@ export class PluginRunnerService {
     options: { force?: boolean; skipCache?: boolean } = {},
   ): Promise<PluginRunResult> {
     return this.runAt(slug, await this.requirePlace(runId), options);
-  }
-
-  /** The same run in a folder the user picked, as from Settings; it fills the cache the chats there read. */
-  async runInFolder(
-    slug: string,
-    folder: string,
-    options: { force?: boolean } = {},
-  ): Promise<PluginRunResult> {
-    const resolved = resolveValidDirectory(
-      resolvePluginFolder(folder) ?? folder,
-      {
-        errorCode: 'PLUGIN_FOLDER_INVALID',
-        noun: 'folder',
-      },
-    );
-    return this.runAt(slug, await this.placeAt(resolved), options);
   }
 
   private async runAt(

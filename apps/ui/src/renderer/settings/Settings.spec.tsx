@@ -23,7 +23,6 @@ import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CapabilitiesContext } from '../use-capabilities';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { Settings, type SettingsSection } from './Settings';
-import { MEMORY_TAB_LABEL, type MemoryTab } from './settings-sections';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1846,12 +1845,16 @@ describe('Settings — sections', () => {
       [
         ...container.querySelectorAll('nav[aria-label="Settings sections"] h2'),
       ].map((heading) => heading.textContent),
-    ).toEqual(['Agents', 'What agents know', 'Access', 'App']);
+    ).toEqual(['App', 'Agents', 'What agents know', 'Access']);
   });
 
   it('lists the thirteen sections in the nav’s order', async () => {
     await mount();
     expect(navKeys()).toEqual([
+      'general',
+      'system-analysis',
+      'storage',
+      'changelog',
       'agents',
       'instructions',
       'fast-actions',
@@ -1861,11 +1864,19 @@ describe('Settings — sections', () => {
       'search',
       'remote-access',
       'sharing',
-      'general',
-      'system-analysis',
-      'storage',
-      'changelog',
     ]);
+  });
+
+  it('opens on General when no section is asked for', async () => {
+    await mount();
+    expect(
+      container.querySelector('[data-setting-id="general.theme"]'),
+    ).not.toBeNull();
+  });
+
+  it('offers no setup-guide row on Agents', async () => {
+    await mount('agents');
+    expect(container.textContent).not.toContain('Open setup guide');
   });
 
   it('opens the Plugins section on its own page', async () => {
@@ -1964,7 +1975,7 @@ describe('Settings — sections', () => {
     const onClisDetected = vi.fn();
     let detections: CliDetection[] = [det('claude')];
     geniro.detectClis.mockImplementation(async () => detections);
-    await mount(undefined, null, onClisDetected);
+    await mount('agents', null, onClisDetected);
 
     detections = [det('claude', { loggedIn: false })];
     const recheck = [...container.querySelectorAll('button')].find(
@@ -2493,7 +2504,7 @@ describe('Settings — sections as separate pages on a phone', () => {
 
   /** The shell owns both pieces of state; this stands in for it. */
   function Shell(): React.JSX.Element {
-    const [section, setSection] = useState<SettingsSection>('general');
+    const [section, setSection] = useState<SettingsSection>('agents');
     const [open, setOpen] = useState(false);
     return (
       <Settings
@@ -2630,8 +2641,12 @@ describe('Settings — search across settings', () => {
     Element.prototype.scrollIntoView = scrollIntoViewBefore;
   });
 
-  function Controlled(): React.JSX.Element {
-    const [section, setSection] = useState<SettingsSection>('agents');
+  function Controlled({
+    memoryWaiting = null,
+  }: {
+    memoryWaiting?: number | null;
+  }): React.JSX.Element {
+    const [section, setSection] = useState<SettingsSection>('general');
     const [open, setOpen] = useState(false);
     return (
       <Settings
@@ -2640,17 +2655,20 @@ describe('Settings — search across settings', () => {
         onSectionChange={setSection}
         sectionOpen={open}
         onSectionOpenChange={setOpen}
+        memoryWaiting={memoryWaiting}
       />
     );
   }
 
-  async function mountControlled(): Promise<void> {
+  async function mountControlled(
+    memoryWaiting: number | null = null,
+  ): Promise<void> {
     container = document.createElement('div');
     document.body.appendChild(container);
     const mountedRoot = createRoot(container);
     root = mountedRoot;
     await act(async () => {
-      mountedRoot.render(<Controlled />);
+      mountedRoot.render(<Controlled memoryWaiting={memoryWaiting} />);
     });
   }
 
@@ -2718,33 +2736,92 @@ describe('Settings — search across settings', () => {
     ).toHaveLength(13);
   });
 
-  it('opens the section of a picked result and highlights its row', async () => {
-    await mountControlled();
-    await typeQuery('theme');
+  it('opens the section of a picked result and tints its row, then lets go of it', async () => {
+    vi.useFakeTimers();
+    try {
+      await mountControlled();
+      await typeQuery('theme');
 
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          '[data-setting-result="general.theme"]',
-        )!
-        .click();
-    });
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 250);
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-setting-result="general.theme"]',
+          )!
+          .click();
       });
-    });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(250);
+      });
+      const row = container.querySelector<HTMLElement>(
+        '[data-setting-id="general.theme"]',
+      );
 
-    expect(
-      container.querySelector('[data-setting-id="general.theme"]'),
-    ).not.toBeNull();
-    expect(
-      container.querySelector<HTMLElement>('[data-setting-id="general.theme"]')
-        ?.dataset.highlight,
-    ).toBe('true');
+      expect(row?.dataset.highlight).toBe('true');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2500);
+      });
+
+      expect(row?.dataset.highlight).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('opens Memory on its Settings tab when the picked result lives there', async () => {
+  it('lets go of the first row at once when a second result is picked', async () => {
+    vi.useFakeTimers();
+    try {
+      await mountControlled();
+      const pick = async (query: string, id: string): Promise<void> => {
+        await typeQuery(query);
+        await act(async () => {
+          container
+            .querySelector<HTMLButtonElement>(`[data-setting-result="${id}"]`)!
+            .click();
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(250);
+        });
+      };
+      await pick('theme', 'general.theme');
+      await pick('Archived chats', 'general.archivedChats');
+
+      expect(
+        container.querySelector<HTMLElement>(
+          '[data-setting-id="general.theme"]',
+        )?.dataset.highlight,
+      ).toBeUndefined();
+      expect(
+        container.querySelector<HTMLElement>(
+          '[data-setting-id="general.archivedChats"]',
+        )?.dataset.highlight,
+      ).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers the Waiting for review result only while something waits', async () => {
+    await mountControlled(0);
+    await typeQuery('Waiting for review');
+    expect(
+      container.querySelector(
+        '[data-setting-result="memory.waitingForReview"]',
+      ),
+    ).toBeNull();
+    await act(async () => root!.unmount());
+    container.remove();
+
+    await mountControlled(2);
+    await typeQuery('Waiting for review');
+    expect(
+      container.querySelector(
+        '[data-setting-result="memory.waitingForReview"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('opens Memory at the row a picked result names, whatever it stands among', async () => {
     await mountControlled();
     await typeQuery('Agent notes');
 
@@ -2761,11 +2838,6 @@ describe('Settings — search across settings', () => {
       });
     });
 
-    expect(
-      container
-        .querySelector('[role="tab"][aria-selected="true"]')
-        ?.textContent?.trim(),
-    ).toBe(MEMORY_TAB_LABEL.settings);
     expect(
       container.querySelector('[data-setting-id="memory.agentNotes"]'),
     ).not.toBeNull();
@@ -2832,26 +2904,6 @@ describe('Settings — every catalog row is drawn on its screen', () => {
 
   const WAITING_TAB = 'memory.waitingForReview';
 
-  async function openScreen(
-    section: SettingsSection,
-    tab?: MemoryTab,
-  ): Promise<void> {
-    await mount(section);
-    if (tab === undefined) {
-      return;
-    }
-    const label = MEMORY_TAB_LABEL[tab];
-    const button = [
-      ...container.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-    ].find((candidate) => candidate.textContent?.trim().startsWith(label));
-    if (button === undefined) {
-      throw new Error(`no tab "${label}" on ${section}`);
-    }
-    await act(async () => {
-      button.click();
-    });
-  }
-
   const rows = SETTINGS_CATALOG.filter(
     (entry) => entry.id !== WAITING_TAB && !(entry.id in SKIPPED),
   );
@@ -2863,23 +2915,13 @@ describe('Settings — every catalog row is drawn on its screen', () => {
         ...settings,
         ...NEEDS_VALUE[entry.id],
       });
-      await openScreen(entry.section, entry.tab);
+      await mount(entry.section);
 
       expect(
         container.querySelector(`[data-setting-id="${entry.id}"]`),
       ).not.toBeNull();
     },
   );
-
-  it('opens the Waiting for review tab for memory.waitingForReview, which is a tab, not a row', async () => {
-    await openScreen('memory', 'waiting');
-
-    expect(
-      container
-        .querySelector('[role="tab"][aria-selected="true"]')
-        ?.textContent?.trim(),
-    ).toBe(MEMORY_TAB_LABEL.waiting);
-  });
 });
 
 describe('Settings — section list values', () => {

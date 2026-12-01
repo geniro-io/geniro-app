@@ -6,7 +6,6 @@ import { SearchField } from '../components/search-panel';
 import { cn } from '../components/ui/utils';
 import type { CatalogEntry } from './settings-catalog';
 import {
-  MEMORY_TAB_LABEL,
   SECTION_ICON,
   SECTION_LABEL,
   SETTINGS_NAV,
@@ -34,10 +33,7 @@ export interface SettingsNavProps {
 }
 
 export function settingPath(entry: CatalogEntry): string {
-  const section = SECTION_LABEL[entry.section];
-  return entry.tab === undefined || entry.label === MEMORY_TAB_LABEL[entry.tab]
-    ? section
-    : `${section} › ${MEMORY_TAB_LABEL[entry.tab]}`;
+  return SECTION_LABEL[entry.section];
 }
 
 /**

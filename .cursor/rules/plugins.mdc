@@ -63,7 +63,7 @@ A Geniro Plugin is a block in the chat's right panel, under the agent cards: one
 - `sample` is output the agent got by running the command itself; the card previews from it. The daemon never runs an unapproved command to make a preview.
 - Offered to a chat and to a team's lead in its own conversation. A CLI that cannot hold a tool call open (`hostQuestionDeferredReason`) gets a deferred card that survives a restart, as project instructions do.
 - `v1/plugins` imports `v1/agents`, so `v1/agents` never imports `v1/plugins`: the store writer reaches the agent side through a seam the plugins module provides.
-- The tool's instructions say to create or change plugins only through `save_plugin`, never by writing files, and to set `confirm: true` on every button that deploys, deletes or writes.
+- The tool's instructions say to create or change plugins only through `save_plugin`, never by writing files, and to set `confirm: true` on every button that deploys, deletes or writes. An agent deletes a plugin only through `delete_plugin`, a resource card whose press runs `PluginsService.delete` (`.claude/rules/mcp-tools.md` → `ResourceCardTool`).
 
 ## Renderer
 

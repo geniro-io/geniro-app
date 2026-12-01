@@ -547,7 +547,9 @@ function AgentRowGroup({
         ? updateButton('outline')
         : null;
   const mark = !found
-    ? { tone: 'bad' as const, label: 'Not installed' }
+    ? isInstalling
+      ? { tone: 'unknown' as const, label: 'Installing…' }
+      : { tone: 'bad' as const, label: 'Not installed' }
     : signedOut
       ? { tone: 'warn' as const, label: 'Not signed in' }
       : isUpdating

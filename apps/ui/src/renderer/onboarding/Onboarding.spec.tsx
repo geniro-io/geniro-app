@@ -618,7 +618,10 @@ describe('Onboarding', () => {
       await click(buttonByText('Install'));
 
       expect(buttonByText('Continue').disabled).toBe(true);
-      expect(buttonByText('Installing…').disabled).toBe(true);
+      const install = [...container.querySelectorAll('button')].find(
+        (b) => b.textContent === 'Installing…',
+      );
+      expect(install?.disabled).toBe(true);
     });
   });
 });

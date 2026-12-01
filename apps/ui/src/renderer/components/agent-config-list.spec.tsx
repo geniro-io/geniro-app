@@ -932,6 +932,21 @@ describe('AgentConfigList — the install band', () => {
     expect(button?.disabled).toBe(true);
   });
 
+  it('reads Installing… on the row, not Not installed, while that CLI installs', () => {
+    const el = render(
+      <AgentConfigList
+        {...baseProps}
+        onInstall={vi.fn()}
+        installing={new Set(['cursor-agent'] as const)}
+      />,
+    );
+
+    const marks = [...el.querySelectorAll('[data-slot="status-dot"]')].map(
+      (mark) => mark.textContent,
+    );
+    expect(marks).toEqual(['Ready', 'Installing…', 'Not installed']);
+  });
+
   it('says why an install failed, offers a retry, and keeps the output on hover', () => {
     const el = render(
       <AgentConfigList

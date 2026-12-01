@@ -296,9 +296,11 @@ export function WhoChip({
         )}
         onClick={() => setOpen((current) => !current)}>
         {glyph}
-        <span className="min-w-0 truncate">{whoText}</span>
+        <span data-slot="who-chip-text" className="min-w-0 truncate">
+          {whoText}
+        </span>
         {modelText === null ? null : (
-          <>
+          <span data-slot="who-chip-text" className="contents">
             <span className="text-hint">·</span>
             <span
               className={cn(
@@ -309,7 +311,7 @@ export function WhoChip({
               )}>
               {modelText}
             </span>
-          </>
+          </span>
         )}
         <ChipChevron />
       </button>

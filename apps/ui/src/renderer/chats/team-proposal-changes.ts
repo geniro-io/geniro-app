@@ -69,6 +69,7 @@ export interface RemovedStage {
 export interface RemovedBlock {
   id: string;
   title: string;
+  text: string | null;
 }
 
 export interface PhrasedChanges {
@@ -492,6 +493,7 @@ export function phraseLibraryChanges(
     removedBlocks: diff.removedBlocks.map((entry) => ({
       id: entry.id,
       title: quotedField(entry, 'title') ?? entry.id,
+      text: quotedField(entry, 'text'),
     })),
   };
 }

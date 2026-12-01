@@ -100,26 +100,31 @@ function FactTag({
 
 /** A long value's two sides, one under the other, as a diff draws them. */
 export function DiffSides({
-  before,
-  after,
+  before = null,
+  after = null,
 }: {
-  before: string;
-  after: string;
+  /** null: the side is not drawn (an added text has no old side). */
+  before?: string | null;
+  after?: string | null;
 }): React.JSX.Element {
   return (
     <span
       data-slot="team-change-sides"
       className="mt-[2px] flex flex-col overflow-hidden rounded-md font-mono text-[12px] leading-[1.5]">
-      <span className="bg-destructive-soft px-[8px] py-[1px] break-words whitespace-pre-wrap text-foreground">
-        <span aria-hidden="true">− </span>
-        <span className="sr-only">before: </span>
-        {before}
-      </span>
-      <span className="bg-success-soft px-[8px] py-[1px] break-words whitespace-pre-wrap text-foreground">
-        <span aria-hidden="true">+ </span>
-        <span className="sr-only">after: </span>
-        {after}
-      </span>
+      {before === null ? null : (
+        <span className="bg-destructive-soft px-[8px] py-[1px] break-words whitespace-pre-wrap text-foreground">
+          <span aria-hidden="true">− </span>
+          <span className="sr-only">before: </span>
+          {before}
+        </span>
+      )}
+      {after === null ? null : (
+        <span className="bg-success-soft px-[8px] py-[1px] break-words whitespace-pre-wrap text-foreground">
+          <span aria-hidden="true">+ </span>
+          <span className="sr-only">after: </span>
+          {after}
+        </span>
+      )}
     </span>
   );
 }
@@ -776,6 +781,7 @@ export function TeamPortrait({
                   id={block.id}
                   title={block.title.trim() || block.id}
                   change={change}
+                  {...(change?.kind === 'added' ? { added: block.text } : {})}
                   flash={flashing(`block:${block.id}`)}
                   audience={
                     audience === 'everyone' ? (
@@ -809,8 +815,8 @@ export function TeamPortrait({
                 id={block.id}
                 title={block.title}
                 change={changeOf('block', block.id)}
+                removed={block.text}
                 flash={flashing(`block:${block.id}`)}
-                gone
               />
             ))}
           </SettingsList>
@@ -825,20 +831,27 @@ function BlockRow({
   title,
   change,
   audience,
-  gone = false,
+  added,
+  removed,
   flash,
 }: {
   id: string;
   title: string;
   change: PhrasedChange | undefined;
   audience?: React.ReactNode;
-  gone?: boolean;
+  /** An added block: the text it brings. */
+  added?: string;
+  /** A removed block: the text it held, null when the card did not quote it. */
+  removed?: string | null;
   flash: boolean;
 }): React.JSX.Element {
+  const gone = removed !== undefined;
+  const text = gone ? (removed?.trim() ?? '') : (added?.trim() ?? '');
   return (
     <li
       data-jump-key={`block:${id}`}
       data-block={id}
+      data-gone={gone || undefined}
       className={cn(
         'flex min-w-0 items-start gap-[10px] px-[12px] py-[8px]',
         gone && 'opacity-60',
@@ -857,6 +870,11 @@ function BlockRow({
           {change === undefined ? null : <ChangeTag kind={change.kind} />}
         </span>
         <ChangeLines lines={change?.lines ?? []} />
+        {text === '' ? null : gone ? (
+          <DiffSides before={text} />
+        ) : (
+          <DiffSides after={text} />
+        )}
       </span>
       {audience === undefined ? null : (
         <span className="flex shrink-0 items-center pt-[1px]">{audience}</span>

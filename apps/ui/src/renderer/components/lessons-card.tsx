@@ -3,6 +3,7 @@ import {
   CircleDashed,
   Lightbulb,
   MoreHorizontal,
+  Pencil,
   X,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -1376,14 +1377,6 @@ export function LessonRow({
         disabled: onSave === undefined,
       }));
     const items: MenuItem[] = [
-      {
-        value: 'primary',
-        label: outcomeLabel,
-        action: true,
-        disabled:
-          primaryHandler === undefined ||
-          (action === 'save' && selected === undefined),
-      },
       ...(action !== 'update' && updateLabel !== null
         ? [
             {
@@ -1405,38 +1398,14 @@ export function LessonRow({
           ]
         : []),
       ...saveItems,
-      ...(action === 'moveUp'
-        ? []
-        : [
-            {
-              value: 'edit',
-              label: 'Edit',
-              subLabel: 'Change the title and rule before saving.',
-              action: true,
-              disabled: primaryHandler === undefined,
-            },
-          ]),
-      {
-        value: 'reject',
-        label: 'Reject',
-        subLabel: 'Throw this lesson away; nothing is saved.',
-        tone: 'destructive',
-        action: true,
-        disabled: rejectDisabled,
-      },
     ];
+    const quick = !editing && !rejecting;
     const pick = (value: string): void => {
       setMenuOpen(false);
-      if (value === 'primary') {
-        runPrimary();
-      } else if (value === UPDATE_CHOICE) {
+      if (value === UPDATE_CHOICE) {
         perform('update');
       } else if (value === MOVE_UP_CHOICE) {
         perform('moveUp');
-      } else if (value === 'edit') {
-        setEditing(true);
-      } else if (value === 'reject') {
-        setRejecting(true);
       } else {
         perform(
           'save',
@@ -1479,36 +1448,82 @@ export function LessonRow({
               />
             )}
           </div>
-          <Button
-            ref={triggerRef}
-            type="button"
-            variant="ghost"
-            size="icon"
-            disabled={busy}
-            aria-label={`Actions for ${lesson.title}`}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            title="More actions for this lesson"
-            className="-my-1 shrink-0 rounded-control text-muted-foreground [&_svg]:size-4"
-            onClick={() => {
-              if (!menuOpen) {
-                loadDocuments();
-              }
-              setMenuOpen((open) => !open);
-            }}>
-            <MoreHorizontal aria-hidden="true" />
-          </Button>
-          <Menu
-            open={menuOpen}
-            align="end"
-            side="bottom"
-            anchor="viewport"
-            triggerRef={triggerRef}
-            className="w-72 min-w-0"
-            groups={[{ items }]}
-            onSelect={pick}
-            onClose={() => setMenuOpen(false)}
-          />
+          {quick ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={primaryDisabled}
+                title={outcomeLabel}
+                aria-label={outcomeLabel}
+                className="-my-1 shrink-0 rounded-control px-2.5 text-xs"
+                onClick={runPrimary}>
+                {request === action
+                  ? primaryLabel
+                  : { save: 'Save', update: 'Update', moveUp: 'Move up' }[
+                      action
+                    ]}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={rejectDisabled}
+                title="Throw this lesson away; nothing is saved."
+                className="-my-1 shrink-0 rounded-control text-xs"
+                onClick={() => setRejecting(true)}>
+                Reject
+              </Button>
+              {action === 'moveUp' ? null : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={busy || primaryHandler === undefined}
+                  aria-label={`Edit ${lesson.title}`}
+                  title="Change the title and rule before saving."
+                  className="-my-1 shrink-0 rounded-control text-muted-foreground [&_svg]:size-4"
+                  onClick={() => setEditing(true)}>
+                  <Pencil aria-hidden="true" />
+                </Button>
+              )}
+            </>
+          ) : null}
+          {items.length === 0 ? null : (
+            <>
+              <Button
+                ref={triggerRef}
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={busy}
+                aria-label={`Actions for ${lesson.title}`}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                title="More actions for this lesson"
+                className="-my-1 shrink-0 rounded-control text-muted-foreground [&_svg]:size-4"
+                onClick={() => {
+                  if (!menuOpen) {
+                    loadDocuments();
+                  }
+                  setMenuOpen((open) => !open);
+                }}>
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+              <Menu
+                open={menuOpen}
+                align="end"
+                side="bottom"
+                anchor="viewport"
+                triggerRef={triggerRef}
+                className="w-72 min-w-0"
+                groups={[{ items }]}
+                onSelect={pick}
+                onClose={() => setMenuOpen(false)}
+              />
+            </>
+          )}
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
           {source === null ? null : (

@@ -347,7 +347,7 @@ describe('LessonProposalRow row layout', () => {
     return container.querySelector<HTMLElement>('[data-slot="lesson-row"]')!;
   }
 
-  it('draws the entry-style row: the bar, the rule, a quiet meta line and no drawn buttons', async () => {
+  it('draws the entry-style row: the bar, the rule, a quiet meta line, Save, Reject and Edit on the row', async () => {
     const row = await renderRow(lessonsApiMock([]), 'row');
 
     expect(row.querySelector('[data-slot="attention-bar"]')).not.toBeNull();
@@ -358,17 +358,30 @@ describe('LessonProposalRow row layout', () => {
       'Synthetic: release thread·User correction·Memory · project',
     );
     expect(row.querySelector('[data-slot="split-button"]')).toBeNull();
-    expect(() => buttonNamed(row, 'Reject')).toThrow();
+    expect(buttonNamed(row, 'Save').title).toBe('Save to Memory · project');
+    expect(buttonNamed(row, 'Reject')).toBeDefined();
+    expect(row.querySelector('button[aria-label^="Edit "]')).not.toBeNull();
     expect(await memoryRowActions(row)).toEqual([
-      'Save to Memory · project',
       'Save to Memory · team',
       'Save to Memory · global',
       'Save to Project instructions',
       'Save to Instructions of Reviewer',
       'Save to Knowledge · new document',
-      'Edit',
-      'Reject',
     ]);
+  });
+
+  it('saves to its own target from the Save button on the row', async () => {
+    const api = lessonsApiMock([]);
+    const row = await renderRow(api, 'row');
+
+    await press(buttonNamed(row, 'Save'));
+
+    expect(api.saveLesson).toHaveBeenCalledWith({
+      proposalId: 'p-1',
+      saveLessonDto: {
+        target: { kind: 'memory', scope: 'project', type: 'feedback' },
+      },
+    });
   });
 
   it('saves to another target picked in the menu, with the card’s own save', async () => {
@@ -385,11 +398,13 @@ describe('LessonProposalRow row layout', () => {
     });
   });
 
-  it('edits the rule inline from the menu and saves the edited text', async () => {
+  it('edits the rule inline from the row’s Edit and saves the edited text', async () => {
     const api = lessonsApiMock([]);
     const row = await renderRow(api, 'row');
 
-    await pressMemoryRowAction(row, 'Edit');
+    await press(
+      row.querySelector<HTMLButtonElement>('button[aria-label^="Edit "]')!,
+    );
     await press(buttonNamed(row, 'Save to Memory · project'));
 
     expect(api.saveLesson).toHaveBeenCalledWith({
@@ -402,11 +417,11 @@ describe('LessonProposalRow row layout', () => {
     });
   });
 
-  it('rejects from the menu through the card’s own reject', async () => {
+  it('rejects from the row’s Reject through the card’s own reject', async () => {
     const api = lessonsApiMock([]);
     const row = await renderRow(api, 'row');
 
-    await pressMemoryRowAction(row, 'Reject');
+    await press(buttonNamed(row, 'Reject'));
     await press(buttonNamed(row, 'Reject'));
 
     expect(api.rejectLesson).toHaveBeenCalledWith({
@@ -415,15 +430,15 @@ describe('LessonProposalRow row layout', () => {
     });
   });
 
-  it('updates the entry a refines lesson names, first in its menu', async () => {
+  it('updates the entry a refines lesson names from the row’s Update button', async () => {
     const api = lessonsApiMock([]);
     const row = await renderRow(api, 'row', {
       dedup: { verdict: 'refines', handle: 'm12' },
     });
 
-    const [first] = await memoryRowActions(row);
-    expect(first).toContain('m12');
-    await pressMemoryRowAction(row, first!);
+    const update = buttonNamed(row, 'Update');
+    expect(update.title).toContain('m12');
+    await press(update);
 
     expect(api.updateLessonRule).toHaveBeenCalledWith(
       expect.objectContaining({ proposalId: 'p-1' }),
@@ -431,14 +446,14 @@ describe('LessonProposalRow row layout', () => {
     expect(api.saveLesson).not.toHaveBeenCalled();
   });
 
-  it('moves a broken-again lesson up into the memory index from its menu', async () => {
+  it('moves a broken-again lesson up into the memory index from the row’s Move up button', async () => {
     const api = lessonsApiMock([]);
     const row = await renderRow(api, 'row', { moveUp: 'memory_index' });
 
-    expect(await memoryRowActions(row)).toContain(
+    expect(buttonNamed(row, 'Move up').title).toBe(
       'Move up to the memory index',
     );
-    await pressMemoryRowAction(row, 'Move up to the memory index');
+    await press(buttonNamed(row, 'Move up'));
 
     expect(api.moveLessonUp).toHaveBeenCalledWith(
       expect.objectContaining({ proposalId: 'p-1' }),

@@ -2958,7 +2958,7 @@ describe('Memory waiting-for-review group', () => {
     ).toHaveLength(2);
   });
 
-  it('offers Save to the lesson’s target, Edit and Reject in the row’s menu, and Save calls the card’s own API', async () => {
+  it('draws Save, Reject and Edit on a waiting lesson’s row, keeps the other targets in its menu, and Save calls the card’s own API', async () => {
     const lessonsApi = lessonsApiOf(1, 0);
     (lessonsApi as unknown as { saveLesson: unknown }).saveLesson = vi.fn(
       async () => lessonProposal('w0', 'saved'),
@@ -2971,15 +2971,22 @@ describe('Memory waiting-for-review group', () => {
       '[data-slot="lesson-row"]',
     )!;
 
+    const buttons = [...row.querySelectorAll('button')].map((button) =>
+      button.textContent?.trim(),
+    );
+    expect(buttons).toContain('Save');
+    expect(buttons).toContain('Reject');
+    expect(row.querySelector('button[aria-label^="Edit "]')).not.toBeNull();
     expect(await memoryRowActions(row)).toEqual([
-      'Save to Memory · project',
       'Save to Memory · global',
       'Save to Project instructions',
       'Save to Knowledge · new document',
-      'Edit',
-      'Reject',
     ]);
-    await pressMemoryRowAction(row, 'Save to Memory · project');
+    await act(async () => {
+      [...row.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Save')!
+        .click();
+    });
 
     expect(
       (lessonsApi as unknown as { saveLesson: ReturnType<typeof vi.fn> })

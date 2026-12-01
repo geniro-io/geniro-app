@@ -846,7 +846,7 @@ function BlockRow({
   flash: boolean;
 }): React.JSX.Element {
   const gone = removed !== undefined;
-  const text = gone ? (removed?.trim() ?? '') : (added?.trim() ?? '');
+  const text = (gone ? removed : added) ?? '';
   return (
     <li
       data-jump-key={`block:${id}`}
@@ -870,7 +870,7 @@ function BlockRow({
           {change === undefined ? null : <ChangeTag kind={change.kind} />}
         </span>
         <ChangeLines lines={change?.lines ?? []} />
-        {text === '' ? null : gone ? (
+        {text.trim() === '' ? null : gone ? (
           <DiffSides before={text} />
         ) : (
           <DiffSides after={text} />

@@ -234,14 +234,14 @@ describe('TeamProposalCard', () => {
     expect(block.textContent).toContain('Coder');
   });
 
-  it.skip('shows what an added instruction block says', () => {
+  it('shows what an added instruction block says', () => {
     const el = render(card());
     expect(blockRow(el, 'style').textContent).toContain(
       'Follow the repository conventions in AGENTS.md.',
     );
   });
 
-  it.skip('draws a long added block text whole as its new side, and a long removed one as its old side', () => {
+  it('draws a long added block text whole as its new side, and a long removed one as its old side', () => {
     const input = REPLACE_TO_AUTO_PROPOSAL as {
       team: { instructionBlocks: Record<string, unknown>[] };
       diff: Record<string, unknown>;
@@ -332,7 +332,7 @@ describe('TeamProposalCard', () => {
     );
   });
 
-  it.skip('shows what a removed instruction block said', () => {
+  it('shows what a removed instruction block said', () => {
     const input = REPLACE_TO_AUTO_PROPOSAL as { diff: Record<string, unknown> };
     const el = render(
       card({
@@ -362,7 +362,7 @@ describe('TeamProposalCard', () => {
     );
   });
 
-  it.skip('marks a removed instruction block data-gone', () => {
+  it('marks a removed instruction block data-gone', () => {
     const el = render(
       card({
         input: {

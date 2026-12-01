@@ -291,7 +291,11 @@ describe('phraseLibraryChanges', () => {
       },
     ]);
     expect(changes.removedBlocks).toEqual([
-      { id: 'old-note', title: 'Old note' },
+      {
+        id: 'old-note',
+        title: 'Old note',
+        text: 'Retired in the last release.',
+      },
     ]);
   });
 

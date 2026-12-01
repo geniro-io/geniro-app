@@ -13,6 +13,6 @@ export function savePluginInstructions(answersAtOnce: boolean): string {
     (answersAtOnce
       ? 'A plugin that passes is put on a card showing its command, folders and buttons, and this call returns at once: END YOUR TURN, and the user’s Approve or Reject arrives as your next message. '
       : 'A plugin that passes is put on a card showing its command, folders and buttons, and this call waits until the user presses Approve or Reject; nothing is saved without Approve. ') +
-    'Create and change plugins ONLY through this tool — never write files under Geniro’s plugins folder yourself. Deleting a plugin is the user’s, in Settings → Plugins. Do NOT use it for a one-off answer the user will read once — show_metrics or show_ui draw that in your reply.'
+    'Create and change plugins ONLY through this tool — never write files under Geniro’s plugins folder yourself. To delete a plugin, use delete_plugin. Do NOT use it for a one-off answer the user will read once — show_metrics or show_ui draw that in your reply.'
   );
 }

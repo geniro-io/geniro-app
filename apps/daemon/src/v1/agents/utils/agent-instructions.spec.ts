@@ -38,6 +38,8 @@ import {
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
+  HOST_READ_SETTINGS_TOOL,
+  HOST_RESOURCE_CARD_TOOLS,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_PUBLISH_ACTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
@@ -256,9 +258,18 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
       HOST_RUN_TEAM_TOOL,
       HOST_PROJECT_INSTRUCTIONS_TOOL,
       HOST_PLUGIN_TOOL,
+      ...HOST_RESOURCE_CARD_TOOLS,
+      HOST_READ_SETTINGS_TOOL,
     ]) {
       expect(section).toContain(`\`${name}\``);
     }
+  });
+
+  it('tells the agent never to write the app database or files itself', () => {
+    const line = lineStartingWith(`- \`${HOST_RESOURCE_CARD_TOOLS[0]}\``);
+
+    expect(line).toContain("Never write this app's database or files yourself");
+    expect(line).toContain('tell the user where in the app');
   });
 
   it.each(['report_findings', 'propose_patch', 'backup_team'])(

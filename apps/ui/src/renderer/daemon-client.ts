@@ -337,6 +337,22 @@ export interface VerdictAck {
 }
 
 /**
+ * What the window that applied a settings card reports back to the daemon:
+ * `saved` with the settings revision after the write, or `not-saved` with why.
+ *
+ * TWIN PARSER: apps/daemon/src/v1/agents/services/card-reports.service.ts
+ * `CardReport`, read off the `card_report` WebSocket message by
+ * apps/daemon/src/v1/notifications/gateways/notifications.gateway.ts.
+ */
+export interface CardReportSent {
+  runId: string;
+  requestId: string;
+  outcome: 'saved' | 'not-saved';
+  revision?: string;
+  reason?: string;
+}
+
+/**
  * TWIN PARSER: mirrors the daemon's `RunStatusEvent`
  * (apps/daemon/src/v1/agents/chat.types.ts), broadcast on `run_status`.
  * Outside the generated HTTP contract, so a shape change on either side MUST
@@ -2279,6 +2295,17 @@ export class DaemonClient {
       ...(answer !== undefined ? { answer } : {}),
       ...(optionId !== undefined ? { optionId } : {}),
     });
+  }
+
+  /**
+   * Report what the window that won a settings card did with it: the daemon
+   * holds the agent's call until this arrives.
+   *
+   * TWIN PARSER: apps/daemon/src/v1/agents/services/card-reports.service.ts
+   * `CardReport`, read by apps/daemon/src/v1/notifications/gateways/notifications.gateway.ts.
+   */
+  sendCardReport(report: CardReportSent): void {
+    this.socket?.emit('card_report', report);
   }
 
   /**

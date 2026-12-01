@@ -31,6 +31,7 @@ import {
 } from '../shared/contracts';
 import { SEARCH_MODEL_FAILURE_REASONS } from '../shared/search-model';
 import { THEME_PREFERENCES } from '../shared/themes';
+import { APP_SETTINGS_MASK } from './app-settings';
 
 /**
  * Runtime validation for IPC payloads. The renderer is the only caller today,
@@ -601,6 +602,17 @@ export const settingsPatchSchema = z.strictObject({
   // Nullable, not just optional: `null` is the "unchosen, resolve per build"
   // state, and it must be writable so a user can hand the choice back.
   daemonInspect: z.boolean().nullable().optional(),
+});
+
+/** The fields an agent's settings card may patch: the app-settings copy's whitelist. */
+export const appSettingsPatchSchema = settingsPatchSchema
+  .pick(APP_SETTINGS_MASK)
+  .strict();
+
+/** A settings card's change as its Apply hands it to main: the patch and the values the card showed. */
+export const settingsChangeSchema = z.strictObject({
+  patch: appSettingsPatchSchema,
+  expected: appSettingsPatchSchema,
 });
 
 /**

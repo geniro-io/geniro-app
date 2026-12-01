@@ -118,6 +118,10 @@ const mocks = vi.hoisted(() => {
       ...settings,
       ...patch,
     })),
+    updateSettingsIfHeld: vi.fn((patch: Partial<Settings>): unknown => ({
+      ok: true,
+      settings: { ...settings, ...patch },
+    })),
     readLinkedWorktrees: vi.fn(async (): Promise<string[]> => []),
     readChangesSince: vi.fn(async () => undefined),
     worktreesRoot: vi.fn(() => '/no/such/userData/worktrees'),
@@ -140,6 +144,7 @@ vi.mock('./native-appearance', () => ({ applyTheme: mocks.applyTheme }));
 vi.mock('./settings', () => ({
   readSettings: mocks.readSettings,
   updateSettings: mocks.updateSettings,
+  updateSettingsIfHeld: mocks.updateSettingsIfHeld,
 }));
 vi.mock('./git-changes', async (importOriginal) => ({
   ...(await importOriginal<typeof gitChangesModule>()),
@@ -237,6 +242,53 @@ describe('registerIpc daemon configuration refresh', () => {
     await changed;
 
     expect(restart).toHaveBeenCalledOnce();
+  });
+
+  it('writes a settings card only through the write that checks what it showed', async () => {
+    const result = await handler(IPC.applySettingsChange)(event, {
+      patch: { theme: 'dark' },
+      expected: { theme: 'system' },
+    });
+
+    expect(mocks.updateSettingsIfHeld).toHaveBeenCalledWith(
+      { theme: 'dark' },
+      { theme: 'system' },
+    );
+    expect(result).toEqual({ ok: true, revision: expect.any(String) });
+    expect(mocks.applyTheme).toHaveBeenCalledWith('dark');
+  });
+
+  it('answers a settings card whose field moved with the reason, and writes nothing', async () => {
+    mocks.updateSettingsIfHeld.mockReturnValueOnce({
+      ok: false,
+      reason: 'changed',
+    });
+
+    expect(
+      await handler(IPC.applySettingsChange)(event, {
+        patch: { theme: 'dark' },
+        expected: { theme: 'system' },
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'changed',
+      message: expect.any(String),
+    });
+    expect(mocks.applyTheme).not.toHaveBeenCalled();
+  });
+
+  it('refuses a settings card whose patch does not parse, before any write', async () => {
+    expect(
+      await handler(IPC.applySettingsChange)(event, {
+        patch: { cliPaths: {} },
+        expected: {},
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'invalid',
+      message: expect.any(String),
+    });
+    expect(mocks.updateSettingsIfHeld).not.toHaveBeenCalled();
   });
 
   it('re-arms automatic update checks the moment the toggle is flipped', async () => {

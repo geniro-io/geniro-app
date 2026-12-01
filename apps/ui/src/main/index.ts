@@ -22,6 +22,8 @@ import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
 import { themeWindowBackground } from '../shared/themes';
 import { AgentOptionsPush } from './agent-options-push';
 import { installApplicationMenu } from './app-menu';
+import { appSettingsSnapshotOf } from './app-settings';
+import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import { AutopilotConductor } from './autopilot-conductor';
 import { BrowserService } from './browser/browser-service';
@@ -257,8 +259,17 @@ const resourceAlertsConfigPush = new ResourceAlertsConfigPush((message) => {
     source: 'resource-alerts-config',
   });
 });
+const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'app-settings-snapshot',
+  });
+});
 onSettingsWritten((settings) => {
   notifySettingsChanged(BrowserWindow.getAllWindows());
+  void appSettingsSnapshotPush.pushIfChanged(
+    supervisor.getHandle(),
+    appSettingsSnapshotOf(settings),
+  );
   void shareConfigPush.pushIfChanged(supervisor.getHandle(), settings.sharing);
   void keptSessionConfigPush.pushIfChanged(supervisor.getHandle(), {
     idleMinutes: settings.keptSessionIdleMinutes,
@@ -876,6 +887,7 @@ function pushDaemonConfig(handle: DaemonHandle): void {
   void lessonsConfigPush.push(handle, settings.lessons);
   void knowledgeConfigPush.push(handle, settings.knowledge);
   void resourceAlertsConfigPush.push(handle, settings.resourceAlerts);
+  void appSettingsSnapshotPush.push(handle, appSettingsSnapshotOf(settings));
 }
 
 /**

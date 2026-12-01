@@ -11,8 +11,17 @@ import {
 } from 'electron';
 import { z } from 'zod';
 
-import { type DaemonHandle, IPC } from '../shared/contracts';
+import {
+  type DaemonHandle,
+  IPC,
+  type SettingsChangeResult,
+} from '../shared/contracts';
 import type { RemoteAccessState } from '../shared/remote';
+import {
+  appSettingsSnapshotOf,
+  refusedRemoteSettingsKeys,
+  REMOTE_REFUSED_SETTINGS_KEYS,
+} from './app-settings';
 import { clearBrowserCache, readAppStorage } from './app-storage';
 import { runBrowserAgentRequest } from './browser/browser-agent';
 import { type BrowserService, resolveAddress } from './browser/browser-service';
@@ -82,6 +91,7 @@ import {
   revealPathSchema,
   searchByMeaningSchema,
   searchModelFailureSchema,
+  settingsChangeSchema,
   settingsPatchSchema,
   storageEntryNameSchema,
   storageEntryNamesSchema,
@@ -114,7 +124,7 @@ import { saveChatExport } from './save-chat-export';
 import { saveKnowledgeExport } from './save-knowledge-export';
 import { saveMemoryExport } from './save-memory-export';
 import type { SearchModelService } from './search-model/search-model.service';
-import { readSettings, updateSettings } from './settings';
+import { readSettings, updateSettings, updateSettingsIfHeld } from './settings';
 import { showInFinder } from './show-in-finder';
 import { type RunStartDeps, startCardPress } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
@@ -411,6 +421,58 @@ export function registerIpc(
   );
 
   handle(IPC.getSettings, ALLOW_REMOTELY, () => readSettings());
+  // A settings card's Apply. Its patch is refused remotely by the same list as
+  // updateSettings, and written only while each patched field still holds what
+  // the card showed (`expected`).
+  const applySettingsChangeRemotePolicy: RemotePolicy = {
+    remote: 'allow',
+    refuseRemoteArgs: (args) => {
+      const change = args[0];
+      const patch =
+        typeof change === 'object' && change !== null
+          ? (change as { patch?: unknown }).patch
+          : undefined;
+      if (typeof patch !== 'object' || patch === null) {
+        return null;
+      }
+      const named = refusedRemoteSettingsKeys(patch as Record<string, unknown>);
+      return named.length === 0
+        ? null
+        : `sets a field the desktop alone may set (refused: ${named.join(', ')})`;
+    },
+  };
+  handle(
+    IPC.applySettingsChange,
+    applySettingsChangeRemotePolicy,
+    (_event, change: unknown): SettingsChangeResult => {
+      const parsed = settingsChangeSchema.safeParse(change);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          reason: 'invalid',
+          message: 'the change does not parse',
+        };
+      }
+      const written = updateSettingsIfHeld(
+        parsed.data.patch,
+        parsed.data.expected,
+      );
+      if (!written.ok) {
+        return {
+          ok: false,
+          reason: 'changed',
+          message: 'a setting moved since the card was shown',
+        };
+      }
+      if (parsed.data.patch.theme !== undefined) {
+        applyTheme(parsed.data.patch.theme);
+      }
+      return {
+        ok: true,
+        revision: appSettingsSnapshotOf(written.settings).revision,
+      };
+    },
+  );
 
   // `cliPaths` becomes the spawned agent BINARY, and `daemonInspect` opens
   // the node inspector on loopback — this repo's own words for that are
@@ -425,16 +487,7 @@ export function registerIpc(
     // and removing unhelpful entries forgets them on the marks of other threads.
     // `resourceAlerts` reaches the daemon's desktop-only config route.
     // `lessons` picks what a reflection spends, through another such route.
-    [
-      'cliPaths',
-      'daemonInspect',
-      'lessons',
-      'memoryAutoForgetAfterDays',
-      'memoryRemoveNotUseful',
-      'resourceAlerts',
-      'semanticSearch',
-      'sharing',
-    ],
+    [...REMOTE_REFUSED_SETTINGS_KEYS],
     'sets a field the desktop alone may set',
   );
   handle(

@@ -552,7 +552,7 @@ function VerdictForm({
         <Button
           type="button"
           variant="destructive"
-          className="ml-auto"
+          className={cn('ml-auto', PHONE_BUTTON_CLASS, 'max-sm:flex-none')}
           onClick={() => note.send(false)}
           disabled={note.tooLong}>
           Decline

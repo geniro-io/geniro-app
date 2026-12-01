@@ -75,7 +75,7 @@ bash /tmp/geniro-install.sh
 > [!NOTE]
 > The app is signed but not notarized. Both methods above handle macOS quarantine, so install with one of them. Updates install from inside the app. If an update cannot replace your copy, run `brew upgrade --cask geniro` or the script again.
 
-**First run:** open Geniro, install or pick an agent CLI, sign in, and choose your project folder. A missing CLI installs with one press, from onboarding or from Settings. No terminal needed.
+**First run:** a four-step setup guide shows how a team works, connects your agent CLIs, sets up profiles and starts your first chat or team; reopen it any time from Settings → Getting started. A missing CLI installs with one press, from onboarding or from Settings. No terminal needed.
 
 ## ✨ What's inside
 
@@ -184,7 +184,7 @@ In-app terminal tabs. Or reopen a conversation in your own terminal with its mod
 <td valign="top">
 
 <b>🆕 What's new</b><br>
-After an update, Geniro opens a page over nearly the whole window with the versions you moved between and every change since the one you last saw, as one list, each new feature with a short description. The full changelog, with search and a jump to any version, is in Settings → What's new, and works offline.
+After an update, Geniro opens a dialog in the middle of the window with the versions you moved between and every change since the one you last saw, as one list, each new feature with a short description. The full changelog, with search and a jump to any version, is in Settings → What's new, and works offline.
 
 </td>
 <td valign="top">
@@ -519,7 +519,7 @@ Agents repeat mistakes from one thread to the next. When you **archive** a threa
 - **Where and who, in two controls:** a new chat names where it works in one quiet pill under the heading (**in ● Project · branch**: the project, its folder with your recent folders one click away, and the branch, which you can switch from there) and who answers in one chip in the message box (**claude · default model**: agents and teams on one side; model, effort, approval, profile and more settings on the other). In a thread the same chip says who answers next and with which model.
 - **Colours and groups:** give a thread one of 8 colours. File threads into colour-coded groups that you can collapse and drag into order. A group can automatically collect every new chat from a folder, or every run of a team.
 - **Notes:** keep private notes on any thread. They are never sent to the agent.
-- **One frame on every page:** a slim title bar holds **Search chats…** (or <kbd>⌘</kbd> <kbd>K</kbd> from anywhere) and what needs you; a 64px menu on the left names each page under its icon; short messages from Geniro (an Undo after a cleanup, say) appear in one place, at the bottom centre, and fade on their own.
+- **One frame on every page:** a slim title bar holds **Search chats…** (or <kbd>⌘</kbd> <kbd>K</kbd> from anywhere), what needs you and, when Geniro has an update, its state in words (**Update 1.351.0**, **Updating 62%**, **Restart to update**), which installs only when you press it; a 64px menu on the left names each page under its icon; short messages from Geniro (an Undo after a cleanup, say) appear in one place, at the bottom centre, and fade on their own.
 - **A chat list you can read at a glance:** every thread is two lines — its state as a coloured glyph (working, needs you, done, failed, stopped), its title and when it last moved, then the agent or team and what it is doing — and **All**, **Needs you** and **Working** under the list's title narrow it in one press, each with its count; groups keep your order, and system chats sit in a folded **System** section at the bottom.
 - **A thread with one header and one side panel:** the header names the thread once, with its state, where it runs, what it worked and cost, who is in it (a ring on whoever is working), and buttons for Changes, Browser, Terminal and the side panel; everything else is in its ⋯ menu. The side panel is one inspector with five tabs — Agents (with the thread's processes), Progress, Changes, Context and Notes — and ⌘F opens a find bar in the header. The thread never gets narrower than 560px: the chat list folds away first, then a newer side pane takes the older one's place. The terminal opens at the bottom with a tab for the thread's folder and one per agent.
 - **Cards that say what happens:** a question or an approval waiting on you is pinned above the message box with a straight bar at its left, says who asks and exactly what will run, and folds into one line (**You approved · pnpm db:migrate · 15:31**) once answered; team calls, sub-agents, commands and tasks are rows of one block each; milestones, memory writes and notes are quiet one-line events.

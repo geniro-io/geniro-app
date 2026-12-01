@@ -1,13 +1,10 @@
 import {
-  Check,
-  CircleDashed,
   Cloud,
   FileText,
   Loader2,
   MoreHorizontal,
   Plus,
   Terminal,
-  TriangleAlert,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
@@ -43,7 +40,6 @@ import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
-import { Tag } from '../components/ui/tag';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -233,21 +229,21 @@ type ChipTone = 'success' | 'warning' | 'bad' | 'muted';
 
 interface Chip {
   tone: ChipTone;
-  icon: 'check' | 'alert' | 'spin' | 'none';
+  icon: 'dot' | 'spin';
   text: string;
 }
 
-const NOT_CHECKED: Chip = { tone: 'muted', icon: 'none', text: 'Not checked' };
+const NOT_CHECKED: Chip = { tone: 'muted', icon: 'dot', text: 'Not checked' };
 const CHECKING: Chip = { tone: 'muted', icon: 'spin', text: 'Checking…' };
 const CHECK_CHIP: Record<ShareCheckResultDto['state'], Chip> = {
-  'signed-in': { tone: 'success', icon: 'check', text: 'Signed in' },
+  'signed-in': { tone: 'success', icon: 'dot', text: 'Signed in' },
   'sign-in-required': {
     tone: 'warning',
-    icon: 'alert',
+    icon: 'dot',
     text: 'Sign-in required',
   },
-  'check-failed': { tone: 'bad', icon: 'alert', text: 'Check failed' },
-  'not-set-up': { tone: 'muted', icon: 'none', text: 'Sign-in not set up' },
+  'check-failed': { tone: 'bad', icon: 'dot', text: 'Check failed' },
+  'not-set-up': { tone: 'muted', icon: 'dot', text: 'Sign-in not set up' },
 };
 const CHIP_TEXT: Record<ChipTone, string> = {
   success: 'text-success',
@@ -271,22 +267,18 @@ function chipOf(state: CheckState | undefined): Chip {
   return CHECK_CHIP[state.result.state] ?? CHECK_CHIP['check-failed'];
 }
 
-function ChipGlyph({ icon }: { icon: Chip['icon'] }): React.JSX.Element | null {
-  switch (icon) {
-    case 'check':
-      return <Check aria-hidden="true" className="size-3.5 shrink-0" />;
-    case 'alert':
-      return <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />;
-    case 'spin':
-      return (
-        <Loader2
-          aria-hidden="true"
-          className="size-3.5 shrink-0 animate-spin"
-        />
-      );
-    case 'none':
-      return <CircleDashed aria-hidden="true" className="size-3.5 shrink-0" />;
+function ChipGlyph({ icon }: { icon: Chip['icon'] }): React.JSX.Element {
+  if (icon === 'spin') {
+    return (
+      <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin" />
+    );
   }
+  return (
+    <span
+      aria-hidden="true"
+      className="size-[6px] shrink-0 rounded-full bg-current"
+    />
+  );
 }
 
 /**
@@ -296,7 +288,6 @@ function ChipGlyph({ icon }: { icon: Chip['icon'] }): React.JSX.Element | null {
  */
 function PlaceRow({
   destination,
-  isDefault,
   state,
   api,
   retryNote,
@@ -305,7 +296,6 @@ function PlaceRow({
   onRemove,
 }: {
   destination: ShareDestination;
-  isDefault: boolean;
   state: CheckState | undefined;
   api: SharesClient | null;
   retryNote: string | null;
@@ -335,12 +325,13 @@ function PlaceRow({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <Row gap={1.5}>
-            <RowText className="block text-[13px] font-medium">
+            <RowText wrapOnPhone className="block text-[13px] font-medium">
               {destination.name}
             </RowText>
-            {isDefault ? <Tag>Default</Tag> : null}
           </Row>
-          <RowText className="block text-[12px] text-muted-foreground">
+          <RowText
+            wrapOnPhone
+            className="block text-[12px] text-muted-foreground">
             {`${KIND_LABEL[destination.kind]} · ${summaryOf(destination)}`}
           </RowText>
           {detail !== null && result?.state !== 'signed-in' ? (
@@ -729,7 +720,6 @@ export function Sharing({
                 <PlaceRow
                   key={destination.id}
                   destination={destination}
-                  isDefault={current.defaultDestinationId === destination.id}
                   state={checks[destination.id]}
                   api={api}
                   retryNote={retryNotes[destination.id] || null}

@@ -137,3 +137,24 @@ export const ShortDetails: Story = {
     />
   ),
 };
+
+/** Ways inside a form: the picked one also carries a tint, as the setup guide draws its team ways. */
+export const TintChosen: Story = {
+  render: () => (
+    <div className="w-[420px] rounded-card bg-accent p-[12px]">
+      <OptionList
+        options={['Build with AI', 'Start with an example', 'Start empty']}
+        details={[
+          'Describe the team. An agent helps you assemble it.',
+          'Planner, Builder, Reviewer. Edit each role to fit your work.',
+          'Add the members yourself.',
+        ]}
+        selected={['Build with AI']}
+        arity="one"
+        tintChosen
+        label="How to build the team"
+        onPick={() => {}}
+      />
+    </div>
+  ),
+};

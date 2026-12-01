@@ -216,18 +216,16 @@ export function ChangelogPage({
   );
   return (
     <div className="flex flex-col gap-[14px]">
-      <div
-        data-slot="changelog-filters"
-        className="flex flex-wrap items-center gap-2">
+      <div data-slot="changelog-filters" className="flex items-center gap-2">
         <SearchField
-          className="min-w-56 flex-1"
+          className="min-w-0 flex-1"
           value={query}
           onValueChange={setQuery}
           label="Search the changelog"
           placeholder="Search changes or a version"
         />
-        <div data-slot="changelog-selects" className="flex gap-2">
-          <div className="w-40">
+        <div data-slot="changelog-selects" className="flex shrink-0 gap-2">
+          <div className="w-[120px] max-sm:w-[72px]">
             <Select
               groups={KIND_OPTIONS}
               value={kind ?? ALL_KINDS}
@@ -239,7 +237,7 @@ export function ChangelogPage({
               title="Show only one kind of change"
             />
           </div>
-          <div className="w-44 max-sm:hidden">
+          <div className="w-[136px] max-sm:hidden">
             <Select
               groups={versionGroups(filtered)}
               value={null}

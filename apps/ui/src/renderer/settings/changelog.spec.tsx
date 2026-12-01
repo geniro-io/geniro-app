@@ -179,13 +179,30 @@ describe('ChangelogPage', () => {
     ).toBe(false);
   });
 
+  it('keeps the search and both filters on one line, the search giving way', () => {
+    act(() =>
+      root.render(<ChangelogPage releases={RELEASES} current="1.2.0" />),
+    );
+
+    const filters = container.querySelector('[data-slot="changelog-filters"]')!;
+    expect(filters.className.split(' ')).not.toContain('flex-wrap');
+    const search = filters.firstElementChild!;
+    expect(search.className.split(' ')).toContain('min-w-0');
+    expect(search.className.split(' ')).toContain('flex-1');
+    expect(
+      container
+        .querySelector('[data-slot="changelog-selects"]')!
+        .className.split(' '),
+    ).toContain('shrink-0');
+  });
+
   it('shows the kind filter as "All" on a phone and hides the version jump below sm', () => {
     act(() =>
       root.render(<ChangelogPage releases={RELEASES} current="1.2.0" />),
     );
 
     const row = container.querySelector('[data-slot="changelog-selects"]')!;
-    const jump = row.querySelector('[class~="w-44"]');
+    const jump = row.lastElementChild;
     expect(jump?.className).toContain('max-sm:hidden');
     expect(
       jump?.querySelector('[aria-label="Jump to version"]'),

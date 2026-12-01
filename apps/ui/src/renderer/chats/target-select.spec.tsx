@@ -207,4 +207,19 @@ describe('TargetSelect', () => {
     });
     expect(onChange).toHaveBeenCalledWith('team:dev-team');
   });
+
+  it('names the kind before the pick when asked to, and only then', () => {
+    expect(trigger(render({ kindWord: true })).textContent).toBe(
+      'Agent · claude',
+    );
+    act(() => root?.unmount());
+    container?.remove();
+    expect(
+      trigger(render({ kindWord: true, value: 'team:dev-team', teams: TEAMS }))
+        .textContent,
+    ).toBe('Team · Dev team');
+    act(() => root?.unmount());
+    container?.remove();
+    expect(trigger(render()).textContent).toBe('claude');
+  });
 });

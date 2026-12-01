@@ -85,7 +85,7 @@ export function formatReleaseDate(date: string): string {
   });
 }
 
-/** A kind's label over its entries: its icon in the kind's hue, the word in ink. */
+/** A kind's label over its entries: its icon in the kind's hue on its soft fill, the word in ink. */
 export function ChangelogKindHeading({
   kind,
 }: {
@@ -102,22 +102,23 @@ export function ChangelogKindHeading({
 }
 
 /**
- * One entry of a kind's list: its line, an optional trailing note such as its
- * release, and its description under it when it has one. A quiet marker is a
- * plain dot, for a page whose kinds are already named by their labels.
+ * One entry of a kind's list: its line, its description under it when it has
+ * one, and an optional `trailing` node at the line's right edge, such as its
+ * release. A quiet marker is a plain dot, for a page whose kinds are already
+ * named by their labels; `none` draws no dot at all (the after-update dialog).
  */
 export function ChangelogEntryLine({
   kind,
   entry,
   marker = 'kind',
   className,
-  children,
+  trailing,
 }: {
   kind: ChangelogKind;
   entry: ChangelogEntry;
-  marker?: 'kind' | 'quiet';
+  marker?: 'kind' | 'quiet' | 'none';
   className?: string;
-  children?: React.ReactNode;
+  trailing?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <li
@@ -125,15 +126,17 @@ export function ChangelogEntryLine({
         'flex gap-2.5 text-sm leading-relaxed text-foreground/90',
         className,
       )}>
-      <span
-        aria-hidden="true"
-        className={markerVariants({
-          kind: marker === 'quiet' ? 'quiet' : kind,
-        })}
-      />
-      <span className="min-w-0">
+      {marker === 'none' ? null : (
+        <span
+          aria-hidden="true"
+          data-slot="changelog-entry-marker"
+          className={markerVariants({
+            kind: marker === 'quiet' ? 'quiet' : kind,
+          })}
+        />
+      )}
+      <span className="min-w-0 flex-1">
         <ChangelogEntryText text={entry.text} />
-        {children}
         {entry.description === undefined ? null : (
           <span
             data-slot="changelog-entry-description"
@@ -142,6 +145,7 @@ export function ChangelogEntryLine({
           </span>
         )}
       </span>
+      {trailing}
     </li>
   );
 }

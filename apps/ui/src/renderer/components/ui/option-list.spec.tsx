@@ -136,6 +136,40 @@ describe('OptionList', () => {
     }
   });
 
+  it('tints only the picked option when asked to', () => {
+    const [red, blue] = optionsOf(
+      render(
+        <OptionList
+          options={['Red', 'Blue']}
+          selected={['Red']}
+          arity="one"
+          tintChosen
+          onPick={vi.fn()}
+        />,
+      ),
+    );
+    expect(red!.className.split(/\s+/)).toContain('bg-card');
+    expect(blue!.className.split(/\s+/)).not.toContain('bg-card');
+  });
+
+  it('stretches every option to the list’s width when it tints the pick', () => {
+    const group = (tintChosen: boolean): string[] =>
+      optionsOf(
+        render(
+          <OptionList
+            options={['Red', 'Blue']}
+            selected={['Red']}
+            arity="one"
+            tintChosen={tintChosen}
+            onPick={vi.fn()}
+          />,
+        ),
+      )[0]!.parentElement!.className.split(/\s+/);
+    expect(group(true)).toContain('items-stretch');
+    expect(group(true)).not.toContain('items-start');
+    expect(group(false)).toContain('items-start');
+  });
+
   it('reports the arity in the group name, not only in the drawing', () => {
     // A screen reader gets no shape. Without this the two arities are
     // indistinguishable to it — which is the same failure, one sense over.

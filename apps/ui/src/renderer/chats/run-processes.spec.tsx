@@ -371,24 +371,16 @@ describe('RunProcesses — what the agents left detached', () => {
         ) as HTMLButtonElement
       ).click(),
     );
-    const buttons = [
+    const shown = (button: HTMLButtonElement): string | null =>
+      (button.querySelector('[data-slot="button-busy-label"]') ?? button)
+        .textContent;
+    const locked = [
       ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
-    ];
-    expect(
-      buttons.filter(
-        (button) =>
-          button.textContent === 'Cancel' || button.textContent === 'Stopping…',
-      ),
-    ).toHaveLength(2);
-    expect(
-      buttons
-        .filter(
-          (button) =>
-            button.textContent === 'Cancel' ||
-            button.textContent === 'Stopping…',
-        )
-        .every((button) => button.disabled),
-    ).toBe(true);
+    ].filter(
+      (button) => shown(button) === 'Cancel' || shown(button) === 'Stopping…',
+    );
+    expect(locked).toHaveLength(2);
+    expect(locked.every((button) => button.disabled)).toBe(true);
     await act(async () => resolveStop());
     expect(stop).toHaveBeenCalledOnce();
   });

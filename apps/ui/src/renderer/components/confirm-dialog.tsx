@@ -72,9 +72,10 @@ export function ConfirmDialog({
             type="button"
             variant={confirmVariant}
             busy={busy}
+            busyLabel={busyLabel}
             disabled={confirmDisabled}
             onClick={onConfirm}>
-            {busy ? busyLabel : confirmLabel}
+            {confirmLabel}
           </Button>
         </div>
       </div>

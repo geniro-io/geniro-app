@@ -67,7 +67,7 @@ export function ConfigProfileList({
    */
   agent: CliKind;
   /** Already narrowed to {@link agent}'s own — the caller filters the whole list. */
-  /** The short form onboarding draws: its add button reads "Add profile". */
+  /** The short form onboarding draws: the rows alone, its own row carrying Add profile ({@link addConfigProfile}). */
   compact?: boolean;
   profiles: readonly ConfigProfile[];
   /**
@@ -158,39 +158,8 @@ export function ConfigProfileList({
     );
   };
 
-  /**
-   * Whether some OTHER entry already stands for this directory.
-   *
-   * The DIRECTORY is the identity, so the same one twice would be two names for
-   * one account with nothing able to say which a run was using. Both ways of
-   * setting one go through this — adding a new entry and re-pointing an
-   * existing one — because an invariant enforced on one of two paths is not an
-   * invariant: the row's own directory button could otherwise be aimed at a
-   * folder already in the list. `exceptId` is what lets a row be re-picked onto
-   * the folder it is already on without refusing itself.
-   *
-   * Silently ignoring the pick is the right refusal here: the user chose a
-   * folder that is already in the list, and the list is showing it.
-   */
-  const alreadyListed = (dir: string, exceptId?: string): boolean =>
-    profiles.some((profile) => profile.dir === dir && profile.id !== exceptId);
-
-  const add = async (): Promise<void> => {
-    const dir = await onPickDirectory();
-    if (dir === null || alreadyListed(dir)) {
-      return;
-    }
-    if (profiles.length >= MAX_CONFIG_PROFILES) {
-      return;
-    }
-    // The folder's own last segment, which is very often already the answer
-    // (`.claude-work` → `claude-work`). A blank name would fail the schema's
-    // `min(1)` on the very next write, so the row has to open on something real.
-    onChange([
-      ...profiles,
-      newConfigProfile(agent, defaultName(dir), dir, profiles.length),
-    ]);
-  };
+  const add = (): Promise<void> =>
+    addConfigProfile(agent, profiles, onPickDirectory, onChange);
 
   return (
     <div data-slot="config-profiles" className="flex flex-col gap-[8px]">
@@ -277,7 +246,10 @@ export function ConfigProfileList({
                   className="type-mono flex min-w-0 flex-1 items-center gap-[6px] rounded-md px-[6px] py-[2px] text-left text-hint is-hover:bg-accent is-hover:text-muted-foreground"
                   onClick={() => {
                     void onPickDirectory().then((dir) => {
-                      if (dir !== null && !alreadyListed(dir, profile.id)) {
+                      if (
+                        dir !== null &&
+                        !isListed(profiles, dir, profile.id)
+                      ) {
                         replace(profile.id, { dir });
                       }
                     });
@@ -319,7 +291,7 @@ export function ConfigProfileList({
 
       {/* Withheld at the cap rather than failing on press: the write would be
           refused by the schema and the user would be told nothing. */}
-      {profiles.length < MAX_CONFIG_PROFILES ? (
+      {!compact && profiles.length < MAX_CONFIG_PROFILES ? (
         <div className="flex flex-wrap gap-[4px]">
           {onCreateNew ? (
             <Button
@@ -342,16 +314,59 @@ export function ConfigProfileList({
             title={`Choose a folder ${agent} already uses as a configuration and add it to this list.`}
             onClick={() => void add()}>
             <FolderPlus className="size-[14px] shrink-0" />
-            {compact
-              ? 'Add profile'
-              : onCreateNew
-                ? 'Add existing folder'
-                : 'Add configuration'}
+            {onCreateNew ? 'Add existing folder' : 'Add configuration'}
           </Button>
         </div>
       ) : null}
     </div>
   );
+}
+
+/**
+ * Whether some OTHER entry already stands for this directory.
+ *
+ * The DIRECTORY is the identity, so the same one twice would be two names for
+ * one account with nothing able to say which a run was using. Both ways of
+ * setting one go through this — adding a new entry and re-pointing an
+ * existing one — because an invariant enforced on one of two paths is not an
+ * invariant. `exceptId` is what lets a row be re-picked onto the folder it is
+ * already on without refusing itself. Silently ignoring the pick is the right
+ * refusal: the list is already showing that folder.
+ */
+function isListed(
+  profiles: readonly ConfigProfile[],
+  dir: string,
+  exceptId?: string,
+): boolean {
+  return profiles.some(
+    (profile) => profile.dir === dir && profile.id !== exceptId,
+  );
+}
+
+/**
+ * Picks a folder and adds it to {@link profiles} as a new entry, unless it is
+ * already listed or the list is full. The folder's own last segment names it
+ * (`.claude-work` → `claude-work`): a blank name would fail the schema's
+ * `min(1)` on the very next write.
+ */
+export async function addConfigProfile(
+  agent: CliKind,
+  profiles: readonly ConfigProfile[],
+  onPickDirectory: () => Promise<string | null>,
+  onChange: (next: ConfigProfile[]) => void,
+): Promise<void> {
+  const dir = await onPickDirectory();
+  if (
+    dir === null ||
+    isListed(profiles, dir) ||
+    profiles.length >= MAX_CONFIG_PROFILES
+  ) {
+    return;
+  }
+  onChange([
+    ...profiles,
+    newConfigProfile(agent, defaultName(dir), dir, profiles.length),
+  ]);
 }
 
 /**

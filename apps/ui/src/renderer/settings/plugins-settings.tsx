@@ -183,7 +183,7 @@ export function PluginsSettings({
           </SettingsPanel>
         ) : (
           <SettingsList aria-label="Plugins">
-            {plugins.map((plugin) => (
+            {sortByRunOrder(plugins).map((plugin) => (
               <PluginRow
                 key={plugin.slug}
                 plugin={plugin}
@@ -247,6 +247,21 @@ export function PluginsSettings({
       )}
     </SettingsGroups>
   );
+}
+
+/** What runs reads first, then what is off, then what waits for approval, then what cannot be read. */
+function runOrderRank(plugin: PluginSummary): number {
+  if (plugin.state === 'invalid') {
+    return 3;
+  }
+  if (plugin.state !== 'approved') {
+    return 2;
+  }
+  return plugin.enabled ? 0 : 1;
+}
+
+function sortByRunOrder(plugins: readonly PluginSummary[]): PluginSummary[] {
+  return [...plugins].sort((a, b) => runOrderRank(a) - runOrderRank(b));
 }
 
 function PluginRow({
@@ -333,19 +348,21 @@ function PluginRow({
       <Row gap={3} className="min-h-row px-[14px] py-[10px]">
         <Switch
           aria-label={`Enable ${name}`}
-          checked={plugin.enabled}
-          disabled={invalid}
+          checked={plugin.enabled && plugin.state === 'approved'}
+          disabled={invalid || waiting}
           onCheckedChange={onToggle}
         />
         <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <span className="flex min-w-0 flex-wrap items-center gap-[8px]">
-            <span
+          <span className="flex min-w-0 items-center gap-[8px] max-sm:flex-wrap max-sm:gap-y-[4px] [&>[data-slot=warn-pill]]:shrink-0">
+            <RowText
+              wrapOnPhone
+              title={name}
               className={cn(
-                'min-w-0 break-words text-[13px] font-medium',
+                'text-[13px] font-medium',
                 plugin.name === null && 'text-muted-foreground',
               )}>
               {name}
-            </span>
+            </RowText>
             {pill}
           </span>
           {invalid ? (

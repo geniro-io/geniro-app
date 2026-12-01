@@ -1,15 +1,9 @@
-import {
-  Code,
-  Eye,
-  GitBranch,
-  ListChecks,
-  MessageSquare,
-  SlidersHorizontal,
-} from 'lucide-react';
+import { MessageSquare, SlidersHorizontal, Users } from 'lucide-react';
 import { createElement } from 'react';
 
-import { Card } from '../components/ui/card';
-import { cn } from '../components/ui/utils';
+import { MemberAvatar } from '../components/member-avatar';
+import { Row, RowText } from '../components/ui/row';
+import { Tag } from '../components/ui/tag';
 
 const CONCEPTS = [
   {
@@ -23,76 +17,62 @@ const CONCEPTS = [
     description: 'An agent’s account, instructions and tools, kept apart.',
   },
   {
-    Icon: GitBranch,
+    Icon: Users,
     title: 'Team',
-    description: 'Agents with clear roles, passing work along a graph.',
+    description: 'Agents with clear roles that hand work to each other.',
   },
 ];
-const ROLES = [
-  { Icon: ListChecks, title: 'Plan', detail: 'Break down the task' },
-  { Icon: Code, title: 'Build', detail: 'Make the changes' },
-  { Icon: Eye, title: 'Review', detail: 'Check the result' },
+const EXAMPLE_TEAM = [
+  { name: 'Planner', role: 'Break down the task' },
+  { name: 'Builder', role: 'Make the changes' },
+  { name: 'Reviewer', role: 'Check the result' },
 ];
 
 export function OnboardingOverview(): React.JSX.Element {
   return (
-    <div className="space-y-8">
-      <Card className="items-center border-primary/15 bg-primary/5 px-6 py-8 text-center shadow-none sm:px-8">
-        <p className="text-xs font-medium uppercase tracking-widest text-primary">
-          Example team
-        </p>
-        <h2 className="mt-2 text-lg font-semibold tracking-tight">
-          One task. A few clear roles.
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Start with one agent. Add a team whenever it helps.
-        </p>
-        <ol
-          aria-label="Example team"
-          className="mt-8 grid w-full max-w-xl grid-cols-3">
-          {ROLES.map(({ Icon: icon, title, detail }, index) => (
-            <li key={title} className="flex min-w-0 flex-col items-center">
-              <div className="flex w-full items-center">
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'h-px flex-1 bg-primary/25',
-                    index === 0 && 'invisible',
-                  )}
-                />
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-card text-primary shadow-panel-sm">
-                  {createElement(icon, {
-                    'aria-hidden': true,
-                    className: 'size-[18px]',
-                  })}
+    <div className="flex flex-col gap-[18px]">
+      <section
+        aria-label="Example team"
+        className="overflow-hidden rounded-card bg-card">
+        <div className="flex flex-col gap-[2px] px-[14px] pt-[12px] pb-[4px]">
+          <Row gap={2}>
+            <span className="text-[13px] leading-[18px] font-semibold">
+              One task. A few clear roles.
+            </span>
+            <span className="flex-1" />
+            <Tag>Example team</Tag>
+          </Row>
+          <p className="text-[12.5px] leading-[17px] text-muted-foreground">
+            Start with one agent. Add a team whenever it helps.
+          </p>
+        </div>
+        <ul className="mt-[6px] border-t border-border">
+          {EXAMPLE_TEAM.map(({ name, role }) => (
+            <li key={name} className="px-[14px] py-[9px]">
+              <Row gap={3}>
+                <MemberAvatar name={name} size={28} />
+                <span className="text-[13px] leading-[18px] font-medium">
+                  {name}
                 </span>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'h-px flex-1 bg-primary/25',
-                    index === ROLES.length - 1 && 'invisible',
-                  )}
-                />
-              </div>
-              <p className="mt-3 text-sm font-semibold">{title}</p>
-              <p className="mt-0.5 px-2 text-xs text-muted-foreground">
-                {detail}
-              </p>
+                <RowText className="text-[12.5px] text-muted-foreground">
+                  {role}
+                </RowText>
+              </Row>
             </li>
           ))}
-        </ol>
-      </Card>
-      <dl className="grid gap-6 sm:grid-cols-3">
+        </ul>
+      </section>
+      <dl className="grid gap-[18px] sm:grid-cols-3">
         {CONCEPTS.map(({ Icon: icon, title, description }) => (
-          <div key={title} className="border-t border-border pt-4">
-            <dt className="flex items-center gap-2 text-sm font-semibold">
+          <div key={title}>
+            <dt className="flex items-center gap-[7px] text-[13px] leading-[18px] font-semibold">
               {createElement(icon, {
                 'aria-hidden': true,
-                className: 'size-4 text-primary',
+                className: 'size-[14px] text-muted-foreground',
               })}
               {title}
             </dt>
-            <dd className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+            <dd className="mt-[5px] text-[12.5px] leading-[1.5] text-muted-foreground">
               {description}
             </dd>
           </div>

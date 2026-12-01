@@ -53,14 +53,24 @@ function Button({
   size,
   asChild = false,
   busy = false,
+  busyLabel,
   disabled,
   children,
   ...props
 }: React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
-    /** Working on its press: a spinner before a dimmed label, the width kept. */
+    /**
+     * Working on its press, dimmed like a disabled button. Alone, the spinner
+     * stands over the hidden label, so the width is the label's to the pixel.
+     */
     busy?: boolean;
+    /**
+     * Words shown after the spinner while busy ("Pairing…"). They share one
+     * grid cell with the hidden resting label, so the button is the wider of
+     * the two and never narrower than at rest.
+     */
+    busyLabel?: React.ReactNode;
   }): React.JSX.Element {
   const Comp = asChild ? Slot : 'button';
   const spinning = busy && !asChild;
@@ -72,10 +82,12 @@ function Button({
       disabled={disabled || busy}
       className={cn(
         buttonVariants({ variant, size, className }),
-        spinning && 'relative',
+        spinning && busyLabel === undefined && 'relative',
       )}
       {...props}>
-      {spinning ? (
+      {!spinning ? (
+        children
+      ) : busyLabel === undefined ? (
         <>
           <span data-slot="button-label" className="invisible contents">
             {children}
@@ -83,7 +95,19 @@ function Button({
           <Spinner className="absolute inset-0 m-auto size-[14px] text-current" />
         </>
       ) : (
-        children
+        <span className="grid place-items-center">
+          <span
+            data-slot="button-label"
+            className="invisible col-start-1 row-start-1 inline-flex items-center gap-[6px]">
+            {children}
+          </span>
+          <span
+            data-slot="button-busy-label"
+            className="col-start-1 row-start-1 inline-flex items-center gap-[6px]">
+            <Spinner className="size-[14px] text-current" />
+            {busyLabel}
+          </span>
+        </span>
       )}
     </Comp>
   );

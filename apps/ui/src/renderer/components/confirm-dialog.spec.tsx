@@ -47,7 +47,12 @@ function render(props: Partial<Props> = {}): void {
 function button(label: string): HTMLButtonElement {
   const found = [
     ...document.body.querySelectorAll<HTMLButtonElement>('button'),
-  ].find((el) => el.textContent?.trim() === label);
+  ].find(
+    (el) =>
+      (
+        el.querySelector('[data-slot="button-busy-label"]') ?? el
+      ).textContent?.trim() === label,
+  );
   if (!found) {
     throw new Error(`no "${label}" button (saw: ${document.body.textContent})`);
   }

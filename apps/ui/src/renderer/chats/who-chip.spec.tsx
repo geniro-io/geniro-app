@@ -132,6 +132,25 @@ const row = (el: HTMLElement, key: string): HTMLButtonElement =>
   )!;
 
 describe('WhoChip', () => {
+  it('in a one-line composer drops the model, and below sm the name too, keeping the glyph', () => {
+    const hiddenBy = (el: HTMLElement, cls: string): string =>
+      [...chip(el).children]
+        .filter((node) => node.classList.contains(cls))
+        .map((node) => node.textContent ?? '')
+        .join(' ');
+
+    const full = render({ defaultOpen: false });
+    expect(hiddenBy(full, 'hidden')).toBe('');
+    expect(hiddenBy(full, 'max-sm:hidden')).toBe('');
+    act(() => root?.unmount());
+    container?.remove();
+
+    const line = render({ defaultOpen: false, oneLine: true });
+    expect(hiddenBy(line, 'hidden')).toContain('default model');
+    expect(hiddenBy(line, 'max-sm:hidden')).toContain('Claude');
+    expect(chip(line).querySelector('svg')).not.toBeNull();
+  });
+
   it('reads who answers and the model, the default model in words', () => {
     const el = render({ defaultOpen: false });
     expect(chip(el).textContent).toContain('Claude');

@@ -2,18 +2,10 @@ import * as React from 'react';
 
 import { PAIRING_CODE_LENGTH } from '../../shared/remote';
 import { submitPairingCode } from '../remote/remote-session';
-import { ErrorText } from './error-text';
+import { Logo } from './logo';
 import { Button } from './ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from './ui/card';
-import { Input } from './ui/input';
+import { FieldError, Input } from './ui/input';
 import { Label } from './ui/label';
-import { Spinner } from './ui/spinner';
 
 export interface PairingScreenProps {
   /** Fires once the gateway accepts the code — the caller re-renders into the app. */
@@ -36,8 +28,8 @@ function formatRetryAfter(ms: number): string {
  * no preload bridge to have already let it in, so it has to ask for the code
  * Settings is showing on the Mac.
  *
- * Single column, no fixed pixel widths: this is the first screen a phone
- * ever renders, not a desktop dialog resized down as an afterthought.
+ * The state lives here; what it looks like lives in `PairingView`, so every
+ * state of the screen can be shown without a gateway to answer.
  */
 export function PairingScreen({
   onPaired,
@@ -45,16 +37,31 @@ export function PairingScreen({
   const [code, setCode] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [lockedForMs, setLockedForMs] = React.useState<number | null>(null);
 
-  const complete = code.length === PAIRING_CODE_LENGTH;
+  React.useEffect(() => {
+    if (lockedForMs === null) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setLockedForMs(null);
+      setError(null);
+    }, lockedForMs);
+    return () => window.clearTimeout(timer);
+  }, [lockedForMs]);
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    if (!complete || submitting) {
+    if (
+      code.length !== PAIRING_CODE_LENGTH ||
+      submitting ||
+      lockedForMs !== null
+    ) {
       return;
     }
     setSubmitting(true);
     setError(null);
+    setLockedForMs(null);
     void submitPairingCode(code).then((result) => {
       setSubmitting(false);
       if (result.ok) {
@@ -71,56 +78,90 @@ export function PairingScreen({
           ? result.message
           : `${result.message} Try again in ${formatRetryAfter(result.retryAfterMs)}.`,
       );
+      setLockedForMs(result.retryAfterMs ?? null);
     });
   }
 
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-background px-4 py-10">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>Pair this device</CardTitle>
-          <CardDescription>
+    <PairingView
+      code={code}
+      submitting={submitting}
+      error={error}
+      locked={lockedForMs !== null}
+      onCodeChange={(value) => {
+        setCode(sanitizeCode(value));
+        setError(null);
+        setLockedForMs(null);
+      }}
+      onSubmit={handleSubmit}
+    />
+  );
+}
+
+/**
+ * The pairing card as drawn: the logo, the heading, one code field with its
+ * error line reserved beneath it, and a full-width button. Nothing moves when
+ * an error appears: the line is there from the first frame, and the button
+ * keeps its place.
+ */
+export function PairingView({
+  code,
+  submitting,
+  error,
+  locked = false,
+  onCodeChange,
+  onSubmit,
+}: {
+  code: string;
+  submitting: boolean;
+  /** The refusal to show under the field; null while there is none. */
+  error: string | null;
+  /** A lockout is standing: the button waits until it runs out or the code is edited. */
+  locked?: boolean;
+  onCodeChange: (value: string) => void;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+}): React.JSX.Element {
+  const complete = code.length === PAIRING_CODE_LENGTH;
+
+  return (
+    <div className="flex min-h-screen w-full items-center justify-center bg-background px-[24px] py-[40px]">
+      <div className="flex w-full max-w-[380px] flex-col gap-[16px]">
+        <Logo size="nav" className="h-[30px] self-start" />
+        <div className="flex flex-col gap-[8px]">
+          <h1 className="type-phone-title">Pair this device</h1>
+          <p className="text-[14px] leading-normal text-muted-foreground">
             Enter the {PAIRING_CODE_LENGTH}-digit code shown in Geniro&rsquo;s
             Settings on your Mac.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="pairing-code">Pairing code</Label>
-              <Input
-                id="pairing-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                autoFocus
-                placeholder={'•'.repeat(PAIRING_CODE_LENGTH)}
-                value={code}
-                disabled={submitting}
-                onChange={(event) => {
-                  setCode(sanitizeCode(event.target.value));
-                  setError(null);
-                }}
-                className="text-center text-2xl tracking-[0.5em]"
-              />
-            </div>
-            {error ? <ErrorText>{error}</ErrorText> : null}
-            <Button
-              type="submit"
-              size="lg"
-              disabled={!complete || submitting}
-              className="w-full">
-              {submitting ? (
-                <>
-                  <Spinner className="text-primary-foreground" />
-                  Pairing…
-                </>
-              ) : (
-                'Pair this device'
-              )}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+          </p>
+        </div>
+        <form className="flex flex-col gap-[8px]" onSubmit={onSubmit}>
+          <Label htmlFor="pairing-code">Pairing code</Label>
+          <Input
+            id="pairing-code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            placeholder={'•'.repeat(PAIRING_CODE_LENGTH)}
+            value={code}
+            disabled={submitting}
+            aria-invalid={error === null ? undefined : true}
+            onChange={(event) => onCodeChange(event.target.value)}
+            className="h-[56px] rounded-xl pl-[0.42em] text-center font-mono text-[26px] font-semibold tracking-[0.42em] max-sm:h-[56px] max-sm:text-[26px]"
+          />
+          <FieldError id="pairing-error" className="min-h-[34px]">
+            {error}
+          </FieldError>
+          <Button
+            type="submit"
+            size="touch"
+            disabled={!complete || submitting || locked}
+            busy={submitting}
+            busyLabel="Pairing…"
+            className="mt-[8px]">
+            Pair this device
+          </Button>
+        </form>
+      </div>
     </div>
   );
 }

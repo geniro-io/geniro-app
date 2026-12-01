@@ -46,3 +46,15 @@ export const Sheet: Story = {
     </ThemePair>
   ),
 };
+
+/** `wrapOnPhone`: one line cut with an ellipsis on a desktop; below `sm` (a phone-width viewport) the text wraps instead. */
+export const WrapOnPhone: Story = {
+  render: () => (
+    <Row className="rounded-card bg-card px-3 py-2.5" style={{ width: 340 }}>
+      <RowText wrapOnPhone className="type-body">
+        {LONG_TEXT}
+      </RowText>
+      <span className="shrink-0 text-xs text-attention">Not signed in</span>
+    </Row>
+  ),
+};

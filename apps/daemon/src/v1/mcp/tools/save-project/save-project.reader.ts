@@ -28,12 +28,16 @@ export const SaveProjectArgsSchema = z
     folder: z
       .string()
       .min(1)
-      .describe('The project folder, an absolute path to a folder that exists on this Mac.'),
+      .describe(
+        'The project folder, an absolute path to a folder that exists on this Mac.',
+      ),
     groupId: z
       .string()
       .min(1)
       .optional()
-      .describe('The sidebar group the project sits in, by id (list_projects with include groups).'),
+      .describe(
+        'The sidebar group the project sits in, by id (list_projects with include groups).',
+      ),
     agentKind: AgentKindSchema.optional().describe(
       'The default agent for the project’s cards: a CLI name, as board_vocabulary lists it.',
     ),
@@ -41,12 +45,22 @@ export const SaveProjectArgsSchema = z
       .string()
       .min(1)
       .optional()
-      .describe('The default team for the project’s cards, by its library slug. Set one or an agent, not both.'),
+      .describe(
+        'The default team for the project’s cards, by its library slug. Set one or an agent, not both.',
+      ),
     approval: ChatApprovalModeSchema.optional().describe(
       'The approval mode of the project’s runs: ask, acceptEdits, plan or auto (auto runs without asking).',
     ),
-    model: z.string().min(1).optional().describe('The model of the default agent.'),
-    effort: z.string().min(1).optional().describe('The effort of the default agent.'),
+    model: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('The model of the default agent.'),
+    effort: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('The effort of the default agent.'),
     contextWindow: z
       .string()
       .min(1)
@@ -60,11 +74,15 @@ export const SaveProjectArgsSchema = z
       .string()
       .min(1)
       .optional()
-      .describe('The CLI profile, as the <set:…> token list_projects or read_teams shows it. Never a path.'),
+      .describe(
+        'The CLI profile, as the <set:…> token list_projects or read_teams shows it. Never a path.',
+      ),
     autopilotEnabled: z
       .boolean()
       .optional()
-      .describe('Whether the autopilot starts agents on the project’s cards by itself.'),
+      .describe(
+        'Whether the autopilot starts agents on the project’s cards by itself.',
+      ),
     autopilotIntakeStatus: TaskStatusSchema.optional().describe(
       'The column the autopilot takes cards from.',
     ),

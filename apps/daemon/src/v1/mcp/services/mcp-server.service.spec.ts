@@ -55,17 +55,17 @@ import {
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
-  HOST_READ_SETTINGS_TOOL,
-  HOST_RESOURCE_CARD_TOOLS,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_PUBLISH_ACTION_TOOL,
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
+  HOST_READ_SETTINGS_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_RECOMMENDATION_MARKS_TOOL,
   HOST_RECOMMENDATIONS_TOOL,
   HOST_RECORD_OUTCOME_TOOL,
   HOST_REMOVE_ACTION_TOOL,
+  HOST_RESOURCE_CARD_TOOLS,
   HOST_RUN_TEAM_TOOL,
   HOST_SEARCH_CHATS_TOOL,
   HOST_STOP_MONITOR_TOOL,
@@ -103,14 +103,13 @@ import { MonitorRegistry } from '../../agents/services/monitor.registry';
 import { NotifyBroker } from '../../agents/services/notify.broker';
 import { PlanBroker } from '../../agents/services/plan.broker';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
-import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
-import type { ResourceCardService } from '../../agents/services/resource-card.service';
-import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProjectChatBroker } from '../../agents/services/project-chat.broker';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import type { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import type { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
+import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
+import type { ResourceCardService } from '../../agents/services/resource-card.service';
 import type { ReviewCommentsService } from '../../agents/services/review-comments.service';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { SurfaceBroker } from '../../agents/services/surface.broker';
@@ -143,6 +142,7 @@ import {
   MAX_HOST_QUESTION_TITLE_LENGTH,
 } from '../../agents/utils/host-question';
 import { RemoteImageError } from '../../agents/utils/remote-image';
+import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { BrowserOp } from '../../browser/browser.types';
 import { BROWSER_NO_WINDOW_REASON } from '../../browser/services/browser-bridge.service';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';

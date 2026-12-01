@@ -13,7 +13,9 @@ import { deleteProjectSchema } from './delete-project.schema';
 export class DeleteProjectTool extends ResourceCardTool<DeleteProjectArgs> {
   readonly name = HOST_DELETE_PROJECT_TOOL;
 
-  protected readArgs(args: Record<string, unknown>): ToolArgs<DeleteProjectArgs> {
+  protected readArgs(
+    args: Record<string, unknown>,
+  ): ToolArgs<DeleteProjectArgs> {
     return readDeleteProjectArgs(args);
   }
 

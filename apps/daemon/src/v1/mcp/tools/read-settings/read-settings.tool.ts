@@ -7,8 +7,11 @@ import type {
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
-import { readReadSettingsArgs, readSettingsAnswer } from './read-settings.reader';
 import { readSettingsInstructions } from './read-settings.instructions';
+import {
+  readReadSettingsArgs,
+  readSettingsAnswer,
+} from './read-settings.reader';
 import { readSettingsSchema } from './read-settings.schema';
 
 /**
@@ -56,10 +59,7 @@ export class ReadSettingsTool extends BaseMcpTool {
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const answer = readSettingsAnswer(
-      this.snapshots.read(),
-      read.query.fields,
-    );
+    const answer = readSettingsAnswer(this.snapshots.read(), read.query.fields);
     return this.text(answer.text, answer.isError);
   }
 }

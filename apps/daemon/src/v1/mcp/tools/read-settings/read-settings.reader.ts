@@ -27,7 +27,8 @@ export function readSettingsAnswer(
       isError: true,
     };
   }
-  const wanted = fields ?? [...Object.keys(snapshot.settings)] as AppSettingsField[];
+  const wanted =
+    fields ?? ([...Object.keys(snapshot.settings)] as AppSettingsField[]);
   const view = agentSettingsView(snapshot.settings, wanted);
   return {
     text: `Settings as the app holds them (revision ${snapshot.revision}). Profile folders are tokens, not paths.\n${JSON.stringify(view, null, 2)}`,

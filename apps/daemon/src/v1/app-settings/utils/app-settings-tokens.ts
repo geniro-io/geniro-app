@@ -2,10 +2,7 @@ import {
   CONFIG_DIR_TOKEN_PREFIX,
   configDirToken,
 } from '../../teams/utils/config-dir-redaction';
-import type {
-  AppSettingsValues,
-  LessonChoice,
-} from '../app-settings.types';
+import type { AppSettingsValues, LessonChoice } from '../app-settings.types';
 
 function tokenOfChoice(choice: LessonChoice | null): LessonChoice | null {
   if (choice === null || choice.configDir === null) {
@@ -15,7 +12,9 @@ function tokenOfChoice(choice: LessonChoice | null): LessonChoice | null {
 }
 
 /** The settings with every profile folder replaced by its `<set:…>` token. */
-export function tokenizedSettings(values: AppSettingsValues): AppSettingsValues {
+export function tokenizedSettings(
+  values: AppSettingsValues,
+): AppSettingsValues {
   return {
     ...values,
     runConfigs: values.runConfigs.map((config) =>
@@ -41,9 +40,7 @@ export function agentSettingsView(
   fields: readonly (keyof AppSettingsValues)[],
 ): Partial<AppSettingsValues> {
   const tokenized = tokenizedSettings(values);
-  return Object.fromEntries(
-    fields.map((field) => [field, tokenized[field]]),
-  ) as Partial<AppSettingsValues>;
+  return Object.fromEntries(fields.map((field) => [field, tokenized[field]]));
 }
 
 /** Every profile folder the settings name, by the token each one shows as. */

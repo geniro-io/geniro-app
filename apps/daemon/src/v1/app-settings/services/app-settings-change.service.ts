@@ -7,19 +7,19 @@ import {
 } from '../../agents/chat.types';
 import { CardReportsService } from '../../agents/services/card-reports.service';
 import {
-  type ResourceCardPress,
   type ResourceCardPrepared,
+  type ResourceCardPress,
   ResourceCardService,
 } from '../../agents/services/resource-card.service';
 import {
   AppSettingsValuesSchema,
   type SettingsPatchInput,
 } from '../app-settings.types';
-import { configDirsOf } from '../utils/app-settings-tokens';
 import {
   planSettingsChange,
   settingsCardOf,
 } from '../utils/app-settings-change.utils';
+import { configDirsOf } from '../utils/app-settings-tokens';
 import { AppSettingsSnapshotService } from './app-settings-snapshot.service';
 
 /**

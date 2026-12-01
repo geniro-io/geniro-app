@@ -4,8 +4,8 @@ import type { ResourceCardService } from '../../../agents/services/resource-card
 import type { SettingsPatchInput } from '../../../app-settings/app-settings.types';
 import type { McpListContext, ToolArgs } from '../../mcp.types';
 import { ResourceCardTool } from '../resource-card-tool';
-import { readSaveSettingsArgs } from './save-settings.reader';
 import { saveSettingsInstructions } from './save-settings.instructions';
+import { readSaveSettingsArgs } from './save-settings.reader';
 import { saveSettingsSchema } from './save-settings.schema';
 
 /**

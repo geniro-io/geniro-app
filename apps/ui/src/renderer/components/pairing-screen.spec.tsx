@@ -135,7 +135,7 @@ describe('PairingScreen', () => {
     });
 
     expect(onPaired).not.toHaveBeenCalled();
-    const alert = container.querySelector('[role="alert"]');
+    const alert = container.querySelector('[data-slot="field-error"]');
     expect(alert?.textContent).toBe('Wrong code. 3 attempts left.');
   });
 
@@ -153,7 +153,7 @@ describe('PairingScreen', () => {
       await Promise.resolve();
     });
 
-    const alert = container.querySelector('[role="alert"]');
+    const alert = container.querySelector('[data-slot="field-error"]');
     expect(alert?.textContent).toBe(
       'Too many attempts — try again later. Try again in 3 minutes.',
     );
@@ -191,6 +191,14 @@ describe('PairingScreen', () => {
     expect(submitPairingCodeMock).not.toHaveBeenCalled();
   });
 
+  it('reserves the error line before any refusal, so an error never moves the button', () => {
+    render();
+
+    const alert = container.querySelector('[data-slot="field-error"]');
+    expect(alert).not.toBeNull();
+    expect(alert?.textContent).toBe('');
+  });
+
   it('clears a previous refusal as soon as the user edits the code again', async () => {
     submitPairingCodeMock.mockResolvedValue({
       ok: false,
@@ -202,10 +210,12 @@ describe('PairingScreen', () => {
       submitForm();
       await Promise.resolve();
     });
-    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="field-error"]')).not.toBeNull();
 
     typeCode('654321');
 
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="field-error"]')?.textContent,
+    ).toBe('');
   });
 });

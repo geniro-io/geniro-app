@@ -262,8 +262,8 @@ describe('TitleBar', () => {
 
     const button = updateControl(el);
     expect(button?.className).not.toContain('bg-sidebar-primary');
-    // …and it says the version rather than the word "Update".
-    expect(button?.textContent?.trim()).toBe('1.47.0');
+    // …and it says the word "Update" with the version it offers.
+    expect(button?.textContent?.trim()).toBe('Update 1.47.0');
   });
 
   it('offers nothing when there is no update to install', () => {
@@ -301,7 +301,7 @@ describe('TitleBar', () => {
     });
 
     const button = updateControl(el);
-    expect(button?.textContent?.trim()).toBe('62%');
+    expect(button?.textContent?.trim()).toBe('Updating 62%');
     expect(button?.disabled).toBe(true);
   });
 

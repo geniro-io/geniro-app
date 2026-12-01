@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const { writeClipboardMock } = vi.hoisted(() => ({
+  writeClipboardMock: vi.fn(),
+}));
+
+vi.mock('../clipboard', () => ({ writeClipboard: writeClipboardMock }));
 
 import { StartupScreen } from './startup-screen';
 
@@ -55,6 +61,52 @@ describe('StartupScreen', () => {
 
     expect(text).toContain('Starting Geniro');
     expect(text).not.toContain('Updating your data');
+  });
+
+  it('fills its line by step of the total while the migration has more than one step', () => {
+    render({
+      since: Date.now(),
+      migrating: { id: '0002-rename', step: 2, of: 5 },
+    });
+
+    expect(
+      container
+        ?.querySelector('[role="progressbar"]')
+        ?.getAttribute('aria-valuenow'),
+    ).toBe('40');
+  });
+
+  it('keeps the explanation in the layout from the first frame, hidden until the wait runs long', () => {
+    render({ since: Date.now() });
+
+    const explanation = container?.querySelector(
+      '[data-slot="startup-screen"] p[aria-hidden="true"]',
+    );
+    expect(explanation?.textContent).toContain(
+      'Still working. A large history takes longer to open',
+    );
+  });
+
+  it('shows the reason in its box beside Retry, and Copy details copies that reason', async () => {
+    render({
+      since: Date.now(),
+      reason: 'daemon exited during startup (code 1)',
+      onRetry: () => undefined,
+    });
+
+    expect(
+      container?.querySelector('[data-slot="error-details"]')?.textContent,
+    ).toBe('daemon exited during startup (code 1)');
+    const buttons = [...(container?.querySelectorAll('button') ?? [])];
+    const retry = buttons.find((node) => node.textContent === 'Retry');
+    const copy = buttons.find((node) => node.textContent === 'Copy details');
+    expect(copy?.parentElement).toBe(retry?.parentElement);
+    await act(async () => {
+      copy?.click();
+    });
+    expect(writeClipboardMock).toHaveBeenCalledWith(
+      'daemon exited during startup (code 1)',
+    );
   });
 
   it('shows the failure, not the migration, once the start failed', () => {

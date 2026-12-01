@@ -329,11 +329,18 @@ export function RunConfigPicker({
   const body = (
     <SettingsGroup
       title="Run configurations"
+      note={
+        asDialog ? undefined : (
+          <span className="max-sm:hidden">saved new-chat setups</span>
+        )
+      }
       actions={
-        <Button type="button" variant="ghost" size="sm" onClick={startNew}>
-          <Plus className="size-4" />
-          New configuration
-        </Button>
+        !asDialog && editing ? null : (
+          <Button type="button" variant="ghost" size="sm" onClick={startNew}>
+            <Plus className="size-[14px]" aria-hidden />
+            New configuration
+          </Button>
+        )
       }>
       {error ? <ErrorText>{error}</ErrorText> : null}
       {onApply ? (
@@ -429,21 +436,7 @@ export function RunConfigPicker({
   // renders it inline, and this file stays the ONE implementation of the list
   // and the editor rather than growing a second copy over there.
   if (!asDialog) {
-    return (
-      <SettingsGroup
-        title="Run configurations"
-        note={<span className="max-sm:hidden">saved new-chat setups</span>}
-        actions={
-          editing ? null : (
-            <Button type="button" variant="ghost" size="sm" onClick={startNew}>
-              <Plus className="size-[14px]" aria-hidden />
-              New configuration
-            </Button>
-          )
-        }>
-        {body}
-      </SettingsGroup>
-    );
+    return body;
   }
   return (
     <Dialog

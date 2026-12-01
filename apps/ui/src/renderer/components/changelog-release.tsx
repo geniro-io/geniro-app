@@ -8,6 +8,7 @@ import {
   type ChangelogKind,
   type ChangelogRelease,
 } from '../../shared/changelog';
+import { Tag, type TagHue } from './ui/tag';
 import { cn } from './ui/utils';
 
 const KIND_ICON: Record<ChangelogKind, LucideIcon> = {
@@ -17,12 +18,11 @@ const KIND_ICON: Record<ChangelogKind, LucideIcon> = {
   internal: Cog,
 };
 
-/** A kind's colour sits on its glyph and dot only; its word stays ink. */
-const KIND_TEXT: Record<ChangelogKind, string> = {
-  new: 'text-info',
-  improved: 'text-success',
-  fixed: 'text-violet',
-  internal: 'text-muted-foreground',
+const KIND_HUE: Record<ChangelogKind, TagHue> = {
+  new: 'sky',
+  improved: 'green',
+  fixed: 'violet',
+  internal: 'neutral',
 };
 
 const markerVariants = cva('mt-2 size-1.5 shrink-0 rounded-full', {
@@ -85,7 +85,7 @@ export function formatReleaseDate(date: string): string {
   });
 }
 
-/** A kind's label over its entries: its glyph in the kind's colour, the word in ink. */
+/** A kind's label over its entries: its icon in the kind's hue on its soft fill, the word in ink. */
 export function ChangelogKindHeading({
   kind,
 }: {
@@ -93,12 +93,10 @@ export function ChangelogKindHeading({
 }): React.JSX.Element {
   const Icon = KIND_ICON[kind];
   return (
-    <h4 className="flex items-center gap-[8px] text-[13px] leading-[1.4] font-semibold">
-      <Icon
-        aria-hidden="true"
-        className={cn('size-[14px] shrink-0', KIND_TEXT[kind])}
-      />
-      <span>{CHANGELOG_KIND_HEADING[kind]}</span>
+    <h4 className="flex items-center">
+      <Tag variant="kind" hue={KIND_HUE[kind]} icon={<Icon />}>
+        {CHANGELOG_KIND_HEADING[kind]}
+      </Tag>
     </h4>
   );
 }

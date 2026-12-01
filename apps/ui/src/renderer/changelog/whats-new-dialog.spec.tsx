@@ -150,7 +150,7 @@ describe('WhatsNewDialog', () => {
     expect(entryLines()).toEqual(['ThirdWhy it helps.']);
   });
 
-  it('draws each kind’s glyph in its colour and leaves its word in ink', () => {
+  it('draws each kind as its tag: icon in its hue on the soft fill, word in ink', () => {
     act(() =>
       root.render(
         <WhatsNewDialog
@@ -164,13 +164,13 @@ describe('WhatsNewDialog', () => {
       ),
     );
 
-    const heading = document.querySelector('[data-kind="new"] h4');
-    expect(heading?.querySelector('svg')?.getAttribute('class')).toContain(
-      'text-info',
+    const tag = document.querySelector<HTMLElement>(
+      '[data-kind="new"] h4 [data-slot="tag"]',
     );
-    const word = heading?.querySelector('span');
-    expect(word?.textContent).toBeTruthy();
-    expect(word!.className).not.toMatch(/text-(info|success|violet)/);
+    expect(tag).not.toBeNull();
+    expect(tag!.className).toContain('bg-info-soft');
+    expect(tag!.className).toContain('text-foreground');
+    expect(tag!.querySelector('.text-info svg, svg.text-info')).not.toBeNull();
   });
 
   it('closes on Got it and opens the full changelog on its button', () => {

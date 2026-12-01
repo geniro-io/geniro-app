@@ -280,6 +280,23 @@ describe('PluginsSettings', () => {
     expect(order).toEqual(['on', 'off', 'changed', 'broken']);
   });
 
+  it('keeps a long name and its warning on one line, the name cut first', async () => {
+    const long = 'Deploy log for every staging and production cluster we run';
+    api.listPlugins.mockResolvedValue({
+      plugins: [aPlugin({ slug: 'long', name: long, state: 'changed' })],
+    });
+    const el = await mount();
+
+    const pill = el.querySelector(
+      '[data-slot="plugin-row"] [data-slot="warn-pill"]',
+    )!;
+    const line = pill.parentElement!;
+    expect(line.className).not.toContain('flex-wrap');
+    const name = [...line.children].find((node) => node.textContent === long)!;
+    expect(name.className).toContain('truncate');
+    expect(name.getAttribute('title')).toBe(long);
+  });
+
   it('draws a changed or invalid plugin with its switch off and out of reach', async () => {
     api.listPlugins.mockResolvedValue({
       plugins: [

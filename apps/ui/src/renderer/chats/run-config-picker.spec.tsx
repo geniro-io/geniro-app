@@ -929,6 +929,18 @@ describe('RunConfigPicker — the section, its open configuration and its row', 
     expect(() => button('New configuration')).not.toThrow();
   });
 
+  it('draws its title and New configuration once on a page, not a group inside a group', () => {
+    render({ asDialog: false, onApply: undefined });
+    expect(
+      document.body.textContent?.match(/Run configurations/g),
+    ).toHaveLength(1);
+    expect(
+      [...document.body.querySelectorAll('button')].filter(
+        (b) => b.textContent === 'New configuration',
+      ),
+    ).toHaveLength(1);
+  });
+
   it('draws a collapsed row with one actions menu and no edit or delete button of its own', () => {
     render({ asDialog: false, onApply: undefined });
     expect(() => button('Actions for Geniro app')).not.toThrow();

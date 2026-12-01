@@ -125,7 +125,12 @@ import { saveChatExport } from './save-chat-export';
 import { saveKnowledgeExport } from './save-knowledge-export';
 import { saveMemoryExport } from './save-memory-export';
 import type { SearchModelService } from './search-model/search-model.service';
-import { readSettings, updateSettings, updateSettingsIfHeld } from './settings';
+import {
+  readSettings,
+  settingsHeld,
+  updateSettings,
+  updateSettingsIfHeld,
+} from './settings';
 import { showInFinder } from './show-in-finder';
 import { type RunStartDeps, startCardPress } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
@@ -457,33 +462,23 @@ export function registerIpc(
       const { semanticSearch, ...patch } = parsed.data.patch;
       const { semanticSearch: expectedSearch, ...expected } =
         parsed.data.expected;
+      const moved = {
+        ok: false,
+        reason: 'changed',
+        message: 'a setting moved since the card was shown',
+      } as const;
+      // Every patched key, the switch included, must still hold what the card
+      // showed before anything is written or downloaded.
       if (
-        semanticSearch !== undefined &&
-        readSettings().semanticSearch.enabled !== expectedSearch?.enabled
+        (semanticSearch !== undefined &&
+          readSettings().semanticSearch.enabled !== expectedSearch?.enabled) ||
+        !settingsHeld(patch, expected)
       ) {
-        return {
-          ok: false,
-          reason: 'changed',
-          message: 'a setting moved since the card was shown',
-        };
+        return moved;
       }
-      if (Object.keys(patch).length > 0) {
-        const written = updateSettingsIfHeld(patch, expected);
-        if (!written.ok) {
-          return {
-            ok: false,
-            reason: 'changed',
-            message: 'a setting moved since the card was shown',
-          };
-        }
-      }
-      if (patch.theme !== undefined) {
-        applyTheme(patch.theme);
-      }
+      // The switch runs first, through the write Settings → Search uses, so a
+      // failed download leaves every other field as it was.
       if (semanticSearch !== undefined) {
-        // The switch's own write, the one Settings → Search uses: turning it on
-        // downloads the search model. Its outcome answers the card, and the
-        // switch stays where setEnabled leaves it.
         const state = await searchModel.setEnabled(semanticSearch.enabled);
         if (
           semanticSearch.enabled &&
@@ -498,6 +493,22 @@ export function registerIpc(
                 : SEARCH_MODEL_FAILURE_SENTENCES[state.reason],
           };
         }
+      }
+      if (Object.keys(patch).length > 0) {
+        const written = updateSettingsIfHeld(patch, expected);
+        if (!written.ok) {
+          return semanticSearch === undefined
+            ? moved
+            : {
+                ok: false,
+                reason: 'changed',
+                message:
+                  'a setting moved while search by meaning was being switched; search by meaning is already switched',
+              };
+        }
+      }
+      if (patch.theme !== undefined) {
+        applyTheme(patch.theme);
       }
       return {
         ok: true,

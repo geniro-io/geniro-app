@@ -12,7 +12,7 @@ import { readAgentCallEvents } from './agent-event-payload';
 import {
   AgentCallEventRow,
   MonitorEventRow,
-  noAnswerWords,
+  questionOutcomeOf,
   unansweredWords,
 } from './agent-event-rows';
 import { messageAttachments } from './attachment-payload';
@@ -642,6 +642,7 @@ export const TranscriptItem = memo(function TranscriptItem({
             events={callEvents}
             nodes={nodes}
             agent={nodeName(item.memberId)}
+            rowId={item.id}
             memoryKey={`agent-event:${item.id}`}
           />
         );
@@ -821,37 +822,19 @@ export const TranscriptItem = memo(function TranscriptItem({
           : [];
       const caller =
         nodeName(payloadString(item.payload, 'callerNodeId')) ?? 'The caller';
-      const paired = answerPairs.byQuestion.get(item.id);
+      const drawn = questionOutcomeOf(
+        caller,
+        passedOn,
+        answerPairs.byQuestion.get(item.id),
+      );
       return (
         <MemberEventCard
-          kind={
-            paired === undefined
-              ? 'asked'
-              : paired.outcome === 'answered'
-                ? 'answered'
-                : 'no-answer'
-          }
+          kind={drawn.kind}
           {...memberCard(payloadString(item.payload, 'calleeNodeId'))}
           callId={payloadString(item.payload, 'callId')}
           text={passedOn ? null : payloadString(item.payload, 'question')}
           options={options}
-          outcome={
-            paired === undefined
-              ? {
-                  text: passedOn
-                    ? `${caller} passed this on to you as its own question.`
-                    : `${caller} answers this — or passes it on to you as its own question.`,
-                }
-              : paired.outcome === 'answered'
-                ? { text: `${caller} answered: ${paired.answer ?? ''}` }
-                : {
-                    text:
-                      paired.noAnswer === null
-                        ? unansweredWords(paired.outcome)
-                        : noAnswerWords(paired.noAnswer),
-                    tone: 'destructive',
-                  }
-          }
+          outcome={drawn.outcome}
           memoryKey={`agent-event:${item.id}`}
         />
       );

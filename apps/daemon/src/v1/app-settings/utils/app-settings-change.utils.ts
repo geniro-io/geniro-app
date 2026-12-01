@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import type {
@@ -10,7 +11,9 @@ import {
   type AppSettingsField,
   type AppSettingsValues,
   AppSettingsValuesSchema,
+  type ConfigProfile,
   REMOTE_REFUSED_SETTINGS_KEYS,
+  type RunConfig,
   type SettingsPatchInput,
 } from '../app-settings.types';
 import { isConfigDirToken } from './app-settings-tokens';
@@ -28,6 +31,8 @@ export interface PlannedChange {
   values: AppSettingsValues;
   /** The fields that change, in the order of `APP_SETTINGS_FIELDS`. */
   changed: AppSettingsField[];
+  /** Project names by id, for the rows that name a run configuration's project. */
+  projects: ReadonlyMap<string, string>;
 }
 
 type Draft = Record<string, unknown>;
@@ -36,9 +41,10 @@ type ListChange = {
   update?: (Record<string, unknown> & { id: string })[];
   remove?: string[];
 };
+/** One line of a row: a label and the value written out in full. */
+type Field = [label: string, value: string];
 
 const LABELS: Record<AppSettingsField, string> = {
-  semanticSearch: 'Search by meaning',
   runConfigs: 'Run configurations',
   fastActions: 'Fast actions',
   configProfiles: 'CLI profiles',
@@ -49,17 +55,17 @@ const LABELS: Record<AppSettingsField, string> = {
   memory: 'Memory',
   knowledge: 'Knowledge',
   lessons: 'Lessons',
+  semanticSearch: 'Search by meaning',
   keptSessionIdleMinutes: 'Kept sessions, idle minutes',
   keptSessionLimit: 'Kept sessions, limit',
 };
 
-const TEXT_CLAMP = 200;
-
-/** Turns the agent's patch into the settings it would make, or the refusal that keeps the card from being raised. */
+/** The change `patch` would make to `current`, or the refusal that keeps the card from being raised. */
 export function planSettingsChange(
   current: AppSettingsValues,
   patch: SettingsPatchInput,
   dirs: ReadonlyMap<string, string>,
+  projects: ReadonlyMap<string, string> = new Map(),
 ): PlannedChange | PlanRefusal {
   const resolved = resolveConfigDirs(patch, dirs);
   if (resolved === null) {
@@ -98,6 +104,12 @@ export function planSettingsChange(
   if (resolved.lessons !== undefined) {
     draft.lessons = { ...current.lessons, ...resolved.lessons };
   }
+  if (resolved.semanticSearch !== undefined) {
+    draft.semanticSearch = {
+      ...current.semanticSearch,
+      enabled: resolved.semanticSearch.enabled,
+    };
+  }
   for (const [field, change, fallback, defaults] of [
     [
       'runConfigs',
@@ -122,12 +134,6 @@ export function planSettingsChange(
     draft[field] = applied.items;
   }
 
-  if (resolved.semanticSearch !== undefined) {
-    draft.semanticSearch = {
-      ...current.semanticSearch,
-      enabled: resolved.semanticSearch.enabled,
-    };
-  }
   const merged = AppSettingsValuesSchema.safeParse({ ...current, ...draft });
   if (!merged.success) {
     const issue = merged.error.issues[0];
@@ -149,7 +155,7 @@ export function planSettingsChange(
       message: 'the settings already hold these values; nothing to change',
     };
   }
-  return { ok: true, values: merged.data, changed };
+  return { ok: true, values: merged.data, changed, projects };
 }
 
 /** The card for a planned change: what it shows, and the plan its Apply's write carries. */
@@ -167,20 +173,16 @@ export function settingsCardOf(
   const macOnly = planned.changed.filter((field) =>
     REMOTE_REFUSED_SETTINGS_KEYS.includes(field),
   );
-  const summary = clamp(
-    `Change settings: ${planned.changed.map((field) => LABELS[field]).join(', ')}`,
-    160,
-  );
   const notices = changeNotices(current, planned.values);
   return {
     input: {
       resource: 'settings',
       action: 'change',
       name: 'Settings',
-      summary,
+      summary: `Change settings: ${planned.changed.map((field) => LABELS[field]).join(', ')}`,
       primary: 'Apply',
       changes: planned.changed.flatMap((field) =>
-        changeRowsOf(field, current, planned.values),
+        changeRowsOf(field, current, planned.values, planned.projects),
       ),
       ...(notices.length === 0 ? {} : { notices }),
       settings: { patch, expected, macOnly },
@@ -291,6 +293,15 @@ function changeNotices(
     if (config.approval === 'auto' && before?.approval !== 'auto') {
       notices.push(`${config.name} runs without asking`);
     }
+    const profileMoved =
+      before === undefined
+        ? config.configDir !== null
+        : before.configDir !== config.configDir;
+    if (profileMoved) {
+      notices.push(
+        `${config.name} runs under another CLI profile, which may be another account`,
+      );
+    }
   }
   return notices;
 }
@@ -299,40 +310,54 @@ function changeRowsOf(
   field: AppSettingsField,
   current: AppSettingsValues,
   values: AppSettingsValues,
+  projects: ReadonlyMap<string, string>,
 ): ResourceCardChange[] {
   switch (field) {
     case 'runConfigs':
-      return [
-        listRow(LABELS.runConfigs, current.runConfigs, values.runConfigs),
-      ];
+      return itemRows(
+        'Run configuration',
+        current.runConfigs,
+        values.runConfigs,
+        (config, profiles) => runConfigFields(config, profiles, projects),
+        current.configProfiles,
+        values.configProfiles,
+      );
     case 'fastActions':
-      return [
-        listRow(LABELS.fastActions, current.fastActions, values.fastActions),
-      ];
+      return itemRows(
+        'Fast action',
+        current.fastActions,
+        values.fastActions,
+        (action) => [
+          ['Name', action.name],
+          ['Description', action.description],
+        ],
+        [],
+        [],
+      );
     case 'configProfiles':
-      return [profileRow(current.configProfiles, values.configProfiles)];
+      return profileRows(current, values);
     case 'customInstructions':
       return [
         textRow(
           LABELS.customInstructions,
-          current.customInstructions,
-          values.customInstructions,
+          textOf(current.customInstructions),
+          textOf(values.customInstructions),
         ),
       ];
     case 'commandCenterInstructions':
       return [
         textRow(
           LABELS.commandCenterInstructions,
-          current.commandCenterInstructions,
-          values.commandCenterInstructions,
+          textOf(current.commandCenterInstructions),
+          textOf(values.commandCenterInstructions),
         ),
       ];
     case 'replyLanguage':
       return [
         textRow(
           LABELS.replyLanguage,
-          current.replyLanguage,
-          values.replyLanguage,
+          textOf(current.replyLanguage),
+          textOf(values.replyLanguage),
         ),
       ];
     case 'theme':
@@ -364,6 +389,8 @@ function changeRowsOf(
           values.knowledge.agentWrites,
         ),
       ];
+    case 'lessons':
+      return flagRow('Lessons', current.lessons.mode, values.lessons.mode);
     case 'semanticSearch':
       return [
         textRow(
@@ -372,8 +399,6 @@ function changeRowsOf(
           onOff(values.semanticSearch.enabled),
         ),
       ];
-    case 'lessons':
-      return flagRow('Lessons', current.lessons.mode, values.lessons.mode);
     case 'keptSessionIdleMinutes':
       return [
         textRow(
@@ -397,16 +422,164 @@ function changeRowsOf(
   }
 }
 
-function listRow(
-  label: string,
-  before: readonly { name: string }[],
-  after: readonly { name: string }[],
-): ResourceCardChange {
-  return textRow(
-    label,
-    before.map((item) => item.name).join(', '),
-    after.map((item) => item.name).join(', '),
+/**
+ * One row per item: added (every field written out), removed (its name), or
+ * changed (only the fields that differ, before and after).
+ */
+function itemRows<T extends { id: string; name: string }>(
+  kind: string,
+  before: readonly T[],
+  after: readonly T[],
+  fieldsOf: (item: T, profiles: readonly ConfigProfile[]) => Field[],
+  profilesBefore: readonly ConfigProfile[],
+  profilesAfter: readonly ConfigProfile[],
+): ResourceCardChange[] {
+  const rows: ResourceCardChange[] = [];
+  const previous = new Map(before.map((item) => [item.id, item]));
+  const kept = new Set(after.map((item) => item.id));
+  for (const item of after) {
+    const label = `${kind}: ${item.name}`;
+    const was = previous.get(item.id);
+    if (was === undefined) {
+      rows.push(textRow(label, null, linesOf(fieldsOf(item, profilesAfter))));
+      continue;
+    }
+    const differing = differingFields(
+      fieldsOf(was, profilesBefore),
+      fieldsOf(item, profilesAfter),
+    );
+    if (differing.length > 0) {
+      rows.push(
+        textRow(
+          label,
+          linesOf(differing.map(([old]) => old)),
+          linesOf(differing.map(([, now]) => now)),
+        ),
+      );
+    }
+  }
+  for (const item of before) {
+    if (!kept.has(item.id)) {
+      rows.push(textRow(`${kind}: ${item.name}`, item.name, null));
+    }
+  }
+  return rows;
+}
+
+function profileRows(
+  current: AppSettingsValues,
+  values: AppSettingsValues,
+): ResourceCardChange[] {
+  const rows: ResourceCardChange[] = [];
+  const previous = new Map(
+    current.configProfiles.map((profile) => [profile.id, profile]),
   );
+  const kept = new Set(values.configProfiles.map((profile) => profile.id));
+  const shown = (profile: ConfigProfile): Field[] => [
+    ['Name', profile.name],
+    ['Agent', profile.agent],
+    ['Colour', profile.color],
+  ];
+  for (const profile of values.configProfiles) {
+    const label = `CLI profile: ${profile.name}`;
+    const was = previous.get(profile.id);
+    if (was === undefined) {
+      rows.push(
+        textRow(
+          label,
+          null,
+          linesOf([...shown(profile), ['Folder', profile.dir]]),
+        ),
+      );
+      continue;
+    }
+    // A changed profile is named, not its folder: the folder moves show only as a change.
+    const differing = differingFields(shown(was), shown(profile));
+    const wasLines = differing.map(([old]) => old);
+    const nowLines = differing.map(([, next]) => next);
+    if (was.dir !== profile.dir) {
+      wasLines.push(['Folder', 'previous folder']);
+      nowLines.push(['Folder', 'new folder']);
+    }
+    if (wasLines.length > 0) {
+      rows.push(textRow(label, linesOf(wasLines), linesOf(nowLines)));
+    }
+  }
+  for (const profile of current.configProfiles) {
+    if (!kept.has(profile.id)) {
+      rows.push(textRow(`CLI profile: ${profile.name}`, profile.name, null));
+    }
+  }
+  return rows;
+}
+
+function runConfigFields(
+  config: RunConfig,
+  profiles: readonly ConfigProfile[],
+  projects: ReadonlyMap<string, string>,
+): Field[] {
+  const project = config.projectId ?? null;
+  return [
+    ['Name', config.name],
+    ['Agent or team', config.target],
+    ['Folder', config.cwd],
+    ['Branch', config.branch ?? 'none'],
+    ['Model', config.model ?? 'default'],
+    ['Effort', config.effort ?? 'default'],
+    ['Context window', config.contextWindow ?? 'default'],
+    ['Model settings', settingsLine(config.modelParameters)],
+    ['Approval', config.approval ?? 'none'],
+    [
+      'CLI profile',
+      config.configDir === null
+        ? 'none'
+        : profileNameOf(config.configDir, profiles),
+    ],
+    [
+      'Project',
+      project === null
+        ? 'none'
+        : (projects.get(project) ?? 'a project that no longer exists'),
+    ],
+  ];
+}
+
+/** A profile's name, else its folder's own name: never the path. */
+function profileNameOf(
+  dir: string,
+  profiles: readonly ConfigProfile[],
+): string {
+  return profiles.find((profile) => profile.dir === dir)?.name ?? basename(dir);
+}
+
+function settingsLine(parameters: Record<string, string>): string {
+  const entries = Object.entries(parameters);
+  return entries.length === 0
+    ? 'default'
+    : entries.map(([key, value]) => `${key}: ${value}`).join('; ');
+}
+
+function differingFields(before: Field[], after: Field[]): [Field, Field][] {
+  return after
+    .map((field, index): [Field, Field] => [before[index] ?? field, field])
+    .filter(([old, now]) => old[1] !== now[1]);
+}
+
+function linesOf(fields: Field[]): string {
+  return fields.map(([label, value]) => `${label}: ${value}`).join('\n');
+}
+
+function textRow(
+  label: string,
+  was: string | null,
+  becomes: string | null,
+): ResourceCardChange {
+  return {
+    label,
+    was,
+    becomes,
+    tag: was === null ? 'added' : becomes === null ? 'removed' : 'changed',
+  };
 }
 
 function flagRow(
@@ -420,46 +593,9 @@ function flagRow(
   return [textRow(label, String(before), String(after))];
 }
 
-function textRow(
-  label: string,
-  before: unknown,
-  after: unknown,
-): ResourceCardChange {
-  const was = textOf(before);
-  const becomes = textOf(after);
-  return {
-    label,
-    was,
-    becomes,
-    tag: was === null ? 'added' : becomes === null ? 'removed' : 'changed',
-  };
-}
-
-function textOf(value: unknown): string | null {
-  const text = String(value);
-  return text === '' ? null : clamp(text, TEXT_CLAMP);
-}
-
-function clamp(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
-function profileRow(
-  before: readonly { id: string; name: string }[],
-  after: readonly { id: string; name: string; dir: string }[],
-): ResourceCardChange {
-  const known = new Set(before.map((profile) => profile.id));
-  return textRow(
-    LABELS.configProfiles,
-    before.map((profile) => profile.name).join(', '),
-    after
-      .map((profile) =>
-        known.has(profile.id)
-          ? profile.name
-          : `${profile.name} (${profile.dir})`,
-      )
-      .join(', '),
-  );
+/** The whole text, as it is: the renderer folds it, the card never cuts it. */
+function textOf(text: string): string | null {
+  return text === '' ? null : text;
 }
 
 function onOff(on: boolean): string {

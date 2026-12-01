@@ -2,13 +2,14 @@ import { Module, type OnModuleInit } from '@nestjs/common';
 
 import { AgentsModule } from '../agents/agents.module';
 import { ResourceCardService } from '../agents/services/resource-card.service';
+import { ProjectsModule } from '../projects/projects.module';
 import { AppSettingsController } from './controllers/app-settings.controller';
 import { AppSettingsChangeService } from './services/app-settings-change.service';
 import { AppSettingsSnapshotService } from './services/app-settings-snapshot.service';
 
 /** The app's settings as the agents see them, and the write behind a settings card. */
 @Module({
-  imports: [AgentsModule],
+  imports: [AgentsModule, ProjectsModule],
   controllers: [AppSettingsController],
   providers: [AppSettingsSnapshotService, AppSettingsChangeService],
   exports: [AppSettingsSnapshotService],

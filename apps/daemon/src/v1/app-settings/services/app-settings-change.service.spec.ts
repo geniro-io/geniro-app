@@ -5,6 +5,7 @@ import {
   CardReportsService,
 } from '../../agents/services/card-reports.service';
 import { ResourceCardService } from '../../agents/services/resource-card.service';
+import type { ProjectsService } from '../../projects/services/projects.service';
 import type { AppSettingsValues } from '../app-settings.types';
 import { AppSettingsChangeService } from './app-settings-change.service';
 import { AppSettingsSnapshotService } from './app-settings-snapshot.service';
@@ -37,7 +38,9 @@ function setUp(): {
   const snapshots = new AppSettingsSnapshotService();
   const reports = new CardReportsService();
   const resources = new ResourceCardService();
-  const service = new AppSettingsChangeService(resources, snapshots, reports);
+  const service = new AppSettingsChangeService(resources, snapshots, reports, {
+    list: async () => [],
+  } as unknown as ProjectsService);
   service.onModuleInit();
   return { snapshots, reports, service };
 }
@@ -166,7 +169,8 @@ describe('AppSettingsChangeService', () => {
 
     expect(await written).toEqual({
       status: 'not-saved',
-      reason: 'the app did not confirm the change',
+      reason:
+        'the app did not confirm the change; it may have been applied — read the settings before proposing it again',
     });
     expect(snapshots.read()?.revision).toBe('rev-1');
   });

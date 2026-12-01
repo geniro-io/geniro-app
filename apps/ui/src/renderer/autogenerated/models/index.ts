@@ -2025,6 +2025,525 @@ export interface AppProcessesDto {
 /**
  * 
  * @export
+ * @interface AppSettingsRevisionDto
+ */
+export interface AppSettingsRevisionDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsRevisionDto
+     */
+    revision: string;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDto
+ */
+export interface AppSettingsSnapshotDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDto
+     */
+    revision: string;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettings}
+     * @memberof AppSettingsSnapshotDto
+     */
+    settings: AppSettingsSnapshotDtoSettings;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettings
+ */
+export interface AppSettingsSnapshotDtoSettings {
+    /**
+     * 
+     * @type {Array<AppSettingsSnapshotDtoSettingsRunConfigsInner>}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    runConfigs: Array<AppSettingsSnapshotDtoSettingsRunConfigsInner>;
+    /**
+     * 
+     * @type {Array<AppSettingsSnapshotDtoSettingsFastActionsInner>}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    fastActions: Array<AppSettingsSnapshotDtoSettingsFastActionsInner>;
+    /**
+     * 
+     * @type {Array<AppSettingsSnapshotDtoSettingsConfigProfilesInner>}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    configProfiles: Array<AppSettingsSnapshotDtoSettingsConfigProfilesInner>;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    customInstructions: string;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsReplyLanguage}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    replyLanguage: AppSettingsSnapshotDtoSettingsReplyLanguage;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    theme: AppSettingsSnapshotDtoSettingsThemeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    commandCenterInstructions: string;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsMemory}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    memory: AppSettingsSnapshotDtoSettingsMemory;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsKnowledge}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    knowledge: AppSettingsSnapshotDtoSettingsKnowledge;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsLessons}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    lessons: AppSettingsSnapshotDtoSettingsLessons;
+    /**
+     * 
+     * @type {number}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    keptSessionIdleMinutes: number;
+    /**
+     * 
+     * @type {number}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    keptSessionLimit: number | null;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsSemanticSearch}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    semanticSearch: AppSettingsSnapshotDtoSettingsSemanticSearch;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsThemeEnum = {
+    System: 'system',
+    Light: 'light',
+    Dark: 'dark'
+} as const;
+export type AppSettingsSnapshotDtoSettingsThemeEnum = typeof AppSettingsSnapshotDtoSettingsThemeEnum[keyof typeof AppSettingsSnapshotDtoSettingsThemeEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsConfigProfilesInner
+ */
+export interface AppSettingsSnapshotDtoSettingsConfigProfilesInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsConfigProfilesInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsConfigProfilesInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsConfigProfilesInner
+     */
+    agent: AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsConfigProfilesInner
+     */
+    dir: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsConfigProfilesInner
+     */
+    color: AppSettingsSnapshotDtoSettingsConfigProfilesInnerColorEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum = {
+    Claude: 'claude',
+    CursorAgent: 'cursor-agent',
+    Codex: 'codex'
+} as const;
+export type AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum = typeof AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum[keyof typeof AppSettingsSnapshotDtoSettingsConfigProfilesInnerAgentEnum];
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsConfigProfilesInnerColorEnum = {
+    Blue: 'blue',
+    Purple: 'purple',
+    Green: 'green',
+    Orange: 'orange',
+    Pink: 'pink',
+    Indigo: 'indigo',
+    Teal: 'teal',
+    Red: 'red'
+} as const;
+export type AppSettingsSnapshotDtoSettingsConfigProfilesInnerColorEnum = typeof AppSettingsSnapshotDtoSettingsConfigProfilesInnerColorEnum[keyof typeof AppSettingsSnapshotDtoSettingsConfigProfilesInnerColorEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsFastActionsInner
+ */
+export interface AppSettingsSnapshotDtoSettingsFastActionsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsFastActionsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsFastActionsInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsFastActionsInner
+     */
+    description: string;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsKnowledge
+ */
+export interface AppSettingsSnapshotDtoSettingsKnowledge {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsKnowledge
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsKnowledge
+     */
+    agentWrites: AppSettingsSnapshotDtoSettingsKnowledgeAgentWritesEnum;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsKnowledgeAgentWritesEnum = {
+    Review: 'review',
+    Direct: 'direct',
+    Off: 'off'
+} as const;
+export type AppSettingsSnapshotDtoSettingsKnowledgeAgentWritesEnum = typeof AppSettingsSnapshotDtoSettingsKnowledgeAgentWritesEnum[keyof typeof AppSettingsSnapshotDtoSettingsKnowledgeAgentWritesEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsLessons
+ */
+export interface AppSettingsSnapshotDtoSettingsLessons {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessons
+     */
+    mode: AppSettingsSnapshotDtoSettingsLessonsModeEnum;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsLessonsReflector}
+     * @memberof AppSettingsSnapshotDtoSettingsLessons
+     */
+    reflector: AppSettingsSnapshotDtoSettingsLessonsReflector | null;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsLessonsReflector}
+     * @memberof AppSettingsSnapshotDtoSettingsLessons
+     */
+    checker: AppSettingsSnapshotDtoSettingsLessonsReflector | null;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsLessonsModeEnum = {
+    Off: 'off',
+    Auto: 'auto'
+} as const;
+export type AppSettingsSnapshotDtoSettingsLessonsModeEnum = typeof AppSettingsSnapshotDtoSettingsLessonsModeEnum[keyof typeof AppSettingsSnapshotDtoSettingsLessonsModeEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsLessonsReflector
+ */
+export interface AppSettingsSnapshotDtoSettingsLessonsReflector {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    agent: AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    contextWindow: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof AppSettingsSnapshotDtoSettingsLessonsReflector
+     */
+    modelParameters: { [key: string]: string; };
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum = {
+    Claude: 'claude',
+    CursorAgent: 'cursor-agent',
+    Codex: 'codex'
+} as const;
+export type AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum = typeof AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum[keyof typeof AppSettingsSnapshotDtoSettingsLessonsReflectorAgentEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsMemory
+ */
+export interface AppSettingsSnapshotDtoSettingsMemory {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsMemory
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsMemory
+     */
+    agentWrites: AppSettingsSnapshotDtoSettingsMemoryAgentWritesEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsMemory
+     */
+    nativeMemoryOff: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsMemoryAgentWritesEnum = {
+    Active: 'active',
+    Pending: 'pending'
+} as const;
+export type AppSettingsSnapshotDtoSettingsMemoryAgentWritesEnum = typeof AppSettingsSnapshotDtoSettingsMemoryAgentWritesEnum[keyof typeof AppSettingsSnapshotDtoSettingsMemoryAgentWritesEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsReplyLanguage
+ */
+export interface AppSettingsSnapshotDtoSettingsReplyLanguage {
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsRunConfigsInner
+ */
+export interface AppSettingsSnapshotDtoSettingsRunConfigsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    cwd: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    branch: string | null;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsRunConfigsInnerTarget}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    target: AppSettingsSnapshotDtoSettingsRunConfigsInnerTarget;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    contextWindow: string | null;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    modelParameters: { [key: string]: string; };
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    approval: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    configDir: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsRunConfigsInner
+     */
+    projectId?: string | null;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsRunConfigsInnerTarget
+ */
+export interface AppSettingsSnapshotDtoSettingsRunConfigsInnerTarget {
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsSemanticSearch
+ */
+export interface AppSettingsSnapshotDtoSettingsSemanticSearch {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearch
+     */
+    enabled: boolean;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsSemanticSearchSources}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearch
+     */
+    sources: AppSettingsSnapshotDtoSettingsSemanticSearchSources;
+    /**
+     * 
+     * @type {number}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearch
+     */
+    chatWindowDays: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsSemanticSearchSources
+ */
+export interface AppSettingsSnapshotDtoSettingsSemanticSearchSources {
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearchSources
+     */
+    memory: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearchSources
+     */
+    knowledge: boolean;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsSemanticSearchSources
+     */
+    chats: boolean;
+}
+/**
+ * 
+ * @export
  * @interface ApplyRecommendationsDto
  */
 export interface ApplyRecommendationsDto {

@@ -57,7 +57,7 @@ describe('app settings patch', () => {
       appSettingsPatchSchema.safeParse({
         semanticSearch: DEFAULT_SETTINGS.semanticSearch,
       }).success,
-    ).toBe(false);
+    ).toBe(true);
   });
 });
 

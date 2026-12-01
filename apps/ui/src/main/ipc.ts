@@ -17,6 +17,7 @@ import {
   type SettingsChangeResult,
 } from '../shared/contracts';
 import type { RemoteAccessState } from '../shared/remote';
+import { SEARCH_MODEL_FAILURE_SENTENCES } from '../shared/search-model';
 import {
   appSettingsSnapshotOf,
   refusedRemoteSettingsKeys,
@@ -444,7 +445,7 @@ export function registerIpc(
   handle(
     IPC.applySettingsChange,
     applySettingsChangeRemotePolicy,
-    (_event, change: unknown): SettingsChangeResult => {
+    async (_event, change: unknown): Promise<SettingsChangeResult> => {
       const parsed = settingsChangeSchema.safeParse(change);
       if (!parsed.success) {
         return {
@@ -453,23 +454,54 @@ export function registerIpc(
           message: 'the change does not parse',
         };
       }
-      const written = updateSettingsIfHeld(
-        parsed.data.patch,
-        parsed.data.expected,
-      );
-      if (!written.ok) {
+      const { semanticSearch, ...patch } = parsed.data.patch;
+      const { semanticSearch: expectedSearch, ...expected } =
+        parsed.data.expected;
+      if (
+        semanticSearch !== undefined &&
+        readSettings().semanticSearch.enabled !== expectedSearch?.enabled
+      ) {
         return {
           ok: false,
           reason: 'changed',
           message: 'a setting moved since the card was shown',
         };
       }
-      if (parsed.data.patch.theme !== undefined) {
-        applyTheme(parsed.data.patch.theme);
+      if (Object.keys(patch).length > 0) {
+        const written = updateSettingsIfHeld(patch, expected);
+        if (!written.ok) {
+          return {
+            ok: false,
+            reason: 'changed',
+            message: 'a setting moved since the card was shown',
+          };
+        }
+      }
+      if (patch.theme !== undefined) {
+        applyTheme(patch.theme);
+      }
+      if (semanticSearch !== undefined) {
+        // The switch's own write, the one Settings → Search uses: turning it on
+        // downloads the search model. Its outcome answers the card, and the
+        // switch stays where setEnabled leaves it.
+        const state = await searchModel.setEnabled(semanticSearch.enabled);
+        if (
+          semanticSearch.enabled &&
+          (state.phase === 'failed' || state.phase === 'unsupported')
+        ) {
+          return {
+            ok: false,
+            reason: 'invalid',
+            message:
+              state.reason === null
+                ? 'search by meaning is not available on this Mac'
+                : SEARCH_MODEL_FAILURE_SENTENCES[state.reason],
+          };
+        }
       }
       return {
         ok: true,
-        revision: appSettingsSnapshotOf(written.settings).revision,
+        revision: appSettingsSnapshotOf(readSettings()).revision,
       };
     },
   );

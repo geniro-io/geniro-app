@@ -10,7 +10,6 @@ import {
   PinOff,
   Sparkles,
   Trash2,
-  UsersRound as TeamIcon,
 } from 'lucide-react';
 import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -46,8 +45,12 @@ import {
 } from './run-status';
 import { notesPreview } from './thread-notes';
 import {
+  ArchivedMark,
+  isQuietThread,
+  QUIET_TITLE_CLASS,
   RunStatusGlyph,
   TaskIdentifierMark,
+  TeamMark,
   threadAgentLabel,
 } from './thread-row-parts';
 import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
@@ -294,8 +297,6 @@ export const ChatListItem = memo(function ChatListItem({
   onDragOverRun?: (runId: string) => void;
   onDragEndRun?: () => void;
 }): React.JSX.Element {
-  const settled =
-    status === 'completed' || status === 'cancelled' || status === 'skipped';
   const subline =
     status === 'needs-input' && awaiting
       ? awaitingPhrase(awaiting)
@@ -653,30 +654,18 @@ export const ChatListItem = memo(function ChatListItem({
             data-slot="chat-row-label"
             className={cn(
               'flex-1 text-[13px] font-medium text-foreground',
-              (settled || archived) &&
+              isQuietThread(status, archived) &&
                 !unseen &&
                 !active &&
-                'font-normal text-muted-foreground',
+                QUIET_TITLE_CLASS,
               naming && 'title-naming',
             )}
             title={naming ? 'Naming this chat…' : undefined}>
             {label}
           </RowText>
         )}
-        {isTeam ? (
-          <TeamIcon
-            aria-hidden="true"
-            className="size-[12px] shrink-0 text-hint"
-          />
-        ) : null}
-        {archived ? (
-          <span role="img" aria-label="archived" title="Archived">
-            <Archive
-              aria-hidden="true"
-              className="size-[12px] shrink-0 text-hint"
-            />
-          </span>
-        ) : null}
+        {isTeam ? <TeamMark /> : null}
+        {archived ? <ArchivedMark /> : null}
         {pinned ? (
           <span role="img" aria-label="pinned" title="Pinned">
             <Pin

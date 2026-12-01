@@ -1,4 +1,3 @@
-import { Archive, UsersRound as TeamIcon } from 'lucide-react';
 import { useContext, useMemo } from 'react';
 
 import type { PullRequestInfo } from '../../shared/contracts';
@@ -17,14 +16,19 @@ import {
 } from '../components/search-panel';
 import { Dialog } from '../components/ui/dialog';
 import { Row, RowText } from '../components/ui/row';
+import { cn } from '../components/ui/utils';
 import { type SearchApi, useEmbeddingStatus } from '../settings/search';
 import { PullRequestBadge } from './pull-request-row';
 import { formatRelativeTime } from './relative-time';
 import type { RunStatusKind } from './run-status';
 import {
+  ArchivedMark,
+  isQuietThread,
+  QUIET_TITLE_CLASS,
   runLabel,
   RunStatusGlyph,
   TaskIdentifierMark,
+  TeamMark,
   threadAgentLabel,
 } from './thread-row-parts';
 import { useDaemonSearch } from './use-chat-search';
@@ -216,23 +220,16 @@ function SearchHitCard({
         <span className="flex w-[14px] shrink-0 items-center justify-center">
           {status === null ? null : <RunStatusGlyph status={status} />}
         </span>
-        <RowText className="flex-1 text-[13px] font-medium text-foreground">
+        <RowText
+          data-slot="search-hit-title"
+          className={cn(
+            'flex-1 text-[13px] font-medium text-foreground',
+            isQuietThread(status, hit.archived) && QUIET_TITLE_CLASS,
+          )}>
           {label}
         </RowText>
-        {isTeam ? (
-          <TeamIcon
-            aria-hidden="true"
-            className="size-[12px] shrink-0 text-hint"
-          />
-        ) : null}
-        {hit.archived ? (
-          <span role="img" aria-label="archived" title="Archived">
-            <Archive
-              aria-hidden="true"
-              className="size-[12px] shrink-0 text-hint"
-            />
-          </span>
-        ) : null}
+        {isTeam ? <TeamMark /> : null}
+        {hit.archived ? <ArchivedMark /> : null}
         <time
           dateTime={hit.createdAt}
           title={new Date(hit.createdAt).toLocaleString()}

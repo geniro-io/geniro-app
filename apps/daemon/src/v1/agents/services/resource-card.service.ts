@@ -43,9 +43,10 @@ export type ResourceCardPrepared =
 
 /**
  * One resource tool's card and write, provided by the module that owns the
- * resource (`v1/projects`, `v1/tasks`, `v1/teams`, `v1/plugins`,
- * `v1/app-settings`, and this module for groups), since `v1/agents` imports
- * none of them.
+ * resource: `v1/tasks`, `v1/teams`, `v1/plugins` and `v1/app-settings`
+ * register theirs (they import `v1/agents`); `v1/projects`, which
+ * `v1/agents` imports, is pulled in by {@link ResourceCardService.onModuleInit};
+ * groups are this module's own.
  */
 export interface ResourceCardAdapter<TArgs = unknown> {
   readonly toolName: HostResourceCardTool;

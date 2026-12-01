@@ -96,3 +96,35 @@ describe('ResourceCardService', () => {
     });
   });
 });
+
+describe('ResourceCardService — CLI profiles on a card', () => {
+  it("names a profile the way the user's settings name it", () => {
+    const service = new ResourceCardService();
+    service.useConfigProfiles(() => [
+      { name: 'Work', configDir: '/Users/me/.claude-work' },
+    ]);
+
+    expect(service.profileName('/Users/me/.claude-work')).toBe('Work');
+  });
+
+  it("falls back to the folder's own name, never the path", () => {
+    const service = new ResourceCardService();
+
+    expect(service.profileName('/Users/me/.claude-work/')).toBe('.claude-work');
+    expect(service.profileName('')).toBe('');
+  });
+
+  it('registers nothing for projects when no project cards are provided', () => {
+    const service = new ResourceCardService();
+
+    service.onModuleInit();
+
+    return expect(
+      service.prepare(
+        HOST_DELETE_PROJECT_TOOL,
+        {},
+        { runId: 'r', memberId: 'a' },
+      ),
+    ).resolves.toMatchObject({ ok: false, code: 'UNAVAILABLE' });
+  });
+});

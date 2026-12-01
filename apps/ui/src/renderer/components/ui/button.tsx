@@ -3,7 +3,6 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
 import { Spinner } from './spinner';
-import { cn } from './utils';
 
 /**
  * The sheet's button: 28px, radius 7, 12.5/500. Hover and press change tone
@@ -59,29 +58,53 @@ function Button({
 }: React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
-    /** Working on its press: a spinner before a dimmed label, the width kept. */
+    /**
+     * Working on its press: the spinner before its label, dimmed like a
+     * disabled button, and never narrower than it stood before the press.
+     */
     busy?: boolean;
   }): React.JSX.Element {
   const Comp = asChild ? Slot : 'button';
   const spinning = busy && !asChild;
+  const { ref: outerRef, ...rest } = props;
+  const node = React.useRef<HTMLButtonElement | null>(null);
+  const idleWidth = React.useRef(0);
+  React.useLayoutEffect(() => {
+    const el = node.current;
+    if (el === null || asChild) {
+      return;
+    }
+    if (!busy) {
+      el.style.minWidth = '';
+      idleWidth.current = el.offsetWidth;
+    } else if (idleWidth.current > 0) {
+      el.style.minWidth = `${idleWidth.current}px`;
+    }
+  });
+  const setRef = (el: HTMLButtonElement | null): void => {
+    node.current = el;
+    if (typeof outerRef === 'function') {
+      outerRef(el);
+    } else if (outerRef) {
+      outerRef.current = el;
+    }
+  };
   return (
     <Comp
       data-slot="button"
       data-size={size ?? 'default'}
       aria-busy={busy || undefined}
       disabled={disabled || busy}
-      className={cn(
-        buttonVariants({ variant, size, className }),
-        spinning && 'relative',
-      )}
-      {...props}>
+      className={buttonVariants({ variant, size, className })}
+      ref={setRef}
+      {...rest}>
       {spinning ? (
-        <>
-          <span data-slot="button-label" className="invisible contents">
-            {children}
-          </span>
-          <Spinner className="absolute inset-0 m-auto size-[14px] text-current" />
-        </>
+        <span
+          data-slot="button-label"
+          className="inline-flex items-center justify-center gap-[6px]">
+          <Spinner className="size-[14px] text-current" />
+          {children}
+        </span>
       ) : (
         children
       )}

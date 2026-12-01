@@ -38,15 +38,26 @@ function Row({
   );
 }
 
-/** A text item of a {@link Row}: one line, cut with an ellipsis. */
+/**
+ * A text item of a {@link Row}: one line, cut with an ellipsis. `wrapOnPhone`
+ * lets it wrap below `sm` instead, for a name or a line a phone would cut to
+ * nothing readable beside the row's tag or actions.
+ */
 function RowText({
   className,
+  wrapOnPhone = false,
   ...props
-}: React.ComponentProps<'span'>): React.JSX.Element {
+}: React.ComponentProps<'span'> & {
+  wrapOnPhone?: boolean;
+}): React.JSX.Element {
   return (
     <span
       data-slot="row-text"
-      className={cn('min-w-0 truncate', className)}
+      className={cn(
+        'min-w-0 truncate',
+        wrapOnPhone && 'max-sm:whitespace-normal max-sm:break-words',
+        className,
+      )}
       {...props}
     />
   );

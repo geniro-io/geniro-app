@@ -325,11 +325,13 @@ function PlaceRow({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <Row gap={1.5}>
-            <RowText className="block text-[13px] font-medium">
+            <RowText wrapOnPhone className="block text-[13px] font-medium">
               {destination.name}
             </RowText>
           </Row>
-          <RowText className="block text-[12px] text-muted-foreground">
+          <RowText
+            wrapOnPhone
+            className="block text-[12px] text-muted-foreground">
             {`${KIND_LABEL[destination.kind]} · ${summaryOf(destination)}`}
           </RowText>
           {detail !== null && result?.state !== 'signed-in' ? (

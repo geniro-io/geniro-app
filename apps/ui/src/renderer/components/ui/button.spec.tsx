@@ -58,7 +58,7 @@ describe('Button', () => {
     );
   });
 
-  it('keeps its label in place under the spinner while busy, and takes no press', () => {
+  it('draws the spinner before its label while busy, and takes no press', () => {
     let presses = 0;
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -73,8 +73,8 @@ describe('Button', () => {
     const button = container.querySelector('button')!;
     const label = button.querySelector('[data-slot="button-label"]')!;
     expect(label.textContent).toBe('Save');
-    expect(label.className).toContain('invisible');
-    expect(button.querySelector('svg')).not.toBeNull();
+    expect(label.className).not.toContain('invisible');
+    expect(label.firstElementChild?.tagName.toLowerCase()).toBe('svg');
     expect(button.getAttribute('aria-busy')).toBe('true');
     act(() => button.click());
     expect(presses).toBe(0);

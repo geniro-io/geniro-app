@@ -45,6 +45,7 @@ export function TargetSelect({
   cliDetections,
   onChange,
   triggerLabel,
+  kindWord = false,
   'aria-label': ariaLabel = 'Agent or team for new runs',
 }: {
   value: string;
@@ -61,6 +62,8 @@ export function TargetSelect({
    * as a control that failed to load rather than as a choice not yet made.
    */
   triggerLabel?: React.ReactNode;
+  /** The closed picker names the kind before the pick: "Agent · claude", "Team · Dev Team". */
+  kindWord?: boolean;
   /**
    * Overridden by the run-configuration editor, whose picker is about a saved
    * setup rather than the next run. Not cosmetic: that editor opens as a dialog
@@ -71,11 +74,22 @@ export function TargetSelect({
   'aria-label'?: string;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
+  const label = triggerLabel ?? (kindWord ? kindLabel() : undefined);
+  function kindLabel(): string | undefined {
+    const team = teams.find((t) => `team:${t.slug}` === value);
+    if (team) {
+      return `Team · ${team.name}`;
+    }
+    const agent = CLI_KINDS.find((kind) => kind === value);
+    return agent === undefined
+      ? undefined
+      : `Agent · ${agentShortName(identities, agent)}`;
+  }
   return (
     <Select
       variant="ghost"
       value={value}
-      {...(triggerLabel === undefined ? {} : { triggerLabel })}
+      {...(label === undefined ? {} : { triggerLabel: label })}
       aria-label={ariaLabel}
       searchPlaceholder="Search agents, teams…"
       groups={[

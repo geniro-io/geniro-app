@@ -33,6 +33,7 @@ export function ChangelogDigest({
                 key={index}
                 kind={section.kind}
                 entry={entry}
+                marker="none"
                 trailing={
                   showVersions && entry.version !== null ? (
                     <span

@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind, ConfigProfile } from '../../shared/contracts';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
-import { ConfigProfileList, defaultName } from './config-profiles';
+import {
+  addConfigProfile,
+  ConfigProfileList,
+  defaultName,
+} from './config-profiles';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -131,23 +135,38 @@ function byLabel(el: HTMLElement, text: string): HTMLElement {
 }
 
 describe('ConfigProfileList', () => {
-  it('keeps the onboarding introduction concise while retaining profile editing', async () => {
-    const { el, changes } = render(
-      [],
-      async () => '/tmp/work-profile',
-      'claude',
-      true,
-    );
-    // The onboarding row says "Default setup" itself; the list adds no sentence.
+  it('draws the onboarding form as its rows alone, leaving Add profile to the agent row', () => {
+    const { el } = render([], async () => '/tmp/work-profile', 'claude', true);
     expect(el.textContent).not.toContain('None yet');
     expect(el.textContent).not.toContain('Configurations');
-    expect(el.textContent).not.toContain('Name the config directories');
-    const add = el.querySelector('button')!;
-    expect(add.textContent).toContain('Add profile');
-    await act(async () => add.click());
+    expect(el.querySelector('button')).toBeNull();
+  });
+
+  it('adds a picked folder as a new profile once, named after the folder', async () => {
+    const changes: ConfigProfile[][] = [];
+    await addConfigProfile(
+      'claude',
+      [],
+      async () => '/tmp/.work-profile',
+      (next) => changes.push(next),
+    );
     expect(changes).toEqual([
-      [expect.objectContaining({ agent: 'claude', dir: '/tmp/work-profile' })],
+      [
+        expect.objectContaining({
+          agent: 'claude',
+          dir: '/tmp/.work-profile',
+          name: 'work-profile',
+        }),
+      ],
     ]);
+    const listed = changes[0]!;
+    await addConfigProfile(
+      'claude',
+      listed,
+      async () => '/tmp/.work-profile',
+      (next) => changes.push(next),
+    );
+    expect(changes).toHaveLength(1);
   });
 
   it('draws no heading over the list, and the add button says what it does', () => {

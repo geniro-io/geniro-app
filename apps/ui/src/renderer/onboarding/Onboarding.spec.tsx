@@ -41,7 +41,10 @@ vi.mock('../use-cli-login', async (importOriginal) => {
 
 // The profile skeleton shows while the capabilities read is still open; the
 // real hook answers, and a test can hold it open.
-const capabilities = vi.hoisted(() => ({ loading: false }));
+const capabilities = vi.hoisted(() => ({
+  loading: false,
+  profilesFor: null as readonly string[] | null,
+}));
 vi.mock('../use-capabilities', async (importOriginal) => {
   const actual = await importOriginal<typeof useCapabilitiesModule>();
   return {
@@ -50,7 +53,20 @@ vi.mock('../use-capabilities', async (importOriginal) => {
       api: Parameters<typeof actual.useSharedCapabilities>[0],
     ) => {
       const state = actual.useSharedCapabilities(api);
-      return capabilities.loading ? { ...state, loading: true } : state;
+      if (capabilities.loading) {
+        return { ...state, loading: true };
+      }
+      return capabilities.profilesFor === null
+        ? state
+        : {
+            ...state,
+            capabilities: {
+              configDirs: capabilities.profilesFor.map((agent) => ({
+                agent,
+                unavailableReason: null,
+              })),
+            } as unknown as NonNullable<typeof state.capabilities>,
+          };
     },
   };
 });
@@ -162,6 +178,7 @@ beforeEach(() => {
   geniro.installCli.mockReset();
   login.start.mockClear();
   capabilities.loading = false;
+  capabilities.profilesFor = null;
   window.geniro = createPreloadStub(geniro);
 });
 
@@ -213,8 +230,8 @@ describe('Onboarding', () => {
         det('cursor-agent'),
       ]);
     await mount();
-    // cursor-agent (not found → bad) auto-expanded; claude (ok) needs opening.
     await click(buttonByText('claude'));
+    await click(buttonByText('cursor-agent'));
 
     expect(pathInput('claude')?.value).toBe('/detected/claude');
     expect(pathInput('cursor-agent')?.value).toBe('');
@@ -238,7 +255,7 @@ describe('Onboarding', () => {
     expect(pathInput('claude')?.value).toBe('/typed/claude');
   });
 
-  it('auto-expands non-ready agents once — an agent that degrades later stays closed', async () => {
+  it('opens no agent row on its own, ready or not', async () => {
     geniro.detectClis
       .mockResolvedValueOnce([
         det('claude'),
@@ -250,15 +267,12 @@ describe('Onboarding', () => {
       ]);
     await mount();
 
-    // After detection settles: the signed-out cursor-agent (warn) is
-    // auto-expanded, ready claude (ok) is not.
-    expect(pathInput('cursor-agent')).not.toBeNull();
+    expect(container.textContent).toContain('Not signed in');
+    expect(pathInput('cursor-agent')).toBeNull();
     expect(pathInput('claude')).toBeNull();
 
     await click(buttonByText('Re-check'));
 
-    // claude is now non-ready and visibly so — but the auto-expand already
-    // fired once and must not re-open cards after later degradations.
     expect(container.textContent).toContain('Not installed');
     expect(pathInput('claude')).toBeNull();
   });
@@ -510,6 +524,39 @@ describe('Onboarding', () => {
     expect(container.textContent).not.toContain('Add profile');
   });
 
+  it('draws each profile row on one line with Add profile in it, and adds the picked folder', async () => {
+    const pickProjectFolder = vi.fn(() =>
+      Promise.resolve('/Users/me/.claude-work'),
+    );
+    capabilities.profilesFor = ['claude'];
+    geniro.getSettings.mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      onboardingProgress: {
+        step: 2,
+        agent: 'claude',
+        route: 'chat',
+        teamMethod: 'ai',
+        brief: '',
+      },
+    });
+    window.geniro = createPreloadStub({ ...geniro, pickProjectFolder });
+    await mount([], false);
+    const add = [...container.querySelectorAll('button')].filter((b) =>
+      b.textContent?.includes('Add profile'),
+    );
+    expect(add.length).toBeGreaterThan(0);
+    expect(add[0]!.closest('[data-slot="row"]')?.textContent).toContain(
+      'Default setup',
+    );
+    await click(add[0]!);
+    expect(pickProjectFolder).toHaveBeenCalledTimes(1);
+    expect(geniro.updateSettings).toHaveBeenCalledWith({
+      configProfiles: [
+        expect.objectContaining({ dir: '/Users/me/.claude-work' }),
+      ],
+    });
+  });
+
   it('offers the agent picker for a single ready agent', async () => {
     geniro.getSettings.mockResolvedValue({
       ...DEFAULT_SETTINGS,
@@ -585,6 +632,7 @@ describe('Onboarding', () => {
           (band) => band.textContent,
         ),
       ).not.toContainEqual(expect.stringContaining('claude'));
+      await click(buttonByText('claude'));
       expect(pathInput('claude')?.value).toBe('/home/u/.local/bin/claude');
     });
 

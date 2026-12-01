@@ -105,7 +105,7 @@ export function ChangelogKindHeading({
  * One entry of a kind's list: its line, its description under it when it has
  * one, and an optional `trailing` node at the line's right edge, such as its
  * release. A quiet marker is a plain dot, for a page whose kinds are already
- * named by their labels.
+ * named by their labels; `none` draws no dot at all (the after-update dialog).
  */
 export function ChangelogEntryLine({
   kind,
@@ -116,7 +116,7 @@ export function ChangelogEntryLine({
 }: {
   kind: ChangelogKind;
   entry: ChangelogEntry;
-  marker?: 'kind' | 'quiet';
+  marker?: 'kind' | 'quiet' | 'none';
   className?: string;
   trailing?: React.ReactNode;
 }): React.JSX.Element {
@@ -126,12 +126,15 @@ export function ChangelogEntryLine({
         'flex gap-2.5 text-sm leading-relaxed text-foreground/90',
         className,
       )}>
-      <span
-        aria-hidden="true"
-        className={markerVariants({
-          kind: marker === 'quiet' ? 'quiet' : kind,
-        })}
-      />
+      {marker === 'none' ? null : (
+        <span
+          aria-hidden="true"
+          data-slot="changelog-entry-marker"
+          className={markerVariants({
+            kind: marker === 'quiet' ? 'quiet' : kind,
+          })}
+        />
+      )}
       <span className="min-w-0 flex-1">
         <ChangelogEntryText text={entry.text} />
         {entry.description === undefined ? null : (

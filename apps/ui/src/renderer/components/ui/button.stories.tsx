@@ -104,7 +104,8 @@ export const Playground: Story = {};
 
 /**
  * The sheet's state grid, in both themes. Hover and press change the tone
- * only; the busy state keeps the button's width and draws its spinner.
+ * only; the busy state draws its spinner before its label and is never
+ * narrower than the button it replaced.
  */
 export const Sheet: Story = {
   render: () => (

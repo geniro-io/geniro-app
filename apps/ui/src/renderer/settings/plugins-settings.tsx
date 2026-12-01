@@ -353,15 +353,16 @@ function PluginRow({
           onCheckedChange={onToggle}
         />
         <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-          <span className="flex min-w-0 items-center gap-[8px] [&>[data-slot=warn-pill]]:shrink-0">
-            <span
+          <span className="flex min-w-0 items-center gap-[8px] max-sm:flex-wrap max-sm:gap-y-[4px] [&>[data-slot=warn-pill]]:shrink-0">
+            <RowText
+              wrapOnPhone
               title={name}
               className={cn(
-                'min-w-0 truncate text-[13px] font-medium',
+                'text-[13px] font-medium',
                 plugin.name === null && 'text-muted-foreground',
               )}>
               {name}
-            </span>
+            </RowText>
             {pill}
           </span>
           {invalid ? (

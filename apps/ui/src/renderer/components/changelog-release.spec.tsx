@@ -55,6 +55,9 @@ describe('ChangelogVersion', () => {
     expect(card.querySelector('code')?.textContent).toBe('any');
     expect(card.textContent).not.toContain('**');
     expect(card.textContent).not.toContain('Current version');
+    expect(
+      card.querySelectorAll('[data-slot="changelog-entry-marker"]'),
+    ).toHaveLength(2);
   });
 
   it('names a release not shipped yet and draws no date', () => {

@@ -57,6 +57,7 @@ export function OptionList({
   arity,
   disabled = false,
   inert = false,
+  tintChosen = false,
   label = 'Options',
   onPick,
   className,
@@ -89,6 +90,12 @@ export function OptionList({
    * a screen reader and to the pointer; only the dimming is dropped.
    */
   inert?: boolean;
+  /**
+   * The picked option also carries a tint, radius 8 — for a set of ways inside a
+   * form (onboarding's team ways, as the setup guide draws them), where the dot
+   * alone is lost among the other fields. Answer cards keep the dot alone.
+   */
+  tintChosen?: boolean;
   /** What this set of options is FOR — prefixes the group's accessible name. */
   label?: string;
   onPick: (option: string) => void;
@@ -142,6 +149,8 @@ export function OptionList({
               arity === 'none' && 'border border-border',
               // Hover only — a PICKED option is not tinted (see the doc block).
               'hover:bg-accent hover:text-accent-foreground',
+              tintChosen && 'gap-[10px] rounded-lg py-[6px]',
+              tintChosen && chosen && 'bg-card hover:bg-card',
             )}>
             {arity === 'none' ? null : (
               <OptionIndicator arity={arity} chosen={chosen} />

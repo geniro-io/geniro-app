@@ -77,6 +77,7 @@ export const TooManyAttempts: Story = {
       code="482913"
       submitting={false}
       error="Too many attempts — try again later. Try again in 30 minutes."
+      locked
       onCodeChange={noop}
       onSubmit={noop}
     />

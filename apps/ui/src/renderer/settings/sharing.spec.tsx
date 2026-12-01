@@ -797,6 +797,18 @@ describe('Sharing — explanations and long lists', () => {
     ).toContain('Company');
   });
 
+  it('cuts a place’s kind line on a desktop and lets it wrap below sm', async () => {
+    install(sharing([GCS]));
+    await render(fakeApi());
+    const row = container.querySelector('[data-slot="sharing-place"]')!;
+    const kindLine = [...row.querySelectorAll('[data-slot="row-text"]')].find(
+      (node) => node.textContent?.startsWith('Google Cloud Storage'),
+    )!;
+    const classes = kindLine.className.split(' ');
+    expect(classes).toContain('truncate');
+    expect(classes).toContain('max-sm:whitespace-normal');
+  });
+
   it('closes the Add a place dialog on Cancel and saves nothing', async () => {
     install(sharing([]));
     await render(fakeApi());

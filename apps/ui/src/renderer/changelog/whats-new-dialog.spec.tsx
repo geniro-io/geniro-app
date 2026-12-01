@@ -97,6 +97,9 @@ describe('WhatsNewDialog', () => {
     ).toBeNull();
     expect(entryLines()).toEqual(['ThirdWhy it helps.1.3.0', 'Second1.2.0']);
     expect(
+      document.querySelector('[data-slot="changelog-entry-marker"]'),
+    ).toBeNull();
+    expect(
       document.querySelector('[data-slot="changelog-entry-description"]')
         ?.textContent,
     ).toBe('Why it helps.');

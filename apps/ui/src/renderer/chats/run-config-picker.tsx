@@ -815,6 +815,7 @@ export function RunConfigEditor({
             value={draft.target}
             teams={teams}
             cliDetections={cliDetections}
+            kindWord
             aria-label="Agent or team this configuration starts"
             onChange={(target) =>
               // Switching to a team drops the CLI-only choices rather than

@@ -136,6 +136,22 @@ describe('OptionList', () => {
     }
   });
 
+  it('tints only the picked option when asked to', () => {
+    const [red, blue] = optionsOf(
+      render(
+        <OptionList
+          options={['Red', 'Blue']}
+          selected={['Red']}
+          arity="one"
+          tintChosen
+          onPick={vi.fn()}
+        />,
+      ),
+    );
+    expect(red!.className.split(/\s+/)).toContain('bg-card');
+    expect(blue!.className.split(/\s+/)).not.toContain('bg-card');
+  });
+
   it('reports the arity in the group name, not only in the drawing', () => {
     // A screen reader gets no shape. Without this the two arities are
     // indistinguishable to it — which is the same failure, one sense over.

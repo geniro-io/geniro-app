@@ -280,7 +280,7 @@ describe('PluginsSettings', () => {
     expect(order).toEqual(['on', 'off', 'changed', 'broken']);
   });
 
-  it('keeps a long name and its warning on one line, the name cut first', async () => {
+  it('keeps a long name and its warning on one line on a desktop, the name cut first, and lets both wrap below sm', async () => {
     const long = 'Deploy log for every staging and production cluster we run';
     api.listPlugins.mockResolvedValue({
       plugins: [aPlugin({ slug: 'long', name: long, state: 'changed' })],
@@ -291,9 +291,13 @@ describe('PluginsSettings', () => {
       '[data-slot="plugin-row"] [data-slot="warn-pill"]',
     )!;
     const line = pill.parentElement!;
-    expect(line.className).not.toContain('flex-wrap');
+    const lineClasses = line.className.split(' ');
+    expect(lineClasses).not.toContain('flex-wrap');
+    expect(lineClasses).toContain('max-sm:flex-wrap');
     const name = [...line.children].find((node) => node.textContent === long)!;
-    expect(name.className).toContain('truncate');
+    const nameClasses = name.className.split(' ');
+    expect(nameClasses).toContain('truncate');
+    expect(nameClasses).toContain('max-sm:whitespace-normal');
     expect(name.getAttribute('title')).toBe(long);
   });
 

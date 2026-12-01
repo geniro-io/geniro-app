@@ -37,14 +37,31 @@ export function PairingScreen({
   const [code, setCode] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [lockedForMs, setLockedForMs] = React.useState<number | null>(null);
+
+  React.useEffect(() => {
+    if (lockedForMs === null) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setLockedForMs(null);
+      setError(null);
+    }, lockedForMs);
+    return () => window.clearTimeout(timer);
+  }, [lockedForMs]);
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    if (code.length !== PAIRING_CODE_LENGTH || submitting) {
+    if (
+      code.length !== PAIRING_CODE_LENGTH ||
+      submitting ||
+      lockedForMs !== null
+    ) {
       return;
     }
     setSubmitting(true);
     setError(null);
+    setLockedForMs(null);
     void submitPairingCode(code).then((result) => {
       setSubmitting(false);
       if (result.ok) {
@@ -61,6 +78,7 @@ export function PairingScreen({
           ? result.message
           : `${result.message} Try again in ${formatRetryAfter(result.retryAfterMs)}.`,
       );
+      setLockedForMs(result.retryAfterMs ?? null);
     });
   }
 
@@ -69,9 +87,11 @@ export function PairingScreen({
       code={code}
       submitting={submitting}
       error={error}
+      locked={lockedForMs !== null}
       onCodeChange={(value) => {
         setCode(sanitizeCode(value));
         setError(null);
+        setLockedForMs(null);
       }}
       onSubmit={handleSubmit}
     />
@@ -88,6 +108,7 @@ export function PairingView({
   code,
   submitting,
   error,
+  locked = false,
   onCodeChange,
   onSubmit,
 }: {
@@ -95,6 +116,8 @@ export function PairingView({
   submitting: boolean;
   /** The refusal to show under the field; null while there is none. */
   error: string | null;
+  /** A lockout is standing: the button waits until it runs out or the code is edited. */
+  locked?: boolean;
   onCodeChange: (value: string) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
 }): React.JSX.Element {
@@ -131,7 +154,7 @@ export function PairingView({
           <Button
             type="submit"
             size="touch"
-            disabled={!complete || submitting}
+            disabled={!complete || submitting || locked}
             busy={submitting}
             className="mt-[8px]">
             {submitting ? 'Pairing…' : 'Pair this device'}

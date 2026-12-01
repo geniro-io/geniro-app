@@ -93,6 +93,7 @@ import {
   MemoryTriageSettings,
   triageChoiceFor,
 } from './memory-triage-settings';
+import { MEMORY_AGENT_WRITES } from './setting-choices';
 import { settingRow } from './settings-catalog';
 import { MEMORY_TAB_LABEL, type MemoryTab } from './settings-sections';
 import { type CheckClient, useMemoryCheck } from './use-memory-check';
@@ -209,14 +210,6 @@ function sameFilters(a: Filters, b: Filters): boolean {
     a.q.trim() === b.q.trim()
   );
 }
-
-const AGENT_WRITES: readonly {
-  id: MemorySettings['agentWrites'];
-  label: string;
-}[] = [
-  { id: 'active', label: 'Saved at once' },
-  { id: 'pending', label: 'Wait for my review' },
-];
 
 interface Filters {
   status: EntryTab;
@@ -1429,7 +1422,7 @@ export function Memory({
             description="Wait for my review: no agent sees a new note until you approve it.">
             <SegmentedControl
               ariaLabel="Agent notes"
-              options={AGENT_WRITES}
+              options={MEMORY_AGENT_WRITES}
               value={current.agentWrites}
               disabled={memory === null}
               size={narrow ? 'touch' : 'default'}

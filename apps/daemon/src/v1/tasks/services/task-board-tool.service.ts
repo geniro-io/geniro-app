@@ -14,6 +14,8 @@ import {
 } from '../../../utils/tool-arg-synonyms';
 import type { ChatApprovalMode } from '../../agents/chat.types';
 import { RunDao } from '../../agents/dao/run.dao';
+import { RunGroupDao } from '../../agents/dao/run-group.dao';
+import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import {
   isOutsideFoldersCode,
   isWithinFolders,
@@ -33,7 +35,9 @@ import { taskIdentifier } from '../../projects/utils/project-key';
 import { type AgentKind, AgentKindSchema } from '../../runs/runs.types';
 import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import { TeamStoreService } from '../../teams/services/team-store.service';
-import type { TaskBoardToolAnswer } from '../../teams/teams.types';
+import type { BoardCaller, TaskBoardToolAnswer } from '../../teams/teams.types';
+import { configDirToken } from '../../teams/utils/config-dir-redaction';
+import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
 import { createTaskSchema, updateTaskSchema } from '../dto/task.dto';
 import type { Task } from '../entity/task.entity';
@@ -148,6 +152,9 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     private readonly files: TaskFilesService,
     private readonly teams: TeamStoreService,
     private readonly vocabulary: TaskBoardVocabularyService,
+    private readonly resources: ResourceCardBroker,
+    private readonly groupDao: RunGroupDao,
+    private readonly labelInstructions: LabelInstructionDao,
   ) {}
 
   onModuleInit(): void {
@@ -163,13 +170,13 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   }
 
   async call(
-    runId: string,
+    caller: BoardCaller,
     name: string,
     args: Record<string, unknown>,
   ): Promise<TaskBoardToolAnswer> {
     try {
       return {
-        text: await this.answer(runId, name, args),
+        text: await this.answer(caller.runId, name, args, caller),
         isError: false,
       };
     } catch (err) {
@@ -187,6 +194,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     runId: string,
     name: string,
     given: Record<string, unknown>,
+    caller: BoardCaller,
   ): Promise<string> {
     if (!isHostBoardTool(name)) {
       throw invalid(`'${name}' is not a board tool`);
@@ -204,8 +212,8 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     switch (name) {
       case 'list_projects':
         return args.project === undefined
-          ? this.listProjects()
-          : this.readProject(args.project);
+          ? this.listProjects(caller, listProjectsExtrasOf(args.include))
+          : this.readProject(args.project, listProjectsExtrasOf(args.include));
       case 'board_vocabulary':
         return this.boardVocabulary(args);
       case 'list_tasks':
@@ -221,11 +229,20 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async listProjects(): Promise<string> {
+  private async listProjects(
+    caller: BoardCaller,
+    include: readonly ListProjectsExtra[],
+  ): Promise<string> {
     const em = this.em.fork();
     const projects = await this.projectDao.listAll(em);
     if (projects.length === 0) {
-      return 'There are no projects on the board yet — a person creates one in the app (Tasks → New project).';
+      return this.resources.canPropose(
+        caller.runId,
+        caller.memberId,
+        caller.conversationId,
+      )
+        ? 'There are no projects on the board yet — a person creates one in the app (Tasks → New project), or save_project creates one through a card.'
+        : 'There are no projects on the board yet — a person creates one in the app (Tasks → New project); ask the user to create one.';
     }
     const counts = new Map<string, Record<TaskStatus, number>>();
     for (const task of await this.taskDao.listBoardFacts(em)) {
@@ -250,7 +267,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
                 })`,
             )
             .join(', ')}.`);
-    return withJson(
+    const text = withJson(
       lead,
       projects.map((project) => ({
         id: project.id,
@@ -269,13 +286,19 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         cards: counts.get(project.id) ?? emptyCounts(),
       })),
     );
+    return [text, ...(await this.sidebarAndLabels(include, null, em))].join(
+      '\n\n',
+    );
   }
 
-  private async readProject(ref: unknown): Promise<string> {
+  private async readProject(
+    ref: unknown,
+    include: readonly ListProjectsExtra[],
+  ): Promise<string> {
     const em = this.em.fork();
     const project = resolveProject(ref, await this.projectDao.listAll(em));
     const blocks = projectBlocksOf(project);
-    return withJson(
+    const text = withJson(
       `Project ${projectLabel(project)}, at instructions revision ${project.instructionsRevision}.`,
       {
         id: project.id,
@@ -290,6 +313,55 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         runConfiguration: projectRunConfig(project),
       },
     );
+    return [
+      text,
+      ...(await this.sidebarAndLabels(include, project.id, em)),
+    ].join('\n\n');
+  }
+
+  /** The sidebar groups (a plain listing only) and the label instructions an `include` adds. */
+  private async sidebarAndLabels(
+    include: readonly ListProjectsExtra[],
+    projectId: string | null,
+    em: EntityManager,
+  ): Promise<string[]> {
+    const blocks: string[] = [];
+    if (include.includes('groups') && projectId === null) {
+      const groups = await this.groupDao.listOrdered(em);
+      blocks.push(
+        withJson(
+          'The sidebar groups. A project’s groupId names one.',
+          groups.map((group) => ({
+            id: group.id,
+            name: group.name,
+            color: group.color,
+            autoCwd: group.autoCwd,
+            autoTeamId: group.autoTeamId,
+          })),
+        ),
+      );
+    }
+    if (include.includes('label_instructions')) {
+      const scoped = await this.labelInstructions.listForScope(projectId, em);
+      const shown =
+        projectId === null
+          ? scoped.filter((instruction) => instruction.projectId === null)
+          : scoped;
+      blocks.push(
+        withJson(
+          projectId === null
+            ? 'The global label instructions.'
+            : 'The label instructions of this project and the global ones.',
+          shown.map((instruction) => ({
+            id: instruction.id,
+            label: instruction.label,
+            projectId: instruction.projectId,
+            instructions: instruction.instructions,
+          })),
+        ),
+      );
+    }
+    return blocks;
   }
 
   private async boardVocabulary(
@@ -1248,8 +1320,33 @@ function projectLabel(project: Project | undefined | null): string {
 
 function projectRunConfig(project: Project) {
   return Object.fromEntries(
-    TASK_RUN_CONFIG_FIELDS.map((field) => [field, project[field]]),
+    TASK_RUN_CONFIG_FIELDS.map((field) => [
+      field,
+      field === 'configDir' && project.configDir !== null
+        ? configDirToken(project.configDir)
+        : project[field],
+    ]),
   );
+}
+
+const LIST_PROJECTS_EXTRAS = ['groups', 'label_instructions'] as const;
+
+type ListProjectsExtra = (typeof LIST_PROJECTS_EXTRAS)[number];
+
+/** `list_projects`' `include`: the extras a plain listing leaves out; none when omitted. */
+function listProjectsExtrasOf(value: unknown): ListProjectsExtra[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (
+    !Array.isArray(value) ||
+    value.some(
+      (item) => !(LIST_PROJECTS_EXTRAS as readonly unknown[]).includes(item),
+    )
+  ) {
+    throw invalid("'include' takes " + LIST_PROJECTS_EXTRAS.join(' and/or '));
+  }
+  return value as ListProjectsExtra[];
 }
 
 /**
@@ -1280,7 +1377,7 @@ function runTargetNote(card: TaskWire, project: Project): string {
     (field) =>
       target[field] === null
         ? `${field}=(not set)`
-        : `${field}=${target[field]}${from(field)}`,
+        : `${field}=${field === 'configDir' ? configDirToken(target[field]) : target[field]}${from(field)}`,
   );
   return `It runs on ${target.agentKind}${from('agentKind')}, in folder ${folder}, with ${trims.join(', ')}.`;
 }

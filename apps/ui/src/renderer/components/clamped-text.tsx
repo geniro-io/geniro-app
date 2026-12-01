@@ -16,6 +16,27 @@ const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
 });
 
 /**
+ * The height the whole text takes. A box clamped to its lines reports only
+ * those lines as its scroll height, so the clamp is lifted for the reading and
+ * put back before anything paints.
+ */
+function wholeTextHeight(body: HTMLElement): number {
+  const saved = {
+    display: body.style.display,
+    clamp: body.style.webkitLineClamp,
+    overflow: body.style.overflow,
+  };
+  body.style.display = 'block';
+  body.style.webkitLineClamp = 'unset';
+  body.style.overflow = 'visible';
+  const height = body.scrollHeight;
+  body.style.display = saved.display;
+  body.style.webkitLineClamp = saved.clamp;
+  body.style.overflow = saved.overflow;
+  return height;
+}
+
+/**
  * Text held to a few lines, with a Show more / Show less toggle that appears
  * only when the text is cut. Given `onOpen`, the toggle opens the whole text
  * elsewhere instead of unfolding it in place. Given `expanded`, whether it is
@@ -70,7 +91,7 @@ export function ClampedText({
     const measure = (): void => {
       const body = bodyRef.current;
       if (body !== null) {
-        setOverflowing(body.scrollHeight > body.clientHeight);
+        setOverflowing(wholeTextHeight(body) > body.clientHeight);
       }
     };
     measure();

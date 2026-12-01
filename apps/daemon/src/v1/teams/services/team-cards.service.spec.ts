@@ -6,9 +6,12 @@ import {
   HOST_PROJECT_INSTRUCTIONS_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_QUESTION_TOOL,
+  HOST_SAVE_GROUP_TOOL,
   type HostPluginProposal,
   type HostProjectInstructions,
   type HostProjectInstructionsOutcome,
+  type HostResourceCard,
+  type HostResourceOutcome,
 } from '../../agents/chat.types';
 import type { ItemDao } from '../../agents/dao/item.dao';
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -22,6 +25,7 @@ import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator'
 import type { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import type { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
+import type { ResourceCardService } from '../../agents/services/resource-card.service';
 import { QUESTION_ALREADY_STANDING } from '../../agents/utils/pending-question';
 import { serializeTeamProjectCard } from '../../agents/utils/team-project-card';
 import type { StageWakeService } from './stage-wake.service';
@@ -57,6 +61,21 @@ const CHANGE: HostProjectInstructions = {
   baseRevision: 2,
   ids: [],
   cardSeq: null,
+};
+
+const PLUGIN: HostPluginProposal = {
+  slug: 'deploys',
+  name: 'Deploys',
+  text: 'name: Deploys\n',
+  previousText: null,
+  baseHash: null,
+  command: 'gh run list --json name',
+  folders: ['/repo'],
+  refreshMinutes: 5,
+  timeoutSeconds: 30,
+  buttons: [],
+  view: [{ id: 'root', component: 'Text', text: 'hi' }],
+  sample: null,
 };
 
 function harness(
@@ -97,6 +116,9 @@ function harness(
       slug: 'deploys',
       path: '/data/plugins/deploys.plugin.yaml',
     }),
+  );
+  const writeResource = vi.fn((): Promise<HostResourceOutcome> =>
+    Promise.resolve({ status: 'saved', id: 'group-9' }),
   );
   const runDao = {
     getById: (id: string) => Promise.resolve(runs.get(id) ?? null),
@@ -188,12 +210,14 @@ function harness(
       announceAwaiting,
       useLeadProjectCards,
       useLeadPluginCards: vi.fn(),
+      useLeadResourceCards: vi.fn(),
       useMemberQuestionCards: vi.fn(),
     } as unknown as TeamExecutorService,
     { wakeLead } as unknown as StageWakeService,
     { write: writeChange } as unknown as ProjectInstructionsChangeService,
     { write: writePlugin } as unknown as PluginProposalBroker,
     questionAttachments,
+    { write: writeResource } as unknown as ResourceCardService,
   );
   const rowsOf = (kind: string) => rows.filter((row) => row.kind === kind);
   return {
@@ -206,6 +230,7 @@ function harness(
     wakeLead,
     writeChange,
     writePlugin,
+    writeResource,
     announceAwaiting,
     useLeadProjectCards,
     knobs,
@@ -497,6 +522,87 @@ describe('TeamCardsService', () => {
       'lead',
       expect.any(String),
       expect.stringContaining('/data/plugins/deploys.plugin.yaml'),
+      expect.any(String),
+    );
+  });
+
+  it("puts the lead's resource card up, and its press writes with the card's id and answer, then wakes the lead", async () => {
+    const { service, runs, rowsOf, approvals, writeResource, wakeLead } =
+      harness();
+    const card: HostResourceCard = {
+      toolName: HOST_SAVE_GROUP_TOOL,
+      plan: { create: { name: 'Clients' } },
+      input: {
+        resource: 'group',
+        action: 'create',
+        name: 'Clients',
+        summary: 'Create group Clients',
+        primary: 'Create group',
+      },
+    };
+
+    expect(await service.proposeResource(RUN, card)).toEqual(POSTED);
+    const [request] = rowsOf('approval_request');
+    expect(request!.payload).toMatchObject({
+      toolName: HOST_SAVE_GROUP_TOOL,
+      input: card.input,
+    });
+    expect(runs.get(RUN)!.pendingTeamProjectCard).toContain(
+      '"kind":"resource"',
+    );
+    expect(await service.proposePlugin(RUN, PLUGIN)).toMatchObject({
+      status: 'unavailable',
+    });
+
+    approvals.resolve(RUN, request!.payload.id as string, true, 'apply');
+    await settle(wakeLead);
+
+    expect(writeResource).toHaveBeenCalledWith(card, {
+      runId: RUN,
+      requestId: request!.payload.id,
+      answer: 'apply',
+    });
+    expect(runs.get(RUN)!.pendingTeamProjectCard).toBeNull();
+    expect(rowsOf('approval_verdict')[0]!.payload).toMatchObject({
+      allow: true,
+      outcome: 'saved',
+    });
+    expect(wakeLead).toHaveBeenCalledWith(
+      RUN,
+      'lead',
+      expect.any(String),
+      expect.stringContaining('id: group-9'),
+      expect.any(String),
+    );
+  });
+
+  it('writes nothing for a declined resource card and tells the lead so', async () => {
+    const { service, rowsOf, approvals, writeResource, wakeLead } = harness();
+    await service.proposeResource(RUN, {
+      toolName: HOST_SAVE_GROUP_TOOL,
+      plan: {},
+      input: {
+        resource: 'group',
+        action: 'delete',
+        name: 'Clients',
+        summary: 'Delete group Clients',
+        primary: 'Delete group',
+      },
+    });
+
+    approvals.resolve(
+      RUN,
+      rowsOf('approval_request')[0]!.payload.id as string,
+      false,
+    );
+    await settle(wakeLead);
+
+    expect(writeResource).not.toHaveBeenCalled();
+    expect(wakeLead).toHaveBeenCalledWith(
+      RUN,
+      'lead',
+      expect.any(String),
+      expect.stringContaining('Nothing changed'),
       expect.any(String),
     );
   });

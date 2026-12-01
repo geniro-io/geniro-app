@@ -287,6 +287,14 @@ export class RunDao extends BaseDao<Run> {
     );
   }
 
+  /** How many chats a project holds, archived ones included: what a project delete leaves in the chat list. */
+  async countInProject(
+    projectId: string,
+    txEm?: EntityManager,
+  ): Promise<number> {
+    return this.getRepo(txEm).count({ projectId });
+  }
+
   /** Every project's own chat for one project, newest first — archived ones included, for the reason {@link listEditingTeam} gives. */
   async listEditingProject(
     projectId: string,

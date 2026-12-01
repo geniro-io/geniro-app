@@ -31,6 +31,10 @@ export function VerdictFooter({
   detailsButton,
   notes,
   verdictLine,
+  primaryLabel = 'Approve',
+  primaryDestructive = false,
+  denyLabel = 'Deny',
+  primaryUnavailable,
 }: {
   verdict: boolean | null;
   expired: boolean;
@@ -50,6 +54,14 @@ export function VerdictFooter({
   notes?: React.ReactNode;
   /** The verdict line, drawn once the call is answered. */
   verdictLine: React.ReactNode;
+  /** The filled button's label: "Approve", or a card's own action ("Create project"). */
+  primaryLabel?: string;
+  /** Draws the filled button in the destructive kind ("Delete project"), and the refusal that keeps things quiet. */
+  primaryDestructive?: boolean;
+  /** The quiet refusal's label; a delete card's is "Keep". */
+  denyLabel?: string;
+  /** Stands in for the filled button, saying why it is not offered here (a phone's Mac-only settings). */
+  primaryUnavailable?: string;
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';
   if (expired && verdict === null) {
@@ -90,13 +102,18 @@ export function VerdictFooter({
           'flex flex-wrap items-center gap-[8px]',
           gallery && 'justify-center',
         )}>
-        <Button
-          type="button"
-          className={cn(PHONE_BUTTON_CLASS, gallery && GALLERY_ACTION_CLASS)}
-          disabled={gate.blocksApprove}
-          onClick={() => respond(true)}>
-          Approve
-        </Button>
+        {primaryUnavailable === undefined ? (
+          <Button
+            type="button"
+            variant={primaryDestructive ? 'solid-destructive' : undefined}
+            className={cn(PHONE_BUTTON_CLASS, gallery && GALLERY_ACTION_CLASS)}
+            disabled={gate.blocksApprove}
+            onClick={() => respond(true)}>
+            {primaryLabel}
+          </Button>
+        ) : (
+          <p className="m-0 text-[12px] text-hint">{primaryUnavailable}</p>
+        )}
         {optionButtons === undefined ? null : (
           <div className="flex items-center gap-[8px] max-sm:order-2 max-sm:basis-full max-sm:justify-center">
             {optionButtons}
@@ -105,14 +122,14 @@ export function VerdictFooter({
         {detailsButton}
         <Button
           type="button"
-          variant="destructive"
+          variant={primaryDestructive ? 'ghost' : 'destructive'}
           className={cn(
             PHONE_BUTTON_CLASS,
             gallery ? GALLERY_ACTION_CLASS : 'ml-auto',
             'max-sm:order-1 max-sm:bg-accent max-sm:text-foreground',
           )}
           onClick={() => respond(false)}>
-          Deny
+          {denyLabel}
         </Button>
       </div>
       {notes}

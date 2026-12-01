@@ -1949,6 +1949,23 @@ export type FinderOutcome =
  * never touches Node or Electron directly — every privileged action is one of
  * these channels.
  */
+/** An agent's settings card's change, as its Apply hands it to main. */
+export interface SettingsChange {
+  patch: Partial<Settings>;
+  /** The value each patched key held on the card's "was" column. */
+  expected: Partial<Settings>;
+}
+
+/**
+ * What became of a {@link SettingsChange}: written (with the revision of the
+ * whitelisted settings after it), or why not — a key moved since the card
+ * (`changed`), the remote policy refuses a key (`refused`), or the patch
+ * does not parse (`invalid`).
+ */
+export type SettingsChangeResult =
+  | { ok: true; revision: string }
+  | { ok: false; reason: 'changed' | 'refused' | 'invalid'; message: string };
+
 export interface GeniroApi {
   /** Current onboarding + daemon status. */
   getStatus(): Promise<{
@@ -2031,6 +2048,12 @@ export interface GeniroApi {
   getSettings(): Promise<Settings>;
   /** Merge a partial patch into settings; returns the updated settings. */
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
+  /**
+   * An agent's settings card's Apply: write `patch` only while every key it
+   * touches still holds what the card showed (`expected`), in one write.
+   * Answers the settings revision after the write, or why nothing was written.
+   */
+  applySettingsChange(change: SettingsChange): Promise<SettingsChangeResult>;
   /**
    * Probe the host for each supported CLI agent. With `maxAgeMs`, a detection
    * main made within that long is answered instead of probing again.
@@ -2617,6 +2640,7 @@ export const IPC = {
   pickTaskFiles: 'geniro:pickTaskFiles',
   getSettings: 'geniro:getSettings',
   updateSettings: 'geniro:updateSettings',
+  applySettingsChange: 'geniro:applySettingsChange',
   detectClis: 'geniro:detectClis',
   updateCli: 'geniro:updateCli',
   getCliUpdates: 'geniro:getCliUpdates',

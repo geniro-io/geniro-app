@@ -37,6 +37,7 @@ import {
 import {
   BROWSER_HOST_CARD,
   isProposedChange,
+  isResourceChangeTool,
   isTeamProposalTool,
   namesGeniroGallery,
   namesGeniroMonitor,
@@ -48,6 +49,17 @@ import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
 import { pluginCardOf, PluginProposalCard } from './plugin-proposal-card';
 import { QuestionAttachments } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
+import {
+  resourceCardOf,
+  ResourceChangeBody,
+  resourceHeaderOf,
+  resourceIconOf,
+  resourceReceiptDetailOf,
+  resourceVerbOf,
+  SETTINGS_APPLY_ANSWER,
+  settingsWaitForMac,
+  wasAppliedByThisWindow,
+} from './resource-change-card';
 import { TeamProposalCard } from './team-proposal-card';
 import { readProposalOutcome, readTeamProposal } from './team-proposal-payload';
 import { HazardWarning, useHazardGate } from './text-hazard-gate';
@@ -1431,10 +1443,23 @@ function ToolInput({
   );
 }
 
+/** What a pressed change's verdict row says its Apply did not write, or null when it wrote. */
+function unwrittenVerbOf(outcome: unknown): string | null {
+  switch (outcome) {
+    case 'not-saved':
+      return 'Not saved';
+    case 'not-confirmed':
+      return 'Not confirmed';
+    default:
+      return null;
+  }
+}
+
 function PermissionCard({
   toolName,
   input,
   requester,
+  requestId,
   folder,
   verdictTime,
   options,
@@ -1451,6 +1476,8 @@ function PermissionCard({
   input: unknown;
   /** Who asks, as the card names it; absent, "Agent". */
   requester: string | null;
+  /** The request's id: a settled settings card names this window's own Apply. */
+  requestId: string | null;
   /** The gallery's title row, drawn in place of the card's own header. */
   headline?: React.ReactNode;
   /** The gallery's age line, drawn at the foot of the body. */
@@ -1466,7 +1493,7 @@ function PermissionCard({
   verdictOption: string | null;
   /** What a proposed change's Apply did, from its verdict row. */
   answer: string | null;
-  /** `not-saved` when a proposed change's Apply could not be written. */
+  /** `not-saved` when a proposed change's Apply could not be written, `not-confirmed` when nobody confirmed it was. */
   outcome: unknown;
   expired: boolean;
   onRespond: (
@@ -1482,6 +1509,12 @@ function PermissionCard({
   // red/green view the tool-group rows use once the call has run.
   const diff = editDiffOf(toolName, input);
   const projectCard = projectInstructionsCardOf(toolName, input);
+  const resource = isResourceChangeTool(toolName)
+    ? resourceCardOf(input)
+    : null;
+  const resourceHeader =
+    resource === null ? null : resourceHeaderOf(requester ?? 'Agent', resource);
+  const changeCard = isProposedChange(toolName) || resource !== null;
   const filePath =
     input && typeof input === 'object' && 'file_path' in input
       ? String(input.file_path)
@@ -1555,10 +1588,13 @@ function PermissionCard({
   // drawn. A space is `\p{Zs}` and is in none of the classes.
   const hazardScanText = `${toolName} ${inputScanText} ${diffScanText}`;
   const gate = useHazardGate(hazardScanText);
+  const unwritten =
+    verdict === true && changeCard ? unwrittenVerbOf(outcome) : null;
   const verdictLine =
-    verdict && outcome === 'not-saved' && isProposedChange(toolName) ? (
+    unwritten !== null ? (
       <p className="text-xs text-destructive">
-        ✗ Not saved{answer === null ? null : ` — ${answer}`}
+        ✗ {unwritten}
+        {answer === null ? null : ` — ${answer}`}
       </p>
     ) : (
       <p
@@ -1568,9 +1604,7 @@ function PermissionCard({
         )}>
         {verdict ? '✓ approved' : '✗ denied'}
         {verdictOption === null ? null : ` — ${verdictOption}`}
-        {verdict && answer !== null && isProposedChange(toolName)
-          ? ` — ${answer}`
-          : null}
+        {verdict && answer !== null && changeCard ? ` — ${answer}` : null}
       </p>
     );
   const command = commandOf(input);
@@ -1578,7 +1612,7 @@ function PermissionCard({
     folder === null
       ? null
       : (folder.split('/').filter(Boolean).pop() ?? folder);
-  const receiptDetail =
+  const permissionReceiptDetail =
     proposal ??
     (command !== null && folderName !== null
       ? `${command} — in ${folderName}`
@@ -1586,25 +1620,38 @@ function PermissionCard({
         (filePath === null
           ? toolName
           : `${toolName.toLowerCase()} ${filePath}`)));
-  const notSaved =
-    verdict === true && outcome === 'not-saved' && isProposedChange(toolName);
-  const headerTitle = permissionTitleOf(
-    requester ?? 'Agent',
-    toolName,
-    input,
-    proposal,
-    diff,
-  );
+  const notSaved = unwritten !== null;
+  const receiptDetail =
+    resource === null
+      ? permissionReceiptDetail
+      : resourceReceiptDetailOf(resource, notSaved, answer);
+  const receiptVerb =
+    unwritten ??
+    (resource === null
+      ? verdict
+        ? 'You approved'
+        : 'You denied'
+      : resourceVerbOf(resource, verdict === true));
+  const headerTitle =
+    resourceHeader?.title ??
+    permissionTitleOf(requester ?? 'Agent', toolName, input, proposal, diff);
   const card = (
     <TranscriptCard needsYou={verdict === null && !expired}>
       {headline ?? (
         <TranscriptCardHeader
-          icon={<ShieldQuestion aria-hidden="true" />}
+          icon={
+            resource === null ? (
+              <ShieldQuestion aria-hidden="true" />
+            ) : (
+              resourceIconOf(resource)
+            )
+          }
           title={headerTitle}
           meta={
-            headerTitle === `${requester ?? 'Agent'} wants to run a tool` ? (
+            resourceHeader?.meta ??
+            (headerTitle === `${requester ?? 'Agent'} wants to run a tool` ? (
               <Tag>{toolName}</Tag>
-            ) : undefined
+            ) : undefined)
           }
           aside={
             diff === null ? undefined : (
@@ -1625,7 +1672,9 @@ function PermissionCard({
           call's input under review, and a hazard hiding in either one must
           not depend on which arm happened to render. */}
         <HazardWarning hazards={gate.hazards} subject="this input" />
-        {diff ? (
+        {resource !== null ? (
+          <ResourceChangeBody card={resource} pending={verdict === null} />
+        ) : diff ? (
           <div className="flex flex-col gap-1.5">
             {filePath ? (
               <Row
@@ -1664,7 +1713,26 @@ function PermissionCard({
         expired={expired}
         sending={sending}
         gate={gate}
-        respond={respond}
+        respond={(allow) =>
+          respond(
+            allow,
+            allow && resource?.settings ? SETTINGS_APPLY_ANSWER : undefined,
+          )
+        }
+        primaryLabel={resource?.primary}
+        primaryDestructive={resource?.action === 'delete'}
+        denyLabel={
+          resource === null
+            ? undefined
+            : resource.action === 'delete'
+              ? 'Keep'
+              : 'Decline'
+        }
+        primaryUnavailable={
+          settingsWaitForMac(resource?.settings ?? null)
+            ? 'Waits for the Mac'
+            : undefined
+        }
         optionButtons={
           options.length === 0
             ? undefined
@@ -1722,14 +1790,22 @@ function PermissionCard({
   if (verdict === null) {
     return card;
   }
+  const appliedHere = requestId !== null && wasAppliedByThisWindow(requestId);
   return (
-    <AnsweredReceipt
-      outcome={verdict && !notSaved}
-      verb={notSaved ? 'Not saved' : verdict ? 'You approved' : 'You denied'}
-      time={verdictTime}
-      detail={receiptDetail}>
-      {card}
-    </AnsweredReceipt>
+    <>
+      <AnsweredReceipt
+        outcome={verdict && !notSaved}
+        verb={receiptVerb}
+        time={verdictTime}
+        detail={receiptDetail}>
+        {card}
+      </AnsweredReceipt>
+      {appliedHere ? (
+        <p className="m-0 px-[12px] pb-[6px] text-[12.5px] text-hint">
+          Applied by this window.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -2057,6 +2133,7 @@ export function ApprovalCard({
       toolName={toolName}
       input={input}
       requester={requester}
+      requestId={requestId ?? null}
       folder={folder}
       verdictTime={verdictTime}
       options={readApprovalOptions(options)}

@@ -3049,10 +3049,17 @@ export interface TaskBoardToolAnswer {
  * `TaskBoardBroker`. Keyed by the RUN the calling agent belongs to, because a
  * run working a card (`Run.taskId`) targets that card by default.
  */
+/** Who calls a board tool: the run, and the conversation of the member that asked. */
+export interface BoardCaller {
+  runId: string;
+  memberId: string;
+  conversationId: string | null;
+}
+
 export interface TaskBoardHandler {
   tools(): readonly TaskBoardTool[];
   call(
-    runId: string,
+    caller: BoardCaller,
     name: string,
     args: Record<string, unknown>,
   ): Promise<TaskBoardToolAnswer>;

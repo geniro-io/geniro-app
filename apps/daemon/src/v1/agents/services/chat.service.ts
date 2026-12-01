@@ -89,6 +89,8 @@ import {
   type HostProjectInstructionsOutcome,
   type HostQuestion,
   type HostQuestionOutcome,
+  type HostResourceCard,
+  type HostResourceOutcome,
   type HostRowWire,
   type ItemWire,
   type ProjectChatSource,
@@ -194,6 +196,12 @@ import {
   hostQuestionCardInput,
   isHostQuestionCall,
 } from '../utils/host-question';
+import {
+  hostResourceResultText,
+  isHostResourceCall,
+  resourceCardKey,
+  resourceVerdict,
+} from '../utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../utils/host-review-comments';
 import {
   isHostBuilderTeamCall,
@@ -322,6 +330,8 @@ import { ProjectInstructionsBroker } from './project-instructions.broker';
 import { ProjectInstructionsChangeService } from './project-instructions-change.service';
 import { PullRequestCaptureService } from './pull-request-capture.service';
 import { QuestionAttachmentsService } from './question-attachments.service';
+import { ResourceCardBroker } from './resource-card.broker';
+import { ResourceCardService } from './resource-card.service';
 import { RunContextRegistry } from './run-context.registry';
 import { RunGroupsService } from './run-groups.service';
 import { RunHoldRegistry } from './run-hold.registry';
@@ -416,6 +426,8 @@ function deferredCardInput(snapshot: PendingCardSnapshot): unknown {
       return projectInstructionsCardInput(snapshot.change);
     case 'plugin':
       return pluginCardInput(snapshot.proposal);
+    case 'resource':
+      return snapshot.card.input;
   }
 }
 
@@ -430,6 +442,8 @@ function deferredCardTool(snapshot: PendingCardSnapshot): string {
       return HOST_PROJECT_INSTRUCTIONS_TOOL;
     case 'plugin':
       return HOST_PLUGIN_TOOL;
+    case 'resource':
+      return snapshot.card.toolName;
   }
 }
 
@@ -453,6 +467,8 @@ function adoptsStanding(standing: PendingCardSnapshot, key: string): boolean {
       return projectInstructionsCardKey(standing.change) === key;
     case 'plugin':
       return pluginCardKey(standing.proposal) === key;
+    case 'resource':
+      return resourceCardKey(standing.card) === key;
   }
 }
 
@@ -661,6 +677,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         | HostPlanOutcome
         | HostProjectInstructionsOutcome
         | HostPluginOutcome
+        | HostResourceOutcome
       >;
     }
   >();
@@ -983,6 +1000,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly heldWork?: HeldWorkService,
     // Optional for the positional specs.
     @Optional() private readonly agentOptionsLive?: AgentOptionsService,
+    /** The resource tools' sink and the writes behind their cards. Optional for the positional specs. */
+    @Optional() private readonly resourceCards?: ResourceCardBroker,
+    @Optional() private readonly resourceWrites?: ResourceCardService,
   ) {}
 
   /**
@@ -1405,6 +1425,18 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           ...pluginVerdict(outcome),
         };
       }
+      case 'resource': {
+        const outcome: HostResourceOutcome = allow
+          ? await this.writeResource(runId, snapshot.card, {
+              requestId: snapshot.requestId,
+              ...(answer === undefined ? {} : { answer }),
+            })
+          : { status: 'declined' };
+        return {
+          message: hostResourceResultText(outcome, snapshot.card),
+          ...resourceVerdict(outcome),
+        };
+      }
     }
   }
 
@@ -1418,6 +1450,21 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       Promise.resolve({
         status: 'stale',
         reason: 'this daemon cannot write project instructions',
+      })
+    );
+  }
+
+  /** A resource card's press, through the adapter its owning module registered. */
+  private writeResource(
+    runId: string,
+    card: HostResourceCard,
+    press: { requestId: string; answer?: string },
+  ): Promise<HostResourceOutcome> {
+    return (
+      this.resourceWrites?.write(card, { runId, ...press }) ??
+      Promise.resolve({
+        status: 'not-saved',
+        reason: 'this daemon cannot write it',
       })
     );
   }
@@ -2317,6 +2364,21 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     );
   }
 
+  private proposeResourceDeferred(
+    em: EntityManager,
+    runId: string,
+    card: HostResourceCard,
+  ): Promise<HostResourceOutcome> {
+    const key = resourceCardKey(card);
+    return this.withDeferredClaim(runId, key, () =>
+      this.raiseDeferredCard(em, runId, key, async (requestId) => ({
+        kind: 'resource',
+        requestId,
+        card,
+      })),
+    );
+  }
+
   /**
    * Claim the run's one deferred slot SYNCHRONOUSLY, before the first await.
    *
@@ -2330,7 +2392,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       | HostQuestionOutcome
       | HostPlanOutcome
       | HostProjectInstructionsOutcome
-      | HostPluginOutcome,
+      | HostPluginOutcome
+      | HostResourceOutcome,
   >(runId: string, key: string, raise: () => Promise<T>): Promise<T> {
     const inFlight = this.deferredAsks.get(runId);
     if (inFlight !== undefined) {
@@ -6741,6 +6804,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // `save_plugin` on the same reading: the call writes nothing, and its
         // card showing the command is the gate.
         isHostPluginCall(hostServerName, toolName) ||
+        // The resource tools on the same reading: each write's card is the gate.
+        isHostResourceCall(hostServerName, toolName) ||
         // The plan tool, on the same reading and one step further from the
         // disk: proposing a plan does not even offer to change a file. Its card
         // is the gate; a permission card in front of it would ask the user to
@@ -7254,6 +7319,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       const outstandingPlugins = new Set<
         (outcome: HostPluginOutcome) => boolean
       >();
+      /** And for the resource tools. */
+      const outstandingResources = new Set<
+        (outcome: HostResourceOutcome) => boolean
+      >();
       /**
        * Close a parked host-tool card whose CALLER has given up on it.
        *
@@ -7456,7 +7525,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         /** What the card is, for the log line when it cannot be written. */
         what: string;
         outstanding: Set<(outcome: TOutcome) => boolean>;
-        write: () => Promise<TOutcome>;
+        /** The press's write, given the card's id and what the verdict carried. */
+        write: (press: {
+          requestId: string;
+          answer?: string;
+        }) => Promise<TOutcome>;
         verdictOf: (outcome: TOutcome) => Record<string, unknown>;
         declined: TOutcome;
         unavailable: (reason: string) => TOutcome;
@@ -7502,7 +7575,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             toolName: card.toolName,
             input: card.input,
             question: false,
-            respond: (allow) => {
+            respond: (allow, answer) => {
               // Liveness is answered SYNCHRONOUSLY, because that is what the
               // registry's contract returns — while the write itself is async,
               // so it is queued and the promise settles after it.
@@ -7514,7 +7587,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 runningToolActivity() ?? idleActivity(),
               );
               enqueue(async () => {
-                const outcome = allow ? await card.write() : card.declined;
+                const outcome = allow
+                  ? await card.write({
+                      requestId,
+                      ...(answer === undefined ? {} : { answer }),
+                    })
+                  : card.declined;
                 // Settled first, so the agent is released the moment the write
                 // is done rather than behind the row.
                 settle(outcome);
@@ -7594,6 +7672,30 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           outstanding: outstandingPlugins,
           write: () => this.writePlugin(proposal),
           verdictOf: pluginVerdict,
+          declined: { status: 'declined' },
+          unavailable: (reason) => ({ status: 'unavailable', reason }),
+          signal,
+        });
+      };
+      /**
+       * A resource tool's card (a project, a label instruction, a group, a
+       * team, a plugin, app settings) in every approval mode, and the write
+       * behind its primary button — {@link proposeProjectInstructions}'s terms.
+       */
+      const proposeResource = async (
+        card: HostResourceCard,
+        signal?: AbortSignal,
+      ): Promise<HostResourceOutcome> => {
+        if (adapter.getConfig().hostQuestionDeferredReason !== null) {
+          return this.proposeResourceDeferred(em, runId, card);
+        }
+        return parkWriteCard({
+          toolName: card.toolName,
+          input: card.input,
+          what: 'a resource card',
+          outstanding: outstandingResources,
+          write: (press) => this.writeResource(runId, card, press),
+          verdictOf: resourceVerdict,
           declined: { status: 'declined' },
           unavailable: (reason) => ({ status: 'unavailable', reason }),
           signal,
@@ -7856,6 +7958,15 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               answersAtOnce,
             })
           : null;
+      const disposeResourceCards =
+        mcpEndpoint && this.resourceCards !== undefined
+          ? this.resourceCards.register(
+              runId,
+              SINGLE_AGENT_NODE,
+              proposeResource,
+              { answersAtOnce },
+            )
+          : null;
       // Idempotent by construction — each disposer only deletes the entry it
       // installed — which is what lets the settle path call it for ORDERING
       // (before the sweep) while the two failure paths call it for COVERAGE,
@@ -7873,6 +7984,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         }
         disposeProjectCards?.();
         disposePluginCards?.();
+        disposeResourceCards?.();
         disposeProjectChat?.();
         disposeCommandCenter?.();
       };
@@ -8852,6 +8964,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             settle({
               status: 'unavailable',
               reason: 'the turn ended before the plugin was answered',
+            });
+          }
+          for (const settle of [...outstandingResources]) {
+            settle({
+              status: 'unavailable',
+              reason: 'the turn ended before the card was answered',
             });
           }
           // Sweep BEFORE the branches below — the failure path early-returns,

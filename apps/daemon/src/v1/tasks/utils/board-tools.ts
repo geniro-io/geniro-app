@@ -315,6 +315,12 @@ const TOOLS: Readonly<Record<HostBoardTool, TaskBoardTool>> = {
             'their `instructionsRevision`, and `instructionsChars` of the `instructionsMaxChars` they may hold ' +
             'together. Omit to list every project.',
         },
+        include: {
+          type: 'array',
+          items: { type: 'string', enum: ['groups', 'label_instructions'] },
+          description:
+            'Extras a plain listing leaves out: `groups` (the sidebar groups a project’s groupId names: id, name, color, auto folder, auto team) and `label_instructions` (the global ones; with `project`, that project’s too). Omit for the plain listing.',
+        },
       },
       additionalProperties: false,
     },

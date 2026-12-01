@@ -118,6 +118,11 @@ const mocks = vi.hoisted(() => {
       ...settings,
       ...patch,
     })),
+    settingsHeld: vi.fn((): boolean => true),
+    updateSettingsIfHeld: vi.fn((patch: Partial<Settings>): unknown => ({
+      ok: true,
+      settings: { ...settings, ...patch },
+    })),
     readLinkedWorktrees: vi.fn(async (): Promise<string[]> => []),
     readChangesSince: vi.fn(async () => undefined),
     worktreesRoot: vi.fn(() => '/no/such/userData/worktrees'),
@@ -140,6 +145,8 @@ vi.mock('./native-appearance', () => ({ applyTheme: mocks.applyTheme }));
 vi.mock('./settings', () => ({
   readSettings: mocks.readSettings,
   updateSettings: mocks.updateSettings,
+  settingsHeld: mocks.settingsHeld,
+  updateSettingsIfHeld: mocks.updateSettingsIfHeld,
 }));
 vi.mock('./git-changes', async (importOriginal) => ({
   ...(await importOriginal<typeof gitChangesModule>()),
@@ -190,6 +197,16 @@ describe('registerIpc daemon configuration refresh', () => {
     restart,
   } as unknown as DaemonSupervisor;
   const updateStart = vi.fn();
+  const searchModel = {
+    setEnabled: vi.fn(async (enabled: boolean) => ({
+      phase: enabled ? 'ready' : 'off',
+      receivedBytes: 0,
+      totalBytes: 0,
+      reason: null as string | null,
+      systemVersion: null,
+      modelBytes: 0,
+    })),
+  };
   const updates = {
     start: updateStart,
     getState: vi.fn(),
@@ -218,7 +235,12 @@ describe('registerIpc daemon configuration refresh', () => {
         });
       }
     });
-    registerIpc(supervisor, updates, {} as SearchModelService, noTerminals);
+    registerIpc(
+      supervisor,
+      updates,
+      searchModel as unknown as SearchModelService,
+      noTerminals,
+    );
   });
 
   it('asks every window to post its line measurements before it restarts the daemon', async () => {
@@ -237,6 +259,176 @@ describe('registerIpc daemon configuration refresh', () => {
     await changed;
 
     expect(restart).toHaveBeenCalledOnce();
+  });
+
+  it('writes a settings card only through the write that checks what it showed', async () => {
+    const result = await handler(IPC.applySettingsChange)(event, {
+      patch: { theme: 'dark' },
+      expected: { theme: 'system' },
+    });
+
+    expect(mocks.updateSettingsIfHeld).toHaveBeenCalledWith(
+      { theme: 'dark' },
+      { theme: 'system' },
+    );
+    expect(result).toEqual({ ok: true, revision: expect.any(String) });
+    expect(mocks.applyTheme).toHaveBeenCalledWith('dark');
+  });
+
+  it('answers a settings card whose field moved with the reason, and writes nothing', async () => {
+    mocks.updateSettingsIfHeld.mockReturnValueOnce({
+      ok: false,
+      reason: 'changed',
+    });
+
+    expect(
+      await handler(IPC.applySettingsChange)(event, {
+        patch: { theme: 'dark' },
+        expected: { theme: 'system' },
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'changed',
+      message: expect.any(String),
+    });
+    expect(mocks.applyTheme).not.toHaveBeenCalled();
+  });
+
+  it('refuses a settings card whose patch does not parse, before any write', async () => {
+    expect(
+      await handler(IPC.applySettingsChange)(event, {
+        patch: { cliPaths: {} },
+        expected: {},
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'invalid',
+      message: expect.any(String),
+    });
+    expect(mocks.updateSettingsIfHeld).not.toHaveBeenCalled();
+  });
+
+  it('switches search by meaning first, and writes the other fields only after the switch', async () => {
+    const search = mocks.readSettings().semanticSearch;
+
+    const result = await handler(IPC.applySettingsChange)(event, {
+      patch: { theme: 'dark', semanticSearch: { ...search, enabled: true } },
+      expected: { theme: 'system', semanticSearch: search },
+    });
+
+    expect(result).toEqual({ ok: true, revision: expect.any(String) });
+    expect(searchModel.setEnabled).toHaveBeenCalledWith(true);
+    expect(mocks.updateSettingsIfHeld).toHaveBeenCalledWith(
+      { theme: 'dark' },
+      { theme: 'system' },
+    );
+    expect(searchModel.setEnabled.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.updateSettingsIfHeld.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('writes no other field when the search-model download fails', async () => {
+    const search = mocks.readSettings().semanticSearch;
+    searchModel.setEnabled.mockResolvedValueOnce({
+      phase: 'failed',
+      receivedBytes: 0,
+      totalBytes: 0,
+      reason: 'network',
+      systemVersion: null,
+      modelBytes: 0,
+    });
+
+    expect(
+      await handler(IPC.applySettingsChange)(event, {
+        patch: { theme: 'dark', semanticSearch: { ...search, enabled: true } },
+        expected: { theme: 'system', semanticSearch: search },
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'invalid',
+      message: 'The network connection failed.',
+    });
+    expect(mocks.updateSettingsIfHeld).not.toHaveBeenCalled();
+    expect(mocks.applyTheme).not.toHaveBeenCalled();
+  });
+
+  it('says search by meaning was already switched when a field moves during the download', async () => {
+    const search = mocks.readSettings().semanticSearch;
+    mocks.updateSettingsIfHeld.mockReturnValueOnce({
+      ok: false,
+      reason: 'changed',
+    });
+
+    expect(
+      await handler(IPC.applySettingsChange)(event, {
+        patch: { theme: 'dark', semanticSearch: { ...search, enabled: true } },
+        expected: { theme: 'system', semanticSearch: search },
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'changed',
+      message: expect.stringContaining('already switched'),
+    });
+  });
+
+  it('refuses a card whose field moved before the switch, switching nothing', async () => {
+    const search = mocks.readSettings().semanticSearch;
+    mocks.settingsHeld.mockReturnValueOnce(false);
+
+    expect(
+      await handler(IPC.applySettingsChange)(event, {
+        patch: { theme: 'dark', semanticSearch: { ...search, enabled: true } },
+        expected: { theme: 'system', semanticSearch: search },
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'changed',
+      message: expect.any(String),
+    });
+    expect(searchModel.setEnabled).not.toHaveBeenCalled();
+    expect(mocks.updateSettingsIfHeld).not.toHaveBeenCalled();
+  });
+  it('refuses a search switch that moved since the card, and writes nothing', async () => {
+    const search = mocks.readSettings().semanticSearch;
+
+    expect(
+      await handler(IPC.applySettingsChange)(event, {
+        patch: { theme: 'dark', semanticSearch: { ...search, enabled: true } },
+        expected: {
+          theme: 'system',
+          semanticSearch: { ...search, enabled: true },
+        },
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'changed',
+      message: expect.any(String),
+    });
+    expect(searchModel.setEnabled).not.toHaveBeenCalled();
+    expect(mocks.updateSettingsIfHeld).not.toHaveBeenCalled();
+  });
+
+  it('answers a failed search-model download as invalid, with the reason it gave', async () => {
+    const search = mocks.readSettings().semanticSearch;
+    searchModel.setEnabled.mockResolvedValueOnce({
+      phase: 'failed',
+      receivedBytes: 0,
+      totalBytes: 0,
+      reason: 'network',
+      systemVersion: null,
+      modelBytes: 0,
+    });
+
+    expect(
+      await handler(IPC.applySettingsChange)(event, {
+        patch: { semanticSearch: { ...search, enabled: true } },
+        expected: { semanticSearch: search },
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'invalid',
+      message: 'The network connection failed.',
+    });
   });
 
   it('re-arms automatic update checks the moment the toggle is flipped', async () => {
@@ -735,6 +927,36 @@ describe('registerIpc remote-access channels', () => {
     expect(
       entry.policy.refuseRemoteArgs?.([{ sidebarCollapsed: true }]),
     ).toBeFalsy();
+  });
+
+  // A settings card is a remote write too: the phone may not set what
+  // updateSettings refuses, and the card's own patch is checked the same way.
+  it('the remote policy of applySettingsChange refuses a Mac-only field and passes an ordinary change', () => {
+    const entry = registry.get(IPC.applySettingsChange);
+    if (!entry || entry.policy.remote !== 'allow') {
+      throw new Error('applySettingsChange is not remotely callable');
+    }
+    expect(
+      entry.policy.refuseRemoteArgs?.([
+        { patch: { sharing: { destinations: [] } }, expected: {} },
+      ]),
+    ).toContain('sharing');
+    expect(
+      entry.policy.refuseRemoteArgs?.([
+        { patch: { cliPaths: {} }, expected: {} },
+      ]),
+    ).toContain('cliPaths');
+    expect(
+      entry.policy.refuseRemoteArgs?.([
+        { patch: { lessons: { mode: 'auto' } }, expected: {} },
+      ]),
+    ).toContain('lessons');
+    expect(
+      entry.policy.refuseRemoteArgs?.([
+        { patch: { theme: 'dark' }, expected: { theme: 'system' } },
+      ]),
+    ).toBeFalsy();
+    expect(entry.policy.refuseRemoteArgs?.(['not a change'])).toBeFalsy();
   });
 
   it('a paired device cannot arm the sweep', () => {

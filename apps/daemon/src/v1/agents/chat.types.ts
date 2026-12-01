@@ -333,6 +333,41 @@ export const HOST_PROJECT_INSTRUCTIONS_TOOL = 'save_project_instructions';
 export const HOST_PLUGIN_TOOL = 'save_plugin';
 
 /**
+ * geniro's own resource tools: each write parks a card the user presses, in
+ * every approval mode, and only that card's primary button writes — through
+ * the same service the app's own screens use (`ResourceCardService`).
+ */
+export const HOST_SAVE_PROJECT_TOOL = 'save_project';
+export const HOST_DELETE_PROJECT_TOOL = 'delete_project';
+export const HOST_SAVE_LABEL_INSTRUCTIONS_TOOL = 'save_label_instructions';
+export const HOST_DELETE_LABEL_INSTRUCTIONS_TOOL = 'delete_label_instructions';
+export const HOST_SAVE_GROUP_TOOL = 'save_group';
+export const HOST_DELETE_GROUP_TOOL = 'delete_group';
+export const HOST_DELETE_TEAM_TOOL = 'delete_team';
+export const HOST_IMPORT_TEAM_TOOL = 'import_team';
+export const HOST_EXPORT_TEAM_TOOL = 'export_team';
+export const HOST_DELETE_PLUGIN_TOOL = 'delete_plugin';
+export const HOST_SAVE_SETTINGS_TOOL = 'save_settings';
+/** Reads the app settings the window pushed to the daemon; writes nothing. */
+export const HOST_READ_SETTINGS_TOOL = 'read_settings';
+
+/** Every resource tool whose call parks a card. */
+export const HOST_RESOURCE_CARD_TOOLS = [
+  HOST_SAVE_PROJECT_TOOL,
+  HOST_DELETE_PROJECT_TOOL,
+  HOST_SAVE_LABEL_INSTRUCTIONS_TOOL,
+  HOST_DELETE_LABEL_INSTRUCTIONS_TOOL,
+  HOST_SAVE_GROUP_TOOL,
+  HOST_DELETE_GROUP_TOOL,
+  HOST_DELETE_TEAM_TOOL,
+  HOST_IMPORT_TEAM_TOOL,
+  HOST_EXPORT_TEAM_TOOL,
+  HOST_DELETE_PLUGIN_TOOL,
+  HOST_SAVE_SETTINGS_TOOL,
+] as const;
+export type HostResourceCardTool = (typeof HOST_RESOURCE_CARD_TOOLS)[number];
+
+/**
  * The team tools of every chat: read the library, and propose a team or a
  * change to one on a card the user approves. The daemon writes the file, never
  * the agent.
@@ -2668,6 +2703,137 @@ export interface HostPluginProposal {
   /** JSON the agent got by running the command itself; the card's preview. */
   sample: unknown;
 }
+
+/** What a resource card is about. */
+export type ResourceCardResource =
+  'project' | 'label_instructions' | 'group' | 'team' | 'plugin' | 'settings';
+
+export type ResourceCardAction =
+  'create' | 'change' | 'delete' | 'import' | 'export';
+
+/**
+ * A stored vocabulary a card value is written in. The card carries the stored
+ * value and the renderer words it as the app's own screens do, so the words
+ * have one home.
+ */
+export type ResourceCardVocabulary =
+  | 'theme'
+  | 'approval'
+  | 'taskStatus'
+  | 'memoryWrites'
+  | 'knowledgeWrites'
+  | 'lessonsMode';
+
+/** What every card shows for a field that holds nothing. */
+export const RESOURCE_CARD_UNSET = '—';
+
+/** One key-value row of a create card. */
+export interface ResourceCardRow {
+  label: string;
+  value: string;
+  /** A folder or file path, drawn in the monospace face. */
+  path?: true;
+  vocabulary?: ResourceCardVocabulary;
+}
+
+/** One was → becomes row of a change card. */
+export interface ResourceCardChange {
+  label: string;
+  was: string | null;
+  becomes: string | null;
+  tag: 'added' | 'changed' | 'removed';
+  /** The values are folder or file paths, drawn in the monospace face. */
+  path?: true;
+  /** The vocabulary both whole values are written in. */
+  vocabulary?: ResourceCardVocabulary;
+  /** For values written as `Label: value` lines, the vocabulary of each line by its label. */
+  lineVocabulary?: Partial<Record<string, ResourceCardVocabulary>>;
+}
+
+/** One consequence row of a delete card; `none` names what there is none of, drawn without a tag. */
+export interface ResourceCardConsequence {
+  kind: 'deleted' | 'kept' | 'affected' | 'none';
+  label: string;
+  detail?: string;
+  /** The detail is a file path, drawn in the monospace face. */
+  path?: true;
+}
+
+/** One member of a team an import card shows. */
+export interface ResourceCardMember {
+  name: string;
+  agent: string;
+  model: string | null;
+  approval: string;
+  runsUnasked: boolean;
+  profile: string | null;
+  mcpServers: string[];
+}
+
+/**
+ * The settings patch a settings card's Apply hands Electron main, and the
+ * values its "was" column showed, which main compares before it writes.
+ */
+export interface ResourceCardSettingsApply {
+  patch: Record<string, unknown>;
+  expected: Record<string, unknown>;
+  /** Patched keys the phone may not write (the remote `updateSettings` policy). */
+  macOnly: string[];
+}
+
+/**
+ * A resource card's `approval_request` input.
+ *
+ * TWIN PARSER: apps/ui/src/renderer/chats/resource-change-card.tsx
+ * `resourceCardOf` reads these keys.
+ */
+export interface ResourceCardInput {
+  resource: ResourceCardResource;
+  action: ResourceCardAction;
+  /** The thing's own name: "Atlas", "bug", "Prod team". */
+  name: string;
+  /** One line for logs and the receipt: "Create project Atlas". */
+  summary: string;
+  /** The primary button's label: "Create project", "Save changes", "Delete project". */
+  primary: string;
+  rows?: ResourceCardRow[];
+  changes?: ResourceCardChange[];
+  consequences?: ResourceCardConsequence[];
+  members?: ResourceCardMember[];
+  /** An import's source or an export's target file. */
+  path?: string;
+  /** Info strip: each line names a field that changes rights or spending. */
+  notices?: string[];
+  settings?: ResourceCardSettingsApply;
+}
+
+/**
+ * A prepared resource card: what it shows, and the plan its write carries
+ * out — plain JSON, since a deferred card keeps it in a run column across a
+ * restart.
+ */
+export interface HostResourceCard {
+  toolName: HostResourceCardTool;
+  plan: Record<string, unknown>;
+  input: ResourceCardInput;
+}
+
+/**
+ * What became of a resource card. `not-saved` is a pressed card whose target
+ * moved (or whose write failed) after the user saw it.
+ */
+export type HostResourceOutcome =
+  | { status: 'saved'; id?: string; note?: string }
+  | { status: 'declined' }
+  | { status: 'posted' }
+  | { status: 'not-saved'; reason: string; failure?: HostToolFailure }
+  | {
+      status: 'unavailable';
+      reason: string;
+      failure?: HostToolFailure;
+      /** The write was asked for but nobody confirmed it: it may have landed. */
+      unconfirmed?: true;
+    };
 
 export type HostPluginOutcome =
   | { status: 'saved'; slug: string; path: string }

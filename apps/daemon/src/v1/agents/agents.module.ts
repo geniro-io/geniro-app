@@ -75,6 +75,7 @@ import { ArtifactStoreService } from './services/artifact-store.service';
 import { AttachmentStoreService } from './services/attachment-store.service';
 import { BrowserBroker } from './services/browser.broker';
 import { CacheResetService } from './services/cache-reset.service';
+import { CardReportsService } from './services/card-reports.service';
 import { ChartBroker } from './services/chart.broker';
 import { ChatService } from './services/chat.service';
 import { ChatActionsService } from './services/chat-actions.service';
@@ -153,12 +154,15 @@ import { PullRequestLifecycleService } from './services/pull-request-lifecycle.s
 import { QuestionAttachmentsService } from './services/question-attachments.service';
 import { RecommendationsApplyService } from './services/recommendations-apply.service';
 import { ResourceAlertEventBus } from './services/resource-alert-events.bus';
+import { ResourceCardBroker } from './services/resource-card.broker';
+import { ResourceCardService } from './services/resource-card.service';
 import { ResourceWatchService } from './services/resource-watch.service';
 import { ReviewCommentsService } from './services/review-comments.service';
 import { RunAttentionService } from './services/run-attention.service';
 import { RunContextRegistry } from './services/run-context.registry';
 import { RunDownloadBudget } from './services/run-download-budget.service';
 import { RunGroupsService } from './services/run-groups.service';
+import { DeleteGroupCard, SaveGroupCard } from './services/run-groups-card';
 import { RunHoldRegistry } from './services/run-hold.registry';
 import { RunIdleReapService } from './services/run-idle-reap.service';
 import { RunKindRowsCache } from './services/run-kind-rows.cache';
@@ -312,6 +316,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     KnowledgeItemsService,
     ProjectInstructionsBroker,
     PluginProposalBroker,
+    ResourceCardBroker,
+    ResourceCardService,
+    CardReportsService,
     ProjectChatBroker,
     CommandCenterBroker,
     CommandCenterOpsBroker,
@@ -636,6 +643,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunTeardownService,
     SessionTranscriptsService,
     RunGroupsService,
+    SaveGroupCard,
+    DeleteGroupCard,
     ShellOutputService,
     ItemSeqAllocator,
     RunWriteQueue,
@@ -751,6 +760,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     // For `v1/plugins`, which writes an approved plugin through it, and the
     // MCP host's `save_plugin`.
     PluginProposalBroker,
+    ResourceCardBroker,
+    ResourceCardService,
+    CardReportsService,
     ComparisonBroker,
     MetricsBroker,
     GalleryBroker,

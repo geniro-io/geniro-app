@@ -58,6 +58,8 @@ import {
   type HostProjectInstructionsOutcome,
   type HostQuestion,
   type HostQuestionOutcome,
+  type HostResourceCard,
+  type HostResourceOutcome,
   type HostRowWire,
   type HostWakeOpener,
   type ItemWire,
@@ -129,6 +131,7 @@ import { ProjectInstructionsBroker } from '../../agents/services/project-instruc
 import { PromptCacheKeepAliveService } from '../../agents/services/prompt-cache-keep-alive.service';
 import { PullRequestCaptureService } from '../../agents/services/pull-request-capture.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
+import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import { RunGroupsService } from '../../agents/services/run-groups.service';
 import { RunKindRowsCache } from '../../agents/services/run-kind-rows.cache';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
@@ -205,6 +208,7 @@ import {
   hostQuestionCardInput,
   isHostQuestionCall,
 } from '../../agents/utils/host-question';
+import { isHostResourceCall } from '../../agents/utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../../agents/utils/host-review-comments';
 import {
   isHostTeamProposalCall,
@@ -406,6 +410,7 @@ import {
 import { resetWakePrompt } from '../utils/reset-wake-prompt';
 import { initialStageProgress } from '../utils/stage-fold';
 import { stageLabel, stageMapOf, stageNotice } from '../utils/stage-text';
+import { walkableStages } from '../utils/stage-validate';
 import {
   calleeMapOf,
   onDemandMemberIds,
@@ -1123,6 +1128,8 @@ export class TeamExecutorService
     @Optional() private readonly heldWork?: HeldWorkService,
     // Optional for the positional specs.
     @Optional() private readonly agentOptionsLive?: AgentOptionsService,
+    /** The lead's resource tools, optional on `artifacts`' terms. */
+    @Optional() private readonly resourceCards?: ResourceCardBroker,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -1296,6 +1303,11 @@ export class TeamExecutorService
         runId: string,
         proposal: HostPluginProposal,
       ) => Promise<HostPluginOutcome>)
+    | null = null;
+
+  /** How the lead's resource cards are raised — set by `TeamCardsService`. */
+  private leadResourceCards:
+    | ((runId: string, card: HostResourceCard) => Promise<HostResourceOutcome>)
     | null = null;
 
   /** How a member's deferred question card is raised and retired — set by `TeamCardsService`. */
@@ -3961,6 +3973,17 @@ export class TeamExecutorService
           ),
         );
       }
+      const proposeResource = this.leadResourceCards;
+      if (this.resourceCards !== undefined && proposeResource !== null) {
+        disposers.push(
+          this.resourceCards.register(
+            runId,
+            node.id,
+            (card) => proposeResource(runId, card),
+            { offeredTo, answersAtOnce: true },
+          ),
+        );
+      }
     }
     this.leadCardDisposers.set(runId, disposers);
   }
@@ -3968,10 +3991,15 @@ export class TeamExecutorService
   /**
    * {@link leadNow}, answered synchronously for a tool listing. A relay run
    * whose progress is not loaded yet (a restart mid-stage) offers nobody until
-   * it is, rather than the starting lead.
+   * it is, rather than the starting lead; one with no stages has no progress
+   * and is led by its starting lead.
    */
   private isLeadNow(runId: string, team: Team, memberId: string): boolean {
-    if (team.mode !== 'relay' || this.stages === undefined) {
+    if (
+      team.mode !== 'relay' ||
+      this.stages === undefined ||
+      walkableStages(team) === null
+    ) {
       return leadIn(team, undefined) === memberId;
     }
     const loaded = this.stages.cached(runId);
@@ -3996,6 +4024,16 @@ export class TeamExecutorService
     ) => Promise<HostPluginOutcome>,
   ): void {
     this.leadPluginCards = propose;
+  }
+
+  /** Install how the lead's resource cards are raised (`TeamCardsService`). */
+  useLeadResourceCards(
+    propose: (
+      runId: string,
+      card: HostResourceCard,
+    ) => Promise<HostResourceOutcome>,
+  ): void {
+    this.leadResourceCards = propose;
   }
 
   useMemberQuestionCards(cards: MemberQuestionCards): void {
@@ -7892,15 +7930,16 @@ export class TeamExecutorService
                 isHostProjectInstructionsCall(
                   hostMcpServerName(runId),
                   event.toolName,
-                ))
+                ) ||
+                isHostResourceCall(hostMcpServerName(runId), event.toolName))
             ) {
               // The shared memory and the knowledge store, at every approval
               // level, as in a chat: their limits live in their services — see
               // `isHostMemoryCall` and `isHostKnowledgeCall`; reading back the
               // run's own page answers likewise (`isHostArtifactAnswersCall`), and
               // a step writes only its own row (`isHostMilestoneCall`). The lead's
-              // `propose_team` and `save_project_instructions` write nothing:
-              // their own card is the gate.
+              // `propose_team`, `save_project_instructions` and resource tools
+              // write nothing: their own card is the gate.
               handle.respondApproval(event.id, true, event.input);
               return;
             }
@@ -8465,7 +8504,8 @@ export class TeamExecutorService
         isHostProjectInstructionsCall(
           hostMcpServerName(runId),
           request.toolName,
-        )
+        ) ||
+        isHostResourceCall(hostMcpServerName(runId), request.toolName)
           ? true
           : null;
       // One registry key per CONVERSATION, never per member: a member

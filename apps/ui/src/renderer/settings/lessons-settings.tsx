@@ -33,16 +33,12 @@ import {
   blankTriageChoiceFor,
   ChoiceModelSettings,
 } from './memory-triage-settings';
+import { REFLECTION_MODES } from './setting-choices';
 import { settingRow } from './settings-catalog';
 
 const SPEND_REFRESH_MS = 30_000;
 
 const NO_TEAMS: readonly { slug: string; name: string }[] = [];
-
-const REFLECTION_MODES = [
-  { value: 'off', label: 'Off' },
-  { value: 'auto', label: 'Automatically when a thread is archived' },
-];
 
 const CHECK_OFF = 'off';
 

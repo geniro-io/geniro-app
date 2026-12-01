@@ -21,6 +21,8 @@ import {
   type HostProjectInstructionsOutcome,
   type HostQuestion,
   type HostQuestionOutcome,
+  type HostResourceCard,
+  type HostResourceOutcome,
   type OwnedCardHost,
   type TeamProposalOutcome,
   type UnanswerableWire,
@@ -36,6 +38,7 @@ import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
 import { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
+import { ResourceCardService } from '../../agents/services/resource-card.service';
 import {
   hostPluginResultText,
   pluginCardInput,
@@ -53,6 +56,11 @@ import {
   hostCardQuestions,
   hostQuestionCardInput,
 } from '../../agents/utils/host-question';
+import {
+  hostResourceResultText,
+  resourceCardKey,
+  resourceVerdict,
+} from '../../agents/utils/host-resource-card';
 import {
   type PendingQuestionSnapshot,
   QUESTION_ALREADY_STANDING,
@@ -123,6 +131,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     @Optional() private readonly pluginCards?: PluginProposalBroker,
     @Optional()
     private readonly questionAttachments?: QuestionAttachmentsService,
+    @Optional() private readonly resourceWrites?: ResourceCardService,
   ) {}
 
   onModuleInit(): void {
@@ -131,6 +140,9 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     );
     this.executor.useLeadPluginCards((runId, proposal) =>
       this.proposePlugin(runId, proposal),
+    );
+    this.executor.useLeadResourceCards((runId, card) =>
+      this.proposeResource(runId, card),
     );
     this.executor.useMemberQuestionCards({
       ask: (runId, memberId, questions, title, onScreen, artifacts) =>
@@ -265,6 +277,14 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     return this.proposeLeadCard(runId, { kind: 'plugin', proposal });
   }
 
+  /** The lead's resource tools (`save_project`, `delete_team`, …), on {@link proposeProjectInstructions}' terms. */
+  proposeResource(
+    runId: string,
+    card: HostResourceCard,
+  ): Promise<HostResourceOutcome> {
+    return this.proposeLeadCard(runId, { kind: 'resource', card });
+  }
+
   private proposeLeadCard(
     runId: string,
     card: LeadCardBody,
@@ -366,8 +386,8 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     runId: string,
     card: PendingTeamProjectCard,
   ): DeferredCardResponder {
-    return (allow) => {
-      void this.carryOutLeadVerdict(runId, card, allow);
+    return (allow, answer) => {
+      void this.carryOutLeadVerdict(runId, card, allow, answer);
     };
   }
 
@@ -380,6 +400,7 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
     runId: string,
     card: PendingTeamProjectCard,
     allow: boolean,
+    answer?: string,
   ): Promise<void> {
     let cleared = true;
     try {
@@ -389,6 +410,10 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       this.logger.error(
         `team run ${runId} could not close a ${leadCardNoun(card)} card: ${error instanceof Error ? error.message : String(error)}`,
       );
+    }
+    if (card.kind === 'resource') {
+      await this.carryOutResourceVerdict(runId, card, allow, cleared, answer);
+      return;
     }
     let outcome: LeadCardOutcome = { status: 'declined' };
     if (allow && !cleared) {
@@ -444,6 +469,41 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
       card.requestId,
       hostPluginResultText(pluginOutcome),
       'Told the lead what became of the plugin',
+    );
+  }
+
+  /** {@link carryOutLeadVerdict} for a resource card; the column is already cleared (or not). */
+  private async carryOutResourceVerdict(
+    runId: string,
+    card: Extract<PendingTeamProjectCard, { kind: 'resource' }>,
+    allow: boolean,
+    cleared: boolean,
+    answer: string | undefined,
+  ): Promise<void> {
+    let outcome: HostResourceOutcome = { status: 'declined' };
+    if (allow && !cleared) {
+      outcome = {
+        status: 'not-saved',
+        reason: 'the card could not be closed, so nothing was written',
+      };
+    } else if (allow) {
+      outcome = (await this.resourceWrites?.write(card.card, {
+        runId,
+        requestId: card.requestId,
+        ...(answer === undefined ? {} : { answer }),
+      })) ?? { status: 'not-saved', reason: 'this daemon cannot write it' };
+    }
+    await this.writeVerdict(
+      runId,
+      card.requestId,
+      allow,
+      resourceVerdict(outcome),
+    );
+    await this.wakeLead(
+      runId,
+      card.requestId,
+      hostResourceResultText(outcome, card.card),
+      'Told the lead what became of the card',
     );
   }
 
@@ -915,7 +975,8 @@ export class TeamCardsService implements OwnedCardHost, OnModuleInit {
 /** A lead card's body before it has an id. */
 type LeadCardBody =
   | { kind: 'project'; change: HostProjectInstructions }
-  | { kind: 'plugin'; proposal: HostPluginProposal };
+  | { kind: 'plugin'; proposal: HostPluginProposal }
+  | { kind: 'resource'; card: HostResourceCard };
 
 type LeadCardOutcome = HostProjectInstructionsOutcome | HostPluginOutcome;
 
@@ -925,20 +986,40 @@ type LeadCardRaised =
   | { status: 'unavailable'; reason: string };
 
 function leadCardKey(card: LeadCardBody): string {
-  return card.kind === 'project'
-    ? projectInstructionsCardKey(card.change)
-    : pluginCardKey(card.proposal);
+  switch (card.kind) {
+    case 'project':
+      return projectInstructionsCardKey(card.change);
+    case 'plugin':
+      return pluginCardKey(card.proposal);
+    case 'resource':
+      return resourceCardKey(card.card);
+  }
 }
 
 function leadCardNoun(card: LeadCardBody): string {
-  return card.kind === 'project' ? 'project-instructions' : 'plugin';
+  switch (card.kind) {
+    case 'project':
+      return 'project-instructions';
+    case 'plugin':
+      return 'plugin';
+    case 'resource':
+      return card.card.toolName;
+  }
 }
 
 function leadCard(card: LeadCardBody): DeferredCard {
-  return card.kind === 'project'
-    ? {
+  switch (card.kind) {
+    case 'project':
+      return {
         toolName: HOST_PROJECT_INSTRUCTIONS_TOOL,
         input: projectInstructionsCardInput(card.change),
-      }
-    : { toolName: HOST_PLUGIN_TOOL, input: pluginCardInput(card.proposal) };
+      };
+    case 'plugin':
+      return {
+        toolName: HOST_PLUGIN_TOOL,
+        input: pluginCardInput(card.proposal),
+      };
+    case 'resource':
+      return { toolName: card.card.toolName, input: card.card.input };
+  }
 }

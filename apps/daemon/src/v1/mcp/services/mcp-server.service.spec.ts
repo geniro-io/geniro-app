@@ -59,11 +59,13 @@ import {
   HOST_PUBLISH_ACTION_TOOL,
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
+  HOST_READ_SETTINGS_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_RECOMMENDATION_MARKS_TOOL,
   HOST_RECOMMENDATIONS_TOOL,
   HOST_RECORD_OUTCOME_TOOL,
   HOST_REMOVE_ACTION_TOOL,
+  HOST_RESOURCE_CARD_TOOLS,
   HOST_RUN_TEAM_TOOL,
   HOST_SEARCH_CHATS_TOOL,
   HOST_STOP_MONITOR_TOOL,
@@ -106,6 +108,8 @@ import { ProjectChatBroker } from '../../agents/services/project-chat.broker';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import type { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import type { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
+import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
+import type { ResourceCardService } from '../../agents/services/resource-card.service';
 import type { ReviewCommentsService } from '../../agents/services/review-comments.service';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { SurfaceBroker } from '../../agents/services/surface.broker';
@@ -138,6 +142,7 @@ import {
   MAX_HOST_QUESTION_TITLE_LENGTH,
 } from '../../agents/utils/host-question';
 import { RemoteImageError } from '../../agents/utils/remote-image';
+import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { BrowserOp } from '../../browser/browser.types';
 import { BROWSER_NO_WINDOW_REASON } from '../../browser/services/browser-bridge.service';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
@@ -317,6 +322,8 @@ function service(
   surfaces = new SurfaceBroker(),
   pluginCards = new PluginProposalBroker(),
   questionPages?: QuestionAttachmentsService,
+  // Off unless a case registers a sink: no resource tool is listed.
+  resourceCards = new ResourceCardBroker(),
 ): McpServerService {
   return new McpServerService(
     createMcpTools({
@@ -374,6 +381,10 @@ function service(
       knowledgeItems: {} as KnowledgeItemsService,
       lessons: {} as LessonFilingService,
       lessonChecks: {} as LessonCheckService,
+      resourceCards,
+      // Never asked by the cases that list tools.
+      resources: {} as ResourceCardService,
+      appSettings: {} as AppSettingsSnapshotService,
     }),
     {
       token: 'launch',
@@ -422,6 +433,8 @@ async function everyHostTool(): Promise<ToolListing[]> {
   surfaces.register('run-1', 'agent', noop);
   const pluginCards = new PluginProposalBroker();
   pluginCards.register('run-1', 'agent', noop);
+  const resourceCards = new ResourceCardBroker();
+  resourceCards.register('run-1', 'agent', noop);
   for (const broker of [
     questions,
     charts,
@@ -496,6 +509,8 @@ async function everyHostTool(): Promise<ToolListing[]> {
     milestones,
     surfaces,
     pluginCards,
+    undefined,
+    resourceCards,
   );
   const listedOn = async (runId: string): Promise<ToolListing[]> =>
     (
@@ -3851,6 +3866,86 @@ describe('McpServerService — the host preamble names every tool', () => {
   });
 });
 
+describe('McpServerService — the resource tools', () => {
+  const RESOURCE_TOOLS = [...HOST_RESOURCE_CARD_TOOLS, HOST_READ_SETTINGS_TOOL];
+
+  const listedFor = async (memberId: string): Promise<ToolListing[]> => {
+    const resourceCards = new ResourceCardBroker();
+    resourceCards.register('run-1', 'lead', async () => ({
+      status: 'declined',
+    }));
+    const server = service(
+      new CallBroker(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      resourceCards,
+    );
+    return (
+      (await post(server, 'run-1', memberId, rpc('tools/list', {}))).json()
+        .result as { tools: ToolListing[] }
+    ).tools;
+  };
+
+  it('lists every resource tool to a member holding the card sink — a chat, or a lead in its own conversation', async () => {
+    const names = (await listedFor('lead')).map((tool) => tool.name);
+
+    expect(RESOURCE_TOOLS.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  it('lists none to a member with no card sink, as a team member answering a call', async () => {
+    const names = (await listedFor('reviewer')).map((tool) => tool.name);
+
+    expect(RESOURCE_TOOLS.filter((name) => names.includes(name))).toEqual([]);
+  });
+
+  it('says when to use each resource tool and when not to', async () => {
+    for (const tool of await listedFor('lead')) {
+      if (!RESOURCE_TOOLS.includes(tool.name)) {
+        continue;
+      }
+      expect(tool.description, `${tool.name} never says when`).toMatch(
+        /Use it (when|whenever)/,
+      );
+      expect(tool.description, `${tool.name} never says when NOT`).toMatch(
+        /Do NOT/,
+      );
+    }
+  });
+});
+
 describe('McpServerService — the board tools', () => {
   /** A service whose board is `handler`, answering every call it is handed. */
   const boardService = (handler: Partial<TaskBoardHandler> = {}) => {
@@ -3926,10 +4021,14 @@ describe('McpServerService — the board tools', () => {
       title: 'Ship it',
     });
 
-    expect(call).toHaveBeenCalledWith('run-1', 'create_task', {
-      project: 'GEN',
-      title: 'Ship it',
-    });
+    expect(call).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'run-1' }),
+      'create_task',
+      {
+        project: 'GEN',
+        title: 'Ship it',
+      },
+    );
     expect(result.isError).toBe(false);
     expect(result.content[0]?.text).toBe('Created GEN-54 in backlog.');
   });

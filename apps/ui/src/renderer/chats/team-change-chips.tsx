@@ -109,6 +109,7 @@ export const TeamChangeChips = memo(function TeamChangeChips({
                   type="button"
                   data-change={change.key}
                   data-to-auto={change.toAuto || undefined}
+                  className="text-[12px]"
                   onClick={() => onJump(change)}>
                   <span
                     aria-hidden="true"

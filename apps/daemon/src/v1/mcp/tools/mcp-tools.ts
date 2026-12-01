@@ -27,6 +27,7 @@ import type { ProjectInstructionsChangeService } from '../../agents/services/pro
 import type { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
 import type { ResourceCardBroker } from '../../agents/services/resource-card.broker';
 import type { ResourceCardService } from '../../agents/services/resource-card.service';
+import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import type { ReviewCommentsService } from '../../agents/services/review-comments.service';
 import type { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import type { SurfaceBroker } from '../../agents/services/surface.broker';
@@ -99,6 +100,18 @@ import { RemoveActionTool } from './remove-action/remove-action.tool';
 import { ReportRecommendationsTool } from './report-recommendations/report-recommendations.tool';
 import { RunTeamTool } from './run-team/run-team.tool';
 import { SavePluginTool } from './save-plugin/save-plugin.tool';
+import { SaveProjectTool } from './save-project/save-project.tool';
+import { DeleteProjectTool } from './delete-project/delete-project.tool';
+import { SaveLabelInstructionsTool } from './save-label-instructions/save-label-instructions.tool';
+import { DeleteLabelInstructionsTool } from './delete-label-instructions/delete-label-instructions.tool';
+import { SaveGroupTool } from './save-group/save-group.tool';
+import { DeleteGroupTool } from './delete-group/delete-group.tool';
+import { DeleteTeamTool } from './delete-team/delete-team.tool';
+import { ImportTeamTool } from './import-team/import-team.tool';
+import { ExportTeamTool } from './export-team/export-team.tool';
+import { DeletePluginTool } from './delete-plugin/delete-plugin.tool';
+import { ReadSettingsTool } from './read-settings/read-settings.tool';
+import { SaveSettingsTool } from './save-settings/save-settings.tool';
 import { SaveProjectInstructionsTool } from './save-project-instructions/save-project-instructions.tool';
 import { SaveTeamChangeTool } from './save-team-change/save-team-change.tool';
 import { SearchChatsTool } from './search-chats/search-chats.tool';
@@ -175,6 +188,8 @@ export interface McpToolDeps {
   /** The resource tools' card sink and the adapters behind their cards; optional for the positional specs. */
   resourceCards?: ResourceCardBroker;
   resources?: ResourceCardService;
+  /** The settings copy the window pushed, for `read_settings`; optional for the positional specs. */
+  appSettings?: AppSettingsSnapshotService;
 }
 
 /**
@@ -285,6 +300,31 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
       deps.projectInstructionCards,
     ),
     new SavePluginTool(deps.pluginCards, deps.pluginProposals),
+    ...resourceTools(deps),
     new NotifyUserTool(deps.notices),
+  ];
+}
+
+/** The resource tools, each behind its card; none without their broker and adapters. */
+function resourceTools(deps: McpToolDeps): McpTool[] {
+  const { resourceCards: cards, resources } = deps;
+  if (cards === undefined || resources === undefined) {
+    return [];
+  }
+  return [
+    new SaveProjectTool(cards, resources),
+    new DeleteProjectTool(cards, resources),
+    new SaveLabelInstructionsTool(cards, resources),
+    new DeleteLabelInstructionsTool(cards, resources),
+    new SaveGroupTool(cards, resources),
+    new DeleteGroupTool(cards, resources),
+    new DeleteTeamTool(cards, resources),
+    new ImportTeamTool(cards, resources),
+    new ExportTeamTool(cards, resources),
+    new DeletePluginTool(cards, resources),
+    ...(deps.appSettings === undefined
+      ? []
+      : [new ReadSettingsTool(cards, deps.appSettings)]),
+    new SaveSettingsTool(cards, resources),
   ];
 }

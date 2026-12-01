@@ -55,6 +55,8 @@ import {
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
+  HOST_READ_SETTINGS_TOOL,
+  HOST_RESOURCE_CARD_TOOLS,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_PUBLISH_ACTION_TOOL,
   HOST_QUESTION_TOOL,
@@ -101,6 +103,9 @@ import { MonitorRegistry } from '../../agents/services/monitor.registry';
 import { NotifyBroker } from '../../agents/services/notify.broker';
 import { PlanBroker } from '../../agents/services/plan.broker';
 import { PluginProposalBroker } from '../../agents/services/plugin-proposal.broker';
+import { ResourceCardBroker } from '../../agents/services/resource-card.broker';
+import type { ResourceCardService } from '../../agents/services/resource-card.service';
+import type { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProjectChatBroker } from '../../agents/services/project-chat.broker';
 import { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
@@ -317,6 +322,8 @@ function service(
   surfaces = new SurfaceBroker(),
   pluginCards = new PluginProposalBroker(),
   questionPages?: QuestionAttachmentsService,
+  // Off unless a case registers a sink: no resource tool is listed.
+  resourceCards = new ResourceCardBroker(),
 ): McpServerService {
   return new McpServerService(
     createMcpTools({
@@ -374,6 +381,10 @@ function service(
       knowledgeItems: {} as KnowledgeItemsService,
       lessons: {} as LessonFilingService,
       lessonChecks: {} as LessonCheckService,
+      resourceCards,
+      // Never asked by the cases that list tools.
+      resources: {} as ResourceCardService,
+      appSettings: {} as AppSettingsSnapshotService,
     }),
     {
       token: 'launch',
@@ -422,6 +433,8 @@ async function everyHostTool(): Promise<ToolListing[]> {
   surfaces.register('run-1', 'agent', noop);
   const pluginCards = new PluginProposalBroker();
   pluginCards.register('run-1', 'agent', noop);
+  const resourceCards = new ResourceCardBroker();
+  resourceCards.register('run-1', 'agent', noop);
   for (const broker of [
     questions,
     charts,
@@ -496,6 +509,8 @@ async function everyHostTool(): Promise<ToolListing[]> {
     milestones,
     surfaces,
     pluginCards,
+    undefined,
+    resourceCards,
   );
   const listedOn = async (runId: string): Promise<ToolListing[]> =>
     (
@@ -3848,6 +3863,86 @@ describe('McpServerService — the host preamble names every tool', () => {
         (name) => !names.includes(name) || section.includes(`\`${name}\``),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('McpServerService — the resource tools', () => {
+  const RESOURCE_TOOLS = [...HOST_RESOURCE_CARD_TOOLS, HOST_READ_SETTINGS_TOOL];
+
+  const listedFor = async (memberId: string): Promise<ToolListing[]> => {
+    const resourceCards = new ResourceCardBroker();
+    resourceCards.register('run-1', 'lead', async () => ({
+      status: 'declined',
+    }));
+    const server = service(
+      new CallBroker(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      resourceCards,
+    );
+    return (
+      (await post(server, 'run-1', memberId, rpc('tools/list', {}))).json()
+        .result as { tools: ToolListing[] }
+    ).tools;
+  };
+
+  it('lists every resource tool to a member holding the card sink — a chat, or a lead in its own conversation', async () => {
+    const names = (await listedFor('lead')).map((tool) => tool.name);
+
+    expect(RESOURCE_TOOLS.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  it('lists none to a member with no card sink, as a team member answering a call', async () => {
+    const names = (await listedFor('reviewer')).map((tool) => tool.name);
+
+    expect(RESOURCE_TOOLS.filter((name) => names.includes(name))).toEqual([]);
+  });
+
+  it('says when to use each resource tool and when not to', async () => {
+    for (const tool of await listedFor('lead')) {
+      if (!RESOURCE_TOOLS.includes(tool.name)) {
+        continue;
+      }
+      expect(tool.description, `${tool.name} never says when`).toMatch(
+        /Use it (when|whenever)/,
+      );
+      expect(tool.description, `${tool.name} never says when NOT`).toMatch(
+        /Do NOT/,
+      );
+    }
   });
 });
 

@@ -181,7 +181,7 @@ export function MemberDisclosureRow({
         struck={gone}
       />
       {run === undefined && approval === undefined ? null : (
-        <span className="flex shrink-0 flex-col items-end gap-[1px] text-right text-[12px] leading-[18px] text-hint tabular-nums @max-[480px]:basis-full @max-[480px]:flex-row @max-[480px]:flex-wrap @max-[480px]:items-center @max-[480px]:gap-x-[6px] @max-[480px]:pl-[36px] @max-[480px]:text-left">
+        <span className="flex shrink-0 flex-col items-end gap-[1px] text-right text-[12px] leading-[18px] text-hint tabular-nums @max-[480px]:basis-full @max-[480px]:flex-row @max-[480px]:flex-wrap @max-[480px]:items-center @max-[480px]:gap-x-[3px] @max-[480px]:pl-[36px] @max-[480px]:text-left">
           {run === undefined ? null : <span>{run}</span>}
           {run === undefined || approval === undefined ? null : (
             <span aria-hidden="true" className="hidden @max-[480px]:inline">

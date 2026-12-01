@@ -314,6 +314,11 @@ import type {
   SystemRecommendationsApplier,
 } from './recommendations-apply-context';
 import { formatClockTime } from './relative-time';
+import {
+  applySettingsWhenAcked,
+  SETTINGS_APPLY_ANSWER,
+  settingsApplyOfRow,
+} from './resource-change-card';
 import { OpenReviewCommentContext } from './review-message-card';
 import { rowsShownOnCards } from './rows-shown-on-cards';
 import type { RunConfigDraft } from './run-config';
@@ -5343,6 +5348,13 @@ export function Chats({
       }
       const requestId = payloadString(item.payload, 'id');
       if (requestId) {
+        const settingsApply =
+          allow && sentAnswer === SETTINGS_APPLY_ANSWER
+            ? settingsApplyOfRow(item.payload)
+            : null;
+        if (settingsApply !== null) {
+          applySettingsWhenAcked(client, item.runId, requestId, settingsApply);
+        }
         // Arity-preserving: a one-time verdict keeps the call it always made.
         if (optionId === undefined) {
           client.sendVerdict(item.runId, requestId, allow, sentAnswer);

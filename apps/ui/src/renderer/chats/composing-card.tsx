@@ -9,6 +9,7 @@ import {
   ListPlus,
   PanelsTopLeft,
   Puzzle,
+  Settings2,
   Sparkles,
   Table2,
   UsersRound as TeamIcon,
@@ -68,6 +69,11 @@ const KIND_META: Record<
   plugin: { icon: Puzzle, noun: 'a plugin', label: 'Proposed plugin' },
   team: { icon: TeamIcon, noun: 'a team', label: 'Proposed team' },
   'thread-start': { icon: ListPlus, noun: 'a new thread', label: 'New thread' },
+  resource: {
+    icon: Settings2,
+    noun: 'a change to Geniro',
+    label: 'Proposed change',
+  },
 };
 
 /**
@@ -265,9 +271,10 @@ function Skeleton({ kind }: { kind: GeniroCardKind }): React.JSX.Element {
       );
     case 'plan':
     case 'recommendations':
-      // One silhouette for two cards, because they genuinely have one: an
-      // ordered run of rows, each a marker and a line. Splitting them would be
-      // two copies of the same JSX differing in nothing a reader could see.
+    case 'resource':
+      // One silhouette for the cards that are an ordered run of rows, each a
+      // marker and a line. Splitting them would copy the same JSX, and the copies
+      // would differ in nothing a reader could see.
       return (
         <div className="flex flex-col gap-2">
           {[0, 1, 2].map((index) => (

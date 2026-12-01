@@ -1,0 +1,480 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type {
+  SettingsChange,
+  SettingsChangeResult,
+} from '../../shared/contracts';
+import { createPreloadStub } from '../__fixtures__/preload-stub';
+import type { VerdictAck } from '../daemon-client';
+import { ApprovalCard } from './approval-card';
+import {
+  applySettingsWhenAcked,
+  resourceCardOf,
+  type ResourceCardSettingsApply,
+  settingsApplyOfRow,
+  type SettingsApplyPort,
+} from './resource-change-card';
+
+const remote = vi.hoisted(() => ({ phone: false }));
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isRemoteRuntime: () => remote.phone,
+}));
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+function render(element: React.ReactElement): HTMLDivElement {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(element);
+  });
+  return container;
+}
+
+afterEach(() => {
+  act(() => {
+    root?.unmount();
+  });
+  container?.remove();
+  root = null;
+  container = null;
+});
+
+beforeEach(() => {
+  remote.phone = false;
+  window.geniro = createPreloadStub();
+});
+
+const createInput = {
+  resource: 'project',
+  action: 'create',
+  name: 'Atlas',
+  summary: 'Create project Atlas — ~/code/atlas',
+  primary: 'Create project',
+  rows: [
+    { label: 'Name', value: 'Atlas' },
+    { label: 'Default folder', value: '~/code/atlas' },
+  ],
+};
+
+const changeInput = {
+  resource: 'project',
+  action: 'change',
+  name: 'Atlas',
+  summary: '2 changes to project Atlas',
+  primary: 'Save changes',
+  changes: [
+    {
+      label: 'Default agent or team',
+      was: 'claude · sonnet',
+      becomes: 'Dev Team',
+      tag: 'changed',
+    },
+    { label: 'Group', was: null, becomes: 'Client work', tag: 'added' },
+  ],
+};
+
+const deleteInput = {
+  resource: 'project',
+  action: 'delete',
+  name: 'Atlas',
+  summary: 'Delete project Atlas',
+  primary: 'Delete project',
+  consequences: [
+    { kind: 'deleted', label: '12 cards on its board' },
+    {
+      kind: 'kept',
+      label: '4 chats',
+      detail: 'stay, no longer linked to the project',
+    },
+  ],
+};
+
+const importInput = {
+  resource: 'team',
+  action: 'import',
+  name: 'Dev Team',
+  summary: 'Import team Dev Team',
+  primary: 'Import',
+  path: '/Users/me/dev-team.team.yaml',
+  members: [
+    {
+      name: 'Dmitri',
+      agent: 'codex',
+      model: 'gpt-5-codex',
+      approval: 'Auto edits',
+      runsUnasked: true,
+      profile: 'Work',
+      mcpServers: ['linear'],
+    },
+  ],
+};
+
+const exportInput = {
+  resource: 'team',
+  action: 'export',
+  name: 'Dev Team',
+  summary: 'Export team Dev Team',
+  primary: 'Export',
+  path: '/Users/me/Desktop/dev-team.team.yaml',
+  notices: ['A file is already there, and exporting replaces it.'],
+};
+
+const settings: ResourceCardSettingsApply = {
+  patch: { theme: 'dark', replyLanguage: 'English' },
+  expected: { theme: 'light', replyLanguage: 'Russian' },
+  macOnly: [],
+};
+
+const settingsInput = {
+  resource: 'settings',
+  action: 'change',
+  name: 'Settings',
+  summary: '2 settings changes',
+  primary: 'Apply',
+  changes: [
+    { label: 'Theme', was: 'Light', becomes: 'Dark', tag: 'changed' },
+    {
+      label: 'Reply language',
+      was: 'Russian',
+      becomes: 'English',
+      tag: 'changed',
+    },
+  ],
+  settings,
+};
+
+function renderCard(
+  toolName: string,
+  input: unknown,
+  props: Partial<React.ComponentProps<typeof ApprovalCard>> = {},
+): { el: HTMLDivElement; onRespond: ReturnType<typeof vi.fn> } {
+  const onRespond = vi.fn();
+  const el = render(
+    <ApprovalCard
+      toolName={toolName}
+      input={input}
+      requester="claude"
+      verdict={null}
+      requestId="req-1"
+      onRespond={onRespond}
+      {...props}
+    />,
+  );
+  return { el, onRespond };
+}
+
+function buttonNamed(
+  el: HTMLElement,
+  label: string,
+): HTMLButtonElement | undefined {
+  return Array.from(el.querySelectorAll('button')).find(
+    (button) => button.textContent?.trim() === label,
+  );
+}
+
+function press(button: HTMLButtonElement | undefined): void {
+  if (button === undefined) {
+    throw new Error('the button is not on the card');
+  }
+  act(() => {
+    button.click();
+  });
+}
+
+function flush(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+describe('resourceCardOf', () => {
+  it('reads a card with its action and its primary label', () => {
+    expect(resourceCardOf(createInput)).toMatchObject({
+      resource: 'project',
+      action: 'create',
+      name: 'Atlas',
+      primary: 'Create project',
+    });
+  });
+
+  it('refuses an input with an unknown action or no primary label', () => {
+    expect(resourceCardOf({ ...createInput, action: 'rename' })).toBeNull();
+    expect(resourceCardOf({ ...createInput, primary: undefined })).toBeNull();
+  });
+
+  it('drops one unreadable change and keeps the rest', () => {
+    const card = resourceCardOf({
+      ...changeInput,
+      changes: [{ label: 'Moved', tag: 'moved' }, changeInput.changes[1]],
+    });
+    expect(card?.changes.map((change) => change.label)).toEqual(['Group']);
+  });
+});
+
+describe('the card body', () => {
+  it('draws a create card as its header sentence and key-value rows', () => {
+    const { el } = renderCard('save_project', createInput);
+    expect(el.textContent).toContain('claude proposes a new project');
+    expect(el.textContent).toContain('Default folder');
+    expect(el.textContent).toContain('~/code/atlas');
+    expect(buttonNamed(el, 'Create project')).toBeDefined();
+    expect(buttonNamed(el, 'Decline')).toBeDefined();
+  });
+
+  it('draws a change card with its count and each was → becomes line', () => {
+    const { el } = renderCard('save_project', changeInput);
+    expect(el.textContent).toContain(
+      'claude proposes changes to project Atlas',
+    );
+    expect(el.textContent).toContain('2 changes');
+    expect(el.textContent).toContain('claude · sonnet');
+    expect(el.textContent).toContain('Dev Team');
+    expect(el.textContent).toContain('added');
+    expect(buttonNamed(el, 'Save changes')).toBeDefined();
+  });
+
+  it('draws a delete card with the filled Delete beside Keep', () => {
+    const { el } = renderCard('delete_project', deleteInput);
+    expect(el.textContent).toContain('claude wants to delete project Atlas');
+    expect(el.textContent).toContain('12 cards on its board');
+    expect(buttonNamed(el, 'Delete project')?.className).toContain(
+      'bg-destructive',
+    );
+    expect(buttonNamed(el, 'Keep')).toBeDefined();
+  });
+
+  it('draws an import card with its path, its members and the members that run unasked', () => {
+    const { el } = renderCard('import_team', importInput);
+    expect(el.textContent).toContain('claude wants to import team Dev Team');
+    expect(el.textContent).toContain('/Users/me/dev-team.team.yaml');
+    expect(el.textContent).toContain('Dmitri');
+    expect(el.textContent).toContain('Runs without asking');
+    expect(el.querySelector('[data-runs-unasked="yes"]')).not.toBeNull();
+  });
+
+  it('draws an export card with its replace notice', () => {
+    const { el } = renderCard('export_team', exportInput);
+    expect(el.textContent).toContain('claude wants to export team Dev Team');
+    expect(
+      el.querySelector('[data-slot="resource-notice"]')?.textContent,
+    ).toContain('exporting replaces it');
+  });
+
+  it('answers a settings Apply with the apply verdict', () => {
+    const { el, onRespond } = renderCard('save_settings', settingsInput);
+    press(buttonNamed(el, 'Apply'));
+    expect(onRespond).toHaveBeenCalledWith(true, 'apply');
+  });
+});
+
+describe('a settled card', () => {
+  it('folds to its receipt line and no longer draws its body', () => {
+    const { el } = renderCard('save_project', createInput, {
+      verdict: true,
+      verdictTime: null,
+    });
+    expect(el.textContent).toContain('You approved');
+    expect(el.textContent).toContain('Create project Atlas — ~/code/atlas');
+    expect(el.querySelector('[data-slot="resource-change-body"]')).toBeNull();
+  });
+
+  it('reads a declined delete as kept', () => {
+    const { el } = renderCard('delete_project', deleteInput, {
+      verdict: false,
+    });
+    expect(el.textContent).toContain('You kept');
+  });
+
+  it('says Not saved and the reason the daemon gave', () => {
+    const { el } = renderCard('save_project', changeInput, {
+      verdict: true,
+      outcome: 'not-saved',
+      answer: 'the project changed since claude read it',
+    });
+    expect(el.textContent).toContain('Not saved');
+    expect(el.textContent).toContain(
+      'the project changed since claude read it',
+    );
+  });
+});
+
+describe('the phone and Mac-only settings', () => {
+  it('replaces Apply with Waits for the Mac and keeps Decline', () => {
+    remote.phone = true;
+    const { el } = renderCard('save_settings', {
+      ...settingsInput,
+      settings: { ...settings, macOnly: ['sharing'] },
+    });
+    expect(el.textContent).toContain('Waits for the Mac');
+    expect(buttonNamed(el, 'Apply')).toBeUndefined();
+    expect(buttonNamed(el, 'Decline')).toBeDefined();
+  });
+});
+
+function fakePort(): {
+  port: SettingsApplyPort;
+  sendCardReport: ReturnType<typeof vi.fn>;
+  off: ReturnType<typeof vi.fn>;
+  ack: (verdictAck: VerdictAck) => void;
+} {
+  const listeners = new Set<(verdictAck: VerdictAck) => void>();
+  const off = vi.fn();
+  const sendCardReport = vi.fn();
+  const port: SettingsApplyPort = {
+    onVerdictAck: (listener) => {
+      listeners.add(listener);
+      return () => {
+        off();
+        listeners.delete(listener);
+      };
+    },
+    sendCardReport,
+  };
+  return {
+    port,
+    sendCardReport,
+    off,
+    ack: (verdictAck) => {
+      for (const listener of [...listeners]) {
+        listener(verdictAck);
+      }
+    },
+  };
+}
+
+describe('applySettingsWhenAcked', () => {
+  it('writes the patch only after an applied ack, then reports the saved revision', async () => {
+    const write = vi.fn(
+      async (_change: SettingsChange): Promise<SettingsChangeResult> => ({
+        ok: true,
+        revision: 'rev-2',
+      }),
+    );
+    window.geniro = createPreloadStub({ applySettingsChange: write });
+    const { port, sendCardReport, ack } = fakePort();
+
+    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    expect(write).not.toHaveBeenCalled();
+
+    ack({ runId: 'run-1', requestId: 'req-1', status: 'applied' });
+    await vi.waitFor(() =>
+      expect(sendCardReport).toHaveBeenCalledWith({
+        runId: 'run-1',
+        requestId: 'req-1',
+        outcome: 'saved',
+        revision: 'rev-2',
+      }),
+    );
+    expect(write).toHaveBeenCalledWith({
+      patch: settings.patch,
+      expected: settings.expected,
+    });
+  });
+
+  it('writes nothing and reports nothing on an expired or invalid ack', async () => {
+    const write = vi.fn(
+      async (_change: SettingsChange): Promise<SettingsChangeResult> => ({
+        ok: true,
+        revision: 'rev-2',
+      }),
+    );
+    window.geniro = createPreloadStub({ applySettingsChange: write });
+    const { port, sendCardReport, ack } = fakePort();
+
+    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    ack({ runId: 'run-1', requestId: 'req-1', status: 'expired' });
+    await flush();
+    expect(write).not.toHaveBeenCalled();
+    expect(sendCardReport).not.toHaveBeenCalled();
+  });
+
+  it('reports not-saved with the message when the daemon-side revision moved', async () => {
+    const write = vi.fn(
+      async (_change: SettingsChange): Promise<SettingsChangeResult> => ({
+        ok: false,
+        reason: 'changed',
+        message: 'Theme changed since the card was drawn',
+      }),
+    );
+    window.geniro = createPreloadStub({ applySettingsChange: write });
+    const { port, sendCardReport, ack } = fakePort();
+
+    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    ack({ runId: 'run-1', requestId: 'req-1', status: 'applied' });
+    await vi.waitFor(() =>
+      expect(sendCardReport).toHaveBeenCalledWith({
+        runId: 'run-1',
+        requestId: 'req-1',
+        outcome: 'not-saved',
+        reason: 'Theme changed since the card was drawn',
+      }),
+    );
+  });
+
+  it('ignores an ack for another request', async () => {
+    const write = vi.fn(
+      async (_change: SettingsChange): Promise<SettingsChangeResult> => ({
+        ok: true,
+        revision: 'rev-2',
+      }),
+    );
+    window.geniro = createPreloadStub({ applySettingsChange: write });
+    const { port, ack } = fakePort();
+
+    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    ack({ runId: 'run-1', requestId: 'req-2', status: 'applied' });
+    await flush();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('stops listening after 30 seconds without an ack', () => {
+    vi.useFakeTimers();
+    try {
+      const write = vi.fn(
+        async (_change: SettingsChange): Promise<SettingsChangeResult> => ({
+          ok: true,
+          revision: 'rev-2',
+        }),
+      );
+      window.geniro = createPreloadStub({ applySettingsChange: write });
+      const { port, off, ack } = fakePort();
+
+      applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+      vi.advanceTimersByTime(30_000);
+      expect(off).toHaveBeenCalledTimes(1);
+
+      ack({ runId: 'run-1', requestId: 'req-1', status: 'applied' });
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('settingsApplyOfRow', () => {
+  it('reads the settings of a settings row and nothing of another row', () => {
+    expect(
+      settingsApplyOfRow({ toolName: 'save_settings', input: settingsInput }),
+    ).toEqual(settings);
+    expect(
+      settingsApplyOfRow({ toolName: 'save_project', input: createInput }),
+    ).toBeNull();
+    expect(
+      settingsApplyOfRow({
+        toolName: 'save_settings',
+        input: { resource: 'settings' },
+      }),
+    ).toBeNull();
+  });
+});

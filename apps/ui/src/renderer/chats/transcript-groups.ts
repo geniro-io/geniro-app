@@ -26,6 +26,7 @@ import {
   geniroCardKindOf,
   geniroToolOf,
   isGeniroToolName,
+  isResourceChangeTool,
   MESSAGE_THREAD,
   SAVE_PROJECT_INSTRUCTIONS,
   START_THREAD,
@@ -3205,6 +3206,7 @@ export function groupTranscript(
           tool === 'milestone' ||
           tool === 'move_stage' ||
           tool === SAVE_PROJECT_INSTRUCTIONS ||
+          (tool !== null && isResourceChangeTool(tool)) ||
           tool === MESSAGE_THREAD);
       if (
         (isGeniroToolName(name, item.runId) && !refusedNote) ||

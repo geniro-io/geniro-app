@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { configDirToken } from '../../../teams/utils/config-dir-redaction';
 import type { AppSettingsSnapshot } from '../../../app-settings/app-settings.types';
-import { readReadSettingsArgs, readSettingsAnswer } from './read-settings.reader';
+import { configDirToken } from '../../../teams/utils/config-dir-redaction';
+import {
+  readReadSettingsArgs,
+  readSettingsAnswer,
+} from './read-settings.reader';
 
 const snapshot: AppSettingsSnapshot = {
   revision: 'rev-1',
@@ -10,7 +13,13 @@ const snapshot: AppSettingsSnapshot = {
     runConfigs: [],
     fastActions: [],
     configProfiles: [
-      { id: 'cp-1', name: 'Work', agent: 'claude', dir: '/profiles/work', color: 'blue' },
+      {
+        id: 'cp-1',
+        name: 'Work',
+        agent: 'claude',
+        dir: '/profiles/work',
+        color: 'blue',
+      },
     ],
     customInstructions: '',
     replyLanguage: '',
@@ -20,6 +29,11 @@ const snapshot: AppSettingsSnapshot = {
     knowledge: { enabled: true, agentWrites: 'direct' },
     lessons: { mode: 'off', reflector: null, checker: null },
     keptSessionIdleMinutes: 60,
+    semanticSearch: {
+      enabled: false,
+      sources: { memory: true, knowledge: true, chats: true },
+      chatWindowDays: null,
+    },
     keptSessionLimit: null,
   },
 };
@@ -45,7 +59,9 @@ describe('readSettingsAnswer', () => {
 
 describe('readReadSettingsArgs', () => {
   it('refuses a field the settings do not hold', () => {
-    expect(readReadSettingsArgs({ fields: ['cliPaths'] })).toMatchObject({ ok: false });
+    expect(readReadSettingsArgs({ fields: ['cliPaths'] })).toMatchObject({
+      ok: false,
+    });
   });
 
   it('reads the fields it names', () => {

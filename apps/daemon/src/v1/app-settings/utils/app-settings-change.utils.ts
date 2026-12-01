@@ -38,6 +38,7 @@ type ListChange = {
 };
 
 const LABELS: Record<AppSettingsField, string> = {
+  semanticSearch: 'Search by meaning',
   runConfigs: 'Run configurations',
   fastActions: 'Fast actions',
   configProfiles: 'CLI profiles',
@@ -98,7 +99,12 @@ export function planSettingsChange(
     draft.lessons = { ...current.lessons, ...resolved.lessons };
   }
   for (const [field, change, fallback, defaults] of [
-    ['runConfigs', resolved.runConfigs, current.runConfigs, RUN_CONFIG_DEFAULTS],
+    [
+      'runConfigs',
+      resolved.runConfigs,
+      current.runConfigs,
+      RUN_CONFIG_DEFAULTS,
+    ],
     ['fastActions', resolved.fastActions, current.fastActions, {}],
     ['configProfiles', resolved.configProfiles, current.configProfiles, {}],
   ] as const) {
@@ -107,11 +113,21 @@ export function planSettingsChange(
     }
     const applied = applyList(fallback, change, defaults);
     if (!applied.ok) {
-      return { ok: false, code: 'UNKNOWN_ITEM', message: `${field}: ${applied.message}` };
+      return {
+        ok: false,
+        code: 'UNKNOWN_ITEM',
+        message: `${field}: ${applied.message}`,
+      };
     }
     draft[field] = applied.items;
   }
 
+  if (resolved.semanticSearch !== undefined) {
+    draft.semanticSearch = {
+      ...current.semanticSearch,
+      enabled: resolved.semanticSearch.enabled,
+    };
+  }
   const merged = AppSettingsValuesSchema.safeParse({ ...current, ...draft });
   if (!merged.success) {
     const issue = merged.error.issues[0];
@@ -195,7 +211,9 @@ function resolveConfigDirs(
   ): T[] | undefined =>
     items?.map((item) => {
       const value = item[key];
-      return typeof value === 'string' ? { ...item, [key]: resolve(value) } : item;
+      return typeof value === 'string'
+        ? { ...item, [key]: resolve(value) }
+        : item;
     });
   const runConfigs = patch.runConfigs && {
     ...patch.runConfigs,
@@ -229,7 +247,9 @@ function applyList(
   items: readonly Record<string, unknown>[],
   change: ListChange,
   defaults: Record<string, unknown>,
-): { ok: true; items: Record<string, unknown>[] } | { ok: false; message: string } {
+):
+  | { ok: true; items: Record<string, unknown>[] }
+  | { ok: false; message: string } {
   let list = [...items];
   for (const update of change.update ?? []) {
     const index = list.findIndex((item) => item.id === update.id);
@@ -251,11 +271,19 @@ function applyList(
   return { ok: true, items: list };
 }
 
-function changeNotices(current: AppSettingsValues, values: AppSettingsValues): string[] {
+function changeNotices(
+  current: AppSettingsValues,
+  values: AppSettingsValues,
+): string[] {
   const notices: string[] = [];
   if (values.lessons.mode === 'auto' && current.lessons.mode !== 'auto') {
     notices.push(
       'Reflections run by themselves when a thread is archived, and each one spends agent time.',
+    );
+  }
+  if (values.semanticSearch.enabled && !current.semanticSearch.enabled) {
+    notices.push(
+      'Search by meaning downloads its search model on this Mac when it is switched on.',
     );
   }
   for (const config of values.runConfigs) {
@@ -274,15 +302,23 @@ function changeRowsOf(
 ): ResourceCardChange[] {
   switch (field) {
     case 'runConfigs':
-      return [listRow(LABELS.runConfigs, current.runConfigs, values.runConfigs)];
-    case 'fastActions':
-      return [listRow(LABELS.fastActions, current.fastActions, values.fastActions)];
-    case 'configProfiles':
       return [
-        listRow(LABELS.configProfiles, current.configProfiles, values.configProfiles),
+        listRow(LABELS.runConfigs, current.runConfigs, values.runConfigs),
       ];
+    case 'fastActions':
+      return [
+        listRow(LABELS.fastActions, current.fastActions, values.fastActions),
+      ];
+    case 'configProfiles':
+      return [profileRow(current.configProfiles, values.configProfiles)];
     case 'customInstructions':
-      return [textRow(LABELS.customInstructions, current.customInstructions, values.customInstructions)];
+      return [
+        textRow(
+          LABELS.customInstructions,
+          current.customInstructions,
+          values.customInstructions,
+        ),
+      ];
     case 'commandCenterInstructions':
       return [
         textRow(
@@ -292,19 +328,49 @@ function changeRowsOf(
         ),
       ];
     case 'replyLanguage':
-      return [textRow(LABELS.replyLanguage, current.replyLanguage, values.replyLanguage)];
+      return [
+        textRow(
+          LABELS.replyLanguage,
+          current.replyLanguage,
+          values.replyLanguage,
+        ),
+      ];
     case 'theme':
       return [textRow(LABELS.theme, current.theme, values.theme)];
     case 'memory':
       return [
         ...flagRow('Memory', current.memory.enabled, values.memory.enabled),
-        ...flagRow('Memory writes', current.memory.agentWrites, values.memory.agentWrites),
-        ...flagRow('Native memory off', current.memory.nativeMemoryOff, values.memory.nativeMemoryOff),
+        ...flagRow(
+          'Memory writes',
+          current.memory.agentWrites,
+          values.memory.agentWrites,
+        ),
+        ...flagRow(
+          'Native memory off',
+          current.memory.nativeMemoryOff,
+          values.memory.nativeMemoryOff,
+        ),
       ];
     case 'knowledge':
       return [
-        ...flagRow('Knowledge', current.knowledge.enabled, values.knowledge.enabled),
-        ...flagRow('Knowledge writes', current.knowledge.agentWrites, values.knowledge.agentWrites),
+        ...flagRow(
+          'Knowledge',
+          current.knowledge.enabled,
+          values.knowledge.enabled,
+        ),
+        ...flagRow(
+          'Knowledge writes',
+          current.knowledge.agentWrites,
+          values.knowledge.agentWrites,
+        ),
+      ];
+    case 'semanticSearch':
+      return [
+        textRow(
+          LABELS.semanticSearch,
+          onOff(current.semanticSearch.enabled),
+          onOff(values.semanticSearch.enabled),
+        ),
       ];
     case 'lessons':
       return flagRow('Lessons', current.lessons.mode, values.lessons.mode);
@@ -320,8 +386,12 @@ function changeRowsOf(
       return [
         textRow(
           LABELS.keptSessionLimit,
-          current.keptSessionLimit === null ? 'automatic' : String(current.keptSessionLimit),
-          values.keptSessionLimit === null ? 'automatic' : String(values.keptSessionLimit),
+          current.keptSessionLimit === null
+            ? 'automatic'
+            : String(current.keptSessionLimit),
+          values.keptSessionLimit === null
+            ? 'automatic'
+            : String(values.keptSessionLimit),
         ),
       ];
   }
@@ -339,14 +409,22 @@ function listRow(
   );
 }
 
-function flagRow(label: string, before: unknown, after: unknown): ResourceCardChange[] {
+function flagRow(
+  label: string,
+  before: unknown,
+  after: unknown,
+): ResourceCardChange[] {
   if (isDeepStrictEqual(before, after)) {
     return [];
   }
   return [textRow(label, String(before), String(after))];
 }
 
-function textRow(label: string, before: unknown, after: unknown): ResourceCardChange {
+function textRow(
+  label: string,
+  before: unknown,
+  after: unknown,
+): ResourceCardChange {
   const was = textOf(before);
   const becomes = textOf(after);
   return {
@@ -364,4 +442,26 @@ function textOf(value: unknown): string | null {
 
 function clamp(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
+function profileRow(
+  before: readonly { id: string; name: string }[],
+  after: readonly { id: string; name: string; dir: string }[],
+): ResourceCardChange {
+  const known = new Set(before.map((profile) => profile.id));
+  return textRow(
+    LABELS.configProfiles,
+    before.map((profile) => profile.name).join(', '),
+    after
+      .map((profile) =>
+        known.has(profile.id)
+          ? profile.name
+          : `${profile.name} (${profile.dir})`,
+      )
+      .join(', '),
+  );
+}
+
+function onOff(on: boolean): string {
+  return on ? 'on' : 'off';
 }

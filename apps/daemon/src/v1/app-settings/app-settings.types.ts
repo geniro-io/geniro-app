@@ -36,6 +36,7 @@ export const APP_SETTINGS_FIELDS = [
   'lessons',
   'keptSessionIdleMinutes',
   'keptSessionLimit',
+  'semanticSearch',
 ] as const;
 
 export type AppSettingsField = (typeof APP_SETTINGS_FIELDS)[number];
@@ -150,15 +151,31 @@ export const LessonsSettingsSchema = z.strictObject({
   checker: LessonChoiceSchema.nullable(),
 });
 
+/** TWIN of semanticSearchSchema in apps/ui/src/main/ipc-schemas.ts. */
+const SEMANTIC_SEARCH_WINDOW_MIN_DAYS = 1;
+const SEMANTIC_SEARCH_WINDOW_MAX_DAYS = 3650;
+
+export const SemanticSearchSchema = z.strictObject({
+  enabled: z.boolean(),
+  sources: z.strictObject({
+    memory: z.boolean(),
+    knowledge: z.boolean(),
+    chats: z.boolean(),
+  }),
+  chatWindowDays: z
+    .number()
+    .int()
+    .min(SEMANTIC_SEARCH_WINDOW_MIN_DAYS)
+    .max(SEMANTIC_SEARCH_WINDOW_MAX_DAYS)
+    .nullable(),
+});
+
 export const AppSettingsValuesSchema = z.strictObject({
   runConfigs: z.array(RunConfigSchema).max(MAX_RUN_CONFIGS),
   fastActions: z.array(FastActionSchema).max(MAX_FAST_ACTIONS),
   configProfiles: z.array(ConfigProfileSchema).max(MAX_CONFIG_PROFILES),
   customInstructions: CustomInstructionsSchema,
-  replyLanguage: z.union([
-    z.literal(''),
-    ReplyLanguageSchema,
-  ]),
+  replyLanguage: z.union([z.literal(''), ReplyLanguageSchema]),
   theme: z.enum(THEME_IDS),
   commandCenterInstructions: CustomInstructionsSchema,
   memory: MemorySettingsSchema,
@@ -175,6 +192,7 @@ export const AppSettingsValuesSchema = z.strictObject({
     .min(MIN_KEPT_SESSION_LIMIT)
     .max(MAX_KEPT_SESSION_LIMIT)
     .nullable(),
+  semanticSearch: SemanticSearchSchema,
 });
 
 /** The body of `PUT /v1/app-settings/snapshot`, as Electron main writes it. */
@@ -189,7 +207,9 @@ export const AppSettingsRevisionSchema = z.strictObject({
 
 export type AppSettingsValues = z.infer<typeof AppSettingsValuesSchema>;
 export type AppSettingsSnapshot = z.infer<typeof AppSettingsSnapshotSchema>;
-export type LessonChoice = NonNullable<AppSettingsValues['lessons']['reflector']>;
+export type LessonChoice = NonNullable<
+  AppSettingsValues['lessons']['reflector']
+>;
 export type RunConfig = z.infer<typeof RunConfigSchema>;
 export type FastAction = z.infer<typeof FastActionSchema>;
 export type ConfigProfile = z.infer<typeof ConfigProfileSchema>;
@@ -204,10 +224,7 @@ const listChange = <TAdd extends z.ZodType, TUpdate extends z.ZodType>(
     .strictObject({
       add: z.array(add).max(maxItems).optional(),
       update: z.array(update).max(maxItems).optional(),
-      remove: z
-        .array(z.string().min(1).max(64))
-        .max(maxItems)
-        .optional(),
+      remove: z.array(z.string().min(1).max(64)).max(maxItems).optional(),
     })
     .optional();
 
@@ -250,7 +267,7 @@ export const SettingsPatchInputSchema = z
     customInstructions: z
       .string()
       .optional()
-      .describe('The user\'s custom instructions for every agent.'),
+      .describe("The user's custom instructions for every agent."),
     commandCenterInstructions: z
       .string()
       .optional()
@@ -279,7 +296,9 @@ export const SettingsPatchInputSchema = z
     lessons: z
       .strictObject({ mode: z.enum(['off', 'auto']).optional() })
       .optional()
-      .describe('Whether reflections run by themselves when a thread is archived.'),
+      .describe(
+        'Whether reflections run by themselves when a thread is archived.',
+      ),
     keptSessionIdleMinutes: z
       .number()
       .int()
@@ -294,10 +313,20 @@ export const SettingsPatchInputSchema = z
       .max(MAX_KEPT_SESSION_LIMIT)
       .nullable()
       .optional()
-      .describe('How many run CLI processes are kept at once; null for the automatic limit.'),
+      .describe(
+        'How many run CLI processes are kept at once; null for the automatic limit.',
+      ),
+    semanticSearch: z
+      .strictObject({ enabled: z.boolean() })
+      .optional()
+      .describe(
+        'Search by meaning, on or off. Turning it on downloads the search model; the app applies the switch on the Mac.',
+      ),
     runConfigs: listChange(
       runConfigInput,
-      runConfigInput.partial().extend({ id: withId('The run configuration id.') }),
+      runConfigInput
+        .partial()
+        .extend({ id: withId('The run configuration id.') }),
       MAX_RUN_CONFIGS,
     ).describe('Saved new-chat setups.'),
     fastActions: listChange(
@@ -307,7 +336,9 @@ export const SettingsPatchInputSchema = z
     ).describe('Fast actions.'),
     configProfiles: listChange(
       configProfileInput,
-      configProfileInput.partial().extend({ id: withId('The CLI profile id.') }),
+      configProfileInput
+        .partial()
+        .extend({ id: withId('The CLI profile id.') }),
       MAX_CONFIG_PROFILES,
     ).describe('Named agent configurations (CLI profiles).'),
   })

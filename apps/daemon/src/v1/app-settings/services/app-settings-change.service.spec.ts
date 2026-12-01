@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CARD_REPORT_WAIT_MS, CardReportsService } from '../../agents/services/card-reports.service';
+import {
+  CARD_REPORT_WAIT_MS,
+  CardReportsService,
+} from '../../agents/services/card-reports.service';
 import { ResourceCardService } from '../../agents/services/resource-card.service';
 import type { AppSettingsValues } from '../app-settings.types';
 import { AppSettingsChangeService } from './app-settings-change.service';
@@ -18,6 +21,11 @@ const settings: AppSettingsValues = {
   knowledge: { enabled: true, agentWrites: 'direct' },
   lessons: { mode: 'off', reflector: null, checker: null },
   keptSessionIdleMinutes: 60,
+  semanticSearch: {
+    enabled: false,
+    sources: { memory: true, knowledge: true, chats: true },
+    chatWindowDays: null,
+  },
   keptSessionLimit: null,
 };
 
@@ -100,10 +108,18 @@ describe('AppSettingsChangeService', () => {
       throw new Error('the card should be prepared');
     }
 
-    reports.report({ runId: 'run-1', requestId: 'req-2', outcome: 'saved', revision: 'rev-2' });
+    reports.report({
+      runId: 'run-1',
+      requestId: 'req-2',
+      outcome: 'saved',
+      revision: 'rev-2',
+    });
 
     expect(
-      await service.write(prepared.card.plan, { runId: 'run-1', requestId: 'req-2' }),
+      await service.write(prepared.card.plan, {
+        runId: 'run-1',
+        requestId: 'req-2',
+      }),
     ).toEqual({ status: 'saved' });
   });
 

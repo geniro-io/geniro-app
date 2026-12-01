@@ -15,6 +15,7 @@ export interface ManagerNotices {
   doneDismissedFinish: ReadonlyMap<string, string | null>;
   /** The notices still waiting on the user: open and not dismissed. */
   unresolved: number;
+  /** Hidden at once, and shown again if the daemon refuses it. */
   dismiss: (noticeId: string) => void;
   /** A Done row's seq, or null for every row so far; `finishKey` is the finish shown, hidden at once. */
   dismissDone: (
@@ -103,15 +104,23 @@ export function useManagerNotices(
 
   const dismiss = useLatestCallback(
     (noticeId: string) => {
+      const dismissedAt = new Date().toISOString();
+      setNotices((known) => {
+        const shown = known?.get(noticeId);
+        return known === null || shown === undefined || !noticeUnresolved(shown)
+          ? known
+          : new Map(known).set(noticeId, { ...shown, dismissedAt });
+      });
+      generation.current += 1;
       void apis.commandCenter.dismissCommandCenterNotice({ noticeId }).then(
         (notice) => {
           generation.current += 1;
           setNotices((known) => new Map(known ?? []).set(notice.id, notice));
         },
-        () => undefined,
+        () => reload(),
       );
     },
-    [apis],
+    [apis, reload],
   );
 
   const dismissDone = useLatestCallback(

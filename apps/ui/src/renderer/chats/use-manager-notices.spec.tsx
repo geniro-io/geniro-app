@@ -159,6 +159,58 @@ describe('useManagerNotices', () => {
     expect(seen?.unresolved).toBe(0);
   });
 
+  it('hides a dismissed notice at once, before the daemon answers', async () => {
+    list.notices = [notice('n1')];
+    dismissCommandCenterNotice = vi.fn(
+      () => Promise.withResolvers<never>().promise,
+    );
+    await mount();
+
+    act(() => {
+      seen!.dismiss('n1');
+    });
+
+    expect(seen?.notices?.get('n1')?.dismissedAt).not.toBeNull();
+    expect(seen?.unresolved).toBe(0);
+  });
+
+  it('keeps a dismissed notice hidden over a re-read that left before the press', async () => {
+    list.notices = [notice('n1')];
+    dismissCommandCenterNotice = vi.fn(
+      () => Promise.withResolvers<never>().promise,
+    );
+    await mount();
+    const stale = Promise.withResolvers<SettingsNoticesDto>();
+    listCommandCenterNotices.mockReturnValueOnce(stale.promise);
+    await act(async () => {
+      changed({ runIds: ['manager'], reason: 'notices' });
+    });
+
+    act(() => {
+      seen!.dismiss('n1');
+    });
+    await act(async () => {
+      stale.resolve({ notices: [notice('n1')], doneDismissals: [] });
+    });
+
+    expect(seen?.unresolved).toBe(0);
+  });
+
+  it('brings a refused notice dismissal back from the daemon list', async () => {
+    list.notices = [notice('n1')];
+    dismissCommandCenterNotice = vi.fn(() =>
+      Promise.reject(new Error('not found')),
+    );
+    await mount();
+
+    await act(async () => {
+      seen!.dismiss('n1');
+    });
+
+    expect(seen?.notices?.get('n1')?.dismissedAt).toBeNull();
+    expect(seen?.unresolved).toBe(1);
+  });
+
   it("keeps a Done card's dismissal the daemon records, at once and after a re-read", async () => {
     await mount();
 

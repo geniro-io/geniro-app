@@ -9,6 +9,10 @@ import { TasksController } from './controllers/tasks.controller';
 import { LabelInstructionDao } from './dao/label-instruction.dao';
 import { TaskDao } from './dao/task.dao';
 import { LabelInstructionsService } from './services/label-instructions.service';
+import {
+  DeleteLabelInstructionsCard,
+  SaveLabelInstructionsCard,
+} from './services/label-instructions-card';
 import { TaskAttachmentService } from './services/task-attachment.service';
 import { TaskBoardToolService } from './services/task-board-tool.service';
 import { TaskBoardVocabularyService } from './services/task-board-vocabulary.service';
@@ -67,6 +71,8 @@ import { TasksService } from './services/tasks.service';
     TaskFilesService,
     TasksService,
     LabelInstructionsService,
+    SaveLabelInstructionsCard,
+    DeleteLabelInstructionsCard,
     TaskRunsService,
     TaskSettleService,
     TaskBoardToolService,

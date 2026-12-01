@@ -338,6 +338,34 @@ export class TeamStoreService {
    * is converted and written in the team shape.
    */
   async importFrom(sourcePath: string): Promise<TeamWire> {
+    const { team, content } = await this.readImport(sourcePath);
+    await mkdir(this.dir, { recursive: true });
+    const fileName = basename(sourcePath);
+    const suffix = [TEAM_SUFFIX, LEGACY_TEAM_SUFFIX].find((s) =>
+      fileName.endsWith(s),
+    );
+    const importedName = suffix ? fileName.slice(0, -suffix.length) : team.name;
+    // A team file lands verbatim — the user's comments come along. The slug
+    // commits through the same exclusive loop as create(): a stat-then-write
+    // here was a TOCTOU that let a racing writer on the same slug be clobbered.
+    const slug = await this.createDerivedSlug(
+      slugifyTeamName(importedName),
+      content,
+    );
+    return { slug, team, hash: teamFileHash(content) };
+  }
+
+  /** What {@link importFrom} would write for `sourcePath`, read and checked, with nothing written. */
+  async previewImport(
+    sourcePath: string,
+  ): Promise<{ team: Team; hash: string }> {
+    const { team, content } = await this.readImport(sourcePath);
+    return { team, hash: teamFileHash(content) };
+  }
+
+  private async readImport(
+    sourcePath: string,
+  ): Promise<{ team: Team; content: string }> {
     let source: string;
     try {
       source = await readFile(sourcePath, 'utf8');
@@ -360,21 +388,10 @@ export class TeamStoreService {
       }
     }
     assertValidTeam(team);
-    const content = legacyNotes === null ? source : serializeTeamYaml(team);
-    await mkdir(this.dir, { recursive: true });
-    const fileName = basename(sourcePath);
-    const suffix = [TEAM_SUFFIX, LEGACY_TEAM_SUFFIX].find((s) =>
-      fileName.endsWith(s),
-    );
-    const importedName = suffix ? fileName.slice(0, -suffix.length) : team.name;
-    // A team file lands verbatim — the user's comments come along. The slug
-    // commits through the same exclusive loop as create(): a stat-then-write
-    // here was a TOCTOU that let a racing writer on the same slug be clobbered.
-    const slug = await this.createDerivedSlug(
-      slugifyTeamName(importedName),
-      content,
-    );
-    return { slug, team, hash: teamFileHash(content) };
+    return {
+      team,
+      content: legacyNotes === null ? source : serializeTeamYaml(team),
+    };
   }
 
   /** Export a library team to an external path chosen by the user. */

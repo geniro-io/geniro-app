@@ -162,6 +162,7 @@ import { RunAttentionService } from './services/run-attention.service';
 import { RunContextRegistry } from './services/run-context.registry';
 import { RunDownloadBudget } from './services/run-download-budget.service';
 import { RunGroupsService } from './services/run-groups.service';
+import { DeleteGroupCard, SaveGroupCard } from './services/run-groups-card';
 import { RunHoldRegistry } from './services/run-hold.registry';
 import { RunIdleReapService } from './services/run-idle-reap.service';
 import { RunKindRowsCache } from './services/run-kind-rows.cache';
@@ -642,6 +643,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunTeardownService,
     SessionTranscriptsService,
     RunGroupsService,
+    SaveGroupCard,
+    DeleteGroupCard,
     ShellOutputService,
     ItemSeqAllocator,
     RunWriteQueue,

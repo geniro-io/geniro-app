@@ -5,6 +5,7 @@ import { ProjectsModule } from '../projects/projects.module';
 import { PluginsController } from './controllers/plugins.controller';
 import { PluginEventBus } from './services/plugin-events.bus';
 import { PluginProposalService } from './services/plugin-proposal.service';
+import { DeletePluginCard } from './services/plugin-resource-cards';
 import { PluginRunnerService } from './services/plugin-runner.service';
 import { PluginStoreService } from './services/plugin-store.service';
 import { PluginsService } from './services/plugins.service';
@@ -30,6 +31,7 @@ import { PluginsService } from './services/plugins.service';
     PluginRunnerService,
     PluginsService,
     PluginProposalService,
+    DeletePluginCard,
   ],
   exports: [
     PluginStoreService,

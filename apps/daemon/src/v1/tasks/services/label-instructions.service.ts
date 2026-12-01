@@ -41,6 +41,26 @@ export class LabelInstructionsService {
     return [...rows].sort(compareForList).map(toWire);
   }
 
+  async get(id: string): Promise<LabelInstructionWire> {
+    return toWire(await this.require(id, this.em.fork()));
+  }
+
+  /** The checks {@link create} and {@link update} make, asked before a card is raised. */
+  async assertSavable(input: {
+    id: string | null;
+    label: string;
+    projectId: string | null;
+  }): Promise<void> {
+    const em = this.em.fork();
+    if (input.id !== null) {
+      await this.require(input.id, em);
+    }
+    if (input.projectId !== null) {
+      await this.requireProject(input.projectId, em);
+    }
+    await this.refuseDuplicate(input.projectId, input.label, input.id, em);
+  }
+
   async create(input: {
     label: string;
     projectId?: string | null;

@@ -245,6 +245,26 @@ describe('DaemonClient', () => {
     expect(items).toEqual([item]);
   });
 
+  it('reports a settings card as the card_report message', () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    fireConnect();
+
+    client.sendCardReport({
+      runId: 'r1',
+      requestId: 'req-1',
+      outcome: 'saved',
+      revision: 'rev-2',
+    });
+
+    expect(mocks.emit).toHaveBeenCalledWith('card_report', {
+      runId: 'r1',
+      requestId: 'req-1',
+      outcome: 'saved',
+      revision: 'rev-2',
+    });
+  });
+
   it('forwards a question answer in the exact verdict payload', () => {
     const client = new DaemonClient(handle, {});
     client.connect();

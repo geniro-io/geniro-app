@@ -8,7 +8,8 @@ import { cn } from './utils';
 /**
  * The sheet's button: 28px, radius 7, 12.5/500. Hover and press change tone
  * only (opacity on primary, a ground on the rest), never size or position.
- * `destructive` is the sheet's danger kind: crimson text with no fill.
+ * `destructive` is the sheet's danger kind: crimson text with no fill;
+ * `solid-destructive` is the same danger filled, for an action that deletes.
  * `touch` is the phone's full-width 40px button.
  */
 const buttonVariants = cva(
@@ -24,6 +25,8 @@ const buttonVariants = cva(
         ghost:
           'text-muted-foreground is-hover:bg-card is-hover:text-foreground',
         destructive: 'text-destructive is-hover:bg-destructive-soft',
+        'solid-destructive':
+          'bg-destructive text-destructive-foreground is-hover:opacity-88',
         update: 'bg-update text-update-foreground is-hover:opacity-88',
         link: 'text-foreground underline-offset-4 is-hover:underline',
       },

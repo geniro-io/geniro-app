@@ -133,7 +133,7 @@ describe('hostResourceResultText — a card that wrote nothing', () => {
     'tells the agent nothing was written after a %s card',
     (_name, outcome) => {
       expect(hostResourceResultText(outcome, CARD)).toContain(
-        'Nothing was written: read the resource again before describing its values, and do not raise another card unless the user asks.',
+        'Nothing was written: read the resource again before describing its values, and raise another card only when the user asks for one.',
       );
     },
   );

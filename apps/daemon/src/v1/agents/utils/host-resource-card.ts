@@ -110,11 +110,11 @@ export function hostResourceResultText(
         .filter((line): line is string => line !== null)
         .join('\n');
     case 'declined':
-      return `Nothing changed: the user declined "${what}". Ask what to change before proposing it again. Nothing was written: read the resource again before describing its values, and do not raise another card unless the user asks.`;
+      return `Nothing changed: the user declined "${what}". Nothing was written: read the resource again before describing its values, and raise another card only when the user asks for one.`;
     case 'posted':
       return `The card "${what}" is on the user's screen. END YOUR TURN: the user's answer arrives as your next message.`;
     case 'not-saved':
-      return `Not saved: ${outcome.reason}. Read the current state again before proposing another change. Nothing was written: read the resource again before describing its values, and do not raise another card unless the user asks.`;
+      return `Not saved: ${outcome.reason}. Nothing was written: read the resource again before describing its values, and raise another card only when the user asks for one.`;
     case 'unavailable':
       return `Nothing changed: ${outcome.reason}.`;
   }

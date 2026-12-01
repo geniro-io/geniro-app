@@ -6,6 +6,12 @@ import type {
   HostResourceOutcome,
 } from '../chat.types';
 
+/** One of the user's CLI profiles, as the window's settings name it. */
+export interface ConfigProfileRef {
+  name: string;
+  configDir: string;
+}
+
 /** Who is asking for a card: the run, and the member whose turn calls the tool. */
 export interface ResourceCardContext {
   runId: string;
@@ -56,10 +62,32 @@ export interface ResourceCardAdapter<TArgs = unknown> {
 @Injectable()
 export class ResourceCardService {
   private readonly logger = new Logger(ResourceCardService.name);
+  private readConfigProfiles: () => readonly ConfigProfileRef[] = () => [];
   private readonly adapters = new Map<
     HostResourceCardTool,
     ResourceCardAdapter
   >();
+
+  /** Install where the user's CLI profiles are read from (the settings snapshot `v1/app-settings` holds). */
+  useConfigProfiles(read: () => readonly ConfigProfileRef[]): void {
+    this.readConfigProfiles = read;
+  }
+
+  /** The user's CLI profiles as the window last pushed them; none before the first push. */
+  configProfiles(): readonly ConfigProfileRef[] {
+    return this.readConfigProfiles();
+  }
+
+  /**
+   * What a card shows for a profile folder: the user's name for it, else the
+   * folder's own name — never the path.
+   */
+  profileName(configDir: string): string {
+    const named = this.readConfigProfiles().find(
+      (profile) => profile.configDir === configDir,
+    );
+    return named?.name ?? configDir.split('/').filter(Boolean).at(-1) ?? '';
+  }
 
   register<TArgs>(adapter: ResourceCardAdapter<TArgs>): void {
     this.adapters.set(adapter.toolName, adapter);

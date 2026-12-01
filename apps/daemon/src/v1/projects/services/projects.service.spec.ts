@@ -835,6 +835,64 @@ describe('ProjectsService (in-memory sqlite)', () => {
     expect(updated.teamSlug).toBe('ship-it');
   });
 
+  it('applies a change whose shown values still hold', async () => {
+    const project = await service.create({
+      name: 'Board',
+      folder,
+      model: 'sonnet',
+    });
+
+    const updated = await service.update(
+      project.id,
+      { model: 'opus' },
+      undefined,
+      { model: 'sonnet' },
+    );
+
+    expect(updated.model).toBe('opus');
+  });
+
+  it('refuses a change over a shown value that moved, with PROJECT_CHANGED and nothing written', async () => {
+    const project = await service.create({
+      name: 'Board',
+      folder,
+      model: 'sonnet',
+    });
+    await service.update(project.id, { model: 'haiku' });
+
+    await expect(
+      service.update(
+        project.id,
+        { name: 'Renamed', model: 'opus' },
+        undefined,
+        { name: 'Board', model: 'sonnet' },
+      ),
+    ).rejects.toMatchObject({ errorCode: 'PROJECT_CHANGED' });
+
+    const stored = await service.get(project.id);
+    expect(stored.name).toBe('Board');
+    expect(stored.model).toBe('haiku');
+  });
+
+  it('checks a change or a create without writing, refusing a folder another project holds', async () => {
+    const project = await service.create({ name: 'Board', folder });
+
+    await expect(
+      service.checkCreate({ name: 'Second', folder }),
+    ).rejects.toMatchObject({ errorCode: 'FOLDER_ALREADY_A_PROJECT' });
+    await expect(
+      service.checkChange(project.id, { name: 'Renamed' }, { name: 'Other' }),
+    ).rejects.toMatchObject({ errorCode: 'PROJECT_CHANGED' });
+    await service.checkChange(
+      project.id,
+      { name: 'Renamed' },
+      { name: 'Board' },
+    );
+
+    expect((await service.get(project.id)).name).toBe('Board');
+    expect(await projectDao.listAll()).toHaveLength(1);
+  });
+
   it('writes the lessons setting on update, returns it on the wire, and null hands it back to inherit', async () => {
     const project = await service.create({ name: 'Board', folder });
     const storedLessons = async (): Promise<unknown> =>

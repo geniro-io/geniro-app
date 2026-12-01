@@ -42,6 +42,7 @@ import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import type { TeamStoreService } from '../../teams/services/team-store.service';
+import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { fakeLiveWork } from '../__tests__/fake-live-work';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
@@ -1470,6 +1471,19 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
           intakeColumn: 'todo',
         }),
         cards: expect.objectContaining({ backlog: 1, todo: 0 }),
+      }),
+    ]);
+  });
+
+  it('shows a project’s configDir as its token, never the path', async () => {
+    const answer = await call('list_projects', {});
+
+    expect(answer.text).not.toContain('/tmp/profiles/work');
+    expect(jsonOf(answer.text)).toEqual([
+      expect.objectContaining({
+        runConfiguration: expect.objectContaining({
+          configDir: configDirToken('/tmp/profiles/work'),
+        }),
       }),
     ]);
   });

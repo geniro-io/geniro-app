@@ -34,6 +34,7 @@ import { type AgentKind, AgentKindSchema } from '../../runs/runs.types';
 import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { TaskBoardToolAnswer } from '../../teams/teams.types';
+import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { TaskDao } from '../dao/task.dao';
 import { createTaskSchema, updateTaskSchema } from '../dto/task.dto';
 import type { Task } from '../entity/task.entity';
@@ -1248,7 +1249,12 @@ function projectLabel(project: Project | undefined | null): string {
 
 function projectRunConfig(project: Project) {
   return Object.fromEntries(
-    TASK_RUN_CONFIG_FIELDS.map((field) => [field, project[field]]),
+    TASK_RUN_CONFIG_FIELDS.map((field) => [
+      field,
+      field === 'configDir' && project.configDir !== null
+        ? configDirToken(project.configDir)
+        : project[field],
+    ]),
   );
 }
 

@@ -573,3 +573,46 @@ export const ProjectQueueSchema = z.object({
     ),
 });
 export type ProjectQueue = z.infer<typeof ProjectQueueSchema>;
+
+/** What `ProjectsService.create` takes: a project as the New project dialog writes it. */
+export interface ProjectCreateInput {
+  name: string;
+  folder: string;
+  groupId?: string;
+  description?: string;
+  instructionBlocks?: ProjectInstructionBlock[];
+  agentKind?: Project['agentKind'];
+  model?: string;
+  effort?: string;
+  contextWindow?: string;
+  modelParameters?: Record<string, string>;
+  approval?: Project['approval'];
+  configDir?: string;
+  teamSlug?: string;
+  autopilotEnabled?: boolean;
+  autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
+  autopilotMaxConcurrent?: number;
+  provider?: Project['provider'];
+}
+
+/** The fields a project card can show a value for, and so refuse a write over one that moved. */
+export type ExpectableProjectField =
+  | 'name'
+  | 'folder'
+  | 'groupId'
+  | 'agentKind'
+  | 'model'
+  | 'effort'
+  | 'contextWindow'
+  | 'modelParameters'
+  | 'approval'
+  | 'configDir'
+  | 'teamSlug'
+  | 'autopilotEnabled'
+  | 'autopilotIntakeStatus'
+  | 'autopilotMaxConcurrent';
+
+/** The value each field showed on the card, as the wire carries it; a write refuses when one differs. */
+export type ProjectExpectation = Partial<
+  Pick<ProjectWire, ExpectableProjectField>
+>;

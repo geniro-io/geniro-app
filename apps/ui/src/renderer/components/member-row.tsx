@@ -41,7 +41,8 @@ function MemberRowLead({
           <span
             className={cn(
               'min-w-[64px] truncate text-[13px] leading-[18px] font-medium max-sm:text-[15px]',
-              wraps && 'min-w-0 whitespace-normal break-words',
+              wraps &&
+                'min-w-0 whitespace-normal break-words max-sm:leading-[22px]',
               struck && 'line-through',
             )}>
             {name}
@@ -58,7 +59,7 @@ function MemberRowLead({
           <span
             className={cn(
               'truncate text-[12.5px] leading-[17px] text-muted-foreground max-sm:text-[13.5px]',
-              wraps && 'whitespace-normal break-words',
+              wraps && 'whitespace-normal break-words max-sm:leading-[20px]',
             )}>
             {role}
           </span>

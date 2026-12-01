@@ -25,7 +25,7 @@ import { AppSettingsSnapshotService } from './app-settings-snapshot.service';
 
 /** Answered when no window reports the change: the write may still have landed. */
 const UNCONFIRMED_REASON =
-  'the app did not confirm the change; it may have been applied — read the settings before proposing it again';
+  'the app did not confirm the change, so it may have been applied — read the settings before proposing it again';
 
 /**
  * `save_settings`'s card and write. The card is the whole check: its Apply is
@@ -89,7 +89,11 @@ export class AppSettingsChangeService implements OnModuleInit {
   ): Promise<HostResourceOutcome> {
     const report = await this.reports.waitFor(press.requestId);
     if (report === null) {
-      return { status: 'not-saved', reason: UNCONFIRMED_REASON };
+      return {
+        status: 'unavailable',
+        reason: UNCONFIRMED_REASON,
+        unconfirmed: true,
+      };
     }
     if (report.outcome === 'not-saved') {
       return {

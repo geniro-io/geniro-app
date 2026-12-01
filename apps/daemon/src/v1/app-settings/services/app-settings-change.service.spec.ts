@@ -168,9 +168,10 @@ describe('AppSettingsChangeService', () => {
     await vi.advanceTimersByTimeAsync(CARD_REPORT_WAIT_MS);
 
     expect(await written).toEqual({
-      status: 'not-saved',
+      status: 'unavailable',
       reason:
-        'the app did not confirm the change; it may have been applied — read the settings before proposing it again',
+        'the app did not confirm the change, so it may have been applied — read the settings before proposing it again',
+      unconfirmed: true,
     });
     expect(snapshots.read()?.revision).toBe('rev-1');
   });

@@ -99,6 +99,19 @@ describe('resourceVerdict', () => {
   it('records nothing for a declined card', () => {
     expect(resourceVerdict({ status: 'declined' })).toEqual({});
   });
+
+  it('records a pressed card nobody confirmed as not confirmed, with why', () => {
+    expect(
+      resourceVerdict({
+        status: 'unavailable',
+        reason: 'the app did not confirm the change',
+        unconfirmed: true,
+      }),
+    ).toEqual({
+      outcome: 'not-confirmed',
+      answer: 'the app did not confirm the change',
+    });
+  });
 });
 
 describe('hostResourceResultText', () => {
@@ -137,4 +150,19 @@ describe('hostResourceResultText — a card that wrote nothing', () => {
       );
     },
   );
+
+  it('never says nothing was written of a change nobody confirmed', () => {
+    const text = hostResourceResultText(
+      {
+        status: 'unavailable',
+        reason: 'the app did not confirm the change, so it may have been applied',
+        unconfirmed: true,
+      },
+      CARD,
+    );
+
+    expect(text).toBe(
+      'Not confirmed: the app did not confirm the change, so it may have been applied.',
+    );
+  });
 });

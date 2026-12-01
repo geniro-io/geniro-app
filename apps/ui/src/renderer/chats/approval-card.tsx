@@ -1432,6 +1432,18 @@ function ToolInput({
   );
 }
 
+/** What a pressed change's verdict row says its Apply did not write, or null when it wrote. */
+function unwrittenVerbOf(outcome: unknown): string | null {
+  switch (outcome) {
+    case 'not-saved':
+      return 'Not saved';
+    case 'not-confirmed':
+      return 'Not confirmed';
+    default:
+      return null;
+  }
+}
+
 function PermissionCard({
   toolName,
   input,
@@ -1470,7 +1482,7 @@ function PermissionCard({
   verdictOption: string | null;
   /** What a proposed change's Apply did, from its verdict row. */
   answer: string | null;
-  /** `not-saved` when a proposed change's Apply could not be written. */
+  /** `not-saved` when a proposed change's Apply could not be written, `not-confirmed` when nobody confirmed it was. */
   outcome: unknown;
   expired: boolean;
   onRespond: (
@@ -1565,10 +1577,13 @@ function PermissionCard({
   // drawn. A space is `\p{Zs}` and is in none of the classes.
   const hazardScanText = `${toolName} ${inputScanText} ${diffScanText}`;
   const gate = useHazardGate(hazardScanText);
+  const unwritten =
+    verdict === true && changeCard ? unwrittenVerbOf(outcome) : null;
   const verdictLine =
-    verdict && outcome === 'not-saved' && changeCard ? (
+    unwritten !== null ? (
       <p className="text-xs text-destructive">
-        ✗ Not saved{answer === null ? null : ` — ${answer}`}
+        ✗ {unwritten}
+        {answer === null ? null : ` — ${answer}`}
       </p>
     ) : (
       <p
@@ -1594,18 +1609,18 @@ function PermissionCard({
         (filePath === null
           ? toolName
           : `${toolName.toLowerCase()} ${filePath}`)));
-  const notSaved = verdict === true && outcome === 'not-saved' && changeCard;
+  const notSaved = unwritten !== null;
   const receiptDetail =
     resource === null
       ? permissionReceiptDetail
       : resourceReceiptDetailOf(resource, notSaved, answer);
-  const receiptVerb = notSaved
-    ? 'Not saved'
-    : resource === null
+  const receiptVerb =
+    unwritten ??
+    (resource === null
       ? verdict
         ? 'You approved'
         : 'You denied'
-      : resourceVerbOf(resource, verdict === true);
+      : resourceVerbOf(resource, verdict === true));
   const headerTitle =
     resourceHeader?.title ??
     permissionTitleOf(requester ?? 'Agent', toolName, input, proposal, diff);
@@ -1647,7 +1662,7 @@ function PermissionCard({
           not depend on which arm happened to render. */}
         <HazardWarning hazards={gate.hazards} subject="this input" />
         {resource !== null ? (
-          <ResourceChangeBody card={resource} />
+          <ResourceChangeBody card={resource} pending={verdict === null} />
         ) : diff ? (
           <div className="flex flex-col gap-1.5">
             {filePath ? (

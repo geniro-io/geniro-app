@@ -170,7 +170,7 @@ export class LabelInstructionsService {
     if (existing && existing.id !== exceptId) {
       throw new ConflictException(
         'LABEL_INSTRUCTION_EXISTS',
-        `an instruction for label "${label}" already exists in that scope`,
+        `an instruction for label "${label}" already exists in that scope as id ${existing.id}; pass that id to change it`,
       );
     }
   }

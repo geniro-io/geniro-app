@@ -2827,7 +2827,13 @@ export type HostResourceOutcome =
   | { status: 'declined' }
   | { status: 'posted' }
   | { status: 'not-saved'; reason: string; failure?: HostToolFailure }
-  | { status: 'unavailable'; reason: string; failure?: HostToolFailure };
+  | {
+      status: 'unavailable';
+      reason: string;
+      failure?: HostToolFailure;
+      /** The write was asked for but nobody confirmed it: it may have landed. */
+      unconfirmed?: true;
+    };
 
 export type HostPluginOutcome =
   | { status: 'saved'; slug: string; path: string }

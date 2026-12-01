@@ -24167,6 +24167,24 @@ describe('TeamExecutorService — relay mode', () => {
     expect(projectInstructionCards.canPropose(run.id, 'ada', null)).toBe(false);
   });
 
+  it('offers the lead-only team tools to the starting lead of a relay team with no stages', async () => {
+    const teamProposals = new TeamProposalBroker();
+    const projectInstructionCards = new ProjectInstructionsBroker();
+    const harness = relaySetup({ teamProposals, projectInstructionCards });
+    harness.service.useLeadProjectCards(async () => ({ status: 'posted' }));
+    const run = await harness.service.startRun({
+      slug: 'relay',
+      team: teamOf(RELAY.members, { name: 'relay', mode: 'relay' }),
+      cwd: dir,
+      prompt: 'ship the feature',
+    });
+    await drain();
+
+    expect(teamProposals.canPropose(run.id, 'ada', null)).toBe(true);
+    expect(projectInstructionCards.canPropose(run.id, 'ada', null)).toBe(true);
+    expect(teamProposals.canPropose(run.id, 'bob', null)).toBe(false);
+  });
+
   it("moves the right to write the run's goals to the new lead on a hand-off, and refuses the former lead", async () => {
     const goalWriters = new GoalWritersBroker();
     const harness = relaySetup({ goalWriters });

@@ -78,7 +78,7 @@ export function resourceCardKey(card: HostResourceCard): string {
  * reads `outcome` and `answer` off the `approval_verdict` row.
  */
 export function resourceVerdict(outcome: HostResourceOutcome): {
-  outcome?: 'saved' | 'not-saved';
+  outcome?: 'saved' | 'not-saved' | 'not-confirmed';
   answer?: string;
 } {
   switch (outcome.status) {
@@ -89,6 +89,10 @@ export function resourceVerdict(outcome: HostResourceOutcome): {
       };
     case 'not-saved':
       return { outcome: 'not-saved', answer: outcome.reason };
+    case 'unavailable':
+      return outcome.unconfirmed === true
+        ? { outcome: 'not-confirmed', answer: outcome.reason }
+        : {};
     default:
       return {};
   }
@@ -116,6 +120,8 @@ export function hostResourceResultText(
     case 'not-saved':
       return `Not saved: ${outcome.reason}. Nothing was written: read the resource again before describing its values, and raise another card only when the user asks for one.`;
     case 'unavailable':
-      return `Nothing changed: ${outcome.reason}.`;
+      return outcome.unconfirmed === true
+        ? `Not confirmed: ${outcome.reason}.`
+        : `Nothing changed: ${outcome.reason}.`;
   }
 }

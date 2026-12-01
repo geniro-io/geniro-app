@@ -15,7 +15,10 @@ import {
 } from 'lucide-react';
 import { Fragment } from 'react';
 
-import type { SettingsChange } from '../../shared/contracts';
+import type {
+  SettingsChange,
+  SettingsChangeResult,
+} from '../../shared/contracts';
 import { isThemePreference, themePreferenceLabel } from '../../shared/themes';
 import { ClampedText } from '../components/clamped-text';
 import { Row, RowText } from '../components/ui/row';
@@ -29,6 +32,7 @@ import {
   REFLECTION_MODES,
 } from '../settings/setting-choices';
 import { taskStatusMeta } from '../tasks/task-status';
+import { setThemePreference } from '../theme/apply-theme';
 import { MODE_LABELS } from './approval-mode-select';
 import { isResourceChangeTool } from './geniro-tool';
 import { recordOf } from './tool-result-text';
@@ -531,8 +535,11 @@ function ChangeValues({
 /** The body a resource card draws under its header: what it would write, and the notices it must carry. */
 export function ResourceChangeBody({
   card,
+  pending,
 }: {
   card: ResourceCard;
+  /** Whether the card still waits on a press; a settings card then says where its Apply writes. */
+  pending: boolean;
 }): React.JSX.Element {
   return (
     <div className="flex flex-col gap-[8px]" data-slot="resource-change-body">
@@ -662,6 +669,13 @@ export function ResourceChangeBody({
           <span className="min-w-0 break-words">{notice}</span>
         </div>
       ))}
+      {pending && card.settings !== null && !settingsWaitForMac(card.settings) ? (
+        <p
+          data-slot="resource-applied-here"
+          className="m-0 text-[12.5px] text-hint">
+          Applied by this window.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -696,17 +710,24 @@ async function writeSettings(
     patch: settings.patch,
     expected: settings.expected,
   };
+  let result: SettingsChangeResult;
   try {
-    const result = await window.geniro.applySettingsChange(change);
-    return result.ok
-      ? { outcome: 'saved', revision: result.revision }
-      : { outcome: 'not-saved', reason: result.message };
+    result = await window.geniro.applySettingsChange(change);
   } catch {
     return {
       outcome: 'not-saved',
       reason: 'the settings could not be written',
     };
   }
+  if (!result.ok) {
+    return { outcome: 'not-saved', reason: result.message };
+  }
+  // Main's themeSource write cannot move a page painting an explicit theme,
+  // so the window that applied it adopts it here, as the Settings picker does.
+  if (isThemePreference(settings.patch.theme)) {
+    setThemePreference(settings.patch.theme);
+  }
+  return { outcome: 'saved', revision: result.revision };
 }
 
 const appliedByThisWindow = new Set<string>();

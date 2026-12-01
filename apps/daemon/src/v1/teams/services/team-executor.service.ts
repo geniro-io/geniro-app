@@ -410,6 +410,7 @@ import {
 import { resetWakePrompt } from '../utils/reset-wake-prompt';
 import { initialStageProgress } from '../utils/stage-fold';
 import { stageLabel, stageMapOf, stageNotice } from '../utils/stage-text';
+import { walkableStages } from '../utils/stage-validate';
 import {
   calleeMapOf,
   onDemandMemberIds,
@@ -3990,10 +3991,15 @@ export class TeamExecutorService
   /**
    * {@link leadNow}, answered synchronously for a tool listing. A relay run
    * whose progress is not loaded yet (a restart mid-stage) offers nobody until
-   * it is, rather than the starting lead.
+   * it is, rather than the starting lead; one with no stages has no progress
+   * and is led by its starting lead.
    */
   private isLeadNow(runId: string, team: Team, memberId: string): boolean {
-    if (team.mode !== 'relay' || this.stages === undefined) {
+    if (
+      team.mode !== 'relay' ||
+      this.stages === undefined ||
+      walkableStages(team) === null
+    ) {
       return leadIn(team, undefined) === memberId;
     }
     const loaded = this.stages.cached(runId);

@@ -56,7 +56,7 @@ export function VerdictFooter({
   verdictLine: React.ReactNode;
   /** The filled button's label: "Approve", or a card's own action ("Create project"). */
   primaryLabel?: string;
-  /** Draws the filled button in the destructive kind ("Delete project"). */
+  /** Draws the filled button in the destructive kind ("Delete project"), and the refusal that keeps things quiet. */
   primaryDestructive?: boolean;
   /** The quiet refusal's label; a delete card's is "Keep". */
   denyLabel?: string;
@@ -122,7 +122,7 @@ export function VerdictFooter({
         {detailsButton}
         <Button
           type="button"
-          variant="destructive"
+          variant={primaryDestructive ? 'ghost' : 'destructive'}
           className={cn(
             PHONE_BUTTON_CLASS,
             gallery ? GALLERY_ACTION_CLASS : 'ml-auto',

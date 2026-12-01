@@ -9,6 +9,7 @@ import type {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import type { VerdictAck } from '../daemon-client';
+import { setThemePreference } from '../theme/apply-theme';
 import { ApprovalCard } from './approval-card';
 import {
   applySettingsWhenAcked,
@@ -42,6 +43,7 @@ function render(element: React.ReactElement): HTMLDivElement {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   act(() => {
     root?.unmount();
   });
@@ -53,6 +55,15 @@ afterEach(() => {
 beforeEach(() => {
   remote.phone = false;
   window.geniro = createPreloadStub();
+  // jsdom ships no matchMedia, and a saved theme repaints through it.
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })),
+  );
 });
 
 const createInput = {
@@ -257,7 +268,14 @@ describe('the card body', () => {
     expect(buttonNamed(el, 'Delete project')?.className).toContain(
       'bg-destructive',
     );
-    expect(buttonNamed(el, 'Keep')).toBeDefined();
+    const keep = buttonNamed(el, 'Keep');
+    expect(keep?.className).toContain('text-muted-foreground');
+    expect(keep?.className).not.toContain('text-destructive');
+  });
+
+  it('keeps Decline in quiet danger on a card that writes', () => {
+    const { el } = renderCard('save_project', createInput);
+    expect(buttonNamed(el, 'Decline')?.className).toContain('text-destructive');
   });
 
   it('words a stored value as the app words it, and sets the new value in bold', () => {
@@ -388,6 +406,18 @@ describe('a settled card', () => {
       'the project changed since claude read it',
     );
   });
+
+  it('says Not confirmed, never Not saved or approved, when nobody confirmed the write', () => {
+    const { el } = renderCard('save_settings', settingsInput, {
+      verdict: true,
+      outcome: 'not-confirmed',
+      answer: 'the app did not confirm the change, so it may have been applied',
+    });
+    expect(el.textContent).toContain('Not confirmed');
+    expect(el.textContent).toContain('it may have been applied');
+    expect(el.textContent).not.toContain('Not saved');
+    expect(el.textContent).not.toContain('You approved');
+  });
 });
 
 describe('the phone and Mac-only settings', () => {
@@ -435,6 +465,29 @@ function fakePort(): {
 }
 
 describe('applySettingsWhenAcked', () => {
+  it('repaints this window in the theme it applied, past the preference it was painting', async () => {
+    setThemePreference('dark');
+    window.geniro = createPreloadStub({
+      applySettingsChange: vi.fn(
+        async (): Promise<SettingsChangeResult> => ({
+          ok: true,
+          revision: 'rev-2',
+        }),
+      ),
+    });
+    const { port, sendCardReport, ack } = fakePort();
+
+    applySettingsWhenAcked(port, 'run-1', 'req-1', {
+      patch: { theme: 'light' },
+      expected: { theme: 'dark' },
+      macOnly: [],
+    });
+    ack({ runId: 'run-1', requestId: 'req-1', status: 'applied' });
+    await vi.waitFor(() => expect(sendCardReport).toHaveBeenCalled());
+
+    expect(document.documentElement.dataset.theme).toBe('light');
+  });
+
   it('writes the patch only after an applied ack, then reports the saved revision', async () => {
     const write = vi.fn(
       async (_change: SettingsChange): Promise<SettingsChangeResult> => ({
@@ -619,6 +672,20 @@ describe('the card header and rows', () => {
       ],
     });
     expect(buttonNamed(el, 'Show more')).toBeDefined();
+  });
+});
+
+describe('where a settings card is applied', () => {
+  it('says on the waiting card that this window applies it', () => {
+    const { el } = renderCard('save_settings', settingsInput);
+    expect(
+      el.querySelector('[data-slot="resource-applied-here"]')?.textContent,
+    ).toBe('Applied by this window.');
+  });
+
+  it('draws no such line on a waiting card that is not about settings', () => {
+    const { el } = renderCard('save_project', createInput);
+    expect(el.querySelector('[data-slot="resource-applied-here"]')).toBeNull();
   });
 });
 

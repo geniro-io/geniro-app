@@ -4441,11 +4441,14 @@ export interface AccountSpendQuery {
 
 /**
  * One switch a CLI offers that has no generic axis of its own — a boolean the
- * user sets once in Settings and every run of that CLI snapshots when it is
- * created, so flipping it changes the next run rather than one already open.
+ * user sets once in Settings. Each turn reads its current value, so flipping it
+ * reaches open chats from their next message ({@link AGENT_OPTION_TIMING}).
  * Derived from the wire schema its capabilities row publishes it through.
  */
 export type AgentOptionSpec = Readonly<z.infer<typeof AgentOptionSpecSchema>>;
+
+/** The sentence every {@link AgentOptionSpec.description} ends with. */
+export const AGENT_OPTION_TIMING = 'Applies from each chat’s next message.';
 
 /** What the INSTALLED binary can put on a live stream — see `AdapterConfig.liveStream`. */
 export interface LiveStreamSupport {

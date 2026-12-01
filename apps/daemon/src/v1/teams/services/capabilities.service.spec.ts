@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
+import { AGENT_OPTION_TIMING } from '../../agents/adapters/adapter.types';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { ClaudeModeProbe } from '../../agents/adapters/claude/claude.types';
 import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
@@ -456,6 +457,17 @@ describe('CapabilitiesService — each CLI’s own switches', () => {
         .get('cursor-agent')
         ?.map((option) => [option.id, option.defaultValue]),
     ).toEqual([['maxMode', true]]);
+  });
+
+  it('says on every switch that it applies from each chat’s next message', () => {
+    const descriptions = [...options().values()]
+      .flat()
+      .map((option) => option.description);
+    expect(descriptions).toHaveLength(2);
+    for (const description of descriptions) {
+      expect(description.endsWith(` ${AGENT_OPTION_TIMING}`)).toBe(true);
+      expect(description).not.toContain('new chats');
+    }
   });
 });
 

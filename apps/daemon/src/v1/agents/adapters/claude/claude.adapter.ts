@@ -65,6 +65,7 @@ import type {
   TurnDriver,
   TurnImage,
 } from '../adapter.types';
+import { AGENT_OPTION_TIMING } from '../adapter.types';
 import { AgentAdapter } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
@@ -541,8 +542,7 @@ export class ClaudeAdapter extends AgentAdapter {
         {
           id: CLAUDE_BROWSER_TOOLS_OPTION,
           label: 'Let claude drive your browser (Claude in Chrome)',
-          description:
-            'Needs Anthropic’s Chrome extension in a running Chrome. Applies from each chat’s next message.',
+          description: `Needs Anthropic’s Chrome extension in a running Chrome. ${AGENT_OPTION_TIMING}`,
           defaultValue: true,
         },
       ],

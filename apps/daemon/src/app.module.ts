@@ -11,6 +11,7 @@ import { PidfileLifecycle } from './utils/pidfile.lifecycle';
 import { AgentsModule } from './v1/agents/agents.module';
 import { AgentSessionRegistry } from './v1/agents/services/agent-session.registry';
 import { ProcessRegistry } from './v1/agents/services/process-registry';
+import { AppSettingsModule } from './v1/app-settings/app-settings.module';
 import { AuthModule } from './v1/auth/auth.module';
 import { BackgroundJobsModule } from './v1/background-jobs/background-jobs.module';
 import { CommandCenterModule } from './v1/command-center/command-center.module';
@@ -54,6 +55,7 @@ export class AppModule {
         RuntimeModule.forRoot(options.runtime),
         RunsModule,
         AgentsModule,
+        AppSettingsModule,
         TeamsModule,
         McpModule,
         DiagnosticsModule,

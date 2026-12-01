@@ -20,7 +20,12 @@ vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => mocks.userData) },
 }));
 
-import { onSettingsWritten, readSettings, updateSettings } from './settings';
+import {
+  onSettingsWritten,
+  readSettings,
+  updateSettings,
+  updateSettingsIfHeld,
+} from './settings';
 import { SETTINGS_VERSION } from './settings-migrations';
 
 beforeEach(() => {
@@ -1139,5 +1144,40 @@ describe('onSettingsWritten', () => {
     updateSettings({ sidebarCollapsed: true });
 
     expect(seen).toEqual([true]);
+  });
+});
+
+describe('updateSettingsIfHeld', () => {
+  it('writes a patch while every patched key still holds the value its card showed', () => {
+    const result = updateSettingsIfHeld({ theme: 'dark' }, { theme: 'system' });
+
+    expect(result.ok).toBe(true);
+    expect(readSettings().theme).toBe('dark');
+  });
+
+  it('refuses a patch whose key moved since the card, and leaves the file as it was', () => {
+    updateSettings({ theme: 'light' });
+
+    expect(
+      updateSettingsIfHeld({ theme: 'dark' }, { theme: 'system' }),
+    ).toEqual({ ok: false, reason: 'changed' });
+    expect(readSettings().theme).toBe('light');
+  });
+
+  it('refuses a patched key the card gave no expected value for', () => {
+    expect(updateSettingsIfHeld({ theme: 'dark' }, {})).toEqual({
+      ok: false,
+      reason: 'changed',
+    });
+    expect(readSettings().theme).toBe('system');
+  });
+
+  it('compares only the keys the patch names', () => {
+    updateSettings({ replyLanguage: 'French' });
+
+    expect(
+      updateSettingsIfHeld({ theme: 'dark' }, { theme: 'system' }).ok,
+    ).toBe(true);
+    expect(readSettings().replyLanguage).toBe('French');
   });
 });

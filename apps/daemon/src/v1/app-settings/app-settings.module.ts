@@ -1,0 +1,31 @@
+import { Module, type OnModuleInit } from '@nestjs/common';
+
+import { AgentsModule } from '../agents/agents.module';
+import { ResourceCardService } from '../agents/services/resource-card.service';
+import { AppSettingsController } from './controllers/app-settings.controller';
+import { AppSettingsChangeService } from './services/app-settings-change.service';
+import { AppSettingsSnapshotService } from './services/app-settings-snapshot.service';
+
+/** The app's settings as the agents see them, and the write behind a settings card. */
+@Module({
+  imports: [AgentsModule],
+  controllers: [AppSettingsController],
+  providers: [AppSettingsSnapshotService, AppSettingsChangeService],
+  exports: [AppSettingsSnapshotService],
+})
+export class AppSettingsModule implements OnModuleInit {
+  constructor(
+    private readonly resources: ResourceCardService,
+    private readonly snapshots: AppSettingsSnapshotService,
+  ) {}
+
+  /** Every resource card names a CLI profile the user's way, from the copy the app pushed. */
+  onModuleInit(): void {
+    this.resources.useConfigProfiles(() =>
+      (this.snapshots.read()?.settings.configProfiles ?? []).map((profile) => ({
+        name: profile.name,
+        configDir: profile.dir,
+      })),
+    );
+  }
+}

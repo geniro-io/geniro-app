@@ -594,3 +594,31 @@ export function updateSettings(patch: Partial<Settings>): Settings {
     new Set(Object.keys(patch)),
   );
 }
+
+/** What {@link updateSettingsIfHeld} answers. */
+export type SettingsApplyResult =
+  { ok: true; settings: Settings } | { ok: false; reason: 'changed' };
+
+/**
+ * Writes `patch` only while every key it names still holds the value `expected`
+ * gives it. The read, the comparison and the write run in one synchronous block,
+ * so no other write lands between the check and the write.
+ */
+export function updateSettingsIfHeld(
+  patch: Partial<Settings>,
+  expected: Partial<Settings>,
+): SettingsApplyResult {
+  const current = readSettings();
+  const keys = Object.keys(patch) as (keyof Settings)[];
+  const moved = keys.some(
+    (key) =>
+      !(key in expected) || !isDeepStrictEqual(current[key], expected[key]),
+  );
+  if (moved) {
+    return { ok: false, reason: 'changed' };
+  }
+  return {
+    ok: true,
+    settings: writeSettings({ ...current, ...patch }, new Set(keys)),
+  };
+}

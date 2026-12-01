@@ -8,6 +8,7 @@ import { FakeDelegateSpendStore } from '../../agents/services/__tests__/fake-del
 import { FakeUnrecordedSpendStore } from '../../agents/services/__tests__/fake-unrecorded-spend-store';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import { CardReportsService } from '../../agents/services/card-reports.service';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import type { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
@@ -932,6 +933,60 @@ describe('verdict round-trip', () => {
     token: 't',
     version: '0',
   } as unknown as RuntimeInfo;
+
+  it('hands a settings card report to the report service, and refuses a malformed one', async () => {
+    const cardReports = new CardReportsService();
+    const gw = new NotificationsGateway(
+      runtime,
+      new AgentEventBus(),
+      new ApprovalRegistry(),
+      new WsPresenceService(),
+      debugLog(),
+      new UsageEventBus(),
+      new TaskEventBus(),
+      partials(),
+      subagents(),
+      new ShareEventBus(),
+      new MemoryEventBus(),
+      new ProjectEventBus(),
+      new KnowledgeEventBus(),
+      new ResourceAlertEventBus(),
+      new BrowserBridgeService(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cardReports,
+    );
+
+    const waiting = cardReports.waitFor('req-8');
+    gw.cardReport({
+      runId: 'r1',
+      requestId: 'req-8',
+      outcome: 'not-saved',
+      reason: 'a setting moved since the card was shown',
+    });
+    expect(await waiting).toEqual({
+      runId: 'r1',
+      requestId: 'req-8',
+      outcome: 'not-saved',
+      reason: 'a setting moved since the card was shown',
+    });
+
+    const report = vi.spyOn(cardReports, 'report');
+    gw.cardReport({ runId: 'r1', requestId: 'req-9', outcome: 'maybe' });
+    gw.cardReport({
+      runId: 'r1',
+      requestId: 'req-9',
+      outcome: 'saved',
+      revision: 42,
+    });
+    gw.cardReport(null);
+    expect(report).not.toHaveBeenCalled();
+    gw.onModuleDestroy();
+  });
 
   it('routes a valid verdict to the approval registry and acks applied', () => {
     const approvals = new ApprovalRegistry();

@@ -3,6 +3,8 @@ import { Injectable } from '@nestjs/common';
 import { BadRequestException, NotFoundException } from '@packages/common';
 
 import { ProjectDao } from '../../projects/dao/project.dao';
+import { Project } from '../../projects/entity/project.entity';
+import { Run } from '../../runs/entity/run.entity';
 import { RunGroup } from '../../runs/entity/run-group.entity';
 import {
   RUN_GROUP_COLORS,
@@ -16,7 +18,7 @@ import { resolveValidDirectory } from '../utils/resolve-directory';
 import { AgentEventBus } from './agent-events.bus';
 
 /** How many groups one sidebar may hold — a guard, not a design limit. */
-const MAX_GROUPS = 100;
+export const MAX_GROUPS = 100;
 
 /**
  * The sidebar's groups: the folders a user files their chats into.
@@ -47,6 +49,21 @@ export class RunGroupsService {
   async list(): Promise<RunGroupWire[]> {
     const em = this.em.fork();
     return (await this.groupDao.listOrdered(em)).map(toWire);
+  }
+
+  async get(groupId: string): Promise<RunGroupWire> {
+    return toWire(await this.getOrThrow(groupId, this.em.fork()));
+  }
+
+  /** The chats and projects a delete of this group releases, counted over every row. */
+  async releaseCountOf(
+    groupId: string,
+  ): Promise<{ runs: number; projects: number }> {
+    const em = this.em.fork();
+    return {
+      runs: await em.count(Run, { groupId }),
+      projects: await em.count(Project, { groupId }),
+    };
   }
 
   async create(input: {
@@ -300,7 +317,7 @@ export class RunGroupsService {
  * rule that can never match is indistinguishable from a feature that does not
  * work.
  */
-function resolveAutoCwd(autoCwd: string | null): string | null {
+export function resolveAutoCwd(autoCwd: string | null): string | null {
   return autoCwd === null
     ? null
     : resolveValidDirectory(autoCwd, {

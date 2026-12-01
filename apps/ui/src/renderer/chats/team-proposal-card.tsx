@@ -479,25 +479,28 @@ function ProposalWords({
     return null;
   }
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-[4px]">
       {summary === null ? null : (
         <ClampedText
           text={summary}
           lines={3}
           slot="team-proposal-summary"
-          className="text-sm"
+          className="text-[13px] leading-[1.45]"
         />
       )}
       {reason === null ? null : (
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-xs font-medium">Why</span>
-          <ClampedText
-            text={reason}
-            lines={3}
-            slot="team-proposal-reason"
-            className="text-xs text-muted-foreground"
-          />
-        </div>
+        <ClampedText
+          text={reason}
+          lines={3}
+          slot="team-proposal-reason"
+          className="text-[12px] leading-[1.45] text-muted-foreground"
+          lead={
+            <>
+              <span className="font-medium text-foreground">Why</span>
+              {' · '}
+            </>
+          }
+        />
       )}
     </div>
   );

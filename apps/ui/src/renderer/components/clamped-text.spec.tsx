@@ -65,6 +65,28 @@ describe('ClampedText', () => {
     expect(container.querySelector('button')!.textContent).toBe('Show less');
   });
 
+  it('draws the lead inside the clamped paragraph, folding and unfolding with the text', () => {
+    cutText(true);
+    act(() => {
+      root.render(
+        <ClampedText
+          text="long reason"
+          lines={3}
+          slot="body"
+          lead={<b>Why · </b>}
+        />,
+      );
+    });
+
+    const body = container.querySelector('[data-slot="body"]')!;
+    expect(body.textContent).toBe('Why · long reason');
+    expect(body.className).toContain('line-clamp-3');
+    act(() => container.querySelector('button')!.click());
+    expect(
+      container.querySelector('[data-slot="body"]')!.className,
+    ).not.toContain('line-clamp');
+  });
+
   it('offers nothing when the text is not cut', () => {
     cutText(false);
     act(() => {

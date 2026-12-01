@@ -30,6 +30,7 @@ export function ClampedText({
   onOpen,
   openLabel = 'Open full text',
   actions,
+  lead,
   expanded: expandedByCaller,
   onExpandedChange,
   toggleLabel,
@@ -43,6 +44,8 @@ export function ClampedText({
   openLabel?: React.ReactNode;
   /** Controls drawn beside the toggle, shown whether or not the text is cut. */
   actions?: React.ReactNode;
+  /** Drawn inline before the text, inside the same clamped paragraph. */
+  lead?: React.ReactNode;
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   /** What the in-place toggle says, unfolded or not; Show more / Show less without it. */
@@ -89,6 +92,7 @@ export function ClampedText({
           clampedVariants({ clamp: expanded ? 'none' : lines }),
           className,
         )}>
+        {lead}
         {text}
       </p>
       {overflowing || expanded || actions !== undefined ? (

@@ -7,22 +7,23 @@ import { TitleBar } from './title-bar';
 const NO_UPDATE: FooterUpdate = { kind: 'none' };
 const UPDATE_AVAILABLE: FooterUpdate = {
   kind: 'install',
-  label: '1.49.0',
+  label: 'Update 1.49.0',
   title: 'Update to Geniro 1.49.0',
 };
 const DOWNLOADING: FooterUpdate = {
   kind: 'progress',
-  label: '42%',
+  label: 'Updating 42%',
   title: 'Downloading Geniro 1.49.0…',
+  fraction: 0.42,
 };
 const READY: FooterUpdate = {
   kind: 'restart',
-  label: 'restart',
+  label: 'Restart to update',
   title: 'Geniro 1.48.5 is ready — restart to use it.',
 };
 const FAILED: FooterUpdate = {
   kind: 'error',
-  label: 'retry',
+  label: 'Update failed · Retry',
   title: 'The download failed: it made no progress for 3 minutes.',
 };
 

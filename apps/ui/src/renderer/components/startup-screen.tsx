@@ -2,9 +2,12 @@ import { PlugZap, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import type { DaemonMigration } from '../../shared/contracts';
+import { CopyButton } from './copy-button';
+import { ErrorDetails } from './error-details';
 import { Logo } from './logo';
 import { Button } from './ui/button';
 import { ProgressBar } from './ui/progress-bar';
+import { Row } from './ui/row';
 import { cn } from './ui/utils';
 
 /** After this long the wait is counted out loud, so a slow start reads as working. */
@@ -14,17 +17,14 @@ const SHOW_ELAPSED_AFTER_MS = 4_000;
 const EXPLAIN_AFTER_MS = 12_000;
 
 /**
- * What the window shows until the local engine first answers — and, when it
- * could not be started, why, with the way back.
+ * What the window shows until the local engine first answers, and — when it
+ * could not be started — why, with the way back.
  *
- * It replaced a centred "Connecting to the daemon…" under a red "Not connected"
- * strip, which is what every launch looked like for as long as the daemon took
- * to boot: an ordinary start dressed as a failure, with nothing to say it was
- * still moving. A start is not an error, so nothing here is red until the
- * supervisor has actually given up (`reason`).
- *
- * The clock counts from `since`, the moment the shell began waiting, rather
- * than from this component's mount, so a re-render never restarts it.
+ * A start is not an error, so nothing is red until the supervisor has actually
+ * given up (`reason`). The clock counts from `since`, the moment the shell
+ * began waiting, so a re-render never restarts it. The explanation below the
+ * detail line has its two lines reserved from the first frame: it fades in
+ * when the wait runs long, and nothing above or below it moves.
  */
 export function StartupScreen({
   since,
@@ -52,6 +52,9 @@ export function StartupScreen({
       ? `Step ${migrating.step} of ${migrating.of}`
       : 'Bringing your data up to this version'
     : 'Opening your chats and teams';
+  // A migration of known length fills its line by step; anything else moves.
+  const fraction =
+    migrating && migrating.of > 1 ? migrating.step / migrating.of : null;
 
   return (
     <div
@@ -62,47 +65,29 @@ export function StartupScreen({
       role="status"
       aria-live="polite"
       className={cn(
-        'flex h-full min-h-0 flex-col items-center justify-center px-6 py-10 text-center',
+        'flex h-full min-h-0 flex-col items-center justify-center px-[24px] py-[40px] text-center',
         className,
       )}>
-      <div className="flex w-full max-w-sm flex-col items-center">
-        <Logo size="hero" className="max-w-full opacity-90" />
-        {failed ? (
+      <div className="flex w-full max-w-[360px] flex-col items-center">
+        <Logo size="hero" className="h-[46px] max-w-full opacity-90" />
+        {reason === null ? (
           <>
-            <div className="mt-8 flex items-center gap-2 text-sm font-medium text-foreground">
-              <PlugZap
-                aria-hidden="true"
-                className="size-4 shrink-0 text-destructive"
-              />
-              The local engine didn’t start
-            </div>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              Everything in Geniro runs through it, so nothing can load until it
-              does.
+            <ProgressBar
+              fraction={fraction}
+              label={title}
+              className="mt-[28px] h-[3px] w-[192px] rounded-full"
+            />
+            <p className="mt-[18px] text-sm font-medium text-foreground">
+              {title}
             </p>
-            {/* The reason carries a pid, a path or a port, so it wraps. */}
-            <p className="mt-4 w-full rounded-md border border-border bg-muted/40 px-3 py-2 text-left font-mono text-xs leading-relaxed break-words text-muted-foreground">
-              {reason}
-            </p>
-            {onRetry ? (
-              <Button type="button" className="mt-6 gap-1.5" onClick={onRetry}>
-                <RefreshCw aria-hidden="true" className="size-3.5" />
-                Retry
-              </Button>
-            ) : null}
-          </>
-        ) : (
-          <>
-            <ProgressBar fraction={null} label={title} className="mt-10 w-48" />
-            <p className="mt-5 text-sm font-medium text-foreground">{title}</p>
-            <p className="mt-1.5 min-h-[1lh] text-xs text-muted-foreground tabular-nums">
+            <p className="mt-[4px] min-h-[1lh] text-[12px] text-muted-foreground tabular-nums">
               {elapsedMs >= SHOW_ELAPSED_AFTER_MS
                 ? `${detail} · ${Math.floor(elapsedMs / 1000)}s`
                 : detail}
             </p>
             <p
               className={cn(
-                'mt-6 max-w-xs text-xs leading-relaxed text-muted-foreground transition-opacity duration-500',
+                'mt-[24px] min-h-[2lh] max-w-[300px] text-[12px] leading-relaxed text-muted-foreground transition-opacity duration-base',
                 elapsedMs >= EXPLAIN_AFTER_MS ? 'opacity-100' : 'opacity-0',
               )}
               aria-hidden={elapsedMs < EXPLAIN_AFTER_MS}>
@@ -110,6 +95,31 @@ export function StartupScreen({
                 ? 'This runs once, on the first launch of a new version. Keep Geniro open until it finishes.'
                 : 'Still working. A large history takes longer to open, most of all on the first launch after a restart.'}
             </p>
+          </>
+        ) : (
+          <>
+            <Row gap={2} className="mt-[32px] font-medium text-foreground">
+              <PlugZap
+                aria-hidden="true"
+                className="size-[14px] shrink-0 text-destructive"
+              />
+              <span className="text-sm">The local engine didn’t start</span>
+            </Row>
+            <p className="mt-[8px] text-sm leading-relaxed text-muted-foreground">
+              Everything in Geniro runs through it, so nothing can load until it
+              does.
+            </p>
+            {/* The reason carries a pid, a path or a port, so it wraps. */}
+            <ErrorDetails text={reason} className="mt-[14px] w-full" />
+            <Row gap={2} className="mt-[14px]">
+              {onRetry ? (
+                <Button type="button" className="gap-[6px]" onClick={onRetry}>
+                  <RefreshCw aria-hidden="true" className="size-[12px]" />
+                  Retry
+                </Button>
+              ) : null}
+              <CopyButton text={reason} label="Copy details" showLabel />
+            </Row>
           </>
         )}
       </div>

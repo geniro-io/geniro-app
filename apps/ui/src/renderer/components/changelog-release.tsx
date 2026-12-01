@@ -8,7 +8,6 @@ import {
   type ChangelogKind,
   type ChangelogRelease,
 } from '../../shared/changelog';
-import { Tag, type TagHue } from './ui/tag';
 import { cn } from './ui/utils';
 
 const KIND_ICON: Record<ChangelogKind, LucideIcon> = {
@@ -18,11 +17,12 @@ const KIND_ICON: Record<ChangelogKind, LucideIcon> = {
   internal: Cog,
 };
 
-const KIND_HUE: Record<ChangelogKind, TagHue> = {
-  new: 'sky',
-  improved: 'green',
-  fixed: 'violet',
-  internal: 'neutral',
+/** A kind's colour sits on its glyph and dot only; its word stays ink. */
+const KIND_TEXT: Record<ChangelogKind, string> = {
+  new: 'text-info',
+  improved: 'text-success',
+  fixed: 'text-violet',
+  internal: 'text-muted-foreground',
 };
 
 const markerVariants = cva('mt-2 size-1.5 shrink-0 rounded-full', {
@@ -85,7 +85,7 @@ export function formatReleaseDate(date: string): string {
   });
 }
 
-/** A kind's label over its entries: its icon in the kind's hue, the word in ink. */
+/** A kind's label over its entries: its glyph in the kind's colour, the word in ink. */
 export function ChangelogKindHeading({
   kind,
 }: {
@@ -93,31 +93,34 @@ export function ChangelogKindHeading({
 }): React.JSX.Element {
   const Icon = KIND_ICON[kind];
   return (
-    <h4 className="flex items-center">
-      <Tag variant="kind" hue={KIND_HUE[kind]} icon={<Icon />}>
-        {CHANGELOG_KIND_HEADING[kind]}
-      </Tag>
+    <h4 className="flex items-center gap-[8px] text-[13px] leading-[1.4] font-semibold">
+      <Icon
+        aria-hidden="true"
+        className={cn('size-[14px] shrink-0', KIND_TEXT[kind])}
+      />
+      <span>{CHANGELOG_KIND_HEADING[kind]}</span>
     </h4>
   );
 }
 
 /**
- * One entry of a kind's list: its line, an optional trailing note such as its
- * release, and its description under it when it has one. A quiet marker is a
- * plain dot, for a page whose kinds are already named by their labels.
+ * One entry of a kind's list: its line, its description under it when it has
+ * one, and an optional `trailing` node at the line's right edge, such as its
+ * release. A quiet marker is a plain dot, for a page whose kinds are already
+ * named by their labels.
  */
 export function ChangelogEntryLine({
   kind,
   entry,
   marker = 'kind',
   className,
-  children,
+  trailing,
 }: {
   kind: ChangelogKind;
   entry: ChangelogEntry;
   marker?: 'kind' | 'quiet';
   className?: string;
-  children?: React.ReactNode;
+  trailing?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <li
@@ -131,9 +134,8 @@ export function ChangelogEntryLine({
           kind: marker === 'quiet' ? 'quiet' : kind,
         })}
       />
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <ChangelogEntryText text={entry.text} />
-        {children}
         {entry.description === undefined ? null : (
           <span
             data-slot="changelog-entry-description"
@@ -142,6 +144,7 @@ export function ChangelogEntryLine({
           </span>
         )}
       </span>
+      {trailing}
     </li>
   );
 }

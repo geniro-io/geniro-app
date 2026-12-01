@@ -20,24 +20,29 @@ export function ChangelogDigest({
 }): React.JSX.Element {
   const showVersions = new Set(releases.map((r) => r.version)).size > 1;
   return (
-    <div data-slot="changelog-digest" className="flex flex-col gap-5">
+    <div data-slot="changelog-digest" className="flex flex-col gap-[20px]">
       {digestReleases(releases).map((section) => (
         <section
           key={section.kind}
           data-kind={section.kind}
-          className="flex flex-col gap-2">
+          className="flex flex-col gap-[8px]">
           <ChangelogKindHeading kind={section.kind} />
           <ul className={ENTRY_LIST_CLASS}>
             {section.entries.map((entry, index) => (
-              <ChangelogEntryLine key={index} kind={section.kind} entry={entry}>
-                {showVersions && entry.version !== null ? (
-                  <span
-                    data-slot="changelog-digest-version"
-                    className="ml-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                    {entry.version}
-                  </span>
-                ) : null}
-              </ChangelogEntryLine>
+              <ChangelogEntryLine
+                key={index}
+                kind={section.kind}
+                entry={entry}
+                trailing={
+                  showVersions && entry.version !== null ? (
+                    <span
+                      data-slot="changelog-digest-version"
+                      className="shrink-0 pt-px text-[12px] whitespace-nowrap text-hint tabular-nums">
+                      {entry.version}
+                    </span>
+                  ) : null
+                }
+              />
             ))}
           </ul>
         </section>

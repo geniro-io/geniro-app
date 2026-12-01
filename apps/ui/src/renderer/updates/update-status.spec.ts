@@ -18,7 +18,7 @@ function updateState(patch: Partial<UpdateState>): UpdateState {
 }
 
 describe('footerUpdate', () => {
-  it('reports an install swap in progress as a non-pressable percentage-less readout', () => {
+  it('reports an install swap in progress as a non-pressable "Installing…" with no bar fraction', () => {
     // `installing` carries no `progress` field at all — unlike `downloading`,
     // there is no fraction to show, so the label is the word rather than a
     // stale or fabricated number.
@@ -29,12 +29,67 @@ describe('footerUpdate', () => {
       ),
     ).toEqual({
       kind: 'progress',
-      label: 'installing',
+      label: 'Installing…',
       title: 'Installing Geniro 1.47.0…',
+      fraction: null,
     });
   });
 
-  it('labels a download with no progress yet as "updating", never "0%"', () => {
+  it('words an install offer as "Update <version>" with the sentence on the title', () => {
+    expect(
+      footerUpdate(
+        updateState({
+          phase: 'available',
+          version: '1.351.0',
+          canInstall: true,
+        }),
+        false,
+      ),
+    ).toEqual({
+      kind: 'install',
+      label: 'Update 1.351.0',
+      title: 'Update to Geniro 1.351.0',
+    });
+  });
+
+  it('states a download as "Updating <n>%" with its fraction for the small bar', () => {
+    expect(
+      footerUpdate(
+        updateState({
+          phase: 'downloading',
+          version: '1.47.0',
+          progress: 0.62,
+        }),
+        false,
+      ),
+    ).toEqual({
+      kind: 'progress',
+      label: 'Updating 62%',
+      title: 'Downloading Geniro 1.47.0…',
+      fraction: 0.62,
+    });
+  });
+
+  it('words a finished swap as "Restart to update" and a failed install as "Update failed · Retry"', () => {
+    expect(
+      footerUpdate(
+        updateState({ phase: 'ready', currentVersion: '1.47.0' }),
+        false,
+      ),
+    ).toMatchObject({ kind: 'restart', label: 'Restart to update' });
+    expect(
+      footerUpdate(
+        updateState({
+          phase: 'error',
+          failedPhase: 'installing',
+          message: 'x',
+        }),
+        true,
+      ),
+    ).toMatchObject({ kind: 'error', label: 'Update failed · Retry' });
+  });
+
+  it('labels a download with no progress yet as "Updating", never "0%"', () => {
     // `progress` is null until the first chunk lands. "0%" beside an offer
     // that has begun reads as one that is stuck, so the row says only that
     // something is moving until there is a real fraction to state.
@@ -49,8 +104,9 @@ describe('footerUpdate', () => {
       ),
     ).toEqual({
       kind: 'progress',
-      label: 'updating',
+      label: 'Updating',
       title: 'Downloading Geniro 1.47.0…',
+      fraction: null,
     });
   });
 
@@ -71,7 +127,7 @@ describe('footerUpdate', () => {
       ),
     ).toEqual({
       kind: 'readout',
-      label: '1.47.0',
+      label: '1.47.0 available',
       // main's own words, carried through rather than re-worded here.
       title: `Update with: ${UPDATE_COMMAND}`,
     });
@@ -93,7 +149,7 @@ describe('footerUpdate', () => {
       ),
     ).toEqual({
       kind: 'readout',
-      label: '1.47.0',
+      label: '1.47.0 available',
       title: `Update with: ${UPDATE_COMMAND}`,
     });
   });

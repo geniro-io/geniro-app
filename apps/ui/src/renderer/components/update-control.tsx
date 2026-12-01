@@ -1,24 +1,34 @@
 import { ArrowDownToLine, RotateCw, TriangleAlert } from 'lucide-react';
 
 import type { FooterUpdate } from '../updates/update-status';
+import { ProgressBar } from './ui/progress-bar';
 import { cn } from './ui/utils';
 
 /**
  * The app's ONE update affordance, wherever it is drawn.
  *
- * Extracted from the nav rail's footer when the shell grew a real title bar and
- * the offer moved up into it. A component rather than a second copy of the
- * markup for the reason `.claude/rules/renderer-components.md` gives: two
- * renderings of one state are two things that can disagree about it, and this
- * one has six — an offer, a readout, a download, a swap, a restart and a failed
- * install — which is exactly the kind of switch that drifts when duplicated.
+ * A component rather than a second copy of the markup: two renderings of one
+ * state are two things that can disagree about it, and this one has six — an
+ * offer, a readout, a download, a swap, a restart and a failed install.
  *
- * Deliberately NOT a filled button. A primary pill in the title bar is the
- * loudest thing in the shell, for an offer that is not urgent and has no
- * deadline — so it is a text affordance at the row's own size, carrying a glyph
- * and a version and nothing else. The sentence lives in `title` and in Settings;
- * this is a hint, not a paragraph.
+ * Words in neutral ink, on the chips tone, so the control reads as a status of
+ * the window rather than a call to action. Only the restart is filled (the
+ * primary ink), because it is the one press that leaves the app. A failed
+ * install keeps its words neutral and marks itself with a crimson glyph alone.
  */
+const CHIP =
+  'app-no-drag focus-outline inline-flex h-[22px] shrink-0 items-center gap-[6px] whitespace-nowrap rounded-md px-[8px] text-[12px] font-medium tabular-nums';
+
+const TONE: Record<
+  Exclude<FooterUpdate['kind'], 'none' | 'readout'>,
+  string
+> = {
+  install: 'bg-accent text-foreground is-hover:bg-muted',
+  progress: 'bg-accent text-foreground',
+  restart: 'bg-primary text-primary-foreground is-hover:bg-primary/90',
+  error: 'bg-accent text-foreground is-hover:bg-muted',
+};
+
 export function UpdateControl({
   update,
   onInstall,
@@ -28,9 +38,7 @@ export function UpdateControl({
    * What to offer, already resolved by the caller.
    *
    * A projection of main's one `UpdateState` (`footerUpdate`), not the state
-   * itself: this RENDERS the offer, it does not decide there is one — the same
-   * split Settings follows, so the two surfaces cannot disagree about whether
-   * an update exists.
+   * itself: this RENDERS the offer, it does not decide there is one.
    */
   update: FooterUpdate;
   /** Start the download for an `install`, or try again after an `error`. */
@@ -42,21 +50,17 @@ export function UpdateControl({
     return null;
   }
 
-  const shared =
-    'flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium';
-
   if (update.kind === 'readout') {
-    // Deliberately NOT a button. This offer is real but THIS install cannot
-    // apply it (a Homebrew install, a translocated copy), and the shell's own
-    // rule is "no dead affordance" — a control that cannot work is worse than
-    // none. `title` carries the command that does.
+    // Not a button: this install cannot apply the offer, and "no dead
+    // affordance" means a control that cannot work is worse than none. The
+    // title carries the command that does.
     return (
       <span
         data-slot="update-readout"
         aria-label={update.title}
         title={update.title}
-        className={cn('app-no-drag', shared, 'text-muted-foreground')}>
-        <ArrowDownToLine aria-hidden="true" className="size-3 shrink-0" />
+        className="app-no-drag inline-flex h-[22px] shrink-0 items-center gap-[6px] px-1 text-[12px] font-medium tabular-nums whitespace-nowrap text-muted-foreground">
+        <ArrowDownToLine aria-hidden="true" className="size-[12px] shrink-0" />
         <span>{update.label}</span>
       </span>
     );
@@ -72,37 +76,28 @@ export function UpdateControl({
       // and there is nothing a press could add.
       disabled={update.kind === 'progress'}
       onClick={update.kind === 'restart' ? onRelaunch : onInstall}
-      className={cn(
-        // A control inside a drag region never receives the click — the
-        // compositor takes the press for the window — so this is not optional
-        // decoration, it is what makes the button pressable at all.
-        'app-no-drag outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/50',
-        shared,
-        update.kind === 'progress'
-          ? 'text-muted-foreground'
-          : 'hover:bg-sidebar-accent',
-        update.kind === 'error'
-          ? 'text-destructive'
-          : update.kind === 'progress'
-            ? ''
-            : 'text-sidebar-primary-strong',
-      )}>
+      className={cn(CHIP, TONE[update.kind], 'disabled:cursor-default')}>
       {update.kind === 'restart' ? (
-        <RotateCw aria-hidden="true" className="size-3 shrink-0" />
+        <RotateCw aria-hidden="true" className="size-[12px] shrink-0" />
       ) : update.kind === 'error' ? (
-        <TriangleAlert aria-hidden="true" className="size-3 shrink-0" />
+        <TriangleAlert
+          aria-hidden="true"
+          className="size-[12px] shrink-0 text-destructive"
+        />
       ) : (
         <ArrowDownToLine
           aria-hidden="true"
-          className={cn(
-            'size-3 shrink-0',
-            // Only while something is actually moving. A standing offer that
-            // pulses is the pill's loudness back in another form.
-            update.kind === 'progress' && 'animate-pulse',
-          )}
+          className="size-[12px] shrink-0 text-muted-foreground"
         />
       )}
       <span>{update.label}</span>
+      {update.kind === 'progress' ? (
+        <ProgressBar
+          fraction={update.fraction}
+          label={update.label}
+          className="h-[2px] w-[22px]"
+        />
+      ) : null}
     </button>
   );
 }

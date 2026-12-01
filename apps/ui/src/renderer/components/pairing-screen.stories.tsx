@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-import { PairingScreen } from './pairing-screen';
+import { PairingScreen, PairingView } from './pairing-screen';
 
 const meta = {
   title: 'Components/PairingScreen',
@@ -13,11 +13,86 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const noop = () => undefined;
+
+/** The screen as it opens: no code yet, the button disabled. */
 export const Playground: Story = {};
 
+/** Nothing typed: the field is empty and the button is disabled. */
+export const Empty: Story = {
+  render: () => (
+    <PairingView
+      code=""
+      submitting={false}
+      error={null}
+      onCodeChange={noop}
+      onSubmit={noop}
+    />
+  ),
+};
+
+/** A full code: the button is enabled, the error line is reserved and empty. */
+export const CodeEntered: Story = {
+  render: () => (
+    <PairingView
+      code="482913"
+      submitting={false}
+      error={null}
+      onCodeChange={noop}
+      onSubmit={noop}
+    />
+  ),
+};
+
+/** The request is in flight: the button holds its width and says so. */
+export const Pairing: Story = {
+  render: () => (
+    <PairingView
+      code="482913"
+      submitting
+      error={null}
+      onCodeChange={noop}
+      onSubmit={noop}
+    />
+  ),
+};
+
+/** A wrong code: the field and the line under it take the failure tone; the button does not move. */
+export const IncorrectCode: Story = {
+  render: () => (
+    <PairingView
+      code="482913"
+      submitting={false}
+      error="Incorrect code."
+      onCodeChange={noop}
+      onSubmit={noop}
+    />
+  ),
+};
+
+/** A lockout: the server's words, then when to try again. */
+export const TooManyAttempts: Story = {
+  render: () => (
+    <PairingView
+      code="482913"
+      submitting={false}
+      error="Too many attempts — try again later. Try again in 30 minutes."
+      onCodeChange={noop}
+      onSubmit={noop}
+    />
+  ),
+};
+
+/** A phone's width: the card fills the screen between its margins. */
 export const PhoneWidth: Story = {
-  // The screen this is FOR — a 390px viewport is the reader, not a resized
-  // desktop dialog. Boxed so the catalog's own wide canvas doesn't imply a
-  // wider design than the one that ships.
   decorators: [(story) => <div className="h-[700px] w-[390px]">{story()}</div>],
+  render: () => (
+    <PairingView
+      code="482913"
+      submitting={false}
+      error={null}
+      onCodeChange={noop}
+      onSubmit={noop}
+    />
+  ),
 };

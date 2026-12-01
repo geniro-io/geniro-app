@@ -54,6 +54,7 @@ const FEATURE_NAMESPACES = {
   settings: 'Settings/',
   'stats/charts': 'Stats/',
   'command-center': 'Command center/',
+  changelog: 'Changelog/',
 };
 
 /**

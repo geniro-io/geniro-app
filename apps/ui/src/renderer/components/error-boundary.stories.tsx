@@ -37,3 +37,9 @@ export const LongErrorMessage: Story = {
     ),
   },
 };
+
+/** A phone's width: the message and stack wrap inside the box, the buttons stay centred under it. */
+export const PhoneWidth: Story = {
+  args: LongErrorMessage.args,
+  decorators: [(story) => <div className="h-[700px] w-[390px]">{story()}</div>],
+};

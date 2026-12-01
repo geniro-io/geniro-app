@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
-import type {
-  ResourceCardChange,
-  ResourceCardInput,
+import {
+  RESOURCE_CARD_UNSET,
+  type ResourceCardChange,
+  type ResourceCardInput,
+  type ResourceCardVocabulary,
 } from '../../agents/chat.types';
 import {
   APP_SETTINGS_FIELDS,
@@ -320,6 +322,7 @@ function changeRowsOf(
         (config, profiles) => runConfigFields(config, profiles, projects),
         current.configProfiles,
         values.configProfiles,
+        { lineVocabulary: { Approval: 'approval' } },
       );
     case 'fastActions':
       return itemRows(
@@ -360,7 +363,11 @@ function changeRowsOf(
         ),
       ];
     case 'theme':
-      return [textRow(LABELS.theme, current.theme, values.theme)];
+      return [
+        textRow(LABELS.theme, current.theme, values.theme, {
+          vocabulary: 'theme',
+        }),
+      ];
     case 'memory':
       return [
         ...flagRow('Memory', current.memory.enabled, values.memory.enabled),
@@ -368,6 +375,7 @@ function changeRowsOf(
           'Memory writes',
           current.memory.agentWrites,
           values.memory.agentWrites,
+          'memoryWrites',
         ),
         ...flagRow(
           'Native memory off',
@@ -386,10 +394,16 @@ function changeRowsOf(
           'Knowledge writes',
           current.knowledge.agentWrites,
           values.knowledge.agentWrites,
+          'knowledgeWrites',
         ),
       ];
     case 'lessons':
-      return flagRow('Lessons', current.lessons.mode, values.lessons.mode);
+      return flagRow(
+        'Lessons',
+        current.lessons.mode,
+        values.lessons.mode,
+        'lessonsMode',
+      );
     case 'semanticSearch':
       return [
         textRow(
@@ -432,6 +446,7 @@ function itemRows<T extends { id: string; name: string }>(
   fieldsOf: (item: T, profiles: readonly ConfigProfile[]) => Field[],
   profilesBefore: readonly ConfigProfile[],
   profilesAfter: readonly ConfigProfile[],
+  mark: ValueMark = {},
 ): ResourceCardChange[] {
   const rows: ResourceCardChange[] = [];
   const previous = new Map(before.map((item) => [item.id, item]));
@@ -440,7 +455,9 @@ function itemRows<T extends { id: string; name: string }>(
     const label = `${kind}: ${item.name}`;
     const was = previous.get(item.id);
     if (was === undefined) {
-      rows.push(textRow(label, null, linesOf(fieldsOf(item, profilesAfter))));
+      rows.push(
+        textRow(label, null, linesOf(fieldsOf(item, profilesAfter)), mark),
+      );
       continue;
     }
     const differing = differingFields(
@@ -453,6 +470,7 @@ function itemRows<T extends { id: string; name: string }>(
           label,
           linesOf(differing.map(([old]) => old)),
           linesOf(differing.map(([, now]) => now)),
+          mark,
         ),
       );
     }
@@ -521,22 +539,22 @@ function runConfigFields(
     ['Name', config.name],
     ['Agent or team', config.target],
     ['Folder', config.cwd],
-    ['Branch', config.branch ?? 'none'],
+    ['Branch', config.branch ?? RESOURCE_CARD_UNSET],
     ['Model', config.model ?? 'default'],
     ['Effort', config.effort ?? 'default'],
     ['Context window', config.contextWindow ?? 'default'],
     ['Model settings', settingsLine(config.modelParameters)],
-    ['Approval', config.approval ?? 'none'],
+    ['Approval', config.approval ?? 'default'],
     [
       'CLI profile',
       config.configDir === null
-        ? 'none'
+        ? 'default'
         : profileNameOf(config.configDir, profiles),
     ],
     [
       'Project',
       project === null
-        ? 'none'
+        ? RESOURCE_CARD_UNSET
         : (projects.get(project) ?? 'a project that no longer exists'),
     ],
   ];
@@ -577,28 +595,42 @@ function linesOf(fields: Field[]): string {
   return fields.map(([label, value]) => `${label}: ${value}`).join('\n');
 }
 
+type ValueMark = Pick<ResourceCardChange, 'vocabulary' | 'lineVocabulary'>;
+
 function textRow(
   label: string,
   was: string | null,
   becomes: string | null,
+  mark: ValueMark = {},
 ): ResourceCardChange {
   return {
     label,
     was,
     becomes,
     tag: was === null ? 'added' : becomes === null ? 'removed' : 'changed',
+    ...mark,
   };
 }
 
 function flagRow(
   label: string,
-  before: unknown,
-  after: unknown,
+  before: boolean | string,
+  after: boolean | string,
+  vocabulary?: ResourceCardVocabulary,
 ): ResourceCardChange[] {
-  if (isDeepStrictEqual(before, after)) {
+  if (before === after) {
     return [];
   }
-  return [textRow(label, String(before), String(after))];
+  const word = (value: boolean | string): string =>
+    typeof value === 'boolean' ? onOff(value) : value;
+  return [
+    textRow(
+      label,
+      word(before),
+      word(after),
+      vocabulary === undefined ? {} : { vocabulary },
+    ),
+  ];
 }
 
 /** The whole text, as it is: the renderer folds it, the card never cuts it. */

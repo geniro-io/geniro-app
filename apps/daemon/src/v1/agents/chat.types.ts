@@ -2711,12 +2711,29 @@ export type ResourceCardResource =
 export type ResourceCardAction =
   'create' | 'change' | 'delete' | 'import' | 'export';
 
+/**
+ * A stored vocabulary a card value is written in. The card carries the stored
+ * value and the renderer words it as the app's own screens do, so the words
+ * have one home.
+ */
+export type ResourceCardVocabulary =
+  | 'theme'
+  | 'approval'
+  | 'taskStatus'
+  | 'memoryWrites'
+  | 'knowledgeWrites'
+  | 'lessonsMode';
+
+/** What every card shows for a field that holds nothing. */
+export const RESOURCE_CARD_UNSET = '—';
+
 /** One key-value row of a create card. */
 export interface ResourceCardRow {
   label: string;
   value: string;
   /** A folder or file path, drawn in the monospace face. */
   path?: true;
+  vocabulary?: ResourceCardVocabulary;
 }
 
 /** One was → becomes row of a change card. */
@@ -2727,11 +2744,15 @@ export interface ResourceCardChange {
   tag: 'added' | 'changed' | 'removed';
   /** The values are folder or file paths, drawn in the monospace face. */
   path?: true;
+  /** The vocabulary both whole values are written in. */
+  vocabulary?: ResourceCardVocabulary;
+  /** For values written as `Label: value` lines, the vocabulary of each line by its label. */
+  lineVocabulary?: Partial<Record<string, ResourceCardVocabulary>>;
 }
 
-/** One consequence row of a delete card. */
+/** One consequence row of a delete card; `none` names what there is none of, drawn without a tag. */
 export interface ResourceCardConsequence {
-  kind: 'deleted' | 'kept' | 'affected';
+  kind: 'deleted' | 'kept' | 'affected' | 'none';
   label: string;
   detail?: string;
   /** The detail is a file path, drawn in the monospace face. */

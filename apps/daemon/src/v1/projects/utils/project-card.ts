@@ -1,6 +1,8 @@
-import type {
-  ResourceCardChange,
-  ResourceCardRow,
+import {
+  RESOURCE_CARD_UNSET,
+  type ResourceCardChange,
+  type ResourceCardRow,
+  type ResourceCardVocabulary,
 } from '../../agents/chat.types';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
 import { PROJECT_DEFAULT_MAX_CONCURRENT } from '../projects.types';
@@ -48,9 +50,21 @@ const CREATE_EXTRA_FIELDS: readonly CardField[] = [
   'autopilotMaxConcurrent',
 ];
 
-/** The path flag a row or a change carries when its field holds a folder. */
-function pathOf(field: CardField): { path: true } | Record<string, never> {
-  return field === 'folder' ? { path: true } : {};
+const FIELD_VOCABULARY: Partial<Record<CardField, ResourceCardVocabulary>> = {
+  approval: 'approval',
+  autopilotIntakeStatus: 'taskStatus',
+};
+
+/** The path flag and vocabulary a row or a change carries for its field. */
+function markOf(field: CardField): {
+  path?: true;
+  vocabulary?: ResourceCardVocabulary;
+} {
+  const vocabulary = FIELD_VOCABULARY[field];
+  return {
+    ...(field === 'folder' ? { path: true as const } : {}),
+    ...(vocabulary === undefined ? {} : { vocabulary }),
+  };
 }
 
 /** Names a card shows in place of an id or a path. */
@@ -97,23 +111,27 @@ export function createRows(
     { label: CARD_FIELD_LABELS.name, value: shown('name') ?? '' },
     {
       label: CARD_FIELD_LABELS.folder,
-      value: shown('folder') ?? 'none',
-      ...pathOf('folder'),
+      value: shown('folder') ?? RESOURCE_CARD_UNSET,
+      ...markOf('folder'),
     },
     {
       label: 'Default agent or team',
-      value: shown('teamSlug') ?? shown('agentKind') ?? 'none',
+      value: shown('teamSlug') ?? shown('agentKind') ?? RESOURCE_CARD_UNSET,
     },
     {
       label: CARD_FIELD_LABELS.approval,
       value: shown('approval') ?? 'default',
+      ...(shown('approval') === null ? {} : markOf('approval')),
     },
     { label: CARD_FIELD_LABELS.model, value: shown('model') ?? 'default' },
     {
       label: CARD_FIELD_LABELS.configDir,
       value: shown('configDir') ?? 'default',
     },
-    { label: CARD_FIELD_LABELS.groupId, value: shown('groupId') ?? 'none' },
+    {
+      label: CARD_FIELD_LABELS.groupId,
+      value: shown('groupId') ?? RESOURCE_CARD_UNSET,
+    },
     {
       label: CARD_FIELD_LABELS.autopilotEnabled,
       value: shown('autopilotEnabled') ?? 'off',
@@ -122,7 +140,7 @@ export function createRows(
   for (const field of CREATE_EXTRA_FIELDS) {
     const value = shown(field);
     if (value !== null) {
-      rows.push({ label: CARD_FIELD_LABELS[field], value });
+      rows.push({ label: CARD_FIELD_LABELS[field], value, ...markOf(field) });
     }
   }
   return rows;
@@ -141,7 +159,7 @@ export function changeRows(
       was: before,
       becomes: after,
       tag: before === null ? 'added' : after === null ? 'removed' : 'changed',
-      ...pathOf(field),
+      ...markOf(field),
     };
   });
 }

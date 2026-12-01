@@ -110,6 +110,7 @@ describe('planSettingsChange', () => {
         was: 'CLI profile: Work',
         becomes: 'CLI profile: Home',
         tag: 'changed',
+        lineVocabulary: { Approval: 'approval' },
       },
     ]);
     const patch = input.settings?.patch as {
@@ -117,6 +118,52 @@ describe('planSettingsChange', () => {
     };
     expect(patch.runConfigs[0]?.configDir).toBe('/profiles/home');
     expect(JSON.stringify(input.changes)).not.toContain('/profiles/');
+  });
+
+  it('carries the stored theme with its vocabulary, so the card words it as the Settings screen does', () => {
+    expect(cardOf({ theme: 'light' }).changes).toEqual([
+      {
+        label: 'Theme',
+        was: 'system',
+        becomes: 'light',
+        tag: 'changed',
+        vocabulary: 'theme',
+      },
+    ]);
+  });
+
+  it('writes a switch as on or off, and a stored choice with its vocabulary', () => {
+    expect(
+      cardOf({ memory: { enabled: false, agentWrites: 'pending' } }).changes,
+    ).toEqual([
+      { label: 'Memory', was: 'on', becomes: 'off', tag: 'changed' },
+      {
+        label: 'Memory writes',
+        was: 'active',
+        becomes: 'pending',
+        tag: 'changed',
+        vocabulary: 'memoryWrites',
+      },
+    ]);
+    expect(cardOf({ lessons: { mode: 'auto' } }).changes).toEqual([
+      {
+        label: 'Lessons',
+        was: 'off',
+        becomes: 'auto',
+        tag: 'changed',
+        vocabulary: 'lessonsMode',
+      },
+    ]);
+  });
+
+  it("shows a run configuration's unset branch as the empty mark and its unset profile as the default", () => {
+    expect(
+      cardOf({
+        runConfigs: {
+          add: [{ name: 'Bare', cwd: '/work/bare', target: 'claude' }],
+        },
+      }).changes?.[0]?.becomes,
+    ).toEqual(expect.stringContaining('Branch: —\nModel: default'));
   });
 
   it('refuses a token that names no profile of the settings, with no card', () => {
@@ -199,6 +246,7 @@ describe('planSettingsChange', () => {
         was: 'Model: default',
         becomes: 'Model: sonnet-x',
         tag: 'changed',
+        lineVocabulary: { Approval: 'approval' },
       },
     ]);
   });
@@ -210,7 +258,7 @@ describe('planSettingsChange', () => {
         new Map([['proj-1', 'Atlas project']]),
       ).changes?.[0],
     ).toMatchObject({
-      was: 'Project: none',
+      was: 'Project: —',
       becomes: 'Project: Atlas project',
       tag: 'changed',
     });
@@ -371,6 +419,7 @@ describe('CLI profiles on the card', () => {
         was: 'CLI profile: Work (/profiles/work)',
         becomes: 'CLI profile: Work (/profiles/home)',
         tag: 'changed',
+        lineVocabulary: { Approval: 'approval' },
       },
     ]);
   });

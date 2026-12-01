@@ -3,6 +3,7 @@ import { BaseException } from '@packages/common';
 import {
   HOST_DELETE_PROJECT_TOOL,
   type HostResourceOutcome,
+  type ResourceCardConsequence,
   type ResourceCardInput,
 } from '../../agents/chat.types';
 import type { RunDao } from '../../agents/dao/run.dao';
@@ -17,6 +18,64 @@ import type { ProjectsService } from './projects.service';
 
 function plural(count: number, noun: string): string {
   return count === 1 ? '1 ' + noun : count + ' ' + noun + 's';
+}
+
+function orList(items: readonly string[]): string {
+  return items.length < 2
+    ? items.join('')
+    : items.slice(0, -1).join(', ') + ' or ' + items.at(-1);
+}
+
+/**
+ * What deleting a project takes and keeps, in the prototype's words. A kind of
+ * thing the project has none of is not listed as lost: one quiet line names them.
+ */
+export function deleteProjectConsequences(counts: {
+  cards: number;
+  instructions: number;
+  chats: number;
+  folder: string;
+}): ResourceCardConsequence[] {
+  const consequences: ResourceCardConsequence[] = [];
+  const none: string[] = [];
+  if (counts.cards > 0) {
+    consequences.push({
+      kind: 'deleted',
+      label: plural(counts.cards, 'card') + ' on its board',
+    });
+  } else {
+    none.push('board cards');
+  }
+  if (counts.instructions > 0) {
+    consequences.push({
+      kind: 'deleted',
+      label: 'Label instructions of this project (' + counts.instructions + ')',
+    });
+  } else {
+    none.push('label instructions');
+  }
+  if (counts.chats > 0) {
+    consequences.push({
+      kind: 'kept',
+      label: plural(counts.chats, 'chat'),
+      detail: '— stay, no longer linked to the project',
+    });
+  } else {
+    none.push('chats');
+  }
+  consequences.push(
+    {
+      kind: 'kept',
+      label: 'Folder',
+      detail: counts.folder + ' on disk — not touched',
+      path: true,
+    },
+    { kind: 'kept', label: 'Knowledge', detail: 'moves to Global' },
+  );
+  if (none.length > 0) {
+    consequences.push({ kind: 'none', label: 'No ' + orList(none) });
+  }
+  return consequences;
 }
 
 function reasonOf(error: BaseException): string {
@@ -86,30 +145,12 @@ export class DeleteProjectCardAdapter implements ResourceCardAdapter<DeleteProje
       name: project.name,
       summary: 'Delete project ' + project.name,
       primary: 'Delete project',
-      consequences: [
-        {
-          kind: 'deleted',
-          label: 'Board cards',
-          detail: plural(cards, 'card'),
-        },
-        {
-          kind: 'deleted',
-          label: 'Label instructions',
-          detail: plural(instructions, 'instruction'),
-        },
-        {
-          kind: 'kept',
-          label: plural(chats, 'chat'),
-          detail: '— stay, no longer linked to the project',
-        },
-        {
-          kind: 'kept',
-          label: 'Folder',
-          detail: project.folder + ' stays on disk, untouched',
-          path: true,
-        },
-        { kind: 'kept', label: 'Knowledge', detail: 'moves to Global' },
-      ],
+      consequences: deleteProjectConsequences({
+        cards,
+        instructions,
+        chats,
+        folder: project.folder,
+      }),
     };
     return {
       ok: true,

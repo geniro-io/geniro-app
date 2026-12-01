@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 
 import {
   DEFAULT_KNOWLEDGE,
-  type KnowledgeAgentWrites,
   type KnowledgeSettings,
 } from '../../shared/contracts';
 import { ErrorBanner } from '../components/error-banner';
@@ -17,14 +16,9 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
 import { KNOWLEDGE_SETTINGS } from './catalog/knowledge';
+import { KNOWLEDGE_AGENT_WRITES } from './setting-choices';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
-
-const AGENT_WRITES: { id: KnowledgeAgentWrites; label: string }[] = [
-  { id: 'direct', label: 'Saved at once' },
-  { id: 'review', label: 'Wait for my review' },
-  { id: 'off', label: 'Agents only read' },
-];
 
 const DOCUMENTS_HINT =
   "Knowledge documents are longer notes, such as a project's rules, a design guide or a how-to, that you or an agent wrote once so it does not have to be explained again. Agents search and read them when a task needs them. You edit them in the Knowledge section of the app.";
@@ -108,7 +102,7 @@ export function Knowledge({
             <div id="settings-knowledge-agent-writes">
               <SegmentedControl
                 ariaLabel="Agent writes"
-                options={AGENT_WRITES}
+                options={KNOWLEDGE_AGENT_WRITES}
                 value={current.agentWrites}
                 disabled={knowledge === null || !current.enabled}
                 size={narrow ? 'touch' : 'default'}

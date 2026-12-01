@@ -143,7 +143,13 @@ const settingsInput = {
   summary: '2 settings changes',
   primary: 'Apply',
   changes: [
-    { label: 'Theme', was: 'Light', becomes: 'Dark', tag: 'changed' },
+    {
+      label: 'Theme',
+      was: 'light',
+      becomes: 'dark',
+      tag: 'changed',
+      vocabulary: 'theme',
+    },
     {
       label: 'Reply language',
       was: 'Russian',
@@ -252,6 +258,81 @@ describe('the card body', () => {
       'bg-destructive',
     );
     expect(buttonNamed(el, 'Keep')).toBeDefined();
+  });
+
+  it('words a stored value as the app words it, and sets the new value in bold', () => {
+    const { el } = renderCard('save_settings', settingsInput);
+    const theme = el.querySelector('[data-tag="changed"]');
+    expect(theme?.textContent).toContain('Light');
+    expect(theme?.textContent).toContain('Dark');
+    expect(theme?.textContent).not.toContain('dark');
+    expect(
+      theme?.querySelector('[data-slot="resource-new-value"]')?.className,
+    ).toContain('font-semibold');
+  });
+
+  it('keeps a long new text in the body weight, as the prototype bolds only a short value', () => {
+    const { el } = renderCard('save_settings', {
+      ...settingsInput,
+      changes: [
+        {
+          label: 'Custom instructions',
+          was: null,
+          becomes: 'Cite the file and line for every claim you make. '.repeat(
+            3,
+          ),
+          tag: 'added',
+        },
+      ],
+    });
+    expect(
+      el.querySelector('[data-slot="resource-new-value"]')?.className,
+    ).not.toContain('font-semibold');
+  });
+
+  it("words only the lines a change's line vocabulary names", () => {
+    const { el } = renderCard('save_settings', {
+      ...settingsInput,
+      changes: [
+        {
+          label: 'Run configuration: Nightly',
+          was: 'Approval: ask\nBranch: acceptEdits',
+          becomes: 'Approval: acceptEdits\nBranch: acceptEdits',
+          tag: 'changed',
+          lineVocabulary: { Approval: 'approval' },
+        },
+      ],
+    });
+    const text = el.querySelector('[data-tag="changed"]')?.textContent ?? '';
+    expect(text).toContain('Approval: accept edits');
+    expect(text).toContain('Branch: acceptEdits');
+  });
+
+  it('words a create row by its vocabulary, and leaves an unknown value as it is', () => {
+    const { el } = renderCard('save_project', {
+      ...createInput,
+      rows: [
+        { label: 'Approval mode', value: 'auto', vocabulary: 'approval' },
+        { label: 'Autopilot intake', value: 'todo', vocabulary: 'taskStatus' },
+        { label: 'Model', value: 'default', vocabulary: 'approval' },
+      ],
+    });
+    expect(el.textContent).toContain('auto-approve');
+    expect(el.textContent).toContain('To do');
+    expect(el.textContent).toContain('default');
+  });
+
+  it('draws what a delete has none of as a line with no tag', () => {
+    const { el } = renderCard('delete_project', {
+      ...deleteInput,
+      consequences: [
+        { kind: 'kept', label: 'Folder', detail: '~/code/atlas' },
+        { kind: 'none', label: 'No board cards or label instructions' },
+      ],
+    });
+    const none = el.querySelector('[data-kind="none"]');
+    expect(none?.textContent).toBe('No board cards or label instructions');
+    expect(el.querySelectorAll('[data-kind="deleted"]')).toHaveLength(0);
   });
 
   it('draws an import card with its path, its members and the members that run unasked', () => {

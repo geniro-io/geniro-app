@@ -16,14 +16,25 @@ import {
 import { Fragment } from 'react';
 
 import type { SettingsChange } from '../../shared/contracts';
+import { isThemePreference, themePreferenceLabel } from '../../shared/themes';
 import { ClampedText } from '../components/clamped-text';
 import { Row, RowText } from '../components/ui/row';
 import { Tag, type TagHue } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import type { CardReportSent, DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
+import {
+  KNOWLEDGE_AGENT_WRITES,
+  MEMORY_AGENT_WRITES,
+  REFLECTION_MODES,
+} from '../settings/setting-choices';
+import { taskStatusMeta } from '../tasks/task-status';
+import { MODE_LABELS } from './approval-mode-select';
 import { isResourceChangeTool } from './geniro-tool';
 import { recordOf } from './tool-result-text';
+
+/** The longest new value set in bold, as the prototype sets a name or a short value; a longer text stays in the body weight. */
+const EMPHASIS_MAX_CHARS = 60;
 
 /** The answer a settings card's Apply sends with its verdict. */
 export const SETTINGS_APPLY_ANSWER = 'apply';
@@ -42,13 +53,22 @@ export type ResourceCardResource =
 export type ResourceCardAction =
   'create' | 'change' | 'delete' | 'import' | 'export';
 type ChangeTag = 'added' | 'changed' | 'removed';
-type ConsequenceKind = 'deleted' | 'kept' | 'affected';
+type ConsequenceKind = 'deleted' | 'kept' | 'affected' | 'none';
+export type ResourceCardVocabulary =
+  | 'theme'
+  | 'approval'
+  | 'taskStatus'
+  | 'memoryWrites'
+  | 'knowledgeWrites'
+  | 'lessonsMode';
+type LineVocabulary = Partial<Record<string, ResourceCardVocabulary>>;
 
 export interface ResourceCardRow {
   label: string;
   value: string;
   /** A folder or file path, drawn in the monospace face. */
   path?: boolean;
+  vocabulary?: ResourceCardVocabulary;
 }
 
 export interface ResourceCardChange {
@@ -57,6 +77,8 @@ export interface ResourceCardChange {
   becomes: string | null;
   tag: ChangeTag;
   path?: boolean;
+  vocabulary?: ResourceCardVocabulary;
+  lineVocabulary?: LineVocabulary;
 }
 
 export interface ResourceCardConsequence {
@@ -125,6 +147,15 @@ const CONSEQUENCE_KINDS: readonly ConsequenceKind[] = [
   'deleted',
   'kept',
   'affected',
+  'none',
+];
+const VOCABULARIES: readonly ResourceCardVocabulary[] = [
+  'theme',
+  'approval',
+  'taskStatus',
+  'memoryWrites',
+  'knowledgeWrites',
+  'lessonsMode',
 ];
 
 const CHANGE_TAG_OF: Readonly<
@@ -134,7 +165,9 @@ const CHANGE_TAG_OF: Readonly<
   changed: { label: 'changed', hue: 'neutral' },
   removed: { label: 'removed', hue: 'crimson' },
 };
-const CONSEQUENCE_HUE: Readonly<Record<ConsequenceKind, TagHue>> = {
+const CONSEQUENCE_HUE: Readonly<
+  Record<Exclude<ConsequenceKind, 'none'>, TagHue>
+> = {
   deleted: 'crimson',
   kept: 'neutral',
   affected: 'caramel',
@@ -149,6 +182,80 @@ function oneOf<T extends string>(
   allowed: readonly T[],
 ): T | null {
   return allowed.find((item) => item === value) ?? null;
+}
+
+function vocabularyOf(value: unknown): ResourceCardVocabulary | undefined {
+  return oneOf(value, VOCABULARIES) ?? undefined;
+}
+
+function lineVocabularyOf(value: unknown): LineVocabulary | undefined {
+  const record = recordOf(value);
+  if (record === null) {
+    return undefined;
+  }
+  const lines: LineVocabulary = {};
+  for (const [label, vocabulary] of Object.entries(record)) {
+    const known = vocabularyOf(vocabulary);
+    if (known !== undefined) {
+      lines[label] = known;
+    }
+  }
+  return lines;
+}
+
+function labelOf(
+  choices: readonly { id?: string; value?: string; label: string }[],
+  value: string,
+): string {
+  return (
+    choices.find((choice) => (choice.id ?? choice.value) === value)?.label ??
+    value
+  );
+}
+
+/** A stored value worded as the app's own screen for it words it; an unknown value as it is. */
+export function valueWordOf(
+  vocabulary: ResourceCardVocabulary,
+  value: string,
+): string {
+  switch (vocabulary) {
+    case 'theme':
+      return isThemePreference(value) ? themePreferenceLabel(value) : value;
+    case 'approval':
+      return labelOf(MODE_LABELS, value);
+    case 'taskStatus':
+      return taskStatusMeta(value).label;
+    case 'memoryWrites':
+      return labelOf(MEMORY_AGENT_WRITES, value);
+    case 'knowledgeWrites':
+      return labelOf(KNOWLEDGE_AGENT_WRITES, value);
+    case 'lessonsMode':
+      return labelOf(REFLECTION_MODES, value);
+  }
+}
+
+/** A card value with its stored words replaced: the whole value, or each `Label: value` line its label names. */
+export function wordedValue(
+  value: string,
+  vocabulary: ResourceCardVocabulary | undefined,
+  lineVocabulary: LineVocabulary | undefined,
+): string {
+  if (vocabulary !== undefined) {
+    return valueWordOf(vocabulary, value);
+  }
+  if (lineVocabulary === undefined) {
+    return value;
+  }
+  return value
+    .split('\n')
+    .map((line) => {
+      const at = line.indexOf(': ');
+      const lineWords = at < 0 ? undefined : lineVocabulary[line.slice(0, at)];
+      return lineWords === undefined
+        ? line
+        : line.slice(0, at + 2) + valueWordOf(lineWords, line.slice(at + 2));
+    })
+    .join('\n');
 }
 
 function stringsOf(value: unknown): string[] {
@@ -216,7 +323,12 @@ export function resourceCardOf(input: unknown): ResourceCard | null {
       const value = textOf(row.value);
       return label === null || value === null
         ? null
-        : { label, value, path: row.path === true };
+        : {
+            label,
+            value,
+            path: row.path === true,
+            vocabulary: vocabularyOf(row.vocabulary),
+          };
     }),
     changes: listOf(record.changes, (change) => {
       const label = textOf(change.label);
@@ -229,6 +341,8 @@ export function resourceCardOf(input: unknown): ResourceCard | null {
             becomes: textOf(change.becomes),
             tag,
             path: change.path === true,
+            vocabulary: vocabularyOf(change.vocabulary),
+            lineVocabulary: lineVocabularyOf(change.lineVocabulary),
           };
     }),
     consequences: listOf(record.consequences, (item) => {
@@ -371,13 +485,20 @@ function ChangeValues({
     return null;
   }
   const valueClass = change.path === true ? 'type-mono' : undefined;
+  const worded = (value: string): string =>
+    wordedValue(value, change.vocabulary, change.lineVocabulary);
+  const becomes = change.becomes === null ? null : worded(change.becomes);
+  const emphasised =
+    becomes !== null &&
+    !becomes.includes('\n') &&
+    becomes.length <= EMPHASIS_MAX_CHARS;
   return (
     <div className="flex min-w-0 flex-wrap items-baseline gap-x-[6px]">
       {change.was === null ? null : (
         <div className="min-w-0 text-hint">
           <ClampedText
             slot="resource-value"
-            text={change.was}
+            text={worded(change.was)}
             lines={3}
             className={valueClass}
           />
@@ -388,11 +509,16 @@ function ChangeValues({
           →
         </span>
       )}
-      {change.becomes === null ? null : (
-        <div className="min-w-0 font-medium text-foreground">
+      {becomes === null ? null : (
+        <div
+          data-slot="resource-new-value"
+          className={cn(
+            'min-w-0 text-foreground',
+            emphasised && 'font-semibold',
+          )}>
           <ClampedText
             slot="resource-value"
-            text={change.becomes}
+            text={becomes}
             lines={3}
             className={valueClass}
           />
@@ -427,7 +553,7 @@ export function ResourceChangeBody({
               <dd className="m-0 min-w-0 break-words text-foreground">
                 <ClampedText
                   slot="resource-value"
-                  text={row.value}
+                  text={wordedValue(row.value, row.vocabulary, undefined)}
                   lines={4}
                   className={row.path === true ? 'type-mono' : undefined}
                 />
@@ -465,8 +591,14 @@ export function ResourceChangeBody({
               key={item.label}
               data-kind={item.kind}
               className="flex min-w-0 items-start gap-[8px]">
-              <Tag hue={CONSEQUENCE_HUE[item.kind]}>{item.kind}</Tag>
-              <span className="min-w-0 break-words text-foreground">
+              {item.kind === 'none' ? null : (
+                <Tag hue={CONSEQUENCE_HUE[item.kind]}>{item.kind}</Tag>
+              )}
+              <span
+                className={cn(
+                  'min-w-0 break-words',
+                  item.kind === 'none' ? 'text-hint' : 'text-foreground',
+                )}>
                 {item.label}
                 {item.detail === null ? null : (
                   <span

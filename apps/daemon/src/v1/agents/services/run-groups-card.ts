@@ -5,6 +5,7 @@ import {
   HOST_DELETE_GROUP_TOOL,
   HOST_SAVE_GROUP_TOOL,
   type HostResourceOutcome,
+  RESOURCE_CARD_UNSET,
   type ResourceCardChange,
   type ResourceCardInput,
   type RunGroupColor,
@@ -77,8 +78,6 @@ function sameFields(a: GroupFields, b: GroupFields): boolean {
     a.autoTeamId === b.autoTeamId
   );
 }
-
-const NONE = 'None';
 
 /** The card a `save_group` call raises, and its write: a create or a change of one sidebar group. */
 @Injectable()
@@ -195,8 +194,14 @@ export class SaveGroupCard
       rows: [
         { label: 'Name', value: next.name },
         { label: 'Colour', value: next.color ?? 'Next in the palette' },
-        { label: 'Auto-file folder', value: next.autoCwd ?? NONE },
-        { label: 'Auto-file team', value: next.autoTeamId ?? NONE },
+        {
+          label: 'Auto-file folder',
+          value: next.autoCwd ?? RESOURCE_CARD_UNSET,
+        },
+        {
+          label: 'Auto-file team',
+          value: next.autoTeamId ?? RESOURCE_CARD_UNSET,
+        },
       ],
     };
   }
@@ -211,8 +216,8 @@ export class SaveGroupCard
       if (before !== after) {
         changes.push({
           label,
-          was: before ?? NONE,
-          becomes: after ?? NONE,
+          was: before ?? RESOURCE_CARD_UNSET,
+          becomes: after ?? RESOURCE_CARD_UNSET,
           tag: 'changed',
         });
       }

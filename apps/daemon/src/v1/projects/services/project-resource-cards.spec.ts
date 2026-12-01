@@ -165,7 +165,7 @@ describe('project resource cards (in-memory sqlite)', () => {
       expect.arrayContaining([
         { label: 'Name', value: 'Atlas' },
         { label: 'Default agent or team', value: 'claude' },
-        { label: 'Approval mode', value: 'ask' },
+        { label: 'Approval mode', value: 'ask', vocabulary: 'approval' },
       ]),
     );
     const outcome = await saveProject.write(planOf(prepared), press);
@@ -181,11 +181,11 @@ describe('project resource cards (in-memory sqlite)', () => {
     expect(cardOf(prepared).rows).toEqual([
       { label: 'Name', value: 'Atlas' },
       { label: 'Default folder', value: expect.any(String), path: true },
-      { label: 'Default agent or team', value: 'none' },
+      { label: 'Default agent or team', value: '—' },
       { label: 'Approval mode', value: 'default' },
       { label: 'Model', value: 'default' },
       { label: 'CLI profile', value: 'default' },
-      { label: 'Group', value: 'none' },
+      { label: 'Group', value: '—' },
       { label: 'Autopilot', value: 'off' },
     ]);
   });
@@ -316,19 +316,18 @@ describe('project resource cards (in-memory sqlite)', () => {
     expect(cardOf(prepared)).toMatchObject({
       action: 'delete',
       primary: 'Delete project',
-      consequences: expect.arrayContaining([
-        { kind: 'deleted', label: 'Board cards', detail: '2 cards' },
-        {
-          kind: 'deleted',
-          label: 'Label instructions',
-          detail: '1 instruction',
-        },
+      consequences: [
+        { kind: 'deleted', label: '2 cards on its board' },
+        { kind: 'deleted', label: 'Label instructions of this project (1)' },
         {
           kind: 'kept',
-          label: '0 chats',
-          detail: '— stay, no longer linked to the project',
+          label: 'Folder',
+          detail: expect.stringMatching(/ on disk — not touched$/),
+          path: true,
         },
-      ]),
+        { kind: 'kept', label: 'Knowledge', detail: 'moves to Global' },
+        { kind: 'none', label: 'No chats' },
+      ],
     });
     expect(await deleteProject.write(planOf(prepared), press)).toMatchObject({
       status: 'saved',
@@ -337,6 +336,20 @@ describe('project resource cards (in-memory sqlite)', () => {
     expect(
       await deleteProject.prepare({ projectId: project.id }, ctx),
     ).toMatchObject({ ok: false, code: 'PROJECT_NOT_FOUND' });
+  });
+
+  it('lists nothing as lost for a project with no cards, label instructions or chats, and names them on one quiet line', async () => {
+    const project = await service.create({ name: 'Empty', folder });
+
+    const consequences = cardOf(
+      await deleteProject.prepare({ projectId: project.id }, ctx),
+    ).consequences;
+
+    expect(consequences?.filter((item) => item.kind === 'deleted')).toEqual([]);
+    expect(consequences?.at(-1)).toEqual({
+      kind: 'none',
+      label: 'No board cards, label instructions or chats',
+    });
   });
 
   it('answers not-saved when the project was removed between the card and its press', async () => {

@@ -34,7 +34,9 @@ import {
 } from '../../shared/contracts';
 import {
   DEFAULT_THEME_PREFERENCE,
+  THEME_PREFERENCES,
   type ThemePreference,
+  themePreferenceLabel,
 } from '../../shared/themes';
 import { agentDisplayName } from '../agent-identity';
 import type {
@@ -162,11 +164,8 @@ const ARCHIVE_RETENTION_OPTIONS: SelectGroup[] = [
 ];
 
 /** The Appearance segments: the stored preference, under the words the mock uses. */
-const THEME_OPTIONS: readonly { id: ThemePreference; label: string }[] = [
-  { id: 'system', label: 'System' },
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
-];
+const THEME_OPTIONS: readonly { id: ThemePreference; label: string }[] =
+  THEME_PREFERENCES.map((id) => ({ id, label: themePreferenceLabel(id) }));
 
 /**
  * The transcript page sizes, as the select offers them — the list itself is

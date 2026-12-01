@@ -237,3 +237,31 @@ describe('ImportTeamCard members', () => {
     ]);
   });
 });
+
+describe('DeleteTeamCard consequences', () => {
+  it('names the team file it deletes', async () => {
+    const card = new DeleteTeamCard(
+      { fork: () => ({}) } as unknown as EntityManager,
+      store(),
+      { deleteTeam: vi.fn() } as unknown as TeamChatService,
+      { listAll: vi.fn(async () => []) } as unknown as ProjectDao,
+      resources(),
+    );
+    const prepared = await card.prepare({ slug: 'crew' });
+    expect(prepared).toMatchObject({
+      ok: true,
+      card: {
+        input: {
+          consequences: expect.arrayContaining([
+            {
+              kind: 'deleted',
+              label: 'Team file',
+              detail: 'crew.team.yaml',
+              path: true,
+            },
+          ]),
+        },
+      },
+    });
+  });
+});

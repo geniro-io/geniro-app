@@ -5,6 +5,7 @@ import {
   type HostResourceOutcome,
   type ResourceCardInput,
 } from '../../agents/chat.types';
+import type { RunDao } from '../../agents/dao/run.dao';
 import type {
   ResourceCardAdapter,
   ResourceCardPrepared,
@@ -36,6 +37,7 @@ export class DeleteProjectCardAdapter implements ResourceCardAdapter<DeleteProje
     private readonly projects: ProjectsService,
     private readonly taskDao: TaskDao,
     private readonly labels: LabelInstructionDao,
+    private readonly runs: RunDao,
   ) {}
 
   async prepare(args: DeleteProjectArgs): Promise<ResourceCardPrepared> {
@@ -74,6 +76,7 @@ export class DeleteProjectCardAdapter implements ResourceCardAdapter<DeleteProje
   private async cardOf(projectId: string): Promise<ResourceCardPrepared> {
     const project = await this.projects.get(projectId);
     const cards = await this.taskDao.countInProject(projectId);
+    const chats = await this.runs.countInProject(projectId);
     const instructions = (await this.labels.listForScope(projectId)).filter(
       (instruction) => instruction.projectId === projectId,
     ).length;
@@ -96,13 +99,14 @@ export class DeleteProjectCardAdapter implements ResourceCardAdapter<DeleteProje
         },
         {
           kind: 'kept',
-          label: 'Chats',
-          detail: 'kept and unlinked from the project',
+          label: plural(chats, 'chat'),
+          detail: '— stay, no longer linked to the project',
         },
         {
           kind: 'kept',
           label: 'Folder',
           detail: project.folder + ' stays on disk, untouched',
+          path: true,
         },
         { kind: 'kept', label: 'Knowledge', detail: 'moves to Global' },
       ],

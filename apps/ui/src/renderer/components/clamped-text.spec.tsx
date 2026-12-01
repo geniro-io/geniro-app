@@ -76,3 +76,24 @@ describe('ClampedText', () => {
     expect(container.querySelector('button')).toBeNull();
   });
 });
+
+describe('ClampedText on a box its line clamp cuts', () => {
+  it('offers Show more by measuring the whole text, with the clamp lifted for the reading', () => {
+    // A clamped box reports its clamped height as scroll height: the whole text
+    // shows only with the clamp lifted (display block), and the clamp goes back after.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        return this.style.display === 'block' ? 200 : 40;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40);
+    act(() => {
+      root.render(<ClampedText text={'x'.repeat(400)} lines={3} slot="body" />);
+    });
+
+    const body = container.querySelector('[data-slot="body"]') as HTMLElement;
+    expect(container.querySelector('button')?.textContent).toBe('Show more');
+    expect(body.style.display).toBe('');
+    expect(body.className).toContain('line-clamp-3');
+  });
+});

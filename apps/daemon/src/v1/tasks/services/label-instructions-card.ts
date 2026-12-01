@@ -183,7 +183,7 @@ export class SaveLabelInstructionsCard
       action: 'create',
       name: next.label,
       summary: `Create label instructions for ${next.label}`,
-      primary: 'Create label instructions',
+      primary: 'Apply',
       rows: [
         { label: 'Label', value: next.label },
         { label: 'Scope', value: scope },

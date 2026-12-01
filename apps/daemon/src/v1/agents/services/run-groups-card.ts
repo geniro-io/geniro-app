@@ -191,7 +191,7 @@ export class SaveGroupCard
       action: 'create',
       name: next.name,
       summary: `Create group ${next.name}`,
-      primary: 'Create group',
+      primary: 'Apply',
       rows: [
         { label: 'Name', value: next.name },
         { label: 'Colour', value: next.color ?? 'Next in the palette' },

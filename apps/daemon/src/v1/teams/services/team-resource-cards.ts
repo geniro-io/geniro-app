@@ -111,7 +111,12 @@ export class DeleteTeamCard
         (project) => project.teamSlug === args.slug,
       );
       const consequences: ResourceCardConsequence[] = [
-        { kind: 'deleted', label: 'The team file' },
+        {
+          kind: 'deleted',
+          label: 'Team file',
+          detail: `${args.slug}.team.yaml`,
+          path: true,
+        },
         { kind: 'deleted', label: 'Its builder chat' },
         { kind: 'kept', label: 'Its memory' },
         { kind: 'kept', label: 'Its knowledge', detail: 'moves to Global' },

@@ -121,3 +121,20 @@ describe('hostResourceResultText', () => {
     );
   });
 });
+
+describe('hostResourceResultText — a card that wrote nothing', () => {
+  it.each([
+    ['declined', { status: 'declined' } as const],
+    [
+      'not-saved',
+      { status: 'not-saved', reason: 'the project changed' } as const,
+    ],
+  ])(
+    'tells the agent nothing was written after a %s card',
+    (_name, outcome) => {
+      expect(hostResourceResultText(outcome, CARD)).toContain(
+        'Nothing was written: read the resource again before describing its values, and do not raise another card unless the user asks.',
+      );
+    },
+  );
+});

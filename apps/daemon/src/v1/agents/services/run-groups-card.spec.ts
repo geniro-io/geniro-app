@@ -86,3 +86,13 @@ describe('SaveGroupCard', () => {
     expect(groups.update).not.toHaveBeenCalled();
   });
 });
+
+describe('a new sidebar group card', () => {
+  it('is answered with Apply, the button that makes the group', async () => {
+    const { card } = fakes();
+    expect(await card.prepare({ name: 'Work' })).toMatchObject({
+      ok: true,
+      card: { input: { primary: 'Apply' } },
+    });
+  });
+});

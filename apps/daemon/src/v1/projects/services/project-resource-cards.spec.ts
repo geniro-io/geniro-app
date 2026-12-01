@@ -129,7 +129,13 @@ describe('project resource cards (in-memory sqlite)', () => {
       new ProjectEventBus(),
       new ProjectScopeService(em, taskDao, projectDao, sameFolderRoots),
     );
-    cards = new ProjectResourceCards(service, groupDao, taskDao, labelDao);
+    cards = new ProjectResourceCards(
+      service,
+      groupDao,
+      taskDao,
+      labelDao,
+      runDao,
+    );
     cards.useProfiles({
       profileName: (dir) => (dir === profileDir ? 'Work' : dir),
       profileDirs: () => [profileDir],
@@ -158,7 +164,7 @@ describe('project resource cards (in-memory sqlite)', () => {
     expect(cardOf(prepared).rows).toEqual(
       expect.arrayContaining([
         { label: 'Name', value: 'Atlas' },
-        { label: 'Default agent', value: 'claude' },
+        { label: 'Default agent or team', value: 'claude' },
         { label: 'Approval mode', value: 'ask' },
       ]),
     );
@@ -166,6 +172,21 @@ describe('project resource cards (in-memory sqlite)', () => {
     expect(outcome).toMatchObject({ status: 'saved' });
     expect((await service.list()).map((project) => project.name)).toEqual([
       'Atlas',
+    ]);
+  });
+
+  it('lists every field a create card names, an unset one as its default', async () => {
+    const prepared = await saveProject.prepare({ name: 'Atlas', folder }, ctx);
+
+    expect(cardOf(prepared).rows).toEqual([
+      { label: 'Name', value: 'Atlas' },
+      { label: 'Default folder', value: expect.any(String), path: true },
+      { label: 'Default agent or team', value: 'none' },
+      { label: 'Approval mode', value: 'default' },
+      { label: 'Model', value: 'default' },
+      { label: 'CLI profile', value: 'default' },
+      { label: 'Group', value: 'none' },
+      { label: 'Autopilot', value: 'off' },
     ]);
   });
 
@@ -300,6 +321,11 @@ describe('project resource cards (in-memory sqlite)', () => {
           kind: 'deleted',
           label: 'Label instructions',
           detail: '1 instruction',
+        },
+        {
+          kind: 'kept',
+          label: '0 chats',
+          detail: '— stay, no longer linked to the project',
         },
       ]),
     });

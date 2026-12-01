@@ -1,10 +1,25 @@
-import { FileText, Info } from 'lucide-react';
+import {
+  Download,
+  FileText,
+  FolderPlus,
+  Info,
+  type LucideIcon,
+  PanelLeft,
+  Pencil,
+  Puzzle,
+  SlidersHorizontal,
+  Tag as TagIcon,
+  Trash2,
+  Upload,
+  Users,
+} from 'lucide-react';
 import { Fragment } from 'react';
 
 import type { SettingsChange } from '../../shared/contracts';
 import { ClampedText } from '../components/clamped-text';
 import { Row, RowText } from '../components/ui/row';
 import { Tag, type TagHue } from '../components/ui/tag';
+import { cn } from '../components/ui/utils';
 import type { CardReportSent, DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { isResourceChangeTool } from './geniro-tool';
@@ -32,6 +47,8 @@ type ConsequenceKind = 'deleted' | 'kept' | 'affected';
 export interface ResourceCardRow {
   label: string;
   value: string;
+  /** A folder or file path, drawn in the monospace face. */
+  path?: boolean;
 }
 
 export interface ResourceCardChange {
@@ -39,12 +56,14 @@ export interface ResourceCardChange {
   was: string | null;
   becomes: string | null;
   tag: ChangeTag;
+  path?: boolean;
 }
 
 export interface ResourceCardConsequence {
   kind: ConsequenceKind;
   label: string;
   detail: string | null;
+  path?: boolean;
 }
 
 export interface ResourceCardMember {
@@ -81,7 +100,7 @@ export interface ResourceCard {
 const RESOURCE_NOUNS: Readonly<Record<ResourceCardResource, string>> = {
   project: 'project',
   label_instructions: 'label',
-  group: 'group',
+  group: 'sidebar group',
   team: 'team',
   plugin: 'plugin',
   settings: 'settings',
@@ -195,7 +214,9 @@ export function resourceCardOf(input: unknown): ResourceCard | null {
     rows: listOf(record.rows, (row) => {
       const label = textOf(row.label);
       const value = textOf(row.value);
-      return label === null || value === null ? null : { label, value };
+      return label === null || value === null
+        ? null
+        : { label, value, path: row.path === true };
     }),
     changes: listOf(record.changes, (change) => {
       const label = textOf(change.label);
@@ -207,6 +228,7 @@ export function resourceCardOf(input: unknown): ResourceCard | null {
             was: textOf(change.was),
             becomes: textOf(change.becomes),
             tag,
+            path: change.path === true,
           };
     }),
     consequences: listOf(record.consequences, (item) => {
@@ -214,7 +236,12 @@ export function resourceCardOf(input: unknown): ResourceCard | null {
       const label = textOf(item.label);
       return kind === null || label === null
         ? null
-        : { kind, label, detail: textOf(item.detail) };
+        : {
+            kind,
+            label,
+            detail: textOf(item.detail),
+            path: item.path === true,
+          };
     }),
     members: listOf(record.members, (member) => {
       const name = textOf(member.name);
@@ -248,7 +275,12 @@ export function resourceHeaderOf(
     card.changes.length === 1 ? '1 change' : `${card.changes.length} changes`;
   switch (card.action) {
     case 'create':
-      return { title: `${requester} proposes a new ${noun}`, meta: card.name };
+      return card.resource === 'label_instructions'
+        ? {
+            title: `${requester} proposes instructions for label ${card.name}`,
+            meta: card.rows.find((row) => row.label === 'Scope')?.value ?? null,
+          }
+        : { title: `${requester} proposes a new ${noun}`, meta: card.name };
     case 'change':
       return card.resource === 'settings'
         ? { title: `${requester} proposes settings changes`, meta: count }
@@ -272,6 +304,32 @@ export function resourceHeaderOf(
         meta: null,
       };
   }
+}
+
+const RESOURCE_ICON_OF: Readonly<Partial<Record<string, LucideIcon>>> = {
+  'project:create': FolderPlus,
+  'label_instructions:create': TagIcon,
+  'group:create': PanelLeft,
+  'team:create': Users,
+  'team:delete': Users,
+  'plugin:create': Puzzle,
+  'plugin:delete': Puzzle,
+  'settings:change': SlidersHorizontal,
+};
+const ACTION_ICON_OF: Readonly<Record<ResourceCardAction, LucideIcon>> = {
+  create: FolderPlus,
+  change: Pencil,
+  delete: Trash2,
+  import: Upload,
+  export: Download,
+};
+
+/** The header glyph of a resource card: its resource's glyph for the action when one is drawn, else the action's own. */
+export function resourceIconOf(card: ResourceCard): React.JSX.Element {
+  const Icon =
+    RESOURCE_ICON_OF[`${card.resource}:${card.action}`] ??
+    ACTION_ICON_OF[card.action];
+  return <Icon aria-hidden="true" />;
 }
 
 /** The receipt's verb for a settled card: a delete declined is a kept thing. */
@@ -312,11 +370,17 @@ function ChangeValues({
   if (change.was === null && change.becomes === null) {
     return null;
   }
+  const valueClass = change.path === true ? 'type-mono' : undefined;
   return (
     <div className="flex min-w-0 flex-wrap items-baseline gap-x-[6px]">
       {change.was === null ? null : (
         <div className="min-w-0 text-hint">
-          <ClampedText slot="resource-value" text={change.was} lines={3} />
+          <ClampedText
+            slot="resource-value"
+            text={change.was}
+            lines={3}
+            className={valueClass}
+          />
         </div>
       )}
       {change.was === null || change.becomes === null ? null : (
@@ -326,7 +390,12 @@ function ChangeValues({
       )}
       {change.becomes === null ? null : (
         <div className="min-w-0 font-medium text-foreground">
-          <ClampedText slot="resource-value" text={change.becomes} lines={3} />
+          <ClampedText
+            slot="resource-value"
+            text={change.becomes}
+            lines={3}
+            className={valueClass}
+          />
         </div>
       )}
     </div>
@@ -345,7 +414,7 @@ export function ResourceChangeBody({
         <Row
           gap={2}
           data-slot="resource-path"
-          className="min-h-[24px] font-mono text-[12px] text-muted-foreground">
+          className="min-h-[24px] type-mono text-muted-foreground">
           <FileText aria-hidden="true" className="size-[14px] shrink-0" />
           <RowText>{card.path}</RowText>
         </Row>
@@ -355,7 +424,11 @@ export function ResourceChangeBody({
           {card.rows.map((row) => (
             <Fragment key={row.label}>
               <dt className="whitespace-nowrap text-hint">{row.label}</dt>
-              <dd className="m-0 min-w-0 break-words text-foreground">
+              <dd
+                className={cn(
+                  'm-0 min-w-0 break-words text-foreground',
+                  row.path === true && 'type-mono',
+                )}>
                 {row.value}
               </dd>
             </Fragment>
@@ -370,16 +443,14 @@ export function ResourceChangeBody({
             <li
               key={change.label}
               data-tag={change.tag}
-              className="flex min-w-0 items-start gap-[8px]">
+              className="flex min-w-0 flex-wrap items-baseline gap-x-[8px] gap-y-[3px]">
               <Tag hue={CHANGE_TAG_OF[change.tag].hue}>
                 {CHANGE_TAG_OF[change.tag].label}
               </Tag>
-              <div className="flex min-w-0 flex-col">
-                <span className="font-medium text-foreground">
-                  {change.label}
-                </span>
-                <ChangeValues change={change} />
-              </div>
+              <span className="font-medium text-foreground">
+                {change.label}
+              </span>
+              <ChangeValues change={change} />
             </li>
           ))}
         </ul>
@@ -397,7 +468,14 @@ export function ResourceChangeBody({
               <span className="min-w-0 break-words text-foreground">
                 {item.label}
                 {item.detail === null ? null : (
-                  <span className="text-hint"> {item.detail}</span>
+                  <span
+                    className={cn(
+                      'text-hint',
+                      item.path === true && 'type-mono',
+                    )}>
+                    {' '}
+                    {item.detail}
+                  </span>
                 )}
               </span>
             </li>
@@ -498,6 +576,13 @@ async function writeSettings(
   }
 }
 
+const appliedByThisWindow = new Set<string>();
+
+/** Whether this window's Apply wrote the settings of the card a request asked about. */
+export function wasAppliedByThisWindow(requestId: string): boolean {
+  return appliedByThisWindow.has(requestId);
+}
+
 /**
  * Writes a settings card's patch once the daemon confirms this window's verdict
  * was the one that counts: only an `applied` ack writes, an `expired` ack (a
@@ -519,9 +604,12 @@ export function applySettingsWhenAcked(
     if (ack.status !== 'applied') {
       return;
     }
-    void writeSettings(settings).then((outcome) =>
-      port.sendCardReport({ runId, requestId, ...outcome }),
-    );
+    void writeSettings(settings).then((outcome) => {
+      if (outcome.outcome === 'saved') {
+        appliedByThisWindow.add(requestId);
+      }
+      port.sendCardReport({ runId, requestId, ...outcome });
+    });
   });
   const timer = setTimeout(stop, SETTINGS_ACK_WAIT_MS);
 }

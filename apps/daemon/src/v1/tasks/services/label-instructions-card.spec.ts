@@ -205,3 +205,16 @@ describe('DeleteLabelInstructionsCard', () => {
     expect(outcome).toEqual({ status: 'saved', id: 'li-1' });
   });
 });
+
+describe('a new label instructions card', () => {
+  it('is answered with Apply, the button that saves the instructions', async () => {
+    const f = fakes();
+    expect(
+      await f.save.prepare({
+        label: 'bug',
+        projectId: null,
+        instructions: 'Check the logs and the queue.',
+      }),
+    ).toMatchObject({ ok: true, card: { input: { primary: 'Apply' } } });
+  });
+});

@@ -735,7 +735,7 @@ export function Onboarding({
                                     label="How to build the team"
                                     arity="one"
                                     tintChosen
-                                    className="-ml-2"
+                                    className="-ml-[8px]"
                                     disabled={blocked}
                                     options={METHODS.map((m) => m.title)}
                                     details={METHODS.map((m) => m.detail)}

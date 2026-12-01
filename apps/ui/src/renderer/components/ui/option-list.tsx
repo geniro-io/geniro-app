@@ -151,7 +151,7 @@ export function OptionList({
               arity === 'none' && 'border border-border',
               // Hover only — a PICKED option is not tinted (see the doc block).
               'hover:bg-accent hover:text-accent-foreground',
-              tintChosen && 'gap-[10px] rounded-lg py-[6px]',
+              tintChosen && 'gap-[10px] rounded-lg px-[8px] py-[6px]',
               tintChosen && chosen && 'bg-card hover:bg-card',
             )}>
             {arity === 'none' ? null : (

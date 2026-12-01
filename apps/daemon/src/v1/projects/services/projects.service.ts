@@ -24,11 +24,14 @@ import { ProjectInstructionChangeDao } from '../dao/project-instruction-change.d
 import { Project } from '../entity/project.entity';
 import { ProjectInstructionChange } from '../entity/project-instruction-change.entity';
 import {
+  type ExpectableProjectField,
   type KnowledgeFate,
   MAX_PROJECTS,
   PROJECT_CHANGE_COALESCE_MS,
   type ProjectChangeOrigin,
+  type ProjectCreateInput,
   type ProjectDeleted,
+  type ProjectExpectation,
   type ProjectForFolder,
   type ProjectInstructionBlock,
   ProjectInstructionBlockSchema,
@@ -48,7 +51,7 @@ import { ProjectEventBus } from './project-events.bus';
 import { ProjectScopeService } from './project-scope.service';
 
 /** What one project update may change; an omitted key is left alone. */
-type ProjectPatch = {
+export type ProjectPatch = {
   name?: string;
   folder?: string;
   groupId?: string | null;
@@ -145,26 +148,15 @@ export class ProjectsService {
     return { project: project ? toWire(project) : null };
   }
 
-  async create(input: {
-    name: string;
-    folder: string;
-    groupId?: string;
-    description?: string;
-    instructionBlocks?: ProjectInstructionBlock[];
-    agentKind?: Project['agentKind'];
-    model?: string;
-    effort?: string;
-    contextWindow?: string;
-    modelParameters?: Record<string, string>;
-    approval?: Project['approval'];
-    configDir?: string;
-    teamSlug?: string;
-    autopilotEnabled?: boolean;
-    autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
-    autopilotMaxConcurrent?: number;
-    provider?: Project['provider'];
-  }): Promise<ProjectWire> {
-    const em = this.em.fork();
+  /** The refusals `create` makes before it writes, for a caller that puts the write on a card first. */
+  async checkCreate(input: ProjectCreateInput): Promise<void> {
+    await this.refuseCreate(input, this.em.fork());
+  }
+
+  private async refuseCreate(
+    input: ProjectCreateInput,
+    em: EntityManager,
+  ): Promise<string> {
     if ((await this.projectDao.count({}, em)) >= MAX_PROJECTS) {
       throw new BadRequestException(
         'TOO_MANY_PROJECTS',
@@ -179,6 +171,12 @@ export class ProjectsService {
     if (input.groupId !== undefined) {
       await this.refuseUnknownGroup(input.groupId, em);
     }
+    return folder;
+  }
+
+  async create(input: ProjectCreateInput): Promise<ProjectWire> {
+    const em = this.em.fork();
+    const folder = await this.refuseCreate(input, em);
     const created = await this.projectDao.create(
       {
         name: input.name,
@@ -236,21 +234,36 @@ export class ProjectsService {
     projectId: string,
     patch: ProjectPatch,
     origin?: ProjectChangeOrigin,
+    expected?: ProjectExpectation,
   ): Promise<ProjectWire> {
     const write = this.writes.then(() =>
-      this.applyUpdate(projectId, patch, origin),
+      this.applyUpdate(projectId, patch, origin, expected),
     );
     this.writes = write.catch(() => undefined);
     return write;
+  }
+
+  /** The refusals `update` makes before it writes, `expected` included, for a caller that puts the write on a card first. */
+  async checkChange(
+    projectId: string,
+    patch: ProjectPatch,
+    expected?: ProjectExpectation,
+  ): Promise<void> {
+    const em = this.em.fork();
+    const project = await this.require(projectId, em);
+    refuseMovedFields(toWire(project), expected);
+    await this.refuseChangeTargets(project, patch, em);
   }
 
   private async applyUpdate(
     projectId: string,
     patch: ProjectPatch,
     origin: ProjectChangeOrigin | undefined,
+    expected: ProjectExpectation | undefined,
   ): Promise<ProjectWire> {
     const em = this.em.fork();
     const project = await this.require(projectId, em);
+    refuseMovedFields(toWire(project), expected);
     if (
       patch.expectedInstructionsRevision !== undefined &&
       patch.expectedInstructionsRevision !== project.instructionsRevision
@@ -261,21 +274,14 @@ export class ProjectsService {
       );
     }
 
+    const folder = await this.refuseChangeTargets(project, patch, em);
+    if (folder !== null) {
+      project.folder = folder;
+    }
     if (patch.name !== undefined) {
       project.name = patch.name;
     }
-    if (patch.folder !== undefined) {
-      const folder = resolveValidDirectory(patch.folder, {
-        errorCode: 'INVALID_PROJECT_FOLDER',
-        noun: 'project folder',
-      });
-      await this.refuseTakenFolder(folder, project.id, em);
-      project.folder = folder;
-    }
     if (patch.groupId !== undefined) {
-      if (patch.groupId !== null) {
-        await this.refuseUnknownGroup(patch.groupId, em);
-      }
       project.groupId = patch.groupId;
     }
     const textChanges: TextChange[] = [];
@@ -361,6 +367,28 @@ export class ProjectsService {
       ...(textsOnly(patch) ? { textsOnly: true } : {}),
     });
     return toWire(project);
+  }
+
+  /** The folder an update moves the project to (resolved), after the refusals it would meet. */
+  private async refuseChangeTargets(
+    project: Project,
+    patch: ProjectPatch,
+    em: EntityManager,
+  ): Promise<string | null> {
+    const folder =
+      patch.folder === undefined
+        ? null
+        : resolveValidDirectory(patch.folder, {
+            errorCode: 'INVALID_PROJECT_FOLDER',
+            noun: 'project folder',
+          });
+    if (folder !== null) {
+      await this.refuseTakenFolder(folder, project.id, em);
+    }
+    if (patch.groupId !== undefined && patch.groupId !== null) {
+      await this.refuseUnknownGroup(patch.groupId, em);
+    }
+    return folder;
   }
 
   /**
@@ -601,6 +629,28 @@ export class ProjectsService {
       );
     }
     return project;
+  }
+}
+
+/**
+ * Refuse when a field the card showed no longer holds the value it showed. A
+ * value is compared as the wire carries it, so a card's "was" column and the
+ * project agree on what a null or an unset list is.
+ */
+function refuseMovedFields(
+  current: ProjectWire,
+  expected: ProjectExpectation | undefined,
+): void {
+  if (expected === undefined) {
+    return;
+  }
+  for (const field of Object.keys(expected) as ExpectableProjectField[]) {
+    if (JSON.stringify(current[field]) !== JSON.stringify(expected[field])) {
+      throw new ConflictException(
+        'PROJECT_CHANGED',
+        `${field} changed since the card was shown`,
+      );
+    }
   }
 }
 

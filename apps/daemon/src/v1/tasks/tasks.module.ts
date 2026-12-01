@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AgentsModule } from '../agents/agents.module';
+import { RunGroupDao } from '../agents/dao/run-group.dao';
 import { ProjectsModule } from '../projects/projects.module';
 import { TeamsModule } from '../teams/teams.module';
 import { LabelInstructionsController } from './controllers/label-instructions.controller';
@@ -66,6 +67,7 @@ import { TasksService } from './services/tasks.service';
   providers: [
     TaskDao,
     LabelInstructionDao,
+    RunGroupDao,
     TaskEventBus,
     TaskAttachmentService,
     TaskFilesService,

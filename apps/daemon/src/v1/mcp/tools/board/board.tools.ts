@@ -35,9 +35,13 @@ export class BoardTools implements McpTool {
   async call(
     name: string,
     args: Record<string, unknown>,
-    { runId }: McpCallContext,
+    { runId, memberId, conversationId }: McpCallContext,
   ): Promise<McpToolResult> {
-    const answer = await this.board.call(runId, name, args);
+    const answer = await this.board.call(
+      { runId, memberId, conversationId },
+      name,
+      args,
+    );
     return {
       content: [{ type: 'text', text: answer.text }],
       isError: answer.isError,

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import type {
+  BoardCaller,
   TaskBoardHandler,
   TaskBoardTool,
   TaskBoardToolAnswer,
@@ -43,7 +44,7 @@ export class TaskBoardBroker {
   }
 
   async call(
-    runId: string,
+    caller: BoardCaller,
     name: string,
     args: Record<string, unknown>,
   ): Promise<TaskBoardToolAnswer> {
@@ -51,10 +52,12 @@ export class TaskBoardBroker {
       return { text: 'The task board is not available.', isError: true };
     }
     try {
-      return await this.handler.call(runId, name, args);
+      return await this.handler.call(caller, name, args);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      this.logger.warn(`board tool ${name} failed for run ${runId}: ${reason}`);
+      this.logger.warn(
+        `board tool ${name} failed for run ${caller.runId}: ${reason}`,
+      );
       return {
         text: `The board could not answer: ${reason}`,
         isError: true,

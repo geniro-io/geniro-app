@@ -573,3 +573,81 @@ export const ProjectQueueSchema = z.object({
     ),
 });
 export type ProjectQueue = z.infer<typeof ProjectQueueSchema>;
+
+/** What `ProjectsService.create` takes: a project as the New project dialog writes it. */
+export interface ProjectCreateInput {
+  name: string;
+  folder: string;
+  groupId?: string;
+  description?: string;
+  instructionBlocks?: ProjectInstructionBlock[];
+  agentKind?: Project['agentKind'];
+  model?: string;
+  effort?: string;
+  contextWindow?: string;
+  modelParameters?: Record<string, string>;
+  approval?: Project['approval'];
+  configDir?: string;
+  teamSlug?: string;
+  autopilotEnabled?: boolean;
+  autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
+  autopilotMaxConcurrent?: number;
+  provider?: Project['provider'];
+}
+
+/** The fields a project card can show a value for, and so refuse a write over one that moved. */
+export type ExpectableProjectField =
+  | 'name'
+  | 'folder'
+  | 'groupId'
+  | 'agentKind'
+  | 'model'
+  | 'effort'
+  | 'contextWindow'
+  | 'modelParameters'
+  | 'approval'
+  | 'configDir'
+  | 'teamSlug'
+  | 'autopilotEnabled'
+  | 'autopilotIntakeStatus'
+  | 'autopilotMaxConcurrent';
+
+/** The value each field showed on the card, as the wire carries it; a write refuses when one differs. */
+export type ProjectExpectation = Partial<
+  Pick<ProjectWire, ExpectableProjectField>
+>;
+
+/** `save_project`'s arguments: a create when `projectId` is absent, else a change to that project. */
+export interface SaveProjectArgs {
+  projectId?: string;
+  name: string;
+  folder: string;
+  groupId?: string;
+  agentKind?: AgentKind;
+  model?: string;
+  effort?: string;
+  contextWindow?: string;
+  modelParameters?: Record<string, string>;
+  approval?: ChatApprovalMode;
+  /** A `<set:…>` token from `list_projects` or `read_teams`, restored to its path by the card. */
+  configDir?: string;
+  teamSlug?: string;
+  autopilotEnabled?: boolean;
+  autopilotIntakeStatus?: TaskStatus;
+  autopilotMaxConcurrent?: number;
+}
+
+export interface DeleteProjectArgs {
+  projectId: string;
+}
+
+/**
+ * What a project card reads from the modules it does not import: the user's
+ * CLI profiles (named by the settings snapshot, or by their folder), and
+ * whether a team slug names a library team.
+ */
+export interface ProjectCardSeams {
+  profileName(configDir: string): string;
+  profileDirs(): readonly string[];
+  teamExists(slug: string): Promise<boolean>;
+}

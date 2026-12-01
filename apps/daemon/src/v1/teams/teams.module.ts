@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 
 import { AgentsModule } from '../agents/agents.module';
 import { RunDao } from '../agents/dao/run.dao';
@@ -7,6 +7,7 @@ import { ConfigDirPinService } from '../agents/services/config-dir-pin.service';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { MemoryModule } from '../memory/memory.module';
 import { ProjectsModule } from '../projects/projects.module';
+import { ProjectResourceCards } from '../projects/services/project-resource-cards';
 import { CapabilitiesController } from './controllers/capabilities.controller';
 import { HeldRunsController } from './controllers/held-runs.controller';
 import { ProjectChatController } from './controllers/project-chat.controller';
@@ -166,4 +167,13 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     ChatTeamService,
   ],
 })
-export class TeamsModule {}
+export class TeamsModule implements OnModuleInit {
+  constructor(
+    private readonly projectCards: ProjectResourceCards,
+    private readonly teams: TeamStoreService,
+  ) {}
+
+  onModuleInit(): void {
+    this.projectCards.useTeamCheck((slug) => this.teams.has(slug));
+  }
+}

@@ -63,6 +63,8 @@ import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
 import type {
   ChatListScope,
   HostPluginProposal,
+  HostResourceCard,
+  HostResourceOutcome,
   HostRowWire,
   HostWake,
   PromptCacheTtlReason,
@@ -93,6 +95,7 @@ import {
   HOST_READ_CHAT_CONTEXT_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_REMOVE_ACTION_TOOL,
+  HOST_SAVE_PROJECT_TOOL,
   HOST_SEARCH_CHATS_TOOL,
   HOST_TEAM_CHANGE_TOOL,
   HOST_UI_TOOL,
@@ -106,6 +109,7 @@ import type { RunDao } from '../dao/run.dao';
 import type { WallTurnDao } from '../dao/wall-turn.dao';
 import { hostPluginResultText } from '../utils/host-plugin';
 import { hostCardQuestions, hostMcpServerName } from '../utils/host-question';
+import { hostResourceResultText } from '../utils/host-resource-card';
 import {
   readPendingQuestion,
   serializePendingQuestion,
@@ -172,6 +176,8 @@ import { ProjectInstructionsBroker } from './project-instructions.broker';
 import type { ProjectInstructionsChangeService } from './project-instructions-change.service';
 import type { PullRequestCaptureService } from './pull-request-capture.service';
 import { QuestionAttachmentsService } from './question-attachments.service';
+import { ResourceCardBroker } from './resource-card.broker';
+import { ResourceCardService } from './resource-card.service';
 import { RunContextRegistry } from './run-context.registry';
 import type { RunGroupsService } from './run-groups.service';
 import { RunHoldRegistry } from './run-hold.registry';
@@ -1299,6 +1305,9 @@ function setup(
     projectWrites?: Pick<ProjectInstructionsChangeService, 'write'>;
     /** The save_plugin card broker, for a case that raises one. */
     pluginCards?: PluginProposalBroker;
+    /** The resource tools' card broker and writes, for a case that raises one. */
+    resourceCards?: ResourceCardBroker;
+    resourceWrites?: ResourceCardService;
     /** How long cards held a chat's CLI-timed turns, when a case drives it. */
     heldWork?: Pick<HeldWorkService, 'catchUpRun'>;
   } = {},
@@ -1610,6 +1619,8 @@ function setup(
     questionAttachments,
     opts.heldWork as HeldWorkService | undefined,
     opts.agentOptionsLive,
+    opts.resourceCards,
+    opts.resourceWrites,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -1687,6 +1698,18 @@ describe('ChatService', () => {
     buttons: [],
     view: [{ id: 'root', component: 'Column', children: [] }],
     sample: null,
+  };
+  const RESOURCE_CARD: HostResourceCard = {
+    toolName: HOST_SAVE_PROJECT_TOOL,
+    plan: { create: { name: 'Atlas', folder: '/srv/atlas' } },
+    input: {
+      resource: 'project',
+      action: 'create',
+      name: 'Atlas',
+      summary: 'Create project Atlas',
+      primary: 'Create project',
+      rows: [{ label: 'Folder', value: '/srv/atlas' }],
+    },
   };
   let dir: string;
   beforeAll(() => {
@@ -4669,6 +4692,53 @@ describe('ChatService', () => {
               item.payload.includes('saved as prod-deploys'),
           ),
         ).toBe(true);
+      });
+
+      it('posts a resource card on a CLI that will not wait, and writes it after a restart on its press', async () => {
+        const resourceCards = new ResourceCardBroker();
+        const resourceWrites = new ResourceCardService();
+        const write = vi.fn((): Promise<HostResourceOutcome> =>
+          Promise.resolve({ status: 'saved', id: 'p-1' }),
+        );
+        resourceWrites.register({
+          toolName: HOST_SAVE_PROJECT_TOOL,
+          prepare: () => Promise.resolve({ ok: true, card: RESOURCE_CARD }),
+          write,
+        });
+        const ctx = setup({ resourceCards, resourceWrites });
+        const run = await asking(ctx.service);
+        const outcome = await postedOrPending(
+          ctx.itemDao,
+          resourceCards.propose(run.id, SINGLE_AGENT_NODE, RESOURCE_CARD),
+        );
+        expect(outcome).toEqual({ status: 'posted' });
+        await settle(ctx.cursor);
+        const requestId = ctx.approvals.listByRun(run.id)[0]!.requestId;
+        expect(
+          readPendingQuestion(
+            ctx.runDao.runs.get(run.id)?.pendingQuestion ?? null,
+          ),
+        ).toEqual({ kind: 'resource', requestId, card: RESOURCE_CARD });
+
+        ctx.approvals.sweepDeferred(run.id);
+        await ctx.service.rehydrateDeferredQuestions();
+        expect(ctx.approvals.listByRun(run.id)[0]?.requestId).toBe(requestId);
+
+        const sent = vi
+          .spyOn(ctx.service, 'sendMessage')
+          .mockResolvedValueOnce(undefined as never);
+        expect(ctx.approvals.resolve(run.id, requestId, true)).toBe(true);
+        await vi.waitFor(() => {
+          expect(sent).toHaveBeenCalledTimes(1);
+        });
+
+        expect(write).toHaveBeenCalledWith(RESOURCE_CARD.plan, {
+          runId: run.id,
+          requestId,
+        });
+        expect(sent.mock.calls[0]?.[1]).toBe(
+          hostResourceResultText({ status: 'saved', id: 'p-1' }, RESOURCE_CARD),
+        );
       });
 
       it('leaves alone a DIFFERENT card that went up before the delivery cleared its own', async () => {
@@ -8470,6 +8540,66 @@ describe('ChatService', () => {
       allow: true,
       outcome: 'saved',
       answer: 'saved as prod-deploys',
+    });
+    claude.finish();
+    await drain();
+  });
+
+  it("parks a resource card even in auto approval mode, and hands the press's id and answer to the write", async () => {
+    const resourceCards = new ResourceCardBroker();
+    const resourceWrites = new ResourceCardService();
+    const write = vi.fn((): Promise<HostResourceOutcome> =>
+      Promise.resolve({ status: 'saved', id: 'p-1' }),
+    );
+    resourceWrites.register({
+      toolName: HOST_SAVE_PROJECT_TOOL,
+      prepare: () => Promise.resolve({ ok: true, card: RESOURCE_CARD }),
+      write,
+    });
+    const { service, approvals, itemDao, claude } = setup({
+      resourceCards,
+      resourceWrites,
+    });
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'auto',
+    });
+    await service.sendMessage(run.id, 'create a project Atlas');
+
+    const proposed = resourceCards.propose(
+      run.id,
+      SINGLE_AGENT_NODE,
+      RESOURCE_CARD,
+    );
+    await vi.waitFor(() => expect(approvals.listByRun(run.id)).toHaveLength(1));
+    const card = itemDao.items.find(
+      (item) => item.runId === run.id && item.kind === 'approval_request',
+    );
+    expect(JSON.parse(card!.payload)).toMatchObject({
+      toolName: HOST_SAVE_PROJECT_TOOL,
+      input: RESOURCE_CARD.input,
+    });
+    expect(write).not.toHaveBeenCalled();
+
+    const [pending] = approvals.listByRun(run.id);
+    expect(approvals.resolve(run.id, pending!.requestId, true, 'apply')).toBe(
+      true,
+    );
+    await drain();
+    await expect(proposed).resolves.toEqual({ status: 'saved', id: 'p-1' });
+    expect(write).toHaveBeenCalledWith(RESOURCE_CARD.plan, {
+      runId: run.id,
+      requestId: pending!.requestId,
+      answer: 'apply',
+    });
+    const verdict = itemDao.items.find(
+      (item) => item.runId === run.id && item.kind === 'approval_verdict',
+    );
+    expect(JSON.parse(verdict!.payload)).toEqual({
+      id: pending!.requestId,
+      allow: true,
+      outcome: 'saved',
     });
     claude.finish();
     await drain();

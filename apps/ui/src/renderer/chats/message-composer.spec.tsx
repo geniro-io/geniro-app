@@ -67,12 +67,6 @@ describe('MessageComposer one-line look', () => {
     ).toBe(true);
   });
 
-  it('hides the chip words on a phone so the line keeps its field', () => {
-    expect(render('line').className).toContain(
-      'max-sm:[&_[data-slot=who-chip-text]]:hidden',
-    );
-  });
-
   it('keeps the thread look on two rows, field first', () => {
     const card = render('thread');
     const field = card.querySelector('textarea')!;
@@ -83,6 +77,5 @@ describe('MessageComposer one-line look', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
-    expect(card.className).not.toContain('who-chip-text');
   });
 });

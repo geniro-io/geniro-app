@@ -787,7 +787,10 @@ describe('Sharing — explanations and long lists', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]!.textContent).not.toContain('Default');
     expect(rows[1]!.textContent).not.toContain('Default');
-    expect(rows[0]!.querySelector('[role="status"] svg')).toBeNull();
+    const status = rows[0]!.querySelector('[role="status"]');
+    expect(status).not.toBeNull();
+    expect(status!.querySelector('svg')).toBeNull();
+    expect(status!.querySelector('.rounded-full')).not.toBeNull();
     expect(
       container.querySelector('[aria-label="Default place to share to"]')
         ?.textContent,

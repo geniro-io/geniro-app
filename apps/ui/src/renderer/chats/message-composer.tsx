@@ -26,7 +26,7 @@ const CARD_CLASS: Record<ComposerLook, string> = {
   thread:
     'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
   dock: 'rounded-[20px] bg-card pt-[12px] pr-[8px] pb-[8px] pl-[14px] shadow-[0_0_0_1px_var(--border)]',
-  line: 'flex items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[6px] shadow-[0_0_0_1px_var(--border)] max-sm:[&_[data-slot=who-chip-text]]:hidden',
+  line: 'flex items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[6px] shadow-[0_0_0_1px_var(--border)]',
 };
 
 const FIELD_CLASS: Record<ComposerLook, string> = {

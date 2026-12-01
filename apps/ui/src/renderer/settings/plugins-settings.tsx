@@ -254,7 +254,7 @@ function runOrderRank(plugin: PluginSummary): number {
   if (plugin.state === 'invalid') {
     return 3;
   }
-  if (plugin.state === 'changed') {
+  if (plugin.state !== 'approved') {
     return 2;
   }
   return plugin.enabled ? 0 : 1;

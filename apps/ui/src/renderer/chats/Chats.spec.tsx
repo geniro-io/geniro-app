@@ -23889,13 +23889,13 @@ describe('Chats — one hosted conversation', () => {
         hosted: hostedThread({ compact: true, ...over }),
       });
       const card = container.querySelector('[data-slot="composer-card"]')!;
-      return card.children[1]!.childElementCount;
+      return card.children[2]!.childElementCount;
     };
 
     const withChip = await controlsOf({});
     const without = await controlsOf({ hideRunSettings: true });
 
-    expect(without).toBe(1);
+    expect(without).toBe(0);
     expect(withChip).toBeGreaterThan(without);
   });
 

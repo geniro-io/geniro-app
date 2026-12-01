@@ -132,6 +132,23 @@ const row = (el: HTMLElement, key: string): HTMLButtonElement =>
   )!;
 
 describe('WhoChip', () => {
+  it('drops its words below sm in a one-line composer, keeping the glyph and chevron', () => {
+    const words = (el: HTMLElement): string[] =>
+      [...chip(el).children]
+        .filter((node) => node.classList.contains('max-sm:hidden'))
+        .map((node) => node.textContent ?? '');
+
+    const shown = render({ defaultOpen: false });
+    expect(words(shown)).toEqual([]);
+    act(() => root?.unmount());
+    container?.remove();
+
+    const narrow = render({ defaultOpen: false, wordsOffOnPhone: true });
+    expect(words(narrow).join(' ')).toContain('Claude');
+    expect(words(narrow).join(' ')).toContain('default model');
+    expect(chip(narrow).querySelector('svg')).not.toBeNull();
+  });
+
   it('reads who answers and the model, the default model in words', () => {
     const el = render({ defaultOpen: false });
     expect(chip(el).textContent).toContain('Claude');

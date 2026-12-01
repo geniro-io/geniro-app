@@ -12291,6 +12291,10 @@ export function Chats({
                                   activeRun.agentKind ? (
                                   <>
                                     <WhoChip
+                                      wordsOffOnPhone={
+                                        pinnedRequest !== null ||
+                                        compactComposer
+                                      }
                                       settings={{
                                         configProfiles: configProfiles.filter(
                                           (profile) =>

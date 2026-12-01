@@ -168,9 +168,9 @@ describe('WhatsNewDialog', () => {
     expect(heading?.querySelector('svg')?.getAttribute('class')).toContain(
       'text-info',
     );
-    expect(heading?.querySelector('span')?.className ?? '').not.toMatch(
-      /text-(info|success|violet)/,
-    );
+    const word = heading?.querySelector('span');
+    expect(word?.textContent).toBeTruthy();
+    expect(word!.className).not.toMatch(/text-(info|success|violet)/);
   });
 
   it('closes on Got it and opens the full changelog on its button', () => {

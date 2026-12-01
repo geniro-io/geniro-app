@@ -208,7 +208,7 @@ export function MemberDisclosureRow({
           aria-expanded={open}
           className={cn(
             rowClass,
-            'transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline',
+            'font-normal transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline',
           )}
           onClick={onToggle}>
           {body}

@@ -89,6 +89,28 @@ describe('team project card', () => {
     expect(teamProjectCardId(stored)).toBe('req-plugin');
   });
 
+  it("reads a resource row and names its card's tool", () => {
+    const resource = {
+      kind: 'resource' as const,
+      requestId: 'req-resource',
+      card: {
+        toolName: 'delete_group' as const,
+        plan: { groupId: 'g-1', hash: 'abc' },
+        input: {
+          resource: 'group' as const,
+          action: 'delete' as const,
+          name: 'Clients',
+          summary: 'Delete group Clients',
+          primary: 'Delete group',
+        },
+      },
+    };
+    const stored = serializeTeamProjectCard(resource);
+
+    expect(readTeamProjectCard(stored)).toEqual(resource);
+    expect(teamProjectCardTool(stored)).toBe('delete_group');
+  });
+
   it('refuses a row whose kind is neither project nor plugin', () => {
     expect(
       readTeamProjectCard(

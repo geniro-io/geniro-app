@@ -12291,7 +12291,7 @@ export function Chats({
                                   activeRun.agentKind ? (
                                   <>
                                     <WhoChip
-                                      wordsOffOnPhone={
+                                      oneLine={
                                         pinnedRequest !== null ||
                                         compactComposer
                                       }

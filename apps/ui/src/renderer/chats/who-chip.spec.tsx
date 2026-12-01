@@ -132,21 +132,23 @@ const row = (el: HTMLElement, key: string): HTMLButtonElement =>
   )!;
 
 describe('WhoChip', () => {
-  it('drops its words below sm in a one-line composer, keeping the glyph and chevron', () => {
-    const words = (el: HTMLElement): string[] =>
+  it('in a one-line composer drops the model, and below sm the name too, keeping the glyph', () => {
+    const hiddenBy = (el: HTMLElement, cls: string): string =>
       [...chip(el).children]
-        .filter((node) => node.classList.contains('max-sm:hidden'))
-        .map((node) => node.textContent ?? '');
+        .filter((node) => node.classList.contains(cls))
+        .map((node) => node.textContent ?? '')
+        .join(' ');
 
-    const shown = render({ defaultOpen: false });
-    expect(words(shown)).toEqual([]);
+    const full = render({ defaultOpen: false });
+    expect(hiddenBy(full, 'hidden')).toBe('');
+    expect(hiddenBy(full, 'max-sm:hidden')).toBe('');
     act(() => root?.unmount());
     container?.remove();
 
-    const narrow = render({ defaultOpen: false, wordsOffOnPhone: true });
-    expect(words(narrow).join(' ')).toContain('Claude');
-    expect(words(narrow).join(' ')).toContain('default model');
-    expect(chip(narrow).querySelector('svg')).not.toBeNull();
+    const line = render({ defaultOpen: false, oneLine: true });
+    expect(hiddenBy(line, 'hidden')).toContain('default model');
+    expect(hiddenBy(line, 'max-sm:hidden')).toContain('Claude');
+    expect(chip(line).querySelector('svg')).not.toBeNull();
   });
 
   it('reads who answers and the model, the default model in words', () => {

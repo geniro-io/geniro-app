@@ -9,15 +9,16 @@ function ThrowingChild({ message }: { message: string }): React.JSX.Element {
 const meta = {
   title: 'Components/ErrorBoundary',
   component: ErrorBoundary,
-  decorators: [
-    (story) => (
-      <div className="h-64 w-96 rounded-lg border border-border">{story()}</div>
-    ),
-  ],
 } satisfies Meta<typeof ErrorBoundary>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+const framed: Story['decorators'] = [
+  (story) => (
+    <div className="h-64 w-96 rounded-lg border border-border">{story()}</div>
+  ),
+];
 
 // The boundary's whole job is catching a render throw, so the useful story is
 // the fallback it shows — not the pass-through happy path, which is just
@@ -28,6 +29,7 @@ export const Playground: Story = {
       <ThrowingChild message="Cannot read properties of undefined (reading 'id')" />
     ),
   },
+  decorators: framed,
 };
 
 export const LongErrorMessage: Story = {
@@ -36,6 +38,7 @@ export const LongErrorMessage: Story = {
       <ThrowingChild message="TypeError: Cannot read properties of undefined (reading 'items') at ChatTranscript (chats/Chats.tsx:412:18) at renderWithHooks (react-dom.development.js:16305:18) at mountIndeterminateComponent (react-dom.development.js:20074:13)" />
     ),
   },
+  decorators: framed,
 };
 
 /** A phone's width: the message and stack wrap inside the box, the buttons stay centred under it. */

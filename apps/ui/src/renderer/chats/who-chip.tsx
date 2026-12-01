@@ -84,7 +84,7 @@ export function WhoChip({
   className,
   defaultOpen = false,
   look = 'flat',
-  wordsOffOnPhone = false,
+  oneLine = false,
 }: {
   /** The agent or team a new run goes to; omitted in a thread. */
   target?: string;
@@ -106,8 +106,8 @@ export function WhoChip({
   defaultOpen?: boolean;
   /** The chip's sheet shape: the composer's flat chip, or a bordered one where it stands alone in a dialog. */
   look?: ChipLook;
-  /** Below `sm`, only the glyph and chevron: a one-line composer keeps its field. */
-  wordsOffOnPhone?: boolean;
+  /** In a one-line composer: who answers without the model, and below `sm` the glyph and chevron alone. */
+  oneLine?: boolean;
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const [open, setOpen] = React.useState(defaultOpen);
@@ -299,15 +299,11 @@ export function WhoChip({
         )}
         onClick={() => setOpen((current) => !current)}>
         {glyph}
-        <span
-          className={cn(
-            'min-w-0 truncate',
-            wordsOffOnPhone && 'max-sm:hidden',
-          )}>
+        <span className={cn('min-w-0 truncate', oneLine && 'max-sm:hidden')}>
           {whoText}
         </span>
         {modelText === null ? null : (
-          <span className={cn('contents', wordsOffOnPhone && 'max-sm:hidden')}>
+          <span className={cn('contents', oneLine && 'hidden')}>
             <span className="text-hint">·</span>
             <span
               className={cn(

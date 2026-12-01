@@ -120,6 +120,9 @@ type Story = StoryObj<typeof meta>;
 /** Every row at rest: the total and its bar, then names, actions and figures. */
 export const Default: Story = {};
 
+/** Parts of 1 GB and more: the bar turns caramel, and crimson from 5 GB. */
+export const LargeParts: Story = {};
+
 /** A clean-up under way: the card says so below the bar. */
 export const CleanUpRunning: Story = {
   args: {

@@ -420,7 +420,7 @@ function MoreSettings({
         aria-expanded={open}
         aria-controls={id}
         title="This agent's own options, and the path to its program."
-        className="w-fit"
+        className="-ml-[8px] w-fit"
         onClick={() => setOpen((next) => !next)}>
         More settings
         <ChevronDown

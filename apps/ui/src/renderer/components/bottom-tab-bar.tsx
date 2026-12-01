@@ -1,5 +1,5 @@
+import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
-import { navAnnouncement, NavCount, NavWarning } from './nav-warning';
 import { cn } from './ui/utils';
 
 const MORE_VIEWS: ReadonlySet<AppView> = new Set([
@@ -23,23 +23,25 @@ export function BottomTabBar({
   onNavigate,
   className,
   counts = {},
-  warnings = {},
+  details = {},
 }: {
   view: AppView;
   onNavigate: (view: AppView) => void;
   className?: string;
   /** What waits on the user, by destination; More sums the views it lists. */
   counts?: Partial<Record<AppView, number>>;
-  warnings?: Partial<Record<AppView, string>>;
+  /** What a count is made of, by destination; More joins those of the views it lists. */
+  details?: Partial<Record<AppView, string>>;
 }): React.JSX.Element {
   const current = phoneTabOf(view);
   const moreCount = MORE_ITEMS.reduce(
     (sum, item) => sum + (counts[item.view] ?? 0),
     0,
   );
-  const moreWarning = MORE_ITEMS.map((item) => warnings[item.view]).find(
-    (warning) => warning !== undefined,
-  );
+  const moreDetail =
+    MORE_ITEMS.map((item) => details[item.view])
+      .filter((detail) => detail !== undefined)
+      .join(' · ') || undefined;
   return (
     <nav
       aria-label="Main"
@@ -53,26 +55,23 @@ export function BottomTabBar({
         const active = current === item.view;
         const count =
           item.view === 'more' ? moreCount : (counts[item.view] ?? 0);
-        const warning =
-          item.view === 'more' ? moreWarning : warnings[item.view];
+        const detail = item.view === 'more' ? moreDetail : details[item.view];
         return (
           <button
             key={item.view}
             type="button"
-            aria-label={navAnnouncement(item.label, count, warning)}
-            title={navAnnouncement(item.label, 0, warning)}
+            aria-label={navAnnouncement(item.label, count, detail)}
+            title={navAnnouncement(item.label, 0, detail)}
             aria-current={active ? 'page' : undefined}
             onClick={() => onNavigate(item.view)}
             className={cn(
               'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-[10.5px] leading-[13px] font-medium outline-none transition-colors duration-fast ease-standard focus-visible:bg-accent',
               active ? 'text-foreground' : 'text-hint',
             )}>
-            <NavWarning marked={warning !== undefined}>
-              <Icon
-                aria-hidden="true"
-                className={cn('size-[22px] shrink-0', active && 'text-primary')}
-              />
-            </NavWarning>
+            <Icon
+              aria-hidden="true"
+              className={cn('size-[22px] shrink-0', active && 'text-primary')}
+            />
             <span aria-hidden="true" className="max-w-full truncate px-[2px]">
               {item.shortLabel}
             </span>

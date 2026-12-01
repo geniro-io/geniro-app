@@ -1,7 +1,7 @@
 import { ChevronRight } from 'lucide-react';
 
+import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS } from './nav-rail';
-import { navAnnouncement, NavCount, NavWarning } from './nav-warning';
 
 /**
  * The phone's More page: the views its five tabs leave out — Projects,
@@ -10,12 +10,13 @@ import { navAnnouncement, NavCount, NavWarning } from './nav-warning';
 export function MorePage({
   onNavigate,
   counts = {},
-  warnings = {},
+  details = {},
 }: {
   onNavigate: (view: AppView) => void;
   /** What waits on the user, by destination. */
   counts?: Partial<Record<AppView, number>>;
-  warnings?: Partial<Record<AppView, string>>;
+  /** What a count is made of, by destination. */
+  details?: Partial<Record<AppView, string>>;
 }): React.JSX.Element {
   return (
     <div
@@ -30,20 +31,18 @@ export function MorePage({
         {MORE_ITEMS.map((item) => {
           const Icon = item.icon;
           const count = counts[item.view] ?? 0;
-          const warning = warnings[item.view];
+          const detail = details[item.view];
           return (
             <button
               key={item.view}
               type="button"
-              aria-label={navAnnouncement(item.label, count, warning)}
+              aria-label={navAnnouncement(item.label, count, detail)}
               onClick={() => onNavigate(item.view)}
               className="flex min-h-[48px] w-full shrink-0 items-center gap-[12px] px-[20px] text-left text-[15.5px] text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-visible:bg-accent focus-visible:outline-none">
-              <NavWarning marked={warning !== undefined} surface="sidebar">
-                <Icon
-                  aria-hidden="true"
-                  className="size-[20px] shrink-0 text-muted-foreground"
-                />
-              </NavWarning>
+              <Icon
+                aria-hidden="true"
+                className="size-[20px] shrink-0 text-muted-foreground"
+              />
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
               {count > 0 ? <NavCount count={count} className="static" /> : null}
               <ChevronRight

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 import { RAIL_WIDTH } from '../../shared/contracts';
-import { navAnnouncement, NavCount, NavWarning } from './nav-warning';
+import { navAnnouncement, NavCount } from './nav-count';
 import { cn } from './ui/utils';
 
 /**
@@ -121,13 +121,13 @@ function NavButton({
   item,
   active,
   count,
-  warning,
+  detail,
   onSelect,
 }: {
   item: NavItem;
   active: boolean;
   count: number;
-  warning: string | undefined;
+  detail: string | undefined;
   onSelect: (view: AppView) => void;
 }): React.JSX.Element {
   const Icon = item.icon;
@@ -136,8 +136,8 @@ function NavButton({
       type="button"
       data-slot="nav-item"
       aria-current={active ? 'page' : undefined}
-      aria-label={navAnnouncement(item.label, count, warning)}
-      title={navAnnouncement(item.label, 0, warning)}
+      aria-label={navAnnouncement(item.label, count, detail)}
+      title={navAnnouncement(item.label, 0, detail)}
       onClick={() => onSelect(item.view)}
       className={cn(
         'relative flex h-[46px] w-[54px] shrink-0 flex-col items-center justify-center gap-[3px] rounded-lg text-[10px] leading-[12px] font-medium transition-colors duration-fast ease-standard focus-outline',
@@ -145,12 +145,10 @@ function NavButton({
           ? 'bg-accent text-foreground'
           : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
       )}>
-      <NavWarning marked={warning !== undefined} surface="window">
-        <Icon
-          aria-hidden="true"
-          className={cn('size-[18px] shrink-0', active && 'text-primary')}
-        />
-      </NavWarning>
+      <Icon
+        aria-hidden="true"
+        className={cn('size-[18px] shrink-0', active && 'text-primary')}
+      />
       {/* Wider than the 54px item in the system font ("Knowledge"): it may
           spill into the rail's 5px margins, never be cut. */}
       <span aria-hidden="true" className="whitespace-nowrap tracking-[-0.01em]">
@@ -171,13 +169,14 @@ export function NavRail({
   view,
   onNavigate,
   counts = {},
-  warnings = {},
+  details = {},
 }: {
   view: AppView;
   onNavigate: (view: AppView) => void;
   /** What waits on the user, by destination. */
   counts?: Partial<Record<AppView, number>>;
-  warnings?: Partial<Record<AppView, string>>;
+  /** What a count is made of, by destination: the count's announcement and title. */
+  details?: Partial<Record<AppView, string>>;
 }): React.JSX.Element {
   const button = (item: NavItem): React.JSX.Element => (
     <NavButton
@@ -185,7 +184,7 @@ export function NavRail({
       item={item}
       active={view === item.view}
       count={counts[item.view] ?? 0}
-      warning={warnings[item.view]}
+      detail={details[item.view]}
       onSelect={onNavigate}
     />
   );

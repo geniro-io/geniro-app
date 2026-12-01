@@ -41,15 +41,15 @@ export interface SettingsNavGroup {
 
 export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
   {
+    title: 'App',
+    sections: ['general', 'system-analysis', 'storage', 'changelog'],
+  },
+  {
     title: 'Agents',
     sections: ['agents', 'instructions', 'fast-actions', 'plugins'],
   },
   { title: 'What agents know', sections: ['memory', 'knowledge', 'search'] },
   { title: 'Access', sections: ['remote-access', 'sharing'] },
-  {
-    title: 'App',
-    sections: ['general', 'system-analysis', 'storage', 'changelog'],
-  },
 ];
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] =
@@ -113,13 +113,4 @@ export const SECTION_LEAD: Record<SettingsSection, string> = {
     'What Geniro keeps on this Mac and how much room each part takes. Every delete asks first.',
   changelog:
     'What changed in every Geniro version, newest first. After an update Geniro opens the part you have not seen yet.',
-};
-
-export type MemoryTab = 'entries' | 'waiting' | 'lessons' | 'settings';
-
-export const MEMORY_TAB_LABEL: Record<MemoryTab, string> = {
-  entries: 'Entries',
-  waiting: 'Waiting for review',
-  lessons: 'Lessons',
-  settings: 'Settings',
 };

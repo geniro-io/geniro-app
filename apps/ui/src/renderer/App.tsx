@@ -83,9 +83,10 @@ const Teams = lazy(() =>
 import { useSearchModelFailureNotice } from './settings/search';
 import type { SettingsSection } from './settings/Settings';
 import {
-  signInsNeededText,
-  useCliAttention,
-} from './settings/use-cli-attention';
+  settingsWaitingCounts,
+  settingsWaitingTitles,
+} from './settings/settings-attention';
+import { useCliAttention } from './settings/use-cli-attention';
 import { useMemoryWaitingCount } from './settings/use-memory-waiting-count';
 
 const Settings = lazy(() =>
@@ -167,7 +168,6 @@ export function App(): React.JSX.Element {
   // `useState` initialiser can do — a `useEffect` runs after that paint.
   const [initialRoute] = useState(() => parseRoute(window.location.hash));
   const [phase, setPhase] = useState<Phase>('loading');
-  const [guideOpen, setGuideOpen] = useState(false);
   const [chatLaunch, setChatLaunch] = useState<CliKind | null>(null);
   const [teamLaunch, setTeamLaunch] = useState<TeamLaunch | null>(null);
   // A library team the chat screen asked the builder to open.
@@ -250,7 +250,7 @@ export function App(): React.JSX.Element {
    * worse, could not be set from outside at all.
    */
   const [settingsSection, setSettingsSection] =
-    useState<SettingsSection>('agents');
+    useState<SettingsSection>('general');
   if (view === 'teams' && !teamsMounted) {
     setTeamsMounted(true);
   }
@@ -517,7 +517,6 @@ export function App(): React.JSX.Element {
 
   const handleOnboardingDone = useLatestCallback(
     (destination?: FirstLaunch): void => {
-      setGuideOpen(false);
       setPhase('ready');
       if (destination?.route === 'team' && destination.agent) {
         setTeamLaunch({ ...destination, agent: destination.agent });
@@ -695,21 +694,33 @@ export function App(): React.JSX.Element {
     client: clientRef.current,
     agentName,
   });
+  const settingsWaitingInput = {
+    cliUpdatesAvailable: cliAttention.updatesAvailable,
+    cliSignInsNeeded: cliAttention.signInsNeeded,
+    memoryWaiting,
+  };
   const navCounts = useMemo(
     () => ({
       chats: owedCount(waiting),
       knowledge: knowledgeCounts?.waiting ?? 0,
-      settings: (memoryWaiting ?? 0) + cliAttention.updatesAvailable,
+      settings: settingsWaitingCounts(settingsWaitingInput).total,
     }),
-    [waiting, knowledgeCounts, memoryWaiting, cliAttention.updatesAvailable],
+    [
+      waiting,
+      knowledgeCounts,
+      memoryWaiting,
+      cliAttention.updatesAvailable,
+      cliAttention.signInsNeeded,
+    ],
   );
-  const navWarnings = useMemo<Partial<Record<AppView, string>>>(
-    () =>
-      cliAttention.signInsNeeded > 0
-        ? { settings: signInsNeededText(cliAttention.signInsNeeded) }
-        : {},
-    [cliAttention.signInsNeeded],
-  );
+  const navDetails = useMemo<Partial<Record<AppView, string>>>(() => {
+    const total = settingsWaitingTitles(settingsWaitingInput).total;
+    return total === '' ? {} : { settings: total };
+  }, [
+    memoryWaiting,
+    cliAttention.updatesAvailable,
+    cliAttention.signInsNeeded,
+  ]);
   const waitingByRun = useMemo(
     () => new Map(waiting.map((reading) => [reading.runId, reading.state])),
     [waiting],
@@ -925,7 +936,7 @@ export function App(): React.JSX.Element {
                       view={view}
                       onNavigate={setView}
                       counts={navCounts}
-                      warnings={navWarnings}
+                      details={navDetails}
                     />
                   </div>
                   {/* min-w-0 + overflow-hidden: a flex child's min-width defaults to its
@@ -1180,7 +1191,7 @@ export function App(): React.JSX.Element {
                         <div className="min-h-0 flex-1">
                           <MorePage
                             counts={navCounts}
-                            warnings={navWarnings}
+                            details={navDetails}
                             onNavigate={setView}
                           />
                         </div>
@@ -1204,11 +1215,6 @@ export function App(): React.JSX.Element {
                             memoryWaiting={memoryWaiting}
                             onClisDetected={cliAttention.adopt}
                             onOpenThread={openThreadFromPage}
-                            onOpenOnboarding={
-                              isRemoteRuntime()
-                                ? undefined
-                                : () => setGuideOpen(true)
-                            }
                             section={settingsSection}
                             onSectionChange={setSettingsSection}
                             onLeave={() => setView('more')}
@@ -1259,7 +1265,7 @@ export function App(): React.JSX.Element {
                   <BottomTabBar
                     view={view}
                     counts={navCounts}
-                    warnings={navWarnings}
+                    details={navDetails}
                     onNavigate={(next) => {
                       // Pressing the tab already on show goes back to its first
                       // page, the way a phone's tab bar does.
@@ -1300,16 +1306,6 @@ export function App(): React.JSX.Element {
                 error={heldRuns.error}
                 onAnswer={heldRuns.answer}
               />
-              {guideOpen ? (
-                <div className="fixed inset-0 z-50 bg-background">
-                  <WindowDragStrip />
-                  <Onboarding
-                    identities={agentIdentities}
-                    onDone={handleOnboardingDone}
-                    onClose={() => setGuideOpen(false)}
-                  />
-                </div>
-              ) : null}
             </NoticeHostProvider>
           </BeforeSendGuardsContext.Provider>
         </AvatarImageLoaderContext.Provider>

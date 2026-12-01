@@ -26,7 +26,7 @@ function render(
   view: AppView,
   options: {
     onNavigate?: (next: AppView) => void;
-    warnings?: Partial<Record<AppView, string>>;
+    details?: Partial<Record<AppView, string>>;
     counts?: Partial<Record<AppView, number>>;
   } = {},
 ): HTMLDivElement {
@@ -42,7 +42,7 @@ function render(
       <BottomTabBar
         view={view}
         onNavigate={options.onNavigate ?? (() => undefined)}
-        warnings={options.warnings}
+        details={options.details}
         counts={options.counts}
       />,
     );
@@ -148,19 +148,17 @@ describe('BottomTabBar', () => {
     ).toBe('5');
   });
 
-  it('carries the warning of a view More lists onto More, and says so', () => {
-    const el = render('chats', { warnings: { stats: 'Stats are stale' } });
-    const more = tabNamed(el, 'More');
+  it('names on More what a view it lists is waiting for', () => {
+    const el = render('chats', {
+      counts: { settings: 4 },
+      details: {
+        settings: '1 account needs sign-in · 3 waiting for your review',
+      },
+    });
 
-    expect(more.querySelector('[data-slot="nav-warning"]')).not.toBeNull();
-    expect(more.getAttribute('aria-label')).toBe('More, Stats are stale');
-    expect(el.querySelectorAll('[data-slot="nav-warning"]')).toHaveLength(1);
-  });
-
-  it('draws no warning dot where no warning is given', () => {
-    expect(
-      render('chats').querySelector('[data-slot="nav-warning"]'),
-    ).toBeNull();
+    expect(tabNamed(el, 'More').getAttribute('aria-label')).toBe(
+      'More, 4 waiting: 1 account needs sign-in · 3 waiting for your review',
+    );
   });
 
   it('is drawn below sm only, at the tab bar height', () => {

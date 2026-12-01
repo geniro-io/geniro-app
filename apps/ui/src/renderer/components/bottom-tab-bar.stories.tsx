@@ -32,10 +32,6 @@ export const OnMoreView: Story = {
   args: { view: 'more' },
 };
 
-export const SettingsNeedsSignIn: Story = {
-  args: { view: 'chats', warnings: { settings: '1 account needs sign-in' } },
-};
-
 export const MoreCountsWhatItHolds: Story = {
   args: {
     view: 'chats',
@@ -43,10 +39,12 @@ export const MoreCountsWhatItHolds: Story = {
   },
 };
 
-export const CountAndSignInWarning: Story = {
+export const SettingsWaiting: Story = {
   args: {
     view: 'chats',
-    counts: { settings: 2 },
-    warnings: { settings: '1 account needs sign-in' },
+    counts: { settings: 4 },
+    details: {
+      settings: '1 account needs sign-in · 3 waiting for your review',
+    },
   },
 };

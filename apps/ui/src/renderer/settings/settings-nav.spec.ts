@@ -4,14 +4,23 @@ import { describe, expect, it } from 'vitest';
 
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { settingPath, SettingsNav } from './settings-nav';
+import { SETTINGS_NAV, SETTINGS_SECTIONS } from './settings-sections';
 
 describe('settingPath', () => {
-  it('names the section and the tab a row stands on', () => {
-    expect(settingPath(MEMORY_SETTINGS.agentNotes)).toBe('Memory › Settings');
+  it('names the section a row stands in', () => {
+    expect(settingPath(MEMORY_SETTINGS.agentNotes)).toBe('Memory');
   });
+});
 
-  it('names only the section for an entry that is the tab itself', () => {
-    expect(settingPath(MEMORY_SETTINGS.waitingForReview)).toBe('Memory');
+describe('SETTINGS_NAV', () => {
+  it('puts the App group first, General at its head', () => {
+    expect(SETTINGS_NAV.map((group) => group.title)).toEqual([
+      'App',
+      'Agents',
+      'What agents know',
+      'Access',
+    ]);
+    expect(SETTINGS_SECTIONS[0]).toBe('general');
   });
 });
 

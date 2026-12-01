@@ -497,6 +497,30 @@ describe('Storage', () => {
     expect(parseFloat(fill('Task worktrees') ?? '')).toBeCloseTo(15.6, 1);
   });
 
+  it('tones a bar by size: neutral under 1 GB, large from 1 GB, very large from 5 GB, named in words', async () => {
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    const bar = (name: string): HTMLElement | null =>
+      rowNamed(name).querySelector<HTMLElement>('[data-slot="storage-bar"]');
+    expect(bar('Database')?.dataset.sizeTone).toBe('very-large');
+    expect(bar('Database')?.getAttribute('aria-label')).toBe(
+      'Very large — 9.0 GB',
+    );
+    expect(bar('Window cache')?.dataset.sizeTone).toBe('large');
+    expect(bar('Window cache')?.getAttribute('aria-label')).toBe(
+      'Large — 1.2 GB',
+    );
+    const small = bar('Team backups');
+    expect(small).not.toBeNull();
+    expect(small?.dataset.sizeTone).toBeUndefined();
+  });
+
   it('mutes a row that holds nothing', async () => {
     const zero = usage();
     zero.groups.push({ id: 'teams', bytes: 0, entries: [], clean: [] });

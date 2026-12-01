@@ -93,6 +93,7 @@ export function ManagerDock({
         discard,
         onDiscarded,
         hideHeaderFolder: true,
+        compact: true,
         queueScope: 'command-center',
         emptyText:
           'Tell the manager what you want in plain words — "ask billing and cache to rebase on main", "start a thread to fix the login redirect in Web". It works out which threads you mean, and asks back when it cannot tell.',

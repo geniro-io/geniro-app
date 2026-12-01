@@ -1209,6 +1209,7 @@ export function Chats({
   const hostedRef = useRef(hosted);
   hostedRef.current = hosted;
   const isHosted = hosted !== null;
+  const compactComposer = hosted?.compact === true;
   const narrowViewport = useNarrowViewport() && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
@@ -7739,6 +7740,7 @@ export function Chats({
       : readThreadFlag(activeRunId, AGENTS_PANEL_COLLAPSED_FLAG);
   const inspectorOpen =
     activeRunId !== null &&
+    hosted?.compact !== true &&
     (inspectorShut === false ||
       (inspectorShut === null && inspectorPlacement === 'column'));
   const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
@@ -11972,19 +11974,16 @@ export function Chats({
                               )}
                               <div ref={transcriptEndRef} />
                             </div>
-                            {activeRun === null ? null : (
-                              <div className="pointer-events-none relative h-0 w-full overflow-visible">
-                                <div
-                                  data-slot="transcript-corner"
-                                  className="pointer-events-auto absolute right-4 -bottom-2 flex items-end gap-2">
-                                  {hosted?.workingThreads === undefined ||
-                                  hosted.workingThreads.length === 0 ? null : (
-                                    <WorkingThreadsCard
-                                      threads={hosted.workingThreads}
-                                      onOpenThread={hosted.onOpenThread}
-                                    />
-                                  )}
-                                </div>
+                            {activeRun === null ||
+                            hosted?.workingThreads === undefined ||
+                            hosted.workingThreads.length === 0 ? null : (
+                              <div
+                                data-slot="transcript-corner"
+                                className="flex shrink-0 justify-end px-4 pt-2">
+                                <WorkingThreadsCard
+                                  threads={hosted.workingThreads}
+                                  onOpenThread={hosted.onOpenThread}
+                                />
                               </div>
                             )}
 
@@ -12125,11 +12124,14 @@ export function Chats({
                             onReorder={messageQueue.reorder}
                             onSteer={(id) => void messageQueue.steer(id)}
                             onTogglePause={messageQueue.togglePause}
-                            leading={(control) =>
-                              renderComposerShelf(true, control)
+                            leading={
+                              hosted?.compact === true
+                                ? undefined
+                                : (control) =>
+                                    renderComposerShelf(true, control)
                             }
                           />
-                          {queued.length === 0
+                          {queued.length === 0 && hosted?.compact !== true
                             ? renderComposerShelf(false)
                             : null}
 
@@ -12153,7 +12155,9 @@ export function Chats({
                               ) : null}
                               <MessageComposer
                                 look={
-                                  pinnedRequest !== null ? 'line' : 'thread'
+                                  pinnedRequest !== null || compactComposer
+                                    ? 'line'
+                                    : 'thread'
                                 }
                                 attachments={attachments.attachments}
                                 onRemoveAttachment={attachments.remove}
@@ -12161,6 +12165,7 @@ export function Chats({
                                 onPasteImages={attachments.addFromClipboard}
                                 notice={
                                   activeRun &&
+                                  !compactComposer &&
                                   !streaming &&
                                   !activeRun.teamId ? (
                                     <PromptCacheNotice
@@ -12187,7 +12192,10 @@ export function Chats({
                                 }
                                 text={composerText}
                                 textareaProps={{
-                                  rows: pinnedRequest !== null ? 1 : 2,
+                                  rows:
+                                    pinnedRequest !== null || compactComposer
+                                      ? 1
+                                      : 2,
                                   'aria-label':
                                     hosted?.composerLabel ??
                                     'Message the agent',
@@ -12197,7 +12205,8 @@ export function Chats({
                                           narrowViewport,
                                           !isQuestionRequest(pinnedRequest),
                                         )
-                                      : hosted !== null && !streaming
+                                      : hosted !== null &&
+                                          (!streaming || compactComposer)
                                         ? hosted.composerPlaceholder
                                         : followUpPlaceholder({
                                             archived: false,
@@ -12276,9 +12285,10 @@ export function Chats({
                                     ) : null}
                                   </>
                                 }>
-                                {activeRun &&
-                                activeRun.teamId === null &&
-                                activeRun.agentKind ? (
+                                {hosted?.hideRunSettings ===
+                                true ? null : activeRun &&
+                                  activeRun.teamId === null &&
+                                  activeRun.agentKind ? (
                                   <>
                                     <WhoChip
                                       settings={{
@@ -12349,20 +12359,24 @@ export function Chats({
                                           void pickRunConfigDir(),
                                       }}
                                     />
-                                    <ContextMeter
-                                      className="ml-1.5"
-                                      withFigures
-                                      runId={
-                                        activeRun.teamId ? null : activeRun.id
-                                      }
-                                      contextTokens={chatContext.tokens}
-                                      contextWindowTokens={chatContext.window}
-                                      contextEstimated={chatContext.estimated}
-                                      awaitingReading={awaitingReading}
-                                      live={isWorkingRunStatus(activeRunStatus)}
-                                      runningCost={liveRunCost(liveText)}
-                                      side="top"
-                                    />
+                                    {compactComposer ? null : (
+                                      <ContextMeter
+                                        className="ml-1.5"
+                                        withFigures
+                                        runId={
+                                          activeRun.teamId ? null : activeRun.id
+                                        }
+                                        contextTokens={chatContext.tokens}
+                                        contextWindowTokens={chatContext.window}
+                                        contextEstimated={chatContext.estimated}
+                                        awaitingReading={awaitingReading}
+                                        live={isWorkingRunStatus(
+                                          activeRunStatus,
+                                        )}
+                                        runningCost={liveRunCost(liveText)}
+                                        side="top"
+                                      />
+                                    )}
                                   </>
                                 ) : activeRun?.teamId &&
                                   wfNodes.triggers.length > 0 ? (
@@ -12404,7 +12418,8 @@ export function Chats({
                                   </>
                                 ) : null}
                               </MessageComposer>
-                              {chatContext.tokens !== null &&
+                              {!compactComposer &&
+                              chatContext.tokens !== null &&
                               chatContext.window !== null &&
                               chatContext.window > 0 ? (
                                 <AutoCompactHint

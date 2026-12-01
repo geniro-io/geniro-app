@@ -1,6 +1,8 @@
 import '@xyflow/react/dist/style.css';
 
 import {
+  Background,
+  BackgroundVariant,
   Handle,
   type Node,
   type NodeChange,
@@ -12,14 +14,13 @@ import {
   useReactFlow,
   useStore,
 } from '@xyflow/react';
-import { cva } from 'class-variance-authority';
 import {
+  LayoutGrid,
   Maximize,
   Minus,
   Plus,
   RadioTower,
   RotateCcw,
-  ZoomIn,
 } from 'lucide-react';
 import {
   createContext,
@@ -34,7 +35,7 @@ import {
 
 import type { ThreadAttention } from '../components/thread-labels';
 import { Button } from '../components/ui/button';
-import { Spinner } from '../components/ui/spinner';
+import { Row } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -42,7 +43,6 @@ import { formatUpdated } from '../teams/format-updated';
 import type { BlockOrders } from './block-orders';
 import type { BlockPlaces } from './block-places';
 import {
-  ATTENTION_ORDER,
   isWorkingThread,
   MANAGER_TITLE,
   type ThreadCardView,
@@ -76,13 +76,13 @@ import {
   orderedBlocks,
   threadsByAttention,
 } from './graph-order';
+import { ManagerStateChip } from './manager-state-chip';
 import type { NodeOffset, NodeOffsets } from './node-positions';
 import type { CardBand, CardSize } from './open-cards';
 import { NO_PROJECT_NAME, ProjectBlock } from './project-block';
 import type { ProjectColor } from './project-colors';
 import {
   ATTENTION_TEXT,
-  attentionDotVariants,
   THREAD_CARD_WIDTH,
   ThreadCard,
   threadCardHeight,
@@ -180,10 +180,10 @@ export interface GraphViewProps {
 }
 
 const MANAGER_ID = 'manager';
-const MANAGER_WIDTH = 380;
+const MANAGER_WIDTH = 300;
 const MANAGER_WIDTH_NARROW = THREAD_CARD_WIDTH;
-const MANAGER_HEIGHT = 84;
-const MANAGER_HEIGHT_NARROW = 112;
+const MANAGER_HEIGHT = 58;
+const MANAGER_HEIGHT_NARROW = 62;
 const MORE_WIDTH = 160;
 const MORE_HEIGHT = 32;
 function headingIdOf(blockId: string): string {
@@ -344,39 +344,6 @@ function WireEnds(): React.JSX.Element {
   );
 }
 
-const statVariants = cva(
-  'inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-xs tabular-nums',
-  {
-    variants: {
-      tone: {
-        plain: 'bg-muted text-foreground',
-        working: 'bg-info/12 text-info',
-        awaiting: 'bg-warning/15 text-warning',
-        start: 'bg-accent text-accent-foreground',
-      },
-    },
-  },
-);
-
-function Stat({
-  slot,
-  tone,
-  count,
-  word,
-}: {
-  slot: string;
-  tone: 'plain' | 'working' | 'awaiting' | 'start';
-  count: number;
-  word: string;
-}): React.JSX.Element {
-  return (
-    <span data-slot={slot} className={statVariants({ tone })}>
-      <span className="font-semibold">{count}</span>
-      {word}
-    </span>
-  );
-}
-
 function sameData<T extends Record<string, unknown>>(
   previous: { data: T },
   next: { data: T },
@@ -396,10 +363,15 @@ const ManagerNode = memo(function ManagerNode({
   const line = started
     ? [
         manager.agentLabel,
-        manager.model,
-        manager.lastActivityAt === null
-          ? null
-          : `active ${formatUpdated(manager.lastActivityAt, now)}`,
+        manager.working
+          ? 'working'
+          : manager.lastActivityAt === null
+            ? null
+            : `active ${formatUpdated(manager.lastActivityAt, now)}`,
+        `${threads} ${threads === 1 ? 'thread' : 'threads'}`,
+        pendingStarts > 0
+          ? `${pendingStarts} ${pendingStarts === 1 ? 'start' : 'starts'} waiting`
+          : null,
       ]
         .filter((part) => part !== null && part !== '')
         .join(' · ')
@@ -412,64 +384,28 @@ const ManagerNode = memo(function ManagerNode({
         data-slot="graph-manager"
         data-started={started}
         aria-label={`Manager, ${state}: ${threads} threads, ${working} working, ${awaiting} awaiting a reply, ${pendingStarts} waiting to start`}
-        className="flex size-full flex-col gap-2.5 rounded-card border border-primary/50 bg-linear-to-b from-primary/10 to-card px-3 py-2.5 text-left shadow-md">
-        <span className="flex min-w-0 items-center gap-3">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-            <RadioTower aria-hidden="true" className="size-4.5" />
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="flex items-center gap-2">
-              <span className="text-sm font-semibold">{MANAGER_TITLE}</span>
-              <span
-                data-slot="graph-manager-state"
-                className={cn(
-                  'flex items-center gap-1 rounded-pill px-1.5 text-xs',
-                  started && manager.working
-                    ? 'bg-primary/15 text-primary'
-                    : 'bg-muted text-foreground/80',
-                )}>
-                {started && manager.working ? <Spinner pace="frames" /> : null}
-                {state}
-              </span>
-            </span>
-            <span
-              data-slot="graph-manager-line"
-              className="truncate text-xs text-muted-foreground">
-              {line}
-            </span>
-          </span>
+        className="flex size-full min-w-0 items-center gap-[12px] rounded-[12px] bg-card px-[14px] py-[10px] text-left shadow-[0_0_0_1px_var(--border),var(--shadow-panel-sm)]">
+        <span className="flex size-[34px] shrink-0 items-center justify-center rounded-[10px] bg-attention-soft text-attention">
+          <RadioTower aria-hidden="true" className="size-[16px]" />
         </span>
-        <span className="flex flex-wrap items-center gap-1.5">
-          <Stat
-            slot="graph-manager-threads"
-            tone="plain"
-            count={threads}
-            word={threads === 1 ? 'thread' : 'threads'}
-          />
-          {working > 0 ? (
-            <Stat
-              slot="graph-manager-working"
-              tone="working"
-              count={working}
-              word="working"
+        <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
+          <Row gap={2}>
+            <span className="shrink-0 text-[14px] font-semibold text-foreground">
+              {MANAGER_TITLE}
+            </span>
+            <ManagerStateChip
+              slot="graph-manager-state"
+              state={
+                !started ? 'not-started' : manager.working ? 'working' : 'idle'
+              }
             />
-          ) : null}
-          {awaiting > 0 ? (
-            <Stat
-              slot="graph-manager-awaiting"
-              tone="awaiting"
-              count={awaiting}
-              word="awaiting reply"
-            />
-          ) : null}
-          {pendingStarts > 0 ? (
-            <Stat
-              slot="graph-manager-starts"
-              tone="start"
-              count={pendingStarts}
-              word={pendingStarts === 1 ? 'Start waiting' : 'Starts waiting'}
-            />
-          ) : null}
+          </Row>
+          <span
+            data-slot="graph-manager-line"
+            title={line}
+            className="truncate text-[12px] text-hint">
+            {line}
+          </span>
         </span>
       </section>
     </>
@@ -525,8 +461,8 @@ function MoreNode({ data }: NodeProps<MoreFlowNode>): React.JSX.Element {
   return (
     <span
       data-slot="graph-more"
-      className="flex size-full items-center justify-center rounded-pill border border-dashed border-border-strong bg-card text-xs text-muted-foreground">
-      +{data.count} more {data.count === 1 ? 'thread' : 'threads'}
+      className="flex size-full items-center px-[4px] text-[12px] text-hint">
+      + {data.count} more
     </span>
   );
 }
@@ -703,39 +639,6 @@ export function attentionCounts(
   return counts;
 }
 
-function AttentionLegend({
-  threads,
-}: {
-  threads: readonly GraphThread[];
-}): React.JSX.Element {
-  const counts = attentionCounts(threads);
-  return (
-    <ul
-      aria-label="Threads by attention"
-      data-slot="graph-legend"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3 text-xs">
-      {ATTENTION_ORDER.filter(
-        (attention) => (counts.get(attention) ?? 0) > 0,
-      ).map((attention) => (
-        <li
-          key={attention}
-          data-slot="graph-legend-item"
-          data-attention={attention}
-          className="flex items-center gap-1.5 text-muted-foreground">
-          <span
-            aria-hidden="true"
-            className={attentionDotVariants({ attention })}
-          />
-          {ATTENTION_TEXT[attention]}
-          <span className="font-semibold text-foreground tabular-nums">
-            {counts.get(attention)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /**
  * The view that shows the graph across the canvas's width from its top, never
  * zoomed past 1: a card stays readable and a tall graph scrolls down, where a
@@ -806,17 +709,13 @@ function ResetZoomButton({
   return (
     <Button
       type="button"
-      variant="outline"
-      size="sm"
+      variant="ghost"
+      size="icon"
       data-slot="graph-reset-zoom"
-      className="gap-1.5 bg-card px-2 text-xs shadow-sm"
-      title="Back to the zoom the graph opens at"
+      aria-label="Reset zoom"
+      title={`Reset zoom · ${Math.round(zoom * 100)}% now; back to the zoom the graph opens at`}
       onClick={onResetZoom}>
-      <ZoomIn aria-hidden="true" className="size-3.5" />
-      Reset zoom
-      <span className="text-muted-foreground tabular-nums">
-        {Math.round(zoom * 100)}%
-      </span>
+      <RotateCcw aria-hidden="true" />
     </Button>
   );
 }
@@ -836,49 +735,50 @@ function ZoomControls({
   const reduced = usePrefersReducedMotion();
   const duration = reduced ? 0 : 200;
   return (
-    <div className="absolute right-3 bottom-20 z-10 flex flex-col items-end gap-2">
+    <div
+      role="group"
+      aria-label="Zoom"
+      className="absolute right-[16px] bottom-[72px] z-10 flex flex-col items-center rounded-[10px] bg-card p-[3px] shadow-[0_0_0_1px_var(--border)]">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label="Zoom in"
+        title="Zoom in"
+        onClick={() => void flow.zoomIn({ duration })}>
+        <Plus aria-hidden="true" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label="Zoom out"
+        title="Zoom out"
+        onClick={() => void flow.zoomOut({ duration })}>
+        <Minus aria-hidden="true" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label="Fit the graph"
+        title="Fit the graph"
+        onClick={onFit}>
+        <Maximize aria-hidden="true" />
+      </Button>
       <ResetZoomButton defaultZoom={defaultZoom} onResetZoom={onResetZoom} />
-      <div
-        role="group"
-        aria-label="Zoom"
-        className="flex flex-col gap-1 rounded-control border border-border bg-card p-1 shadow-sm">
+      {onReset === null ? null : (
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Zoom in"
-          onClick={() => void flow.zoomIn({ duration })}>
-          <Plus aria-hidden="true" />
+          data-slot="graph-reset-layout"
+          aria-label="Reset layout"
+          title="Reset layout"
+          onClick={onReset}>
+          <LayoutGrid aria-hidden="true" />
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Zoom out"
-          onClick={() => void flow.zoomOut({ duration })}>
-          <Minus aria-hidden="true" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Fit the graph"
-          onClick={onFit}>
-          <Maximize aria-hidden="true" />
-        </Button>
-        {onReset === null ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            data-slot="graph-reset-layout"
-            aria-label="Reset layout"
-            title="Reset layout"
-            onClick={onReset}>
-            <RotateCcw aria-hidden="true" />
-          </Button>
-        )}
-      </div>
+      )}
     </div>
   );
 }
@@ -1514,7 +1414,6 @@ function GraphCanvas({
           data-layout="column"
           className={cn('relative flex flex-col', className)}>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <AttentionLegend threads={threads} />
             <div
               className="flow-touch-scroll mx-auto"
               style={{ width: drawn.width, height: drawn.height }}>
@@ -1554,7 +1453,6 @@ function GraphCanvas({
           data-layout="blocks"
           data-blocks={blocks.length}
           className={cn('flex flex-col', className)}>
-          <AttentionLegend threads={threads} />
           <div
             ref={(element) => {
               pane.current = element;
@@ -1573,8 +1471,13 @@ function GraphCanvas({
                   zoomOnScroll={false}
                   zoomOnPinch
                   zoomOnDoubleClick={false}
-                  onMoveStart={viewportMoved}
-                />
+                  onMoveStart={viewportMoved}>
+                  <Background
+                    variant={BackgroundVariant.Dots}
+                    gap={20}
+                    size={1}
+                  />
+                </ReactFlow>
                 <ZoomControls
                   onFit={() =>
                     void flow.setViewport(wholeFit(drawn, size), {

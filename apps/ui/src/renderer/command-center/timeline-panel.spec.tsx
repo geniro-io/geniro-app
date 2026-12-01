@@ -305,7 +305,7 @@ describe('TimelinePanel — threads and messages', () => {
     );
   });
 
-  it('colours an outcome that failed as a failure, and a finished one as a success', () => {
+  it('draws a finished and a failed outcome with the same hint icon, the word says which', () => {
     const el = render();
 
     const outcomes = [
@@ -314,12 +314,11 @@ describe('TimelinePanel — threads and messages', () => {
     expect(outcomes).toHaveLength(2);
     const finished = outcomes.find((row) => row.textContent.includes('done'))!;
     const failed = outcomes.find((row) => row.textContent.includes('failed'))!;
-    expect(
-      finished.querySelector('span[aria-hidden="true"]')!.className,
-    ).toContain('text-success');
-    expect(
-      failed.querySelector('span[aria-hidden="true"]')!.className,
-    ).toContain('text-destructive');
+    for (const row of [finished, failed]) {
+      expect(
+        row.querySelector('span[aria-hidden="true"]')!.className,
+      ).toContain('text-hint');
+    }
   });
 
   it('draws no link, and each button in the panel is one of its own actions', () => {
@@ -438,6 +437,32 @@ describe('TimelinePanel — board card and project', () => {
     ).toBe('Geniro');
     expect(metaOf(row)).toBe('Geniro · started');
     expect(row.querySelector('p')!.textContent).not.toContain('started');
+  });
+
+  it('keeps the project name from being squeezed away: it holds its width up to a cap and the event words give way first', () => {
+    const el = render({
+      events: [
+        eventOf('thread_started', 'run-x', {
+          threadRunId: 'run-x',
+          threadTitle: 'Build the export',
+          task: CARD,
+          project: { id: 'p1', name: 'Geniro app' },
+        }),
+      ],
+    });
+    const row = rowOf(el, 'thread_started');
+
+    const project = row.querySelector<HTMLElement>(
+      '[data-slot="timeline-project"]',
+    )!;
+    const label = row.querySelector<HTMLElement>(
+      '[data-slot="timeline-event-label"]',
+    )!;
+    expect(project.className).toContain('shrink-0');
+    expect(project.className).toContain('max-w-[40%]');
+    expect(project.getAttribute('title')).toBe('Geniro app');
+    expect(label.className).toContain('min-w-0');
+    expect(label.className).toContain('truncate');
   });
 
   it('shows neither key nor project for a thread with no card and no project, and no stray separator', () => {

@@ -23760,8 +23760,16 @@ describe('Chats — one hosted conversation', () => {
     const container = await mount(client, undefined, { hosted });
 
     const card = container.querySelector('[data-slot="working-threads-card"]');
-    expect(card?.closest('[data-slot="transcript-corner"]')).not.toBeNull();
+    const corner = card?.closest<HTMLElement>(
+      '[data-slot="transcript-corner"]',
+    );
+    expect(corner).not.toBeNull();
     expect(card?.closest('[data-slot="transcript"]')).toBeNull();
+    expect(corner!.className.split(/\s+/)).not.toContain('absolute');
+    expect(corner!.parentElement!.className.split(/\s+/)).not.toContain('h-0');
+    expect(corner!.previousElementSibling?.getAttribute('data-slot')).toBe(
+      'transcript',
+    );
 
     await act(async () => {
       container
@@ -23851,6 +23859,56 @@ describe('Chats — one hosted conversation', () => {
     expect(
       container.querySelector('[data-slot="chat-header-actions"]')?.textContent,
     ).toBe('Hide the dock');
+    expect(
+      container.querySelector('[data-slot="composer-shelf"]'),
+    ).not.toBeNull();
+  });
+
+  it('draws a compact card chat with no agents panel and no composer shelf', async () => {
+    const { client } = makeClient();
+
+    const container = await mount(client, undefined, {
+      hosted: hostedThread({ compact: true }),
+    });
+
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+    expect(container.querySelector('[data-slot="composer-shelf"]')).toBeNull();
+    expect(
+      container
+        .querySelector('[data-slot="composer-card"]')!
+        .getAttribute('data-look'),
+    ).toBe('line');
+    expect(container.querySelector('textarea')!.rows).toBe(1);
+  });
+
+  it('leaves the model chip out of a compact composer whose surface names who runs it', async () => {
+    const controlsOf = async (over: Partial<HostedThread>): Promise<number> => {
+      const container = await mount(makeClient().client, undefined, {
+        hosted: hostedThread({ compact: true, ...over }),
+      });
+      const card = container.querySelector('[data-slot="composer-card"]')!;
+      return card.children[1]!.childElementCount;
+    };
+
+    const withChip = await controlsOf({});
+    const without = await controlsOf({ hideRunSettings: true });
+
+    expect(without).toBe(1);
+    expect(withChip).toBeGreaterThan(without);
+  });
+
+  it('keeps the agents panel and the composer shelf on a hosted conversation that is not compact', async () => {
+    const { client } = makeClient();
+
+    const container = await mount(client, undefined, {
+      hosted: hostedThread(),
+    });
+
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).not.toBeNull();
     expect(
       container.querySelector('[data-slot="composer-shelf"]'),
     ).not.toBeNull();

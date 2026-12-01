@@ -1,4 +1,11 @@
-import { existsSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,6 +39,7 @@ import { CommandCenterDoneDismissal } from '../../v1/command-center/entity/comma
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
 import { CommandCenterThreadStart } from '../../v1/command-center/entity/command-center-thread-start.entity';
+import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
 import { ProjectRootsService } from '../../v1/projects/services/project-roots.service';
@@ -110,6 +118,7 @@ async function standFixtureDb() {
         TeamRecommendation,
         TeamVersion,
         UiSurface,
+        LessonProposal,
       ],
       allowGlobalContext: true,
       namingStrategy: UnderscoreNamingStrategy,
@@ -163,6 +172,7 @@ describe('standScenariosFrom', () => {
       'large-team-transcript',
       'board-states',
       'chat-cards',
+      'command-center',
     ]);
   });
 
@@ -754,6 +764,289 @@ describe('StandScenariosSeeder', () => {
       const run = await db.em.fork().findOneOrFail(Run, { id: LARGE });
       expect(run.teamId).toBe('stand-large-team');
     }, 120_000);
+  });
+
+  describe('command-center', () => {
+    const ATLAS = `${PREFIX}board-project-command-atlas`;
+    const QUESTION = `${PREFIX}cc-question`;
+    const CRAWLER = `${PREFIX}board-crawler`;
+    const FLAKY = `${PREFIX}cc-flaky`;
+    const MIGRATE = `${PREFIX}cc-migrate`;
+    const COMPARE = `${PREFIX}cc-compare`;
+    const AUDIT = `${PREFIX}cc-audit`;
+    const RELEASE = `${PREFIX}cc-release-notes`;
+
+    it('writes the Atlas and Geniro app projects with their board keys', async () => {
+      await seed(['command-center']);
+      const projects = await db.em
+        .fork()
+        .find(
+          Project,
+          { id: { $like: `${PREFIX}board-project-command-%` } },
+          { orderBy: { name: 'asc' } },
+        );
+      expect(
+        projects.map((project) => [project.name, project.taskKey]),
+      ).toEqual([
+        ['Atlas', 'ATL'],
+        ['Geniro app', 'GEN'],
+      ]);
+    });
+
+    it('makes the demo thread await the manager reply under a live reply credit', async () => {
+      await seed(['command-center']);
+      const rows = await db.em
+        .fork()
+        .find(ThreadMessage, { toRunId: `${PREFIX}cc-seed-demo` });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.fromRunId).toBe(MANAGER);
+      expect(rows[0]!.replyCreditSpentAt).toBeNull();
+      expect(rows[0]!.replyCreditUntil!.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it('puts the question thread in Atlas, with a two-question card, on the manager roster', async () => {
+      await seed(['command-center']);
+      const em = db.em.fork();
+      const thread = await em.findOneOrFail(Run, { id: QUESTION });
+      expect(thread.projectId).toBe(ATLAS);
+      expect(readPendingQuestion(thread.pendingQuestion)).toMatchObject({
+        kind: 'question',
+        questions: [
+          expect.objectContaining({
+            question: 'Which fix should the login redirect take?',
+          }),
+          expect.objectContaining({
+            question: 'Should the fix cover sign-in on paired devices too?',
+          }),
+        ],
+      });
+      const roster = await em.findOneOrFail(CommandCenterRosterEntry, {
+        threadRunId: QUESTION,
+      });
+      expect(roster).toMatchObject({ managerRunId: MANAGER, handle: 't2' });
+    });
+
+    it('finishes the crawler thread on a done card whose report carries both long links', async () => {
+      await seed(['command-center']);
+      const em = db.em.fork();
+      const card = await em.findOneOrFail(Task, {
+        id: `${PREFIX}board-card-crawler`,
+      });
+      expect(card).toMatchObject({ status: 'done', number: 39 });
+      expect(card.report).toContain('https://docs.example.com/');
+      expect(card.report).toContain('https://ci.example.com/');
+      const run = await em.findOneOrFail(Run, { id: CRAWLER });
+      expect(run.teamId).toBe('stand-dev-team');
+      const artifacts = (await itemsOf(CRAWLER)).filter(
+        (row) => row.kind === 'show_artifact',
+      );
+      expect(artifacts).toHaveLength(2);
+    });
+
+    it('leaves the flaky thread failed, its last row the interruption', async () => {
+      await seed(['command-center']);
+      const run = await db.em.fork().findOneOrFail(Run, { id: FLAKY });
+      expect(run).toMatchObject({
+        status: 'failed',
+        agentKind: 'cursor-agent',
+      });
+      const last = (await itemsOf(FLAKY)).at(-1);
+      expect(last?.kind).toBe('error');
+      expect(JSON.parse(last?.payload ?? 'null')).toMatchObject({
+        message: 'Run interrupted — the CLI exited with code 1.',
+      });
+    });
+
+    it('waits on a codex approval to run the staging migration, with no verdict yet', async () => {
+      await seed(['command-center']);
+      const rows = await itemsOf(MIGRATE);
+      const request = rows.find((row) => row.kind === 'approval_request');
+      expect(JSON.parse(request?.payload ?? 'null')).toMatchObject({
+        input: { command: 'pnpm db:migrate --env staging' },
+      });
+      expect(rows.some((row) => row.kind === 'approval_verdict')).toBe(false);
+    });
+
+    it('stops the compare thread two days back, and leaves the audit thread quiet for over a day', async () => {
+      await seed(['command-center']);
+      const em = db.em.fork();
+      expect(await em.findOneOrFail(Run, { id: COMPARE })).toMatchObject({
+        status: 'cancelled',
+      });
+      const lastOf = async (id: string) =>
+        Math.max(...(await itemsOf(id)).map((row) => row.createdAt.getTime()));
+      expect(Date.now() - (await lastOf(COMPARE))).toBeGreaterThan(
+        47 * 3_600_000,
+      );
+      expect(Date.now() - (await lastOf(AUDIT))).toBeGreaterThan(
+        24 * 3_600_000,
+      );
+    });
+
+    it('leaves the release notes thread with no project and its ready-for-review reply', async () => {
+      await seed(['command-center']);
+      const run = await db.em.fork().findOneOrFail(Run, { id: RELEASE });
+      expect(run.projectId).toBeNull();
+      const reply = (await itemsOf(RELEASE)).find(
+        (row) => row.kind === 'message' && row.role === 'assistant',
+      );
+      expect(textOf(reply as Item)).toBe('Notes are ready for review.');
+    });
+
+    it('holds three lessons waiting for review, from two threads', async () => {
+      await seed(['command-center']);
+      const lessons = await db.em
+        .fork()
+        .find(LessonProposal, { id: { $like: `${PREFIX}cc-lesson-%` } });
+      expect(lessons.map((lesson) => lesson.status)).toEqual([
+        'proposed',
+        'proposed',
+        'proposed',
+      ]);
+      expect(new Set(lessons.map((lesson) => lesson.sourceRunId)).size).toBe(2);
+    });
+
+    it('opens a cursor sign-in notice on the manager chat that nothing has resolved', async () => {
+      await seed(['command-center']);
+      const notice = await db.em.fork().findOneOrFail(CommandCenterNotice, {
+        id: `${PREFIX}cc-notice-cursor`,
+      });
+      expect(notice).toMatchObject({
+        kind: 'agent-sign-in',
+        key: 'agent-sign-in:cursor-agent:',
+        managerRunId: MANAGER,
+        resolvedAt: null,
+        dismissedAt: null,
+      });
+    });
+
+    it('points the stand cursor-agent at a signed-out stub kept in the profile', async () => {
+      writeFileSync(
+        join(userDataRoot, 'settings.json'),
+        JSON.stringify({ onboardingComplete: true }),
+      );
+      await seed(['command-center']);
+      const settings = JSON.parse(
+        readFileSync(join(userDataRoot, 'settings.json'), 'utf8'),
+      ) as Record<string, unknown>;
+      const stub = join(userDataRoot, 'stand-cli', 'cursor-agent');
+      expect(settings).toMatchObject({
+        onboardingComplete: true,
+        cliPaths: { 'cursor-agent': stub },
+      });
+      expect(statSync(stub).mode & 0o111).not.toBe(0);
+      const status = JSON.parse(
+        execFileSync(stub, ['status', '--format', 'json'], {
+          encoding: 'utf8',
+        }),
+      ) as { isAuthenticated: boolean };
+      expect(status.isAuthenticated).toBe(false);
+    });
+
+    it('stops the seed rather than write over a settings.json it cannot read', async () => {
+      const file = join(userDataRoot, 'settings.json');
+      writeFileSync(file, '{ not json');
+
+      await expect(seed(['command-center'])).rejects.toThrow('cannot be read');
+      expect(readFileSync(file, 'utf8')).toBe('{ not json');
+    });
+
+    it('stops the compare thread with its stop row and no finished turn', async () => {
+      await seed(['command-center']);
+      const kinds = (await itemsOf(COMPARE)).map((row) => row.kind);
+      expect(kinds).toContain('turn_cancelled');
+      expect(kinds).not.toContain('turn_complete');
+    });
+
+    it('runs two threads on cursor, the ones the sign-in notice is about', async () => {
+      await seed(['command-center']);
+      const cursor = await db.em.fork().find(Run, {
+        id: { $like: `${PREFIX}cc-%` },
+        agentKind: 'cursor-agent',
+      });
+      expect(cursor.map((run) => run.id).sort()).toEqual([
+        `${PREFIX}cc-changelog-links`,
+        FLAKY,
+      ]);
+    });
+
+    it('answers a claude working thread with one running Bash call, and keeps it running until the release file exists', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const turnInput =
+        [
+          JSON.stringify({
+            type: 'control_request',
+            request_id: 'r1',
+            request: { subtype: 'initialize' },
+          }),
+          JSON.stringify({
+            type: 'user',
+            message: {
+              role: 'user',
+              content: [{ type: 'text', text: 'wait' }],
+            },
+          }),
+        ].join('\n') + '\n';
+      const argv = [
+        '-p',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--input-format',
+        'stream-json',
+      ];
+      const held = spawnSync(stub, argv, {
+        input: turnInput,
+        encoding: 'utf8',
+        timeout: 1_500,
+      });
+      const heldTypes = held.stdout
+        .trim()
+        .split('\n')
+        .map((line) => (JSON.parse(line) as { type: string }).type);
+      expect(heldTypes).toEqual(['control_response', 'system', 'assistant']);
+
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(join(userDataRoot, 'working-threads', 'release'), '');
+      const released = spawnSync(stub, argv, {
+        input: turnInput,
+        encoding: 'utf8',
+        timeout: 20_000,
+      });
+      expect(released.status).toBe(0);
+      const finishedTypes = released.stdout
+        .trim()
+        .split('\n')
+        .map((line) => (JSON.parse(line) as { type: string }).type);
+      expect(finishedTypes).toEqual([
+        'control_response',
+        'system',
+        'assistant',
+        'user',
+        'assistant',
+        'result',
+      ]);
+      expect(
+        readFileSync(
+          join(userDataRoot, 'stand-cli', 'invocations.log'),
+          'utf8',
+        ),
+      ).toContain('"-p"');
+    });
+
+    it('writes the manager chat with its short exchange', async () => {
+      await seed(['command-center']);
+      const manager = await db.em.fork().findOneOrFail(Run, { id: MANAGER });
+      expect(manager.commandCenter).toBe(true);
+      const messages = (await itemsOf(MANAGER))
+        .filter((row) => row.kind === 'message')
+        .map((row) => textOf(row));
+      expect(messages).toEqual([
+        'What needs me right now?',
+        'One thread is waiting for your answer, one failed. The rest are working or quiet.',
+      ]);
+    });
   });
 
   it('leaves no run that a daemon boot would resume or continue', async () => {

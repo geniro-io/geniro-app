@@ -4,6 +4,8 @@ import { useState } from 'react';
 
 import { ThemePair } from '../__stories__/sheet';
 import {
+  CardAge,
+  CardLayoutProvider,
   EventRow,
   ReceiptRow,
   TranscriptCard,
@@ -81,5 +83,25 @@ export const Kinds: Story = {
         <Receipt />
       </div>
     </ThemePair>
+  ),
+};
+
+/** The gallery's card footer: the age above the actions, the primary first, the putting-away action last, all centred. */
+export const GalleryFooter: Story = {
+  render: () => (
+    <CardLayoutProvider value="gallery">
+      <div className="w-[560px] rounded-card bg-card">
+        <TranscriptCardFooter>
+          <CardAge>4h</CardAge>
+          <Button type="button">Send answer</Button>
+          <Button type="button" variant="ghost">
+            Open chat
+          </Button>
+          <Button type="button" variant="destructive" className="ml-auto">
+            Decline
+          </Button>
+        </TranscriptCardFooter>
+      </div>
+    </CardLayoutProvider>
   ),
 };

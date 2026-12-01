@@ -263,6 +263,25 @@ describe('FloatingWindow', () => {
     expect(windowOf(el).style.width).toBe('400px');
   });
 
+  it('draws its titleAside after the title, ahead of the maximise and close controls', () => {
+    const el = draw({ titleAside: <span data-slot="head-aside">Idle</span> });
+
+    const head = el.querySelector<HTMLElement>(
+      '[data-slot="floating-window-head"]',
+    )!;
+    const aside = head.querySelector('[data-slot="head-aside"]')!;
+    const maximise = head.querySelector(
+      '[data-slot="floating-window-maximise"]',
+    )!;
+    expect(head.textContent.indexOf('Manager')).toBeLessThan(
+      head.textContent.indexOf('Idle'),
+    );
+    expect(
+      aside.compareDocumentPosition(maximise) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('has no minimise control in any state, and its window is only ever open or maximised', () => {
     const el = draw();
     const headButton = (control: string): HTMLButtonElement =>

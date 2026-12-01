@@ -15,7 +15,12 @@ import {
   ThreadFoot,
   type ThreadIdentity,
 } from '../components/thread-head';
-import { EventRow } from '../components/transcript-card';
+import {
+  CardAge,
+  EventRow,
+  TranscriptCardFooter,
+  useCardLayout,
+} from '../components/transcript-card';
 import {
   AgentEventCard,
   AgentEventStack,
@@ -23,7 +28,7 @@ import {
 } from './agent-event-card';
 import { plainPreview } from './brief-text';
 import { ChatLink } from './browser/chat-link';
-import { formatClockTime } from './relative-time';
+import { formatClockTime, formatRelativeTime } from './relative-time';
 import {
   isDoneDismissed,
   isNewestDone,
@@ -121,6 +126,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
   const reports = useContext(ThreadReportsContext);
   const dismissals = useContext(ThreadDoneDismissalsContext);
   const finishKey = useContext(ThreadFinishKeysContext)?.get(runId) ?? null;
+  const layout = useCardLayout();
   const heading = identityOf(known, title, pullRequest);
   const identity = kind === 'done' ? { ...heading, status: null } : heading;
   const reply = inReplyTo === null ? '' : plainPreview(inReplyTo);
@@ -164,6 +170,53 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       </div>
     );
   }
+  const openAction =
+    open === null ? null : (
+      <ThreadActionButton
+        slot="thread-event-open"
+        label={`Open ${identity.title}`}
+        title="Open this thread's chat"
+        icon={<MessageSquare aria-hidden="true" />}
+        emphasis="secondary"
+        onClick={() => open(runId)}>
+        Open chat
+      </ThreadActionButton>
+    );
+  const dismissAction =
+    dismissals === null || (seq === null && finishKey === null) ? null : (
+      <ThreadActionButton
+        slot="thread-event-dismiss"
+        label={`Dismiss ${identity.title}`}
+        title="Remove this card on every device; the thread's next finish brings a new one"
+        icon={<X aria-hidden="true" />}
+        emphasis="quiet"
+        onClick={() => dismissals.dismiss(runId, seq)}>
+        Dismiss
+      </ThreadActionButton>
+    );
+  const archiveAction =
+    archive === null ? null : (
+      <ArchiveThreadButton
+        slot="thread-event-archive"
+        title={identity.title}
+        emphasis="primary"
+        onArchive={archive}
+      />
+    );
+  const doneActions =
+    layout === 'gallery' ? (
+      <>
+        {archiveAction}
+        {openAction}
+        {dismissAction}
+      </>
+    ) : (
+      <>
+        {openAction}
+        {dismissAction}
+        {archiveAction}
+      </>
+    );
   const shownText = kind === 'done' ? (reports?.get(runId) ?? text) : text;
   return (
     <AgentEventCard
@@ -200,36 +253,14 @@ export const ThreadEventCard = memo(function ThreadEventCard({
         ) : undefined
       }
       foot={
-        kind !== 'done' ? undefined : (
+        kind !== 'done' ? undefined : layout === 'gallery' ? (
+          <TranscriptCardFooter>
+            <CardAge>{at === null ? null : formatRelativeTime(at)}</CardAge>
+            {doneActions}
+          </TranscriptCardFooter>
+        ) : (
           <ThreadFoot slot="thread-event" at={at}>
-            {open === null ? null : (
-              <ThreadActionButton
-                slot="thread-event-open"
-                label={`Open ${identity.title}`}
-                title="Open this thread's chat"
-                icon={<MessageSquare aria-hidden="true" />}
-                onClick={() => open(runId)}>
-                Open chat
-              </ThreadActionButton>
-            )}
-            {dismissals === null ||
-            (seq === null && finishKey === null) ? null : (
-              <ThreadActionButton
-                slot="thread-event-dismiss"
-                label={`Dismiss ${identity.title}`}
-                title="Remove this card on every device; the thread's next finish brings a new one"
-                icon={<X aria-hidden="true" />}
-                onClick={() => dismissals.dismiss(runId, seq)}>
-                Dismiss
-              </ThreadActionButton>
-            )}
-            {archive === null ? null : (
-              <ArchiveThreadButton
-                slot="thread-event-archive"
-                title={identity.title}
-                onArchive={archive}
-              />
-            )}
+            {doneActions}
           </ThreadFoot>
         )
       }

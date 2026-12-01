@@ -9,24 +9,26 @@ export type TimelineTone =
   'primary' | 'success' | 'warning' | 'destructive' | 'accent' | 'muted';
 
 const timelineToneVariants = cva(
-  'relative z-[1] flex size-6 shrink-0 items-center justify-center rounded-pill ring-4 ring-card',
+  'mt-[2px] flex size-[14px] shrink-0 items-center justify-center',
   {
     variants: {
       tone: {
-        primary: 'bg-primary/10 text-primary',
-        success: 'bg-success/10 text-success',
-        warning: 'bg-warning/10 text-warning',
-        destructive: 'bg-destructive/10 text-destructive',
-        accent: 'bg-accent text-accent-foreground',
-        muted: 'bg-muted text-muted-foreground',
+        primary: 'text-primary',
+        success: 'text-success',
+        warning: 'text-warning',
+        destructive: 'text-destructive',
+        accent: 'text-accent-foreground',
+        muted: 'text-hint',
       } satisfies Record<TimelineTone, string>,
     },
+    defaultVariants: { tone: 'muted' },
   },
 );
 
 export interface TimelineEventRowProps {
   icon: LucideIcon;
-  tone: TimelineTone;
+  /** The icon's colour; left out, it is the hint colour. */
+  tone?: TimelineTone;
   sentence: React.ReactNode;
   at: string;
   badge?: React.ReactNode;
@@ -39,8 +41,7 @@ export interface TimelineEventRowProps {
   data?: Record<`data-${string}`, string>;
 }
 
-const ROW_CLASS =
-  'gap-3 rounded-md px-2 py-1.5 before:absolute before:top-0 before:bottom-0 before:left-5 before:w-px before:bg-border first:before:top-3 last:before:bottom-auto last:before:h-3';
+const ROW_CLASS = 'gap-3 px-2 py-2 [&+&]:shadow-[inset_0_1px_0_var(--border)]';
 
 function RowBody({
   icon,
@@ -59,14 +60,18 @@ function RowBody({
   const Icon = icon;
   return (
     <>
+      <time
+        dateTime={at}
+        title={new Date(at).toLocaleString()}
+        className="w-[40px] shrink-0 text-[12px] leading-[18px] tabular-nums text-hint">
+        {formatClockTime(at)}
+      </time>
       <span aria-hidden="true" className={timelineToneVariants({ tone })}>
-        <Icon className="size-3.5" />
+        <Icon className="size-[14px]" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <p className="flex min-w-0 flex-1 items-baseline gap-1.5 text-sm leading-6">
-            {sentence}
-          </p>
+        <p className="flex min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px] text-foreground">
+          {sentence}
           {badge}
           {live ? (
             <span
@@ -75,27 +80,23 @@ function RowBody({
               className="size-1.5 shrink-0 rounded-pill bg-info motion-safe:animate-pulse"
             />
           ) : null}
-          <time
-            dateTime={at}
-            title={new Date(at).toLocaleString()}
-            className="shrink-0 text-xs leading-6 tabular-nums text-muted-foreground">
-            {formatClockTime(at)}
-          </time>
-        </div>
+        </p>
         {meta === undefined || meta === null ? null : (
           <p
             data-slot="timeline-event-meta"
-            className="flex min-w-0 items-baseline gap-1.5 truncate text-xs leading-5 text-muted-foreground">
+            className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-[17px] text-muted-foreground">
             {meta}
           </p>
         )}
         {detail === undefined || detail === null ? null : (
-          <p className="mt-0.5 line-clamp-2 text-sm leading-5 break-words text-muted-foreground">
+          <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-[17px] break-words text-muted-foreground">
             {detail}
           </p>
         )}
-        {actions}
       </div>
+      {actions === undefined || actions === null ? null : (
+        <div className="flex shrink-0 items-center self-center">{actions}</div>
+      )}
     </>
   );
 }

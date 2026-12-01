@@ -5,6 +5,7 @@ import {
   GitCompareArrows,
   KeyRound,
   Link2,
+  Settings,
 } from 'lucide-react';
 import { useContext } from 'react';
 
@@ -15,6 +16,10 @@ import { AppUpdateActions } from '../components/app-update-actions';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorText } from '../components/error-text';
 import { SignInAction } from '../components/sign-in-action';
+import {
+  GALLERY_ACTION_CLASS,
+  useCardLayout,
+} from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import type { DaemonApis } from '../daemon-api';
 import type { CliUpdatesController } from '../settings/use-cli-updates';
@@ -149,6 +154,7 @@ export function AgentSignInCard({
   /** Whether the sign-in under way, or just ended, is this card's: only then is its progress drawn here. */
   ownsLogin?: boolean;
 }): React.JSX.Element {
+  const gallery = useCardLayout() === 'gallery';
   const busy = loginUnderWay(login);
   const signingHere = ownsLogin && busy;
   const signing = login.starting ?? login.login;
@@ -166,12 +172,49 @@ export function AgentSignInCard({
       kind="agent-sign-in"
       icon={KeyRound}
       label={rows.length === 0 && signingHere ? 'Signing in' : 'Sign-in needed'}
-      heading={heading}
+      heading={
+        gallery && rows.length === 1
+          ? `${nameOf(rows[0]!.kind).toLowerCase()} is signed out`
+          : heading
+      }
+      galleryIcon={Settings}
+      galleryMeta="Settings"
+      actions={
+        gallery
+          ? rows.map((row) => {
+              const starting =
+                login.starting?.kind === row.kind &&
+                login.starting.server === null &&
+                login.starting.configDir === row.configDir;
+              return (
+                <Button
+                  key={`${row.kind}:${row.configDir ?? ''}`}
+                  type="button"
+                  disabled={busy}
+                  className={GALLERY_ACTION_CLASS}
+                  title={`Sign ${accountName(row.kind, row.configDir)} in again, here, as Settings does`}
+                  onClick={() => void login.start(row.kind, row.configDir)}>
+                  {starting
+                    ? 'Signing in…'
+                    : `Sign in to ${nameOf(row.kind).toLowerCase()}`}
+                </Button>
+              );
+            })
+          : undefined
+      }
       settled={rows.length === 0 && !signingHere}
       settledIcon={CircleCheck}
       settledLabel="Signed in"
       onDismiss={rows.length > 0 && !signingHere ? onDismiss : undefined}>
-      {rows.length === 0 ? null : (
+      {rows.length === 0 ? null : gallery ? (
+        <p className="m-0 text-[13px] text-muted-foreground">
+          Threads that use{' '}
+          {[...new Set(rows.map((row) => nameOf(row.kind).toLowerCase()))].join(
+            ' and ',
+          )}{' '}
+          cannot start a turn until you sign in.
+        </p>
+      ) : (
         <Rows>
           {rows.map((row) => {
             const text = accountName(row.kind, row.configDir);

@@ -5,7 +5,13 @@ import { useState } from 'react';
 import { cornerWindow, FloatingWindow } from './floating-window';
 import { Button } from './ui/button';
 
-function Page({ phone = false }: { phone?: boolean }): React.JSX.Element {
+function Page({
+  phone = false,
+  titleAside,
+}: {
+  phone?: boolean;
+  titleAside?: React.ReactNode;
+}): React.JSX.Element {
   const [open, setOpen] = useState(true);
   return (
     <div className="relative h-[560px] w-full overflow-hidden rounded-lg border border-dashed border-border bg-sidebar/40">
@@ -24,6 +30,7 @@ function Page({ phone = false }: { phone?: boolean }): React.JSX.Element {
       <FloatingWindow
         label="Manager chat"
         title="Manager"
+        titleAside={titleAside}
         open={open}
         phone={phone}
         initialRect={(bounds) =>
@@ -58,3 +65,13 @@ type Story = StoryObj<typeof meta>;
 export const Desktop: Story = {};
 
 export const Phone: Story = { args: { phone: true } };
+
+export const WithTitleAside: Story = {
+  args: {
+    titleAside: (
+      <span className="rounded-md bg-accent px-1.5 text-[11.5px] leading-[18px] font-normal text-muted-foreground">
+        Idle
+      </span>
+    ),
+  },
+};

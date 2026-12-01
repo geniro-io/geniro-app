@@ -1,5 +1,6 @@
 import { Check, ChevronDown, X } from 'lucide-react';
 import type * as React from 'react';
+import { createContext, useContext } from 'react';
 
 import { AttentionBar } from './attention-bar';
 import { Row, RowText } from './ui/row';
@@ -43,22 +44,27 @@ export function TranscriptCard({
 export function TranscriptCardHeader({
   icon,
   title,
+  chips,
   meta,
   aside,
   className,
 }: {
   icon?: React.ReactNode;
   title: React.ReactNode;
+  /** Labels drawn after the title on the same line (a thread's pull request, board card and project). */
+  chips?: React.ReactNode;
   meta?: React.ReactNode;
   aside?: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
+  const gallery = useCardLayout() === 'gallery';
   return (
     <Row
       gap={2}
       data-slot="transcript-card-header"
       className={cn(
         'min-h-[36px] pr-[10px] pl-[12px] text-[13px]',
+        gallery && 'max-sm:flex-wrap max-sm:gap-y-1',
         'group-data-[needs-you]/card:[&>[data-slot=card-kind-icon]]:text-attention',
         className,
       )}>
@@ -69,7 +75,22 @@ export function TranscriptCardHeader({
           {icon}
         </span>
       )}
-      <RowText className="font-medium">{title}</RowText>
+      <RowText
+        className={cn(
+          'font-medium',
+          gallery && 'max-sm:flex-1 max-sm:basis-0',
+        )}>
+        {title}
+      </RowText>
+      {chips === undefined || chips === null ? null : (
+        <span
+          className={cn(
+            'flex min-w-0 shrink items-center gap-1.5',
+            gallery && 'max-sm:basis-full',
+          )}>
+          {chips}
+        </span>
+      )}
       {meta === undefined || meta === null ? null : (
         <span className="shrink-0 text-[12px] whitespace-nowrap text-hint">
           {meta}
@@ -100,20 +121,66 @@ export function TranscriptCardBody({
   );
 }
 
-/** A card's action row: buttons 8px apart, a refusal pushed to the right. */
+export type CardLayout = 'chat' | 'gallery';
+
+const CardLayoutContext = createContext<CardLayout>('chat');
+
+/** The layout the cards below it take: the Needs you gallery draws its own title row, centred actions and age; the manager chat keeps its look. */
+export const CardLayoutProvider = CardLayoutContext.Provider;
+
+export function useCardLayout(): CardLayout {
+  return useContext(CardLayoutContext);
+}
+
+/** A plain action button in a gallery card's row: the field height on a desk, the touch height on a phone. */
+export const GALLERY_ACTION_CLASS = 'h-field max-sm:h-touch';
+
+/**
+ * A card's action row: buttons 8px apart. In the chat a refusal is pushed to
+ * the right; in the gallery the row is centred, and each card sets its own
+ * refusal alignment and button height (`GALLERY_ACTION_CLASS`).
+ */
 export function TranscriptCardFooter({
   className,
   ...props
 }: React.ComponentProps<'div'>): React.JSX.Element {
+  const layout = useCardLayout();
   return (
     <div
       data-slot="transcript-card-footer"
+      data-layout={layout}
       className={cn(
         'flex flex-wrap items-center gap-[8px] px-[12px] pb-[12px]',
+        layout === 'gallery' && 'justify-center',
         className,
       )}
       {...props}
     />
+  );
+}
+
+/** The age of a gallery card, drawn as a centred hint line above its actions; nothing in the chat. */
+export function CardAge({
+  children,
+}: {
+  children?: React.ReactNode;
+}): React.JSX.Element | null {
+  const layout = useCardLayout();
+  if (
+    layout !== 'gallery' ||
+    children === null ||
+    children === undefined ||
+    children === false ||
+    children === ''
+  ) {
+    return null;
+  }
+  return (
+    <span
+      data-slot="transcript-card-age"
+      className="w-full text-center text-[12px] whitespace-nowrap text-hint tabular-nums">
+      {children}
+    </span>
   );
 }
 

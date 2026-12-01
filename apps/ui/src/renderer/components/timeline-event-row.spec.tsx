@@ -199,10 +199,35 @@ describe('TimelineEventRow — tone', () => {
     ['warning', 'text-warning'],
     ['destructive', 'text-destructive'],
     ['accent', 'text-accent-foreground'],
-    ['muted', 'text-muted-foreground'],
+    ['muted', 'text-hint'],
   ])('colours a %s row with %s on its icon', (tone, colour) => {
     const el = draw({ tone, icon: ShieldAlert });
 
     expect(el.querySelector('svg')!.parentElement!.className).toContain(colour);
+  });
+
+  it('draws the icon in the hint colour when no tone is given', () => {
+    const el = draw({ tone: undefined, icon: ShieldAlert });
+
+    expect(el.querySelector('svg')!.parentElement!.className).toContain(
+      'text-hint',
+    );
+  });
+
+  it('puts the clock time before the icon and the actions after the text', () => {
+    const el = draw({
+      icon: ShieldAlert,
+      actions: <button type="button">Reply</button>,
+    });
+
+    const time = el.querySelector('time')!;
+    const icon = el.querySelector('svg')!;
+    const reply = el.querySelector('button')!;
+    expect(
+      time.compareDocumentPosition(icon) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      icon.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

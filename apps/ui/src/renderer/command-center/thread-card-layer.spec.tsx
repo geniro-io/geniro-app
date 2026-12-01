@@ -13,6 +13,7 @@ import type { PlacedBox } from './graph-layout';
 import type { CardSize } from './open-cards';
 import {
   type CanvasCard,
+  CARD_HEAD_HEIGHT,
   clampCard,
   largestCard,
   PhoneThreadCard,
@@ -304,7 +305,7 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
     ).toBe('chat of a');
   });
 
-  it("shows the loader in the head of a working thread's card, and of no other attention", () => {
+  it("spins the glyph in the head of a working thread's card, and draws the question glyph on a question card", () => {
     drawLayer({
       cards: [
         card('a', 400, 300),
@@ -320,13 +321,56 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
       container.querySelector<HTMLElement>(
         `[data-slot="thread-canvas-card"][data-run-id="${runId}"]`,
       )!;
-    const loaderOf = (runId: string): Element | null =>
+    const headGlyph = (runId: string, glyph: string): Element | null =>
       cardOf(runId).querySelector(
-        '[data-slot="thread-canvas-card-head"] [data-slot="spinner"].spinner-frames',
+        `[data-slot="thread-canvas-card-head"] [data-status="${glyph}"]`,
       );
-    expect(loaderOf('a')).not.toBeNull();
-    expect(loaderOf('b')).toBeNull();
+    expect(headGlyph('a', 'running')?.classList.contains('animate-spin')).toBe(
+      true,
+    );
+    expect(headGlyph('b', 'needs-input')).not.toBeNull();
+    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
     expect(cardOf('a').className).not.toContain('cc-running-border');
+  });
+
+  it('lines an open card’s head up on its left edge, not centred, and keeps a question’s bar beside the head alone', () => {
+    drawLayer({
+      cards: [{ ...card('a', 400, 300), attention: 'question' }],
+      slots: new Map([['a', box(0, 0)]]),
+    });
+
+    const column = headOf('a').querySelector<HTMLElement>(
+      '[data-slot="thread-canvas-card-head"]',
+    )!;
+    expect(column.className).toContain('flex-col');
+    expect(column.className).not.toContain('items-center');
+    const bar = container.querySelector<HTMLElement>(
+      '[data-slot="thread-canvas-card"][data-run-id="a"] [data-slot="attention-bar"]',
+    )!;
+    expect(bar.parentElement!.style.height).toBe(`${CARD_HEAD_HEIGHT}px`);
+  });
+
+  it('draws an open card with no project stripe and a dotted grip in its corner', () => {
+    drawLayer({
+      cards: [
+        {
+          ...card('a', 400, 300),
+          identity: { ...bareThreadIdentity('Thread a'), projectColor: 'teal' },
+        },
+      ],
+      slots: new Map([['a', box(0, 0)]]),
+    });
+
+    expect(
+      container.querySelector(
+        '[data-slot="thread-canvas-card-project-stripe"]',
+      ),
+    ).toBeNull();
+    expect(
+      container.querySelectorAll(
+        '[data-slot="thread-canvas-card-grip"] circle',
+      ),
+    ).toHaveLength(6);
   });
 
   it('draws no layer when no open thread has a slot', () => {

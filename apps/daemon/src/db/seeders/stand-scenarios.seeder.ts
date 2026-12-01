@@ -1,4 +1,10 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
@@ -30,7 +36,9 @@ import {
   carriesUsage,
   usageFiguresFrom,
 } from '../../v1/agents/utils/usage-figures';
+import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
 import {
   PROJECT_DEFAULT_MAX_CONCURRENT,
@@ -39,6 +47,7 @@ import {
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
+import { ThreadMessage } from '../../v1/runs/entity/thread-message.entity';
 import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
 import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
@@ -62,6 +71,7 @@ import {
   say,
   seedCwd,
   type SeedItem,
+  type TeamRunSpec,
   turnComplete,
   writeChat,
 } from './ui-fixtures.seeder';
@@ -78,6 +88,7 @@ export const STAND_SCENARIO_NAMES = [
   'large-team-transcript',
   'board-states',
   'chat-cards',
+  'command-center',
 ] as const;
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
@@ -138,6 +149,18 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     await em.nativeDelete(Task, { id: { $like: `${STAND_PREFIX}%` } });
     await em.nativeDelete(Project, { id: { $like: `${STAND_PREFIX}%` } });
     await em.nativeDelete(UiSurface, { runId: { $like: `${STAND_PREFIX}%` } });
+    await em.nativeDelete(LessonProposal, {
+      id: { $like: `${STAND_PREFIX}%` },
+    });
+    await em.nativeDelete(CommandCenterNotice, {
+      id: { $like: `${STAND_PREFIX}%` },
+    });
+    await em.nativeDelete(CommandCenterRosterEntry, {
+      managerRunId: { $like: `${STAND_PREFIX}%` },
+    });
+    await em.nativeDelete(ThreadMessage, {
+      id: { $like: `${STAND_PREFIX}%` },
+    });
     const cwd = seedCwd();
     const userDataDir = context.userDataDir ?? environment.userDataDir;
     for (const name of context.scenarios) {
@@ -254,6 +277,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'large-team-transcript': writeLargeTeamTranscript,
   'board-states': writeBoardStates,
   'chat-cards': writeChatCards,
+  'command-center': writeCommandCenter,
 };
 
 const WAITING_QUESTIONS: HostQuestion[] = [
@@ -310,7 +334,7 @@ function writeWaitingQuestion(em: EntityManager, cwd: string): void {
   em.create(
     CommandCenterRosterEntry,
     {
-      managerRunId: fixtureId('stand-command-center'),
+      managerRunId: fixtureId(STAND_MANAGER),
       threadRunId: fixtureId('stand-waiting-thread'),
       handle: 't1',
       reason: 'auto',
@@ -322,7 +346,7 @@ function writeWaitingQuestion(em: EntityManager, cwd: string): void {
     { partial: true },
   );
   writeChat(em, {
-    id: 'stand-command-center',
+    id: STAND_MANAGER,
     title: 'Command center',
     minutesAgo: 5,
     cwd,
@@ -451,29 +475,33 @@ function writeBoardProject(
   });
 }
 
-/** Sets what a seeded run carries beyond what {@link writeChat} takes, on the row it just wrote. */
-function linkRun(
-  em: EntityManager,
-  key: string,
-  patch: Partial<
-    Pick<
-      Run,
-      | 'taskId'
-      | 'taskIdentifier'
-      | 'projectId'
-      | 'projectSource'
-      | 'status'
-      | 'runOutcomes'
-    >
-  >,
-): void {
-  const run = em.getUnitOfWork().getById(Run, fixtureId(`stand-board-${key}`));
+/** What a seeded run carries beyond what {@link writeChat} takes. */
+type RunPatch = Partial<
+  Pick<
+    Run,
+    | 'status'
+    | 'projectId'
+    | 'projectSource'
+    | 'taskId'
+    | 'taskIdentifier'
+    | 'runOutcomes'
+  >
+>;
+
+/** Sets what a seeded run carries beyond what {@link writeChat} takes, on the row it just wrote; `id` is its id before {@link fixtureId}. */
+function patchSeededRun(em: EntityManager, id: string, patch: RunPatch): void {
+  const run = em.getUnitOfWork().getById(Run, fixtureId(id));
   if (run === undefined) {
     throw new Error(
-      `the board run ${key} was not written before it was linked`,
+      `the seeded run ${id} was not written before it was patched`,
     );
   }
   Object.assign(run, patch);
+}
+
+/** Sets what a board card's run carries, on the row {@link writeBoardStates} wrote as `stand-board-<key>`. */
+function linkRun(em: EntityManager, key: string, patch: RunPatch): void {
+  patchSeededRun(em, `stand-board-${key}`, patch);
 }
 
 /** Writes a card on its project and points its run at it, both ways. */
@@ -710,7 +738,632 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
   );
 }
 
+/** The command center's manager chat, before {@link fixtureId}: the question thread's relay lands here. */
+const STAND_MANAGER = 'stand-command-center';
+
+const DEV_TEAM_ID = 'stand-dev-team';
+
+const DEV_TEAM = TeamSchema.parse({
+  name: 'Dev Team',
+  mode: 'lead',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Plans and builds the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
+const DEV_TEAM_RUN: TeamRunSpec = {
+  teamId: DEV_TEAM_ID,
+  snapshot: teamSnapshotOf(DEV_TEAM),
+  members: [{ id: 'lead', agentKind: AgentKind.Claude }],
+};
+
+/** The finished crawler thread's last reply and its card's report: two long links and a code span, so Show more and short links have something to fold. */
+const CRAWLER_REPORT = [
+  'The crawler queue now drains through one scheduler, and the old retry loop is gone. Two pages hold the details.',
+  '',
+  'Design note: https://docs.example.com/atlas/crawler/queue-design/revision-four/retry-budget-and-backoff-table',
+  'Benchmark run: https://ci.example.com/atlas/runs/8842/artifacts/queue-benchmark-report-per-shard-percentiles',
+  '',
+  '`QueueWorker.drain()` now returns the number of jobs it finished, and `retryBudget` is read from the config.',
+  '',
+  'What changed, in the order it landed:',
+  '',
+  '- One scheduler owns every shard, so no two workers claim the same job.',
+  '- The old retry loop is gone; a failed job goes back on the queue with its attempt count.',
+  '- A job that exhausts its retry budget is parked, with its last error, instead of being dropped.',
+  '- The benchmark ran on the staging fleet at 2x the usual crawl rate, and the drain time held under 40 seconds per shard.',
+  '- The two pages above list every knob, the default values, and the one dashboard panel that shows the parked jobs.',
+  '',
+  'Nothing in the public API changed. The migration of the parked-job table is the only schema change, and it runs before the new workers start.',
+].join('\n');
+
+const CHECKOUT_REPLY =
+  'Retries use a capped backoff and the order stays open between attempts. The pull request is up for review.';
+
+const commandCenterPullRequest = (number: number) => ({
+  owner: 'cli',
+  repo: 'cli',
+  number,
+  url: `https://github.com/cli/cli/pull/${number}`,
+});
+
+const leadOf = (item: SeedItem): SeedItem => ({ ...item, memberId: 'lead' });
+
+const showArtifact = (
+  artifactId: string,
+  title: string,
+  summary: string,
+): SeedItem => ({
+  kind: 'show_artifact',
+  memberId: 'lead',
+  payload: { artifactId, version: 1, title, summary },
+});
+
+function writeLessonProposal(
+  em: EntityManager,
+  spec: {
+    id: string;
+    sourceRunId: string;
+    sourceTitle: string;
+    projectId: string;
+    title: string;
+    type: string;
+  },
+  at: Date,
+): void {
+  em.create(
+    LessonProposal,
+    {
+      id: fixtureId(`stand-cc-lesson-${spec.id}`),
+      sourceRunId: fixtureId(spec.sourceRunId),
+      sourceTitle: spec.sourceTitle,
+      reflectionRunId: fixtureId('stand-cc-reflection'),
+      segmentId: fixtureId(`stand-cc-segment-${spec.id}`),
+      projectId: spec.projectId,
+      teamSlug: null,
+      title: spec.title,
+      rule: spec.title,
+      why: 'The same step went wrong earlier in this thread.',
+      signalKind: 'user_correction',
+      evidenceSeq: 1,
+      evidenceQuote: spec.title,
+      target: JSON.stringify({
+        kind: 'memory',
+        scope: 'project',
+        type: spec.type,
+      }),
+      dedup: JSON.stringify({ verdict: 'new', handle: null }),
+      status: 'proposed',
+      rejectReason: null,
+      checkRunId: null,
+      checkVerdict: null,
+      checkReason: null,
+      resultRef: null,
+      places: null,
+      autoApplied: null,
+      decidedAt: null,
+      createdAt: at,
+      updatedAt: at,
+    },
+    { partial: true },
+  );
+}
+
+/** The stand's cursor-agent: a signed-out stub that answers the desktop's own probes, reached only through this profile's settings. */
+function writeSignedOutCursorStub(userDataDir: string): string {
+  const dir = join(userDataDir, 'stand-cli');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'cursor-agent');
+  writeFileSync(
+    path,
+    [
+      '#!/bin/sh',
+      'case "$1" in',
+      "  --version) echo '2026.11.22-stand' ;;",
+      '  status) echo \'{"isAuthenticated": false}\' ;;',
+      '  about) echo \'{"latestStatus": "up_to_date", "latestVersion": "2026.11.22-stand"}\' ;;',
+      '  update) exit 0 ;;',
+      '  *) exit 1 ;;',
+      'esac',
+      '',
+    ].join('\n'),
+  );
+  chmodSync(path, 0o755);
+  return path;
+}
+
+/** Points one CLI at `path` in the profile's settings.json, keeping every other key. */
+function setStandCliPath(
+  userDataDir: string,
+  kind: string,
+  path: string,
+): void {
+  const file = join(userDataDir, 'settings.json');
+  let settings: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    try {
+      settings = JSON.parse(readFileSync(file, 'utf8')) as Record<
+        string,
+        unknown
+      >;
+    } catch {
+      throw new Error(
+        `${file} cannot be read; the stand's stub CLIs were not wired (fix or remove the file and seed again)`,
+      );
+    }
+  }
+  const cliPaths = isRecord(settings.cliPaths) ? settings.cliPaths : {};
+  writeFileSync(
+    file,
+    `${JSON.stringify({ ...settings, cliPaths: { ...cliPaths, [kind]: path } }, null, 2)}\n`,
+  );
+}
+
+/** The stand's working-threads directory: `scripts/stand/lib.mjs` holds its release file, which ends every working thread. */
+const WORKING_THREADS_DIR = 'working-threads';
+
+/**
+ * claude as a stand stub: it answers the desktop's and the daemon's probes, and
+ * for a prompt it reports one running Bash call until the release file exists,
+ * then a finished turn. It never reaches a model or the network. Every spawn is
+ * logged with its argv, so a stand shows which binary a thread ran.
+ */
+const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
+'use strict';
+const { appendFileSync, existsSync } = require('node:fs');
+const { createInterface } = require('node:readline');
+const { randomUUID } = require('node:crypto');
+const STOP_FILE = __STOP_FILE__;
+const LOG_FILE = __LOG_FILE__;
+const SESSION_ID = randomUUID();
+const argv = process.argv.slice(2);
+appendFileSync(LOG_FILE, JSON.stringify({ argv0: process.argv0, script: process.argv[1], argv: argv, pid: process.pid }) + '\\n');
+const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
+const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+const finish = () => setTimeout(() => process.exit(0), 200);
+if (argv.includes('--version')) {
+  process.stdout.write('2.1.325 (Claude Code)\\n');
+  finish();
+} else if (argv[0] === 'auth') {
+  send({ loggedIn: true, authMethod: 'stand-stub' });
+  finish();
+} else if (!argv.includes('--input-format')) {
+  send({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: SESSION_ID });
+  finish();
+} else {
+  let turnStarted = false;
+  const runTurn = () => {
+    send({ type: 'system', subtype: 'init', session_id: SESSION_ID, cwd: process.cwd(), model: 'stand-stub', tools: ['Bash'], mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
+    send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_1', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'Waiting for the release file.' }, { type: 'tool_use', id: 'toolu_stand_1', name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Wait for the release file' } }], stop_reason: 'tool_use', stop_sequence: null, usage: usage } });
+    const timer = setInterval(() => {
+      if (!existsSync(STOP_FILE)) return;
+      clearInterval(timer);
+      send({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_stand_1', content: 'released', is_error: false }] } });
+      send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_2', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'done' }], stop_reason: 'end_turn', stop_sequence: null, usage: usage } });
+      send({ type: 'result', subtype: 'success', is_error: false, session_id: SESSION_ID, result: 'done', num_turns: 1, duration_ms: 0, total_cost_usd: 0, usage: usage, permission_denials: [] });
+      finish();
+    }, 500);
+  };
+  const reader = createInterface({ input: process.stdin });
+  reader.on('line', (line) => {
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (message.type === 'control_request') {
+      const subtype = message.request && message.request.subtype;
+      const response = subtype === 'mcp_status' ? { mcpServers: [] } : subtype === 'initialize' ? { models: [], commands: [] } : {};
+      send({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: response } });
+      return;
+    }
+    if (message.type === 'user' && !turnStarted) {
+      turnStarted = true;
+      runTurn();
+    }
+  });
+  reader.on('close', () => {
+    if (!turnStarted) finish();
+  });
+}
+`;
+
+/** Writes the working-threads claude stub into the profile and returns its path. */
+function writeWorkingClaudeStub(userDataDir: string): string {
+  const dir = join(userDataDir, 'stand-cli');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'claude');
+  writeFileSync(
+    path,
+    WORKING_CLAUDE_STUB.replace(
+      '__STOP_FILE__',
+      JSON.stringify(join(userDataDir, WORKING_THREADS_DIR, 'release')),
+    ).replace('__LOG_FILE__', JSON.stringify(join(dir, 'invocations.log'))),
+  );
+  chmodSync(path, 0o755);
+  return path;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The command center's board and its Needs you gallery, each card in the state
+ * its own reading draws: two projects, a thread per state (a question, a tool
+ * approval, a failure, a finish with long text, a cursor sign-in notice, lessons
+ * waiting for review), and the threads without a project. Nothing is left running.
+ */
+function writeCommandCenter(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  const at = new Date();
+  const atlasFolder = `${cwd}/stand-folders/command-atlas`;
+  const appFolder = `${cwd}/stand-folders/command-geniro-app`;
+  const atlas = writeBoardProject(
+    em,
+    {
+      key: 'command-atlas',
+      name: 'Atlas',
+      taskKey: 'ATL',
+      folder: atlasFolder,
+      taskCounter: 41,
+      autopilotEnabled: false,
+    },
+    at,
+  );
+  const app = writeBoardProject(
+    em,
+    {
+      key: 'command-geniro-app',
+      name: 'Geniro app',
+      taskKey: 'GEN',
+      folder: appFolder,
+      taskCounter: 0,
+      autopilotEnabled: false,
+    },
+    at,
+  );
+  const onAtlas: RunPatch = { projectId: atlas.id, projectSource: 'explicit' };
+  const onApp: RunPatch = { projectId: app.id, projectSource: 'explicit' };
+  setStandCliPath(
+    userDataDir,
+    'cursor-agent',
+    writeSignedOutCursorStub(userDataDir),
+  );
+  setStandCliPath(userDataDir, 'claude', writeWorkingClaudeStub(userDataDir));
+
+  const questionId = fixtureId('stand-cc-question-request');
+  writeChat(em, {
+    id: 'stand-cc-question',
+    title: 'Fix the login redirect loop',
+    minutesAgo: 6,
+    cwd: atlasFolder,
+    items: waitingQuestionItems(questionId),
+    extra: waitingQuestionExtra(questionId),
+  });
+  patchSeededRun(em, 'stand-cc-question', onAtlas);
+  em.create(
+    CommandCenterRosterEntry,
+    {
+      managerRunId: fixtureId(STAND_MANAGER),
+      threadRunId: fixtureId('stand-cc-question'),
+      handle: 't2',
+      reason: 'auto',
+      note: null,
+      joinedAt: at,
+      leftAt: null,
+      finishNewsSince: at,
+    },
+    { partial: true },
+  );
+
+  writeChat(em, {
+    id: 'stand-board-crawler',
+    title: 'Refactor the crawler queue',
+    minutesAgo: 240,
+    cwd: atlasFolder,
+    team: DEV_TEAM_RUN,
+    pullRequests: [commandCenterPullRequest(479)],
+    items: [
+      say(
+        'Move the crawler queue onto one scheduler and drop the old retry loop.',
+      ),
+      leadOf(reply(CRAWLER_REPORT)),
+      showArtifact(
+        'stand-cc-artifact-design',
+        'Queue design',
+        'How the queue schedules retries',
+      ),
+      showArtifact(
+        'stand-cc-artifact-bench',
+        'Queue benchmark',
+        'Drain time per shard',
+      ),
+      leadOf(turnComplete()),
+    ],
+  });
+  writeBoardCard(
+    em,
+    atlas,
+    {
+      key: 'crawler',
+      number: 39,
+      title: 'Refactor the crawler queue',
+      status: 'done',
+      report: {
+        markdown: CRAWLER_REPORT,
+        reportedAt: new Date(at.getTime() - 240 * 60_000),
+      },
+    },
+    at,
+  );
+
+  writeChat(em, {
+    id: 'stand-board-checkout',
+    title: 'Checkout: retry failed payments',
+    minutesAgo: 90,
+    cwd: atlasFolder,
+    team: DEV_TEAM_RUN,
+    pullRequests: [commandCenterPullRequest(482)],
+    items: [
+      say(
+        'Retry failed payments with a capped backoff, and keep the order open.',
+      ),
+      leadOf(reply(CHECKOUT_REPLY)),
+      leadOf(turnComplete()),
+    ],
+  });
+  writeBoardCard(
+    em,
+    atlas,
+    {
+      key: 'checkout',
+      number: 41,
+      title: 'Checkout: retry failed payments',
+      status: 'in_progress',
+    },
+    at,
+  );
+
+  writeChat(em, {
+    id: 'stand-cc-audit',
+    title: 'Audit token usage per team',
+    minutesAgo: 60 * 24 * 3,
+    cwd: atlasFolder,
+    items: [
+      say('Which team spends the most tokens?'),
+      reply('Dev Team spends the most, and most of it is the review step.'),
+      turnComplete(),
+    ],
+  });
+  patchSeededRun(em, 'stand-cc-audit', onAtlas);
+
+  writeChat(em, {
+    id: 'stand-cc-flaky',
+    title: 'Flaky e2e on Safari',
+    minutesAgo: 35,
+    cwd: appFolder,
+    agentKind: AgentKind.CursorAgent,
+    items: [
+      say('The Safari e2e run fails about one time in three. Find out why.'),
+      reply(
+        'I have the trace of the failing run and I am looking at the sign-in redirect wait.',
+      ),
+      {
+        kind: 'error',
+        payload: {
+          message: 'Run interrupted — the CLI exited with code 1.',
+          detail: { exitCode: 1 },
+        },
+      },
+    ],
+  });
+  patchSeededRun(em, 'stand-cc-flaky', { ...onApp, status: 'failed' });
+
+  writeChat(em, {
+    id: 'stand-cc-migrate',
+    title: 'Migrate billing webhooks to v2',
+    minutesAgo: 12,
+    cwd: appFolder,
+    agentKind: AgentKind.Codex,
+    items: [
+      say(
+        'Move the billing webhooks to v2. Keep the old handlers until staging agrees.',
+      ),
+      reply(
+        'The handlers are ported. I need to run the migration on staging to check the new signature column.',
+      ),
+      approvalRequest(
+        'stand-cc-migrate-request',
+        CODEX_TOOL_NAMES.command,
+        { command: 'pnpm db:migrate --env staging' },
+        [SESSION_APPROVAL_OPTION],
+      ),
+    ],
+  });
+  patchSeededRun(em, 'stand-cc-migrate', onApp);
+
+  writeChat(em, {
+    id: 'stand-cc-seed-demo',
+    title: 'Seed data for the demo stand',
+    minutesAgo: 50,
+    cwd: appFolder,
+    agentKind: AgentKind.Codex,
+    items: [
+      say('Seed the demo stand with the sample projects and their threads.'),
+      reply('Seeded. The demo stand has both projects and their threads.'),
+      turnComplete(),
+    ],
+  });
+  patchSeededRun(em, 'stand-cc-seed-demo', onApp);
+  em.create(
+    ThreadMessage,
+    {
+      id: fixtureId('stand-cc-awaiting-reply'),
+      fromRunId: fixtureId(STAND_MANAGER),
+      fromTitle: 'Command center',
+      fromMember: null,
+      fromSessionKey: fixtureId('stand-cc-manager-session'),
+      toRunId: fixtureId('stand-cc-seed-demo'),
+      text: 'Is the demo stand seeded with both projects? Reply once it is ready.',
+      wake: false,
+      status: 'delivered',
+      reason: null,
+      deliveryId: null,
+      wokeAt: null,
+      wakes: 0,
+      deliveredAt: at,
+      replyCreditUntil: new Date(at.getTime() + STAND_REPLY_CREDIT_MS),
+      replyCreditSpentAt: null,
+    },
+    { partial: true },
+  );
+
+  writeChat(em, {
+    id: 'stand-cc-changelog-links',
+    title: 'Check the changelog links',
+    minutesAgo: 70,
+    cwd: appFolder,
+    agentKind: AgentKind.CursorAgent,
+    items: [
+      say('Check every link in the changelog fragments for this release.'),
+      reply('Two links point at a page that moved. The other links answer.'),
+      turnComplete(),
+    ],
+  });
+  patchSeededRun(em, 'stand-cc-changelog-links', onApp);
+
+  writeChat(em, {
+    id: 'stand-cc-release-notes',
+    title: 'Draft release notes 4.12',
+    minutesAgo: 25,
+    cwd,
+    items: [
+      say('Draft the release notes for 4.12 from the merged pull requests.'),
+      reply('Notes are ready for review.'),
+      turnComplete(),
+    ],
+  });
+
+  writeChat(em, {
+    id: 'stand-cc-compare',
+    title: 'Compare retry strategies',
+    minutesAgo: 60 * 24 * 2,
+    cwd,
+    items: [
+      say('Compare exponential backoff with jitter against a fixed retry.'),
+      reply(
+        'Backoff with jitter wins on p99 latency. The fixed retry is simpler.',
+      ),
+      {
+        kind: 'turn_cancelled',
+        payload: { usage: { costUsd: 0.18, durationMs: 540_000 } },
+      },
+    ],
+  });
+  patchSeededRun(em, 'stand-cc-compare', { status: 'cancelled' });
+
+  writeChat(em, {
+    id: 'stand-cc-long-title',
+    title:
+      'A deliberately very long conversation title that has to give way to the chips',
+    minutesAgo: 60,
+    cwd,
+    pullRequests: [commandCenterPullRequest(14292)],
+    items: [
+      say('Look at the pull request and say whether the retry change is safe.'),
+      reply('It is safe to merge once the timeout test passes.'),
+      turnComplete(),
+    ],
+  });
+
+  writeLessonProposal(
+    em,
+    {
+      id: 'dry-run',
+      sourceRunId: 'stand-cc-migrate',
+      sourceTitle: 'Migrate billing webhooks to v2',
+      projectId: app.id,
+      title: 'Always dry-run migrations on staging first.',
+      type: 'feedback',
+    },
+    at,
+  );
+  writeLessonProposal(
+    em,
+    {
+      id: 'gateway',
+      sourceRunId: 'stand-board-checkout',
+      sourceTitle: 'Checkout: retry failed payments',
+      projectId: atlas.id,
+      title: 'Use the gateway fake for payment timeouts.',
+      type: 'feedback',
+    },
+    at,
+  );
+  writeLessonProposal(
+    em,
+    {
+      id: 'old-handlers',
+      sourceRunId: 'stand-cc-migrate',
+      sourceTitle: 'Migrate billing webhooks to v2',
+      projectId: app.id,
+      title: 'Keep the old webhook handlers until staging agrees.',
+      type: 'project',
+    },
+    at,
+  );
+
+  em.create(
+    CommandCenterNotice,
+    {
+      id: fixtureId('stand-cc-notice-cursor'),
+      managerRunId: fixtureId(STAND_MANAGER),
+      kind: 'agent-sign-in',
+      key: 'agent-sign-in:cursor-agent:',
+      items: JSON.stringify(['cursor-agent:']),
+      label: null,
+      openedAt: at,
+      resolvedAt: null,
+      dismissedAt: null,
+    },
+    { partial: true },
+  );
+
+  if (em.getUnitOfWork().getById(Run, fixtureId(STAND_MANAGER)) !== undefined) {
+    return;
+  }
+  writeChat(em, {
+    id: STAND_MANAGER,
+    title: 'Command center',
+    minutesAgo: 5,
+    cwd,
+    items: [
+      say('What needs me right now?'),
+      reply(
+        'One thread is waiting for your answer, one failed. The rest are working or quiet.',
+      ),
+      turnComplete(),
+    ],
+    extra: { commandCenter: true },
+  });
+}
+
 const LONG_TRANSCRIPT_STEPS = 100;
+/** Longer than a live manager credit (2 h), so the stand keeps showing it. */
+const STAND_REPLY_CREDIT_MS = 24 * 60 * 60_000;
 const LONG_REPLY_EVERY = 25;
 
 /** A chat several hundred rows deep, whose last message fits one screen. */

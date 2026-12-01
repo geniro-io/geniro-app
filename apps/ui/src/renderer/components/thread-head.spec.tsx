@@ -3,7 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ThreadHead, type ThreadIdentity } from './thread-head';
+import {
+  ThreadActionButton,
+  ThreadHead,
+  type ThreadIdentity,
+} from './thread-head';
+import { CardLayoutProvider } from './transcript-card';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -82,5 +87,49 @@ describe('ThreadHead', () => {
     expect(labels.parentElement).toBe(title.parentElement);
     expect(partOf(head, 'thread-head-face').dataset.size).toBe('sm');
     expect(head.hasAttribute('data-compact')).toBe(true);
+  });
+});
+
+describe('ThreadActionButton', () => {
+  function pressOf(
+    layout: 'gallery' | 'chat',
+    emphasis?: 'primary' | 'secondary' | 'quiet',
+  ): HTMLButtonElement {
+    act(() =>
+      root.render(
+        <CardLayoutProvider value={layout}>
+          <ThreadActionButton
+            slot="press"
+            label="Archive Billing fixes"
+            title="Archive"
+            icon={<svg data-slot="press-icon" />}
+            emphasis={emphasis}
+            onClick={() => undefined}>
+            Archive
+          </ThreadActionButton>
+        </CardLayoutProvider>,
+      ),
+    );
+    return container.querySelector<HTMLButtonElement>('[data-slot="press"]')!;
+  }
+
+  it('stands as a large filled press with no icon in a gallery footer when given an emphasis', () => {
+    const primary = pressOf('gallery', 'primary');
+    expect(primary.dataset.emphasis).toBe('primary');
+    expect(primary.className).toContain('bg-primary');
+    expect(primary.className).toContain('h-field');
+    expect(primary.querySelector('[data-slot="press-icon"]')).toBeNull();
+
+    expect(pressOf('gallery', 'secondary').className).toContain('bg-accent');
+    expect(pressOf('gallery', 'quiet').className).not.toContain('bg-accent');
+  });
+
+  it('stays the small quiet press with its icon outside the gallery, or with no emphasis', () => {
+    for (const press of [pressOf('chat', 'primary'), pressOf('gallery')]) {
+      expect(press.dataset.emphasis).toBeUndefined();
+      expect(press.className).not.toContain('bg-primary');
+      expect(press.className).not.toContain('h-field');
+      expect(press.querySelector('[data-slot="press-icon"]')).not.toBeNull();
+    }
   });
 });

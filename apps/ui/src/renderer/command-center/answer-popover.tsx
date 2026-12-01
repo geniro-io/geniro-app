@@ -1,12 +1,8 @@
-import { MessageSquareText } from 'lucide-react';
 import { Fragment, useMemo } from 'react';
 
-import type { ProfileColor } from '../../shared/contracts';
 import { questionAttachmentSetOf } from '../chats/question-attachments-payload';
 import { QuestionContextMessages } from '../chats/question-context-messages';
 import { ErrorText } from '../components/error-text';
-import { Button } from '../components/ui/button';
-import { PaletteDot } from '../components/ui/palette-dot';
 import { Popover } from '../components/ui/popover';
 import { type AnswerRequest, RequestCard } from './request-card';
 import type { OpenRequest } from './use-open-requests';
@@ -14,14 +10,12 @@ import type { OpenRequest } from './use-open-requests';
 export interface AnswerPopoverProps {
   /** The node's Answer button, which the popover hangs from. */
   anchor: HTMLElement;
+  /** Names the popover for assistive tech; the node or row it hangs from shows it. */
   title: string;
-  projectColor: ProfileColor | null;
   /** The cards the thread waits on the user for; the popover is drawn only while there is one. */
   requests: readonly OpenRequest[];
   error: string | null;
   onAnswer: AnswerRequest;
-  /** Open the thread as its card on the canvas. */
-  onShowThread: () => void;
   onClose: () => void;
 }
 
@@ -33,11 +27,9 @@ export interface AnswerPopoverProps {
 export function AnswerPopover({
   anchor,
   title,
-  projectColor,
   requests,
   error,
   onAnswer,
-  onShowThread,
   onClose,
 }: AnswerPopoverProps): React.JSX.Element | null {
   const triggerRef = useMemo(() => ({ current: anchor }), [anchor]);
@@ -54,31 +46,11 @@ export function AnswerPopover({
       align="start"
       label={`Answer ${title}`}
       className="w-[400px] max-w-[calc(100vw-16px)]">
-      <div data-slot="answer-popover" className="flex flex-col gap-2.5 p-3">
-        <header className="flex min-w-0 items-center gap-2">
-          {projectColor === null ? null : (
-            <PaletteDot color={projectColor} size="md" />
-          )}
-          <span
-            data-slot="answer-popover-title"
-            title={title}
-            className="min-w-0 flex-1 truncate text-sm font-semibold">
-            {title}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            data-slot="answer-popover-show-chat"
-            className="text-muted-foreground hover:text-foreground"
-            aria-label={`Show the chat of ${title}`}
-            title="Show chat"
-            onClick={onShowThread}>
-            <MessageSquareText aria-hidden="true" className="size-3.5" />
-          </Button>
-        </header>
+      <div
+        data-slot="answer-popover"
+        className="flex max-h-[min(560px,calc(100vh-32px))] flex-col gap-[10px] overflow-y-auto p-[12px]">
         {error === null ? null : (
-          <ErrorText className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs">
+          <ErrorText className="rounded-md bg-destructive-soft px-[10px] py-[6px] text-[12px]">
             {error}
           </ErrorText>
         )}

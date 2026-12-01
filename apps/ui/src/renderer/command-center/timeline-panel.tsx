@@ -26,12 +26,8 @@ import {
   ArchiveThreadButton,
   useThreadArchive,
 } from '../components/thread-archive';
-import { ThreadActionButton } from '../components/thread-head';
 import { groupTimelineDays } from '../components/timeline-days';
-import {
-  TimelineEventRow,
-  type TimelineTone,
-} from '../components/timeline-event-row';
+import { TimelineEventRow } from '../components/timeline-event-row';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
@@ -40,33 +36,19 @@ import { cn } from '../components/ui/utils';
 export type TimelineEvent = CommandCenterTimelineEvent;
 export type TimelineEventKind = CommandCenterTimelineKind;
 
-const OUTCOME_FAILURE = /fail|error|cancel|abort/i;
-
-const KIND_META: Record<
-  TimelineEventKind,
-  { icon: LucideIcon; tone: TimelineTone }
-> = {
-  user_message: { icon: MessageSquare, tone: 'primary' },
-  manager_message: { icon: Send, tone: 'primary' },
-  thread_message: { icon: Inbox, tone: 'muted' },
-  thread_started: { icon: Play, tone: 'success' },
-  start_requested: { icon: Rocket, tone: 'accent' },
-  pull_request: { icon: GitPullRequest, tone: 'success' },
-  question: { icon: CircleHelp, tone: 'warning' },
-  approval: { icon: ShieldAlert, tone: 'warning' },
-  stage: { icon: Milestone, tone: 'muted' },
-  outcome: { icon: Flag, tone: 'success' },
-  failed: { icon: CircleX, tone: 'destructive' },
+const KIND_ICON: Record<TimelineEventKind, LucideIcon> = {
+  user_message: MessageSquare,
+  manager_message: Send,
+  thread_message: Inbox,
+  thread_started: Play,
+  start_requested: Rocket,
+  pull_request: GitPullRequest,
+  question: CircleHelp,
+  approval: ShieldAlert,
+  stage: Milestone,
+  outcome: Flag,
+  failed: CircleX,
 };
-
-function toneOf(event: TimelineEvent): TimelineTone {
-  if (event.kind === 'outcome') {
-    return event.detail !== null && OUTCOME_FAILURE.test(event.detail)
-      ? 'destructive'
-      : 'success';
-  }
-  return KIND_META[event.kind].tone;
-}
 
 interface Sentence {
   named: boolean;
@@ -157,14 +139,20 @@ function RowActions({
   return (
     <span className="flex shrink-0 items-center">
       {answerable ? (
-        <ThreadActionButton
-          slot="timeline-event-reply"
-          label={`Reply to ${title}`}
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          data-slot="timeline-event-reply"
+          aria-label={`Reply to ${title}`}
           title="Answer this here"
-          icon={<Reply aria-hidden="true" />}
-          onClick={(anchor) => onReply(runId, anchor, event.threadTitle)}>
+          className="shrink-0 gap-1 px-2 text-xs [&_svg]:size-3.5"
+          onClick={(press) =>
+            onReply(runId, press.currentTarget, event.threadTitle)
+          }>
+          <Reply aria-hidden="true" />
           Reply
-        </ThreadActionButton>
+        </Button>
       ) : null}
       {archive === null ? null : (
         <ArchiveThreadButton
@@ -225,14 +213,18 @@ function metaNodes(
   return (
     <>
       {project === null ? null : (
-        <span data-slot="timeline-project" className="min-w-0 truncate">
+        <span
+          data-slot="timeline-project"
+          title={project}
+          className="max-w-[40%] shrink-0 truncate">
           {project}
         </span>
       )}
       {project === null ? null : ' · '}
       <span
         data-slot="timeline-event-label"
-        className="shrink-0 whitespace-nowrap">
+        title={sentence.label}
+        className="min-w-0 truncate">
         {sentence.label}
       </span>
       {badge}
@@ -267,8 +259,7 @@ function TimelineRow({
     ) : null;
   return (
     <TimelineEventRow
-      icon={KIND_META[event.kind].icon}
-      tone={toneOf(event)}
+      icon={KIND_ICON[event.kind]}
       sentence={sentenceNodes(event, sentence, labelOnMeta)}
       at={event.at}
       badge={labelOnMeta ? null : awaiting}
@@ -328,7 +319,7 @@ export function TimelinePanel({
           <ol data-slot="timeline-days" className="flex flex-col gap-5">
             {days.map((day) => (
               <li key={day.key} className="flex flex-col gap-3">
-                <h3 className="sticky top-0 z-[2] -mx-4 bg-card/95 px-4 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase backdrop-blur-sm">
+                <h3 className="sticky top-0 z-[2] -mx-4 bg-card/95 px-4 py-1 text-[12px] leading-[18px] text-hint backdrop-blur-sm">
                   {day.label}
                 </h3>
                 <ol className="-mx-2 flex flex-col">

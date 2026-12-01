@@ -133,7 +133,14 @@ vi.mock('../components/ui/select', async (importOriginal) => ({
     value,
     onValueChange,
   }: {
-    groups: { items: { value: string; label: string }[] }[];
+    groups: {
+      items: {
+        value: string;
+        label: string;
+        hint?: string;
+        icon?: React.ReactNode;
+      }[];
+    }[];
     value: string;
     onValueChange: (next: string) => void;
   }) => (
@@ -145,7 +152,9 @@ vi.mock('../components/ui/select', async (importOriginal) => ({
             key={item.value}
             type="button"
             data-value={item.value}
+            data-hint={item.hint}
             onClick={() => onValueChange(item.value)}>
+            {item.icon}
             {item.label}
           </button>
         ))}
@@ -416,6 +425,36 @@ describe('CommandCenter — showing a thread on the canvas', () => {
         .querySelector('[data-slot="stub-select"]')!
         .getAttribute('data-current'),
     ).toBe('p2');
+  });
+
+  it('lists each project with its colour dot and thread count, and offers No project for the threads of none', async () => {
+    const loose = cardOf('run-c', 'p1') as { run: { project: unknown } };
+    loose.run.project = null;
+    fakes.board = boardOf([
+      cardOf('run-a', 'p1'),
+      cardOf('run-a2', 'p1'),
+      cardOf('run-b', 'p2'),
+      loose,
+    ]);
+    await renderPage();
+
+    const option = (value: string): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>(`[data-value="${value}"]`)!;
+    expect(option('p1').dataset.hint).toBe('2');
+    expect(option('p2').dataset.hint).toBe('1');
+    expect(option('__none__').textContent).toBe('No project');
+    expect(option('__none__').dataset.hint).toBe('1');
+    expect(option('p1').querySelector('[data-color]')).not.toBeNull();
+
+    pressOption('__none__');
+
+    expect(probes.graph!.threads.map((thread) => thread.id)).toEqual(['run-c']);
+  });
+
+  it('offers no No project entry while every thread has a project', async () => {
+    await renderPage();
+
+    expect(container.querySelector('[data-value="__none__"]')).toBeNull();
   });
 
   it('tells a thread no longer on the board, and takes it to Chats only when its Open in Chats is pressed', async () => {
@@ -819,6 +858,39 @@ describe('CommandCenter — the Needs you gallery', () => {
       error: null,
       answer: vi.fn(),
     };
+  });
+
+  it('runs a failed thread again from its card, shows a refusal in the gallery, and clears it on the next try', async () => {
+    const failed = cardOf('run-f', 'p1') as { run: { status: string } };
+    failed.run.status = 'failed';
+    fakes.board = boardOf([failed]);
+    fakes.requests = { requests: [], error: null, answer: vi.fn() };
+    const retryChat = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('the chat is busy'))
+      .mockResolvedValueOnce(undefined);
+    fakes.apis = {
+      teams: { listTeams: () => Promise.resolve([]) },
+      chats: { retryChat },
+    };
+    await renderPage();
+    clickOn(needsToggle());
+    const retry = (): HTMLButtonElement =>
+      document.body.querySelector<HTMLButtonElement>(
+        '[data-slot="attention-failed-retry"]',
+      )!;
+
+    clickOn(retry());
+    await settle();
+
+    expect(retryChat).toHaveBeenCalledWith({ runId: 'run-f' });
+    expect(gallery()!.textContent).toContain('the chat is busy');
+
+    clickOn(retry());
+    await settle();
+
+    expect(retryChat).toHaveBeenCalledTimes(2);
+    expect(gallery()!.textContent).not.toContain('the chat is busy');
   });
 
   it('opens the gallery from the header button, with no sidebar list', async () => {
@@ -1299,9 +1371,10 @@ describe('CommandCenter — answering a timeline question', () => {
 
     expect(answerPopover()).not.toBeNull();
     expect(
-      container.querySelector('[data-slot="answer-popover-title"]')!
-        .textContent,
-    ).toBe('Billing export');
+      answerPopover()!
+        .closest('[data-slot="popover-panel"]')!
+        .getAttribute('aria-label'),
+    ).toBe('Answer Billing export');
   });
 
   it('offers no Reply on a question the thread no longer waits on', async () => {
@@ -1437,9 +1510,10 @@ describe('CommandCenter — answering a timeline question', () => {
     clickOn(replyButton());
 
     expect(
-      container.querySelector('[data-slot="answer-popover-title"]')!
-        .textContent,
-    ).toBe('Thread run-a');
+      answerPopover()!
+        .closest('[data-slot="popover-panel"]')!
+        .getAttribute('aria-label'),
+    ).toBe('Answer Thread run-a');
   });
 });
 
@@ -1482,6 +1556,23 @@ describe('CommandCenter — the working tile on the canvas', () => {
     ]);
   }
 
+  it('keeps the state legend in the one header row, beside the Needs you and Timeline toggles', async () => {
+    workingBoard();
+    await renderPage();
+
+    const header = container.querySelector('header')!;
+    expect(header.querySelector('[data-slot="graph-legend"]')).not.toBeNull();
+    expect(
+      header.querySelector('[data-slot="command-center-needs-toggle"]'),
+    ).not.toBeNull();
+    expect(
+      header.querySelector('[data-slot="command-center-timeline-toggle"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelectorAll('[data-slot="graph-legend"]'),
+    ).toHaveLength(1);
+  });
+
   it('draws the working tile on the canvas in the box of the chat button, left of it', async () => {
     workingBoard();
     await renderPage();
@@ -1493,9 +1584,12 @@ describe('CommandCenter — the working tile on the canvas', () => {
       '[data-slot="command-center-chat-toggle"]',
     )!;
     const box = tile.parentElement!;
-    expect(box.parentElement).toBe(toggle.parentElement);
-    expect(box.className).toContain('bottom-4');
-    expect(box.className).toContain('right-17');
+    expect(box).toBe(toggle.parentElement);
+    expect([...box.children].indexOf(tile)).toBeLessThan(
+      [...box.children].indexOf(toggle),
+    );
+    expect(box.className).toContain('bottom-[16px]');
+    expect(box.className).toContain('right-[16px]');
   });
 
   it('draws no working tile when no thread is working', async () => {
@@ -1606,10 +1700,13 @@ describe('CommandCenter — the working threads in the manager chat’s corner',
     maximiseChat();
 
     expect(container.querySelector('[data-slot="working-strip"]')).toBeNull();
-    expect(
-      container.querySelector('[data-slot="command-center-chat-head"]')!
-        .textContent,
-    ).toBe('Manager');
+    const head = container.querySelector(
+      '[data-slot="command-center-chat-head"]',
+    )!;
+    expect(head.textContent).toBe('ManagerIdle');
+    expect(head.querySelector('[data-slot="manager-state"]')!.textContent).toBe(
+      'Idle',
+    );
   });
 
   it('hands the chat the threads the graph counts as working, in graph order', async () => {

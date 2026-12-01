@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
+import type { EdgeProps } from '@xyflow/react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CONTACT_LIT_MS,
+  ContactEdge,
   ContactEdgeLine,
   type ContactEdgeLineProps,
+  type ContactFlowEdge,
   type ContactPulse,
   edgeStateOf,
   PULSE_TRAVEL_MS,
@@ -151,23 +154,31 @@ describe('ContactEdgeLine travelling dot', () => {
     ).toBe('lit');
   });
 
-  it('dots a lit or awaiting wire with still dots in its tone, and leaves an idle one plain and still', () => {
-    const flow = (): Element | null =>
-      container.querySelector('[data-slot="contact-flow"]');
-    draw({ state: 'lit' });
-    expect(flow()?.getAttribute('stroke-dasharray')).toBe('2 10');
-    expect(flow()?.getAttribute('class')).toContain('stroke-foreground/80');
-    expect(flow()?.getAttribute('class')).not.toContain('cc-wire');
-    draw({ state: 'awaiting' });
-    expect(flow()?.getAttribute('class')).toContain('stroke-warning');
-    expect(flow()?.getAttribute('class')).not.toContain('cc-wire');
+  it('draws an idle wire as one solid pixel in the border tone', () => {
     draw({ state: 'idle' });
-    expect(flow()).toBeNull();
-    expect(
-      container
-        .querySelector('[data-slot="contact-edge"] path')
-        ?.getAttribute('class'),
-    ).not.toContain('cc-wire');
+
+    const wire = container.querySelector('[data-slot="contact-edge"] path')!;
+    expect(wire.getAttribute('stroke-dasharray')).toBeNull();
+    expect(wire.getAttribute('stroke-width')).toBe('1');
+    expect(wire.getAttribute('class')).toContain('stroke-border');
+    expect(wire.getAttribute('class')).not.toContain('stroke-border-strong');
+  });
+
+  it('draws a lit or awaiting wire as the same solid pixel in its tone, with no still dots over it', () => {
+    for (const [state, tone] of [
+      ['lit', 'stroke-foreground/35'],
+      ['awaiting', 'stroke-warning/45'],
+    ] as const) {
+      draw({ state });
+      const paths = container.querySelectorAll(
+        '[data-slot="contact-edge"] path',
+      );
+      expect(paths).toHaveLength(1);
+      expect(paths[0]!.getAttribute('stroke-width')).toBe('1');
+      expect(paths[0]!.getAttribute('stroke-dasharray')).toBeNull();
+      expect(paths[0]!.getAttribute('class')).toContain(tone);
+    }
+    expect(container.querySelector('[data-slot="contact-flow"]')).toBeNull();
   });
 
   it('does not draw a dot for a pulse older than the travel window', () => {
@@ -185,5 +196,52 @@ describe('ContactEdgeLine travelling dot', () => {
     expect(dots()).toHaveLength(0);
     draw({ pulses: [pulse('p1', before(0))] });
     expect(dots()).toHaveLength(0);
+  });
+});
+
+describe('ContactEdge — its route', () => {
+  let root: Root;
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it('turns each elbow square, with no rounded corner', () => {
+    const data: ContactFlowEdge['data'] = {
+      route: [
+        { x: 0, y: 0 },
+        { x: 0, y: 40 },
+        { x: 120, y: 40 },
+      ],
+      state: 'idle',
+      pulses: [],
+      now: NOW,
+    };
+    act(() => {
+      root.render(
+        <svg>
+          <ContactEdge
+            {...({
+              id: 'edge-1',
+              data,
+            } as unknown as EdgeProps<ContactFlowEdge>)}
+          />
+        </svg>,
+      );
+    });
+
+    expect(
+      container
+        .querySelector('[data-slot="contact-edge"] path')!
+        .getAttribute('d'),
+    ).toBe('M 0 0 L 0 40 L 120 40');
   });
 });

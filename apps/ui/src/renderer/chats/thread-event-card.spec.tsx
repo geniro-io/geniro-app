@@ -9,6 +9,7 @@ import {
   ThreadUnarchiveContext,
 } from '../components/thread-archive';
 import type { ThreadIdentity } from '../components/thread-head';
+import { CardLayoutProvider } from '../components/transcript-card';
 import {
   type ThreadArchived,
   ThreadArchivedContext,
@@ -477,6 +478,130 @@ describe('ThreadEventRow', () => {
       'r-otter',
       'r-elves',
     ]);
+  });
+});
+
+describe('ThreadEventCard in the gallery layout', () => {
+  it("draws a finished thread's Open chat in the footer, with no node head", () => {
+    const el = render(
+      <CardLayoutProvider value="gallery">
+        <ThreadIdentityContext.Provider value={IDENTITIES}>
+          <ThreadOpenContext.Provider value={vi.fn()}>
+            <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
+          </ThreadOpenContext.Provider>
+        </ThreadIdentityContext.Provider>
+      </CardLayoutProvider>,
+    );
+    expect(el.querySelector('[data-slot="thread-event-head"]')).toBeNull();
+    const footer = el.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-footer"]',
+    )!;
+    expect(
+      footer.querySelector('[data-slot="thread-event-open"]'),
+    ).not.toBeNull();
+  });
+
+  it('keeps the node head and no footer row in the manager chat', () => {
+    const el = render(
+      <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadOpenContext.Provider value={vi.fn()}>
+          <ThreadEventCard kind="done" runId="r-pelican" title="Pelican" />
+        </ThreadOpenContext.Provider>
+      </ThreadIdentityContext.Provider>,
+    );
+    expect(el.querySelector('[data-slot="thread-event-head"]')).not.toBeNull();
+    expect(el.querySelector('[data-slot="transcript-card-footer"]')).toBeNull();
+    expect(el.querySelector('[data-slot="thread-event-open"]')).not.toBeNull();
+  });
+});
+
+describe('ThreadEventCard — the gallery footer and links', () => {
+  const ADDRESS =
+    'https://docs.example.com/atlas/crawler/queue-design/revision-four/retry-budget-and-backoff-table';
+
+  function drawDone(gallery: boolean, text: string | null): HTMLElement {
+    const dismissals: ThreadDoneDismissals = {
+      through: new Map(),
+      finishes: new Map(),
+      dismiss: vi.fn(),
+    };
+    const node = (
+      <ThreadIdentityContext.Provider value={IDENTITIES}>
+        <ThreadOpenContext.Provider value={vi.fn()}>
+          <ThreadDoneDismissalsContext.Provider value={dismissals}>
+            <ThreadArchiveContext.Provider value={() => vi.fn()}>
+              <ThreadEventCard
+                kind="done"
+                runId="r-pelican"
+                title="Pelican"
+                seq={5}
+                text={text}
+              />
+            </ThreadArchiveContext.Provider>
+          </ThreadDoneDismissalsContext.Provider>
+        </ThreadOpenContext.Provider>
+      </ThreadIdentityContext.Provider>
+    );
+    return render(
+      gallery ? (
+        <CardLayoutProvider value="gallery">{node}</CardLayoutProvider>
+      ) : (
+        node
+      ),
+    );
+  }
+
+  function actionSlots(el: HTMLElement): (string | undefined)[] {
+    return [...el.querySelectorAll<HTMLButtonElement>('button')]
+      .map((button) => button.dataset.slot)
+      .filter(
+        (slot) =>
+          slot === 'thread-event-archive' ||
+          slot === 'thread-event-open' ||
+          slot === 'thread-event-dismiss',
+      );
+  }
+
+  function addressLink(el: HTMLElement): HTMLAnchorElement {
+    const link = [...el.querySelectorAll<HTMLAnchorElement>('a')].find(
+      (anchor) => anchor.getAttribute('href') === ADDRESS,
+    );
+    if (link === undefined) {
+      throw new Error('no link to the address');
+    }
+    return link;
+  }
+
+  it('puts Archive first, then Open chat, then Dismiss in the gallery footer', () => {
+    const el = drawDone(true, null);
+    expect(actionSlots(el)).toEqual([
+      'thread-event-archive',
+      'thread-event-open',
+      'thread-event-dismiss',
+    ]);
+  });
+
+  it('keeps Open chat first and Archive last in the manager chat', () => {
+    const el = drawDone(false, null);
+    expect(actionSlots(el)).toEqual([
+      'thread-event-open',
+      'thread-event-dismiss',
+      'thread-event-archive',
+    ]);
+  });
+
+  it('shortens a long address in the gallery, keeping the whole address as its link', () => {
+    const el = drawDone(true, `Design note: ${ADDRESS}`);
+    const link = addressLink(el);
+    expect(link.getAttribute('href')).toBe(ADDRESS);
+    expect(link.getAttribute('title')).toBe(ADDRESS);
+    expect(link.textContent).not.toBe(ADDRESS);
+    expect(link.textContent.startsWith('docs.example.com/')).toBe(true);
+  });
+
+  it('keeps the whole address as the link text in the manager chat', () => {
+    const el = drawDone(false, `Design note: ${ADDRESS}`);
+    expect(addressLink(el).textContent).toBe(ADDRESS);
   });
 });
 

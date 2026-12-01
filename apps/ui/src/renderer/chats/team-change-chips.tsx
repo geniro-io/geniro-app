@@ -25,14 +25,47 @@ const KIND_WORD: Record<ChangeKind, string> = {
 };
 
 /** A change as its chip names it: "+ Reviewer", "stage Ship", "Description". */
-export function chipText(change: PhrasedChange): string {
-  const scope =
-    change.scope === 'stage'
-      ? 'stage '
-      : change.scope === 'block'
-        ? 'block '
-        : '';
-  return `${SIGN[change.kind]}${scope}${change.name}`;
+/** Member fields a chip sums up as one "technical settings". */
+const TECHNICAL_FIELDS = new Set([
+  'mcpDisabled',
+  'mcpAllowed',
+  'modelParameters',
+  'configDir',
+  'contextWindow',
+  'autoCompactPercent',
+]);
+
+/**
+ * A change as its chip names it: "+ Tess", "stage Build", "− instruction
+ * block “Style”", "Kenji runs without asking" and, `detailed`, what a changed
+ * member's change touches ("Yuki — model").
+ */
+export function chipText(change: PhrasedChange, detailed = false): string {
+  const sign = SIGN[change.kind];
+  if (change.scope === 'block') {
+    return `${sign}instruction block “${change.name}”`;
+  }
+  if (change.scope === 'stage') {
+    return `${sign}stage ${change.name}`;
+  }
+  if (change.scope === 'member' && change.kind === 'changed') {
+    if (change.lines.some((line) => line.toAuto && line.field === 'approval')) {
+      return `${change.name} runs without asking`;
+    }
+    const touched = [
+      ...new Set(
+        change.lines.map((line) =>
+          TECHNICAL_FIELDS.has(line.field)
+            ? 'technical settings'
+            : line.label.toLowerCase(),
+        ),
+      ),
+    ];
+    return detailed && touched.length > 0
+      ? `${change.name} — ${touched.join(', ')}`
+      : change.name;
+  }
+  return `${sign}${change.name}`;
 }
 
 /**
@@ -43,10 +76,13 @@ export function chipText(change: PhrasedChange): string {
 export const TeamChangeChips = memo(function TeamChangeChips({
   changes,
   onJump,
+  detailed = false,
 }: {
   /** In display order. */
   changes: readonly PhrasedChange[];
   onJump: (change: PhrasedChange) => void;
+  /** Name what each changed member's change touches. */
+  detailed?: boolean;
 }): React.JSX.Element {
   return (
     <section
@@ -78,7 +114,7 @@ export const TeamChangeChips = memo(function TeamChangeChips({
                     )}
                   />
                   <span className="min-w-0 break-words">
-                    {chipText(change)}
+                    {chipText(change, detailed)}
                   </span>
                   <span className="sr-only">
                     {' '}

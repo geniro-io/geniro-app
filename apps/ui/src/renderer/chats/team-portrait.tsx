@@ -233,7 +233,9 @@ export function SectionHead({
           {title}
         </span>
         {count === undefined ? null : <span>{count}</span>}
-        {detail === undefined ? null : <span>· {detail}</span>}
+        {detail === undefined ? null : (
+          <span>{count === undefined ? detail : <>· {detail}</>}</span>
+        )}
       </h4>
       {lines}
     </div>
@@ -641,7 +643,15 @@ export function TeamPortrait({
     name: member.name,
     avatar: member.avatar ?? null,
   }));
-  const names = new Map(team.members.map((member) => [member.id, member]));
+  const names = new Map<
+    string,
+    { id: string; name: string; avatar?: TeamMember['avatar'] }
+  >([
+    ...team.members.map((member) => [member.id, member] as const),
+    ...changes.removedMembers.map(
+      (member) => [member.id, { id: member.id, name: member.name }] as const,
+    ),
+  ]);
   const stageLines = teamLines('stages');
   const hasStages =
     stages.length > 0 ||
@@ -770,11 +780,6 @@ export function TeamPortrait({
             className="overflow-hidden rounded-lg bg-background">
             {blocks.map((block) => {
               const change = changeOf('block', block.id);
-              const audience = audienceOf(block);
-              const reached =
-                audience === 'everyone'
-                  ? []
-                  : audience.flatMap((id) => names.get(id) ?? []);
               return (
                 <BlockRow
                   key={block.id}
@@ -784,27 +789,7 @@ export function TeamPortrait({
                   {...(change?.kind === 'added' ? { added: block.text } : {})}
                   flash={flashing(`block:${block.id}`)}
                   audience={
-                    audience === 'everyone' ? (
-                      <Tag>Everyone</Tag>
-                    ) : reached.length === 0 ? (
-                      <span className="text-[12px] text-hint">No one</span>
-                    ) : (
-                      <>
-                        <AvatarStack
-                          size={20}
-                          max={4}
-                          ringClassName="ring-background"
-                          people={reached.map((member) => ({
-                            key: member.id,
-                            name: member.name,
-                            avatar: member.avatar,
-                          }))}
-                        />
-                        <span className="sr-only">
-                          {reached.map((member) => member.name).join(', ')}
-                        </span>
-                      </>
-                    )
+                    <BlockAudience audience={audienceOf(block)} names={names} />
                   }
                 />
               );
@@ -817,11 +802,58 @@ export function TeamPortrait({
                 change={changeOf('block', block.id)}
                 removed={block.text}
                 flash={flashing(`block:${block.id}`)}
+                {...(block.audience === null
+                  ? {}
+                  : {
+                      audience: (
+                        <BlockAudience
+                          audience={block.audience}
+                          names={names}
+                        />
+                      ),
+                    })}
               />
             ))}
           </SettingsList>
         </section>
       ) : null}
+    </>
+  );
+}
+
+/** Whom a block reaches: Everyone, or their faces (names for a screen reader). */
+function BlockAudience({
+  audience,
+  names,
+}: {
+  audience: 'everyone' | readonly string[];
+  names: ReadonlyMap<
+    string,
+    { id: string; name: string; avatar?: TeamMember['avatar'] }
+  >;
+}): React.JSX.Element {
+  if (audience === 'everyone') {
+    return <Tag>Everyone</Tag>;
+  }
+  const reached = audience.map((id) => names.get(id) ?? { id, name: id });
+  if (reached.length === 0) {
+    return <span className="text-[12px] text-hint">No one</span>;
+  }
+  return (
+    <>
+      <AvatarStack
+        size={20}
+        max={4}
+        ringClassName="ring-background"
+        people={reached.map((member) => ({
+          key: member.id,
+          name: member.name,
+          avatar: member.avatar,
+        }))}
+      />
+      <span className="sr-only">
+        {reached.map((member) => member.name).join(', ')}
+      </span>
     </>
   );
 }
@@ -853,7 +885,7 @@ function BlockRow({
       data-block={id}
       data-gone={gone || undefined}
       className={cn(
-        'flex min-w-0 items-start gap-[10px] px-[12px] py-[8px]',
+        'flex min-w-0 items-start gap-[10px] px-[12px] py-[8px] @max-[480px]:flex-wrap',
         gone && 'opacity-60',
         flash && 'cc-flash',
       )}>
@@ -877,7 +909,9 @@ function BlockRow({
         )}
       </span>
       {audience === undefined ? null : (
-        <span className="flex shrink-0 items-center pt-[1px]">{audience}</span>
+        <span className="flex shrink-0 items-center pt-[1px] @max-[480px]:basis-full @max-[480px]:pt-0 @max-[480px]:pl-[24px]">
+          {audience}
+        </span>
       )}
     </li>
   );

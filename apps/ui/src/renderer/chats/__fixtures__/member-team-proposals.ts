@@ -734,6 +734,11 @@ export const BIG_TEAM_CHANGE: unknown = {
             'before': '"Retired in the last release."',
             'after': '(unset)',
           },
+          {
+            'field': 'audience',
+            'before': '["scribe","legacy-bot"]',
+            'after': '(unset)',
+          },
         ],
       },
     ],

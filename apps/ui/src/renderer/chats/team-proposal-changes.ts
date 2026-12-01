@@ -70,6 +70,8 @@ export interface RemovedBlock {
   id: string;
   title: string;
   text: string | null;
+  /** Whom it reached; null when the card did not quote it, or its quote was cut. */
+  audience: 'everyone' | string[] | null;
 }
 
 export interface PhrasedChanges {
@@ -346,6 +348,21 @@ function quotedField(entry: ProposalDiffEntry, field: string): string | null {
   return shown(quoted.before);
 }
 
+function quotedAudience(entry: ProposalDiffEntry): RemovedBlock['audience'] {
+  const quoted = entry.fields.find((field) => field.field === 'audience');
+  const read = quoted === undefined ? 'unset' : parsed(quoted.before);
+  if (typeof read !== 'object') {
+    return null;
+  }
+  const { value } = read;
+  if (value === 'everyone') {
+    return 'everyone';
+  }
+  return Array.isArray(value) && value.every((id) => typeof id === 'string')
+    ? value
+    : null;
+}
+
 function removedMemberOf(entry: ProposalDiffEntry): RemovedMember {
   const approval = quotedField(entry, 'approval');
   return {
@@ -500,6 +517,7 @@ export function phraseLibraryChanges(
       id: entry.id,
       title: quotedField(entry, 'title') ?? entry.id,
       text: quotedField(entry, 'text'),
+      audience: quotedAudience(entry),
     })),
   };
 }

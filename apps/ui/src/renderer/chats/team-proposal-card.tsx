@@ -1,4 +1,4 @@
-import { UsersRound as TeamIcon } from 'lucide-react';
+import { MessageSquare, UsersRound as TeamIcon } from 'lucide-react';
 import { useContext, useId, useMemo, useRef } from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
@@ -47,6 +47,7 @@ import {
   type ProposalOutcome,
   proposalScanText,
   type RunCardMember,
+  type RunChange,
 } from './team-proposal-payload';
 import { HazardAck, HazardWarning, useHazardGate } from './text-hazard-gate';
 import { useThreadFlag } from './thread-ui-memory';
@@ -263,7 +264,7 @@ function LibraryTeamCard({
   const teamBody = (
     <>
       {proposal.mode === 'replace' ? (
-        <TeamChangeChips changes={changes.list} onJump={jump} />
+        <TeamChangeChips changes={changes.list} onJump={jump} detailed />
       ) : null}
       <TeamPortrait
         team={team}
@@ -292,7 +293,7 @@ function LibraryTeamCard({
             ? `${requester ?? 'Agent'} proposes a new team`
             : `${requester ?? 'Agent'} proposes a change to ${proposal.replacesName}`
         }
-        aside={
+        meta={
           <span data-slot="team-proposal-count" className="max-sm:hidden">
             {proposal.mode === 'create'
               ? [
@@ -570,6 +571,7 @@ function RunMemberRow({
   member,
   face,
   label,
+  avatar,
   task = null,
   change,
   note = null,
@@ -584,6 +586,8 @@ function RunMemberRow({
     };
   face: TeamMember | undefined;
   label: string;
+  /** In place of the member's face: this chat's own glyph. */
+  avatar?: React.ReactNode;
   task?: string | null;
   change?: PhrasedChange;
   /** A line in place of the change's fields ("finishes its current call, then leaves"). */
@@ -601,11 +605,14 @@ function RunMemberRow({
       data-agent={member.memberId}
       className={cn(flash && 'cc-flash')}
       gone={change?.kind === 'removed'}
-      avatar={memberFace({
-        id: member.memberId,
-        name: face?.name ?? label,
-        ...(face?.avatar === undefined ? {} : { avatar: face.avatar }),
-      })}
+      avatar={
+        avatar ??
+        memberFace({
+          id: member.memberId,
+          name: face?.name ?? label,
+          ...(face?.avatar === undefined ? {} : { avatar: face.avatar }),
+        })
+      }
       name={label}
       {...(change === undefined
         ? {}
@@ -645,6 +652,13 @@ function RunMemberRow({
     </MemberDisclosureRow>
   );
 }
+
+/** A run change's rows: the agents it keeps and changes, then those it adds, then those it removes. */
+const RUN_ROW_ORDER: Record<RunChange['op'], number> = {
+  update: 0,
+  add: 1,
+  remove: 2,
+};
 
 /** What a settled run card says of its approval, in the user's terms. */
 function runOutcomeLine(outcome: ProposalOutcome | null): {
@@ -742,7 +756,7 @@ function RunTeamCard({
             {`${requester ?? 'Agent'} ${proposal.mode === 'run-start' ? 'proposes running a team here' : 'proposes changing the running team'}`}
           </span>
         }
-        aside={
+        meta={
           <span data-slot="team-proposal-count" className="max-sm:hidden">
             {proposal.mode === 'run-start'
               ? plural(proposal.members.length, 'agent', 'agents') +
@@ -783,7 +797,7 @@ function RunTeamCard({
               className="flex min-w-0 flex-col gap-[6px]">
               <SectionHead
                 title="Agents"
-                count={proposal.members.length + 1}
+                count={proposal.members.length}
                 jumpKey="team:agents"
                 flash={false}
               />
@@ -793,7 +807,14 @@ function RunTeamCard({
                 {rowOf('lead', {
                   member: proposal.lead,
                   face: faces.get(proposal.lead.memberId),
-                  label: 'This chat — manager',
+                  label: 'This chat',
+                  avatar: (
+                    <span
+                      aria-hidden="true"
+                      className="flex size-[24px] items-center justify-center rounded-full bg-accent text-muted-foreground">
+                      <MessageSquare className="size-[12px]" />
+                    </span>
+                  ),
                 })}
                 {proposal.members.map(({ member, task }) =>
                   rowOf(`member:${member.memberId}`, {
@@ -814,67 +835,76 @@ function RunTeamCard({
               className="flex min-w-0 flex-col gap-[6px]">
               <SectionHead
                 title="Agents"
-                count={proposal.changes.length}
+                count={
+                  proposal.changes.filter((change) => change.op !== 'remove')
+                    .length
+                }
                 jumpKey="team:agents"
                 flash={false}
               />
               <SettingsList
                 aria-label="Agents this change touches"
                 className="overflow-hidden rounded-lg bg-background">
-                {proposal.changes.map((change) => {
-                  switch (change.op) {
-                    case 'add':
-                      return rowOf(`member:${change.member.memberId}`, {
-                        member: change.member,
-                        face: faces.get(change.member.memberId),
-                        label: change.member.name,
-                        task: change.task,
-                        change: changes.byKey.get(
-                          `member:${change.member.memberId}`,
-                        ),
-                      });
-                    case 'remove': {
-                      const face = faces.get(change.memberId);
-                      return rowOf(`member:${change.memberId}`, {
-                        member: {
-                          memberId: change.memberId,
-                          ...(face === undefined
-                            ? {}
-                            : {
-                                agent: face.agent,
-                                model: face.model ?? null,
-                                approval: face.approval,
-                              }),
-                          role: face?.role ?? null,
-                        },
-                        face,
-                        label: change.name,
-                        change: changes.byKey.get(`member:${change.memberId}`),
-                        note: 'Finishes its current call, then leaves',
-                      });
+                {[...proposal.changes]
+                  .sort((a, b) => RUN_ROW_ORDER[a.op] - RUN_ROW_ORDER[b.op])
+                  .map((change) => {
+                    switch (change.op) {
+                      case 'add':
+                        return rowOf(`member:${change.member.memberId}`, {
+                          member: change.member,
+                          face: faces.get(change.member.memberId),
+                          label: change.member.name,
+                          task: change.task,
+                          change: changes.byKey.get(
+                            `member:${change.member.memberId}`,
+                          ),
+                        });
+                      case 'remove': {
+                        const face = faces.get(change.memberId);
+                        return rowOf(`member:${change.memberId}`, {
+                          member: {
+                            memberId: change.memberId,
+                            ...(face === undefined
+                              ? {}
+                              : {
+                                  agent: face.agent,
+                                  model: face.model ?? null,
+                                  approval: face.approval,
+                                }),
+                            role: face?.role ?? null,
+                          },
+                          face,
+                          label: change.name,
+                          change: changes.byKey.get(
+                            `member:${change.memberId}`,
+                          ),
+                          note: 'Finishes its current call, then leaves',
+                        });
+                      }
+                      case 'update': {
+                        const face = faces.get(change.memberId);
+                        return rowOf(`member:${change.memberId}`, {
+                          member: {
+                            memberId: change.memberId,
+                            ...(face === undefined
+                              ? {}
+                              : {
+                                  agent: face.agent,
+                                  model: face.model ?? null,
+                                  approval: face.approval,
+                                }),
+                            role: face?.role ?? null,
+                          },
+                          face,
+                          label: change.name,
+                          task: change.task,
+                          change: changes.byKey.get(
+                            `member:${change.memberId}`,
+                          ),
+                        });
+                      }
                     }
-                    case 'update': {
-                      const face = faces.get(change.memberId);
-                      return rowOf(`member:${change.memberId}`, {
-                        member: {
-                          memberId: change.memberId,
-                          ...(face === undefined
-                            ? {}
-                            : {
-                                agent: face.agent,
-                                model: face.model ?? null,
-                                approval: face.approval,
-                              }),
-                          role: face?.role ?? null,
-                        },
-                        face,
-                        label: change.name,
-                        task: change.task,
-                        change: changes.byKey.get(`member:${change.memberId}`),
-                      });
-                    }
-                  }
-                })}
+                  })}
               </SettingsList>
             </section>
           </>

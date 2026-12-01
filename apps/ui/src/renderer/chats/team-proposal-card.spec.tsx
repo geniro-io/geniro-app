@@ -1048,6 +1048,20 @@ describe('TeamProposalCard', () => {
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
+  it('names on each chip what a change touches, and draws a removed block with the members it reached', () => {
+    const el = render(card({ input: BIG_TEAM_CHANGE }));
+    expect(chipOf(el, 'member:release')?.textContent).toContain(
+      '— technical settings',
+    );
+    expect(chipOf(el, 'member:scribe')?.textContent).toContain(
+      'runs without asking',
+    );
+    expect(chipOf(el, 'block:old-note')?.textContent).toContain(
+      '− instruction block “Old note”',
+    );
+    expect(blockRow(el, 'old-note').textContent).toContain('Legacy bot');
+  });
+
   it('shows seven members whole, and folds an eighth into Show 2 more', () => {
     const body = BIG_TEAM_PROPOSAL as { team: { members: unknown[] } };
     const seven = render(
@@ -1367,7 +1381,7 @@ describe('run_team cards', () => {
     const plan = el.querySelector('[data-slot="run-team-plan"]')!;
     expect(plan.querySelectorAll('li')).toHaveLength(3);
     expect(plan.textContent).toContain('This chat merges the two results');
-    expect(memberRow(el, 'agent').textContent).toContain('This chat — manager');
+    expect(memberRow(el, 'agent').textContent).toContain('This chat');
     expect(memberRow(el, 'agent').textContent).toContain('claude · default');
     expect(memberRow(el, 'agent').textContent).toContain(
       'Coordinates the team',

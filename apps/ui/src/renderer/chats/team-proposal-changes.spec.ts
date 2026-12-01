@@ -295,6 +295,7 @@ describe('phraseLibraryChanges', () => {
         id: 'old-note',
         title: 'Old note',
         text: 'Retired in the last release.',
+        audience: ['scribe', 'legacy-bot'],
       },
     ]);
   });

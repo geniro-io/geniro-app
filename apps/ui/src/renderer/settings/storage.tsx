@@ -56,69 +56,72 @@ interface Reading {
 }
 
 /** What each of the daemon's groups is, in the words the page shows. */
-const GROUP_TEXT: Record<StorageGroupIdEnum, { title: string; about: string }> =
-  {
-    [StorageGroupIdEnum.Database]: {
-      title: 'Database',
-      about:
-        'Runs, messages and history. Every chat transcript, archived ones included, lives in this one file; deleting chats leaves empty room inside it rather than shrinking it, and Compact gives that room back to the disk.',
-    },
-    [StorageGroupIdEnum.SearchIndex]: {
-      title: 'Search index',
-      about:
-        'What search by meaning knows about your memory, knowledge and chats. Rebuilt from them when deleted; delete it from Settings → Search.',
-    },
-    [StorageGroupIdEnum.ChatFiles]: {
-      title: 'Chat files',
-      about:
-        'Pictures, pages and uploads that chats hold. Deleted with their chat.',
-    },
-    [StorageGroupIdEnum.AgentSessions]: {
-      title: 'Agent conversations',
-      about:
-        'Conversation stores your chats resume from. An archived chat’s go when it is deleted.',
-    },
-    [StorageGroupIdEnum.TaskFiles]: {
-      title: 'Task files',
-      about: 'Pictures attached to board cards. Deleted with their card.',
-    },
-    [StorageGroupIdEnum.Teams]: {
-      title: 'Teams',
-      about: 'Your team library.',
-    },
-    [StorageGroupIdEnum.TeamBackups]: {
-      title: 'Team backups',
-      about:
-        'Copies saved before a team was replaced or restored. An analysis that changes a team saves one too. Safe to delete.',
-    },
-    [StorageGroupIdEnum.Plugins]: {
-      title: 'Plugins',
-      about:
-        'Managed in Settings → Plugins. Your plugins, the copies you approved and backups of earlier versions.',
-    },
-    [StorageGroupIdEnum.Logs]: {
-      title: 'Logs',
-      about:
-        'The debug log, rotated as it grows. Older files are safe to delete; the open one stays.',
-    },
-    [StorageGroupIdEnum.Caches]: {
-      title: 'Agent caches',
-      about: 'Probes and listings rebuilt whenever they are missing.',
-    },
-    [StorageGroupIdEnum.AppState]: {
-      title: 'App state',
-      about: 'Files Geniro needs to run. Kept.',
-    },
-    [StorageGroupIdEnum.Leftovers]: {
-      title: 'Leftovers',
-      about: 'Files older versions wrote and nothing reads any more.',
-    },
-    [StorageGroupIdEnum.SettingsCopies]: {
-      title: 'Settings copies',
-      about:
-        'Copies of the settings file: one Geniro saved when it could not read the file, or one made by hand. The only copy of what it held.',
-    },
-  };
+const GROUP_TEXT: Record<
+  StorageGroupIdEnum,
+  { title: string; about: string; whole?: boolean }
+> = {
+  [StorageGroupIdEnum.Database]: {
+    title: 'Database',
+    about:
+      'Runs, messages and history. Every chat transcript, archived ones included, lives in this one file; deleting chats leaves empty room inside it rather than shrinking it, and Compact gives that room back to the disk.',
+  },
+  [StorageGroupIdEnum.SearchIndex]: {
+    title: 'Search index',
+    about:
+      'What search by meaning knows about your memory, knowledge and chats. Rebuilt from them when deleted; delete it from Settings → Search.',
+  },
+  [StorageGroupIdEnum.ChatFiles]: {
+    title: 'Chat files',
+    about:
+      'Pictures, pages and uploads that chats hold. Deleted with their chat.',
+  },
+  [StorageGroupIdEnum.AgentSessions]: {
+    title: 'Agent conversations',
+    about:
+      'Conversation stores your chats resume from. An archived chat’s go when it is deleted.',
+  },
+  [StorageGroupIdEnum.TaskFiles]: {
+    title: 'Task files',
+    about: 'Pictures attached to board cards. Deleted with their card.',
+  },
+  [StorageGroupIdEnum.Teams]: {
+    title: 'Teams',
+    about: 'Your team library.',
+  },
+  [StorageGroupIdEnum.TeamBackups]: {
+    title: 'Team backups',
+    about:
+      'Copies saved before a team was replaced or restored. An analysis that changes a team saves one too. Safe to delete.',
+  },
+  [StorageGroupIdEnum.Plugins]: {
+    title: 'Plugins',
+    about:
+      'Managed in Settings → Plugins. Your plugins, the copies you approved and backups of earlier versions.',
+  },
+  [StorageGroupIdEnum.Logs]: {
+    title: 'Logs',
+    about:
+      'The debug log, rotated as it grows. Older files are safe to delete; the open one stays.',
+  },
+  [StorageGroupIdEnum.Caches]: {
+    title: 'Agent caches',
+    about: 'Probes and listings rebuilt whenever they are missing.',
+  },
+  [StorageGroupIdEnum.AppState]: {
+    title: 'App state',
+    about: 'Files Geniro needs to run. Kept.',
+    whole: true,
+  },
+  [StorageGroupIdEnum.Leftovers]: {
+    title: 'Leftovers',
+    about: 'Files older versions wrote and nothing reads any more.',
+  },
+  [StorageGroupIdEnum.SettingsCopies]: {
+    title: 'Settings copies',
+    about:
+      'Copies of the settings file: one Geniro saved when it could not read the file, or one made by hand. The only copy of what it held.',
+  },
+};
 
 function cleanLabel(option: StorageCleanOption): string {
   const size = option.bytes === null ? '' : ` · ${formatBytes(option.bytes)}`;
@@ -172,7 +175,7 @@ const WORKTREES_ABOUT =
   'Checkouts the board’s cards worked in. Removing one keeps its branch. Uncommitted changes on the card’s own branch are committed to it first; one with changes on another branch, or whose card is still open, is kept.';
 
 const CACHE_ABOUT =
-  'What the app window caches to load faster. Clearing empties its web and script caches; they refill as you work.';
+  'Rebuilt as you use the app. What the app window caches to load faster; clearing empties its web and script caches, and they refill as you work.';
 
 const APP_DATA_ABOUT = 'The window’s own storage, settings and pairings. Kept.';
 
@@ -182,6 +185,11 @@ const MODEL_ABOUT =
 /** The first sentence of an explanation is the row's line; the rest sits behind its "?". */
 function firstSentence(text: string): string {
   return text.split(/(?<=\.)\s+/u)[0] ?? text;
+}
+
+/** The row's line: its first sentence, or the whole text for an entry that reads as one. */
+function summaryOf(text: { about: string; whole?: boolean }): string {
+  return text.whole === true ? text.about : firstSentence(text.about);
 }
 
 function buttonLabelOf(option: StorageCleanOption): string {
@@ -210,8 +218,9 @@ function detailsHint(
   about: string,
   note?: string,
   entries?: readonly { name: string; bytes: number }[],
+  summary: string = firstSentence(about),
 ): React.ReactNode | undefined {
-  const rest = about.slice(firstSentence(about).length).trim();
+  const rest = about.slice(summary.length).trim();
   if (rest === '' && note === undefined && (entries ?? []).length === 0) {
     return undefined;
   }
@@ -716,8 +725,13 @@ export function Storage({
       render: (share) => (
         <StorageRow
           name={text.title}
-          description={firstSentence(text.about)}
-          hint={detailsHint(text.about, options.note, group.entries)}
+          description={summaryOf(text)}
+          hint={detailsHint(
+            text.about,
+            options.note,
+            group.entries,
+            summaryOf(text),
+          )}
           size={formatBytes(group.bytes) ?? '0 B'}
           share={share}
           quiet={group.bytes === 0 && group.clean.length === 0}

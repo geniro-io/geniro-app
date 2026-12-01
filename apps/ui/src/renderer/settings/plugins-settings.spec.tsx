@@ -252,6 +252,68 @@ describe('PluginsSettings', () => {
     expect(row('fine').querySelector('[data-slot="attention-bar"]')).toBeNull();
   });
 
+  it('lists what runs first, then what is off, then what waits for approval, then an unreadable file', async () => {
+    api.listPlugins.mockResolvedValue({
+      plugins: [
+        aPlugin({
+          slug: 'broken',
+          name: null,
+          state: 'invalid',
+          enabled: true,
+          error: 'x',
+        }),
+        aPlugin({
+          slug: 'changed',
+          name: 'Changed',
+          state: 'changed',
+          enabled: true,
+        }),
+        aPlugin({ slug: 'off', name: 'Off', enabled: false }),
+        aPlugin({ slug: 'on', name: 'On', enabled: true }),
+      ],
+    });
+    const el = await mount();
+
+    const order = [...el.querySelectorAll('[data-slot="plugin-row"]')].map(
+      (li) => li.getAttribute('data-plugin-slug'),
+    );
+    expect(order).toEqual(['on', 'off', 'changed', 'broken']);
+  });
+
+  it('draws a changed or invalid plugin with its switch off and out of reach', async () => {
+    api.listPlugins.mockResolvedValue({
+      plugins: [
+        aPlugin({
+          slug: 'changed',
+          name: 'Changed',
+          state: 'changed',
+          enabled: true,
+        }),
+        aPlugin({
+          slug: 'broken',
+          name: null,
+          state: 'invalid',
+          enabled: true,
+          error: 'x',
+        }),
+        aPlugin({ slug: 'on', name: 'On', enabled: true }),
+      ],
+    });
+    await mount();
+
+    for (const slug of ['changed', 'broken']) {
+      const toggle = row(slug).querySelector('[role="switch"]');
+      expect(toggle?.getAttribute('aria-checked')).toBe('false');
+      expect(
+        toggle?.hasAttribute('disabled') ||
+          toggle?.getAttribute('aria-disabled') === 'true',
+      ).toBe(true);
+    }
+    expect(
+      row('on').querySelector('[role="switch"]')?.getAttribute('aria-checked'),
+    ).toBe('true');
+  });
+
   it('shows the empty state when no plugin exists yet', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [] });
     const el = await mount();

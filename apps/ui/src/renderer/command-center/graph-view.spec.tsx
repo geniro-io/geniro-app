@@ -740,7 +740,7 @@ describe('GraphView', () => {
       .map((thread) => nodeY('graph-thread', thread.id));
     expect(ys).toEqual([...ys].sort((a, b) => a - b));
     expect(ys[0]).toBeGreaterThan(nodeY('graph-manager'));
-    expect(all('contact-edge')).toHaveLength(4);
+    expect(all('contact-edge')).toHaveLength(0);
   });
 
   it('frames each project’s cards in the phone column, headed by its name, in its colour, and never movable there', async () => {

@@ -779,14 +779,19 @@ describe('Sharing — explanations and long lists', () => {
     expect(places()).toBe(6);
   });
 
-  it('marks the default place with a Default tag and no other', async () => {
+  it('shows no Default tag on a place row and draws an unchecked place with a dot, not an icon', async () => {
     const other = { ...GCS, id: 'other', name: 'Other bucket' };
     install(sharing([GCS, other]));
     await render(fakeApi());
     const rows = [...container.querySelectorAll('[data-slot="sharing-place"]')];
     expect(rows).toHaveLength(2);
-    expect(rows[0]!.textContent).toContain('Default');
+    expect(rows[0]!.textContent).not.toContain('Default');
     expect(rows[1]!.textContent).not.toContain('Default');
+    expect(rows[0]!.querySelector('[role="status"] svg')).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Default place to share to"]')
+        ?.textContent,
+    ).toContain('Company');
   });
 
   it('closes the Add a place dialog on Cancel and saves nothing', async () => {

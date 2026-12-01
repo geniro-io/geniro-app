@@ -202,7 +202,7 @@ describe('ChangelogPage', () => {
     );
 
     const row = container.querySelector('[data-slot="changelog-selects"]')!;
-    const jump = row.querySelector('[class~="w-44"]');
+    const jump = row.lastElementChild;
     expect(jump?.className).toContain('max-sm:hidden');
     expect(
       jump?.querySelector('[aria-label="Jump to version"]'),

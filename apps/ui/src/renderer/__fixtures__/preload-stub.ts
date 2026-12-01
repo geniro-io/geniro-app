@@ -165,6 +165,10 @@ export function createPreloadStub(
       settings = { ...settings, ...patch };
       return Promise.resolve(settings);
     },
+    applySettingsChange: () => {
+      note('applySettingsChange');
+      return Promise.resolve({ ok: true as const, revision: 'stub' });
+    },
     completeOnboarding: () => {
       note('completeOnboarding');
       settings = { ...settings, onboardingComplete: true };

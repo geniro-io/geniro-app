@@ -74,6 +74,10 @@ const api: GeniroApi = {
     >,
   getSettings: () =>
     ipcRenderer.invoke(IPC.getSettings) as ReturnType<GeniroApi['getSettings']>,
+  applySettingsChange: (change) =>
+    ipcRenderer.invoke(IPC.applySettingsChange, change) as ReturnType<
+      GeniroApi['applySettingsChange']
+    >,
   updateSettings: (patch) =>
     ipcRenderer.invoke(IPC.updateSettings, patch) as ReturnType<
       GeniroApi['updateSettings']

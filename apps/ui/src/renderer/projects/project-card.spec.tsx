@@ -34,6 +34,7 @@ const queue = (running: number, waiting: number): ProjectQueueDto => ({
   eligible: [],
   blocked: [],
   active: [],
+  statusCounts: {},
 });
 
 function render(
@@ -84,7 +85,7 @@ describe('ProjectCard', () => {
     expect(el.textContent).toContain('Geniro');
     expect(
       el.querySelector('[title="/Users/me/code/geniro"]')?.textContent,
-    ).toBe('/Users/me/code/geniro');
+    ).toBe('…/code/geniro');
     expect(el.textContent).toContain('The desktop app.');
     expect(el.textContent).toContain('claude · opus');
     expect(
@@ -105,6 +106,55 @@ describe('ProjectCard', () => {
 
     const unread = render({ queue: null });
     expect(unread.querySelector('[data-slot="project-card-queue"]')).toBeNull();
+  });
+
+  it('draws the board by column, and says how many tasks, how many in review and how many done', () => {
+    const el = render({
+      queue: {
+        ...queue(0, 2),
+        statusCounts: {
+          backlog: 1,
+          todo: 2,
+          in_progress: 0,
+          in_review: 3,
+          done: 4,
+          failed: 1,
+        },
+      },
+    });
+    const board = el.querySelector('[data-slot="project-card-board"]');
+    expect(board?.textContent).toBe('11 tasks · 3 in review · 4 done');
+    const fills = [
+      ...(board?.querySelectorAll('[data-slot="segment-bar"] > span') ?? []),
+    ].map((segment) => (segment as HTMLElement).style.width);
+    expect(fills).toHaveLength(5);
+    expect(fills[2]).toBe(`${(3 / 11) * 100}%`);
+  });
+
+  it('says No tasks yet on an empty board, and no words before the board is read', () => {
+    const empty = render({ queue: { ...queue(0, 0), statusCounts: {} } });
+    expect(
+      empty.querySelector('[data-slot="project-card-board"]')?.textContent,
+    ).toBe('No tasks yet');
+    act(() => root?.unmount());
+
+    const unread = render({ queue: null });
+    expect(
+      unread.querySelector('[data-slot="project-card-board"]')?.textContent,
+    ).toBe('');
+  });
+
+  it('shows a deep folder by its last two folder names, the whole path on hover', () => {
+    const el = render({
+      project: aProject({
+        folder: '/Users/me/Desktop/Projects/Geniro/geniro-app',
+      }),
+    });
+    const folder = el.querySelector('[data-slot="project-folder"]');
+    expect(folder?.textContent).toBe('…/Geniro/geniro-app');
+    expect(folder?.getAttribute('title')).toBe(
+      '/Users/me/Desktop/Projects/Geniro/geniro-app',
+    );
   });
 
   it('says what a fresh project lacks: no description, nobody chosen, no queue, no autopilot', () => {

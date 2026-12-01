@@ -14464,6 +14464,12 @@ export interface ProjectQueueDto {
      * @memberof ProjectQueueDto
      */
     active: Array<ActiveTask>;
+    /**
+     * How many of the project’s live cards stand in each column, every column named
+     * @type {{ [key: string]: number; }}
+     * @memberof ProjectQueueDto
+     */
+    statusCounts: { [key: string]: number; };
 }
 
 

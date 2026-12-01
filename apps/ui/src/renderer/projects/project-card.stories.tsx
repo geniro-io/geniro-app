@@ -30,6 +30,14 @@ const QUEUE: ProjectQueueDto = {
   eligible: [],
   blocked: [],
   active: [],
+  statusCounts: {
+    backlog: 3,
+    todo: 3,
+    in_progress: 1,
+    in_review: 2,
+    done: 7,
+    failed: 1,
+  },
 };
 
 const meta = {
@@ -66,6 +74,14 @@ export const Fresh: Story = {
       folder: '/w/other',
     }),
     queue: null,
+  },
+};
+
+/** A board with no cards yet: an empty track and No tasks yet. */
+export const NoTasks: Story = {
+  args: {
+    project: { ...GENIRO, description: null, autopilotEnabled: false },
+    queue: { ...QUEUE, running: 0, waiting: 0, statusCounts: {} },
   },
 };
 

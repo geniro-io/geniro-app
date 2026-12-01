@@ -128,6 +128,7 @@ function aQueue(
     eligible: [],
     blocked: [],
     active: [],
+    statusCounts: {},
   };
 }
 
@@ -330,6 +331,11 @@ function press(el: HTMLElement, key: string): void {
 const field = (id: string): HTMLTextAreaElement =>
   document.body.querySelector<HTMLTextAreaElement>(`#${id}`)!;
 
+const addDescriptionButton = (): HTMLButtonElement =>
+  [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
+    (button) => button.textContent === 'Add description',
+  )!;
+
 const buttonNamed = (name: string): HTMLButtonElement =>
   document.body.querySelector<HTMLButtonElement>(
     `button[aria-label="${name}"]`,
@@ -432,7 +438,7 @@ describe('Projects page', () => {
     expect(first!.textContent).toContain('GEN');
     expect(
       first!.querySelector('[title="/Users/me/code/geniro"]')?.textContent,
-    ).toBe('/Users/me/code/geniro');
+    ).toBe('…/code/geniro');
     expect(first!.textContent).not.toContain('configuration');
     expect(
       first!.querySelector('[data-slot="project-card-queue"]')?.textContent,
@@ -1619,8 +1625,65 @@ describe('Projects page', () => {
       expect(el.textContent).toContain('1 changed for One');
     });
 
+    it('shows No description yet in place of an empty field, and opens the field focused from Add description', async () => {
+      const el = await mountOpen();
+      expect(field('project-description')).toBeNull();
+      expect(
+        el.querySelector('[data-slot="project-description-empty"]')
+          ?.textContent,
+      ).toBe('No description yet.');
+
+      act(() => addDescriptionButton().click());
+
+      expect(document.activeElement).toBe(field('project-description'));
+      expect(
+        el.querySelector('[data-slot="project-description-empty"]'),
+      ).toBeNull();
+
+      act(() => field('project-description').blur());
+
+      expect(field('project-description')).toBeNull();
+      expect(addDescriptionButton()).not.toBeNull();
+    });
+
+    it('shows a description that has text in its field, and goes back to No description yet once it is cleared and left', async () => {
+      projectsApi.listProjects.mockResolvedValue([
+        aProject({ description: 'Billing API' }),
+      ]);
+      const el = await mountOpen();
+      expect(field('project-description').value).toBe('Billing API');
+      expect(
+        el.querySelector('[data-slot="project-description-empty"]'),
+      ).toBeNull();
+
+      act(() => field('project-description').focus());
+      type(field('project-description'), '');
+      expect(field('project-description')).not.toBeNull();
+      act(() => field('project-description').blur());
+
+      expect(field('project-description')).toBeNull();
+      expect(
+        el.querySelector('[data-slot="project-description-empty"]'),
+      ).not.toBeNull();
+    });
+
+    it('shows the folder in the summary by its last two names, the whole path on hover', async () => {
+      projectsApi.listProjects.mockResolvedValue([
+        aProject({ folder: '/Users/me/Desktop/Projects/Billing/api' }),
+      ]);
+      const el = await mountOpen();
+      const folder = el.querySelector(
+        '[data-slot="project-summary"] [data-slot="project-folder"]',
+      );
+      expect(folder?.textContent).toBe('…/Billing/api');
+      expect(folder?.getAttribute('title')).toBe(
+        '/Users/me/Desktop/Projects/Billing/api',
+      );
+    });
+
     it('keeps the description on one line: Enter is not a line break', async () => {
       await mountOpen();
+      act(() => addDescriptionButton().click());
       const enter = new KeyboardEvent('keydown', {
         key: 'Enter',
         bubbles: true,

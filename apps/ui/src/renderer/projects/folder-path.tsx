@@ -1,10 +1,10 @@
+import { shortenPath } from '../chats/directory-select';
 import { cn } from '../components/ui/utils';
 
-/**
- * The folder in full, cut at its start: the end, the folder's own name, stays
- * in view. The text is bidi-isolated LTR inside an RTL block, which puts the
- * ellipsis at the left and keeps the path selectable.
- */
+/** How many folder names a project's folder keeps in view; the full path is the tooltip. */
+const FOLDER_SEGMENTS = 2;
+
+/** A project's folder as its last two folder names, the whole path in the tooltip. */
 export function FolderPath({
   folder,
   className,
@@ -17,10 +17,10 @@ export function FolderPath({
       data-slot="project-folder"
       title={folder}
       className={cn(
-        'block min-w-0 truncate text-left font-mono text-[12px] text-hint [direction:rtl]',
+        'block min-w-0 truncate font-mono text-[12px] text-hint',
         className,
       )}>
-      <bdi dir="ltr">{folder}</bdi>
+      {shortenPath(folder, FOLDER_SEGMENTS)}
     </span>
   );
 }

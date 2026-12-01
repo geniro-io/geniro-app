@@ -170,7 +170,10 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     await replayLiveFigures(em);
     await em.flush();
     await stampTeamRunVersions(em);
-    if (context.scenarios.includes('waterfall-figures')) {
+    if (
+      context.scenarios.includes('waterfall-figures') ||
+      context.scenarios.includes('board-states')
+    ) {
       await saveWaterfallTeam(context.teamsDir);
     }
   }
@@ -426,6 +429,8 @@ interface BoardCard {
   status: TaskStatus;
   report?: { markdown: string; reportedAt: Date };
   runStatus?: 'failed';
+  /** A card nobody has run yet: no run row to point at. */
+  unstarted?: true;
 }
 
 interface BoardProject {
@@ -434,6 +439,8 @@ interface BoardProject {
   taskKey: string;
   folder: string;
   taskCounter: number;
+  description?: string;
+  teamSlug?: string;
   autopilotEnabled: boolean;
   autopilotFailureStreak?: number;
   autopilotLimitUntil?: Date;
@@ -451,7 +458,7 @@ function writeBoardProject(
     taskKey: spec.taskKey,
     taskCounter: spec.taskCounter,
     groupId: null,
-    description: null,
+    description: spec.description ?? null,
     instructions: null,
     instructionBlocks: null,
     instructionsRevision: 0,
@@ -462,7 +469,7 @@ function writeBoardProject(
     modelParameters: null,
     approval: null,
     configDir: null,
-    teamSlug: null,
+    teamSlug: spec.teamSlug ?? null,
     autopilotEnabled: spec.autopilotEnabled,
     autopilotIntakeStatus: 'todo',
     autopilotMaxConcurrent: PROJECT_DEFAULT_MAX_CONCURRENT,
@@ -504,7 +511,7 @@ function linkRun(em: EntityManager, key: string, patch: RunPatch): void {
   patchSeededRun(em, `stand-board-${key}`, patch);
 }
 
-/** Writes a card on its project and points its run at it, both ways. */
+/** Writes a card on its project and, once it has been run, points its run at it, both ways. */
 function writeBoardCard(
   em: EntityManager,
   project: Project,
@@ -533,7 +540,7 @@ function writeBoardCard(
     teamSlug: null,
     branch: null,
     worktreePath: null,
-    runId: fixtureId(`stand-board-${card.key}`),
+    runId: card.unstarted ? null : fixtureId(`stand-board-${card.key}`),
     report: card.report?.markdown ?? null,
     reportedAt: card.report?.reportedAt ?? null,
     stoppedAt: null,
@@ -553,6 +560,9 @@ function writeBoardCard(
     createdAt: at,
     updatedAt: at,
   });
+  if (card.unstarted) {
+    return;
+  }
   linkRun(em, card.key, {
     taskId: task.id,
     taskIdentifier: `${project.taskKey}-${card.number}`,
@@ -565,9 +575,11 @@ function writeBoardCard(
 /**
  * The board's states, each reached through its run: a card in progress with a
  * question held on its run, one in review with a report, one in review with an
- * open pull request and its outcome, and one failed with a report. Two more
- * projects are armed by the autopilot's own fields, so the board draws
- * Stopped and Waits. No run is left running, which a boot would fail.
+ * open pull request and its outcome, and one failed with a report, plus cards
+ * nobody has run in the other columns; the project has a description and runs
+ * as the waterfall team, so its gallery card is a full one. Two more projects
+ * are armed by the autopilot's own fields, so the board draws Stopped and
+ * Waits; they stay bare. No run is left running, which a boot would fail.
  */
 function writeBoardStates(em: EntityManager, cwd: string): void {
   const at = new Date();
@@ -578,7 +590,10 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
       name: 'Atlas (states)',
       taskKey: 'ATS',
       folder: `${cwd}/stand-folders/atlas-states`,
-      taskCounter: 4,
+      taskCounter: 9,
+      description:
+        'Payments service and its admin console: the webhook gateway, the nightly reconciliation and the React admin.',
+      teamSlug: WATERFALL_TEAM_ID,
       autopilotEnabled: false,
     },
     at,
@@ -736,7 +751,44 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
     },
     at,
   );
+  for (const card of UNSTARTED_BOARD_CARDS) {
+    writeBoardCard(em, states, { ...card, unstarted: true }, at);
+  }
 }
+
+/** Cards on the states board nobody has run: two waiting in its intake column, one in the backlog, two done by hand. */
+const UNSTARTED_BOARD_CARDS: readonly BoardCard[] = [
+  {
+    key: 'todo-limits',
+    number: 5,
+    title: 'Add rate limits to the export API',
+    status: 'todo',
+  },
+  {
+    key: 'todo-guide',
+    number: 6,
+    title: 'Write the webhook migration guide',
+    status: 'todo',
+  },
+  {
+    key: 'backlog-audit',
+    number: 7,
+    title: 'Audit the admin console permissions',
+    status: 'backlog',
+  },
+  {
+    key: 'done-alerts',
+    number: 8,
+    title: 'Page on a stuck reconciliation',
+    status: 'done',
+  },
+  {
+    key: 'done-logs',
+    number: 9,
+    title: 'Trim the gateway access logs',
+    status: 'done',
+  },
+];
 
 /** The command center's manager chat, before {@link fixtureId}: the question thread's relay lands here. */
 const STAND_MANAGER = 'stand-command-center';

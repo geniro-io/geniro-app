@@ -4,6 +4,7 @@ import { Ellipsis, TriangleAlert, Zap } from 'lucide-react';
 import { ThemePair } from '../__stories__/sheet';
 import { LIBRARY_GRID_CLASS, LibraryCard } from './library-card';
 import { AvatarStack } from './member-avatar';
+import { SegmentBar } from './segment-breakdown';
 import { Button } from './ui/button';
 import { Tag } from './ui/tag';
 import { WarnPill } from './warn-pill';
@@ -68,8 +69,24 @@ function Cards(): React.JSX.Element {
         }
         aside={<Tag icon={<Zap />}>Autopilot</Tag>}
         menu={<More />}
-        sub={<span className="type-mono text-hint">~/code/atlas</span>}
+        sub={<span className="type-mono text-hint">…/code/atlas</span>}
         description={null}
+        meter={
+          <div className="flex items-center gap-[10px]">
+            <SegmentBar
+              className="flex-1"
+              denominator={12}
+              segments={[
+                { key: 'todo', value: 3, colorClass: 'bg-muted-foreground' },
+                { key: 'review', value: 2, colorClass: 'bg-warning' },
+                { key: 'done', value: 7, colorClass: 'bg-success' },
+              ]}
+            />
+            <span className="text-[12px] text-muted-foreground">
+              12 tasks · 2 in review · 7 done
+            </span>
+          </div>
+        }
         footer="Dev Team"
         footerAside="2 running · 1 waiting"
       />
@@ -96,7 +113,7 @@ export const Playground: Story = {
   decorators: [(story) => <ul className="w-[340px]">{story()}</ul>],
 };
 
-/** A team card, one with a needs-setup pill, and a project card with no description; ⋯ shows on hover. */
+/** A team card, one with a needs-setup pill, and a project card with no description and a board meter; ⋯ shows on hover. */
 export const Sheet: Story = {
   render: () => (
     <ThemePair surface="page">

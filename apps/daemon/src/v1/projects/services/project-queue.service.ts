@@ -5,6 +5,7 @@ import { NotFoundException } from '@packages/common';
 import { RunDao } from '../../agents/dao/run.dao';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
+import { TASK_STATUSES, type TaskStatus } from '../../tasks/tasks.types';
 import { ProjectDao } from '../dao/project.dao';
 import { Project } from '../entity/project.entity';
 import type { ActiveTask, ProjectQueueRaw } from '../projects.types';
@@ -77,6 +78,7 @@ export class ProjectQueueService {
       cap: project.autopilotMaxConcurrent,
       running,
       waiting: waitingTasks.length,
+      statusCounts: countByStatus(tasks),
       breakerOpen,
       failureStreak: project.autopilotFailureStreak,
       limitHoldUntil: heldUntil,
@@ -191,4 +193,16 @@ export class ProjectQueueService {
     }
     return project;
   }
+}
+
+function countByStatus(
+  tasks: readonly { status: TaskStatus }[],
+): Record<TaskStatus, number> {
+  const counts = Object.fromEntries(
+    TASK_STATUSES.map((status) => [status, 0]),
+  ) as Record<TaskStatus, number>;
+  for (const task of tasks) {
+    counts[task.status] += 1;
+  }
+  return counts;
 }

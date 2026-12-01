@@ -130,6 +130,7 @@ const QUEUE: ProjectQueueDto = {
   eligible: [],
   blocked: [],
   active: [],
+  statusCounts: {},
 };
 
 const SOURCES: RunConfigSources = {

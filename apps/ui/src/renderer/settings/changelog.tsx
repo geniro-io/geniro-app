@@ -225,7 +225,7 @@ export function ChangelogPage({
           placeholder="Search changes or a version"
         />
         <div data-slot="changelog-selects" className="flex shrink-0 gap-2">
-          <div className="w-[120px]">
+          <div className="w-[120px] max-sm:w-[72px]">
             <Select
               groups={KIND_OPTIONS}
               value={kind ?? ALL_KINDS}

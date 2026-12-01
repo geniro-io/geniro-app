@@ -149,7 +149,13 @@ export function fieldLabel(scope: ChangeScope, field: string): string {
   return LABELS[scope][field] ?? field;
 }
 
+/** A team's list order: names, read as one line however long. */
+const ORDER_FIELDS = new Set(['members', 'instructionBlocks', 'stages']);
+
 function isLong(field: string, before: string, after: string): boolean {
+  if (ORDER_FIELDS.has(field)) {
+    return false;
+  }
   return (
     LONG_FIELDS.has(field) ||
     [before, after].some(

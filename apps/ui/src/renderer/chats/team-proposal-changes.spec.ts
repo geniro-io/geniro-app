@@ -404,3 +404,13 @@ describe('textChangeExcerpt', () => {
     });
   });
 });
+
+describe('list order changes', () => {
+  it('reads a stage order as one line of names however long, never as two sides', () => {
+    const changes = phraseLibraryChanges(library(BIG_TEAM_CHANGE), agentName);
+    const order = changeOf(changes, 'team:stages').lines[0];
+    expect(order?.label).toBe('Stage order');
+    expect(order?.before.length).toBeGreaterThan(60);
+    expect(order?.long).toBe(false);
+  });
+});

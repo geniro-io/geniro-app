@@ -582,7 +582,7 @@ const BIG_STAGES = [
   {
     'id': 'approve',
     'title': 'Approve',
-    'goal': '',
+    'goal': 'The release is approved to ship.',
     'responsible': ['release'],
     'next': ['ship'],
   },

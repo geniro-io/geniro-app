@@ -21,6 +21,7 @@ afterEach(() => {
   container?.remove();
   root = null;
   container = null;
+  vi.useRealTimers();
 });
 
 const blank: TaskFieldsValue = {
@@ -132,9 +133,19 @@ describe('TaskPropertyChips', () => {
   });
 
   it('shows the due date on its chip once one is set', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-15T09:00:00'));
     render({ value: { ...blank, dueDate: '2026-12-01' } });
 
     expect(chip('Due').textContent).toContain('Dec 1');
+  });
+
+  it('reads Today on the chip when the due date is today', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T09:00:00'));
+    render({ value: { ...blank, dueDate: '2026-12-01' } });
+
+    expect(chip('Due').textContent).toContain('Today');
   });
 
   it('adds a typed label through its panel', () => {

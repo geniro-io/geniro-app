@@ -667,7 +667,9 @@ describe('Onboarding', () => {
 
       expect(buttonByText('Continue').disabled).toBe(true);
       const install = [...container.querySelectorAll('button')].find(
-        (b) => b.textContent === 'Installing…',
+        (b) =>
+          b.querySelector('[data-slot="button-busy-label"]')?.textContent ===
+          'Installing…',
       );
       expect(install?.disabled).toBe(true);
     });

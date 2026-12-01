@@ -510,10 +510,11 @@ function AgentRowGroup({
       variant="outline"
       size="sm"
       busy={isInstalling}
+      busyLabel="Installing…"
       disabled={isInstalling}
       title="Downloads and runs this agent's own installer on this Mac, the one its maker publishes. Nothing else is installed."
       onClick={() => onInstall?.(kind)}>
-      {isInstalling ? 'Installing…' : installFailed ? 'Retry' : 'Install'}
+      {installFailed ? 'Retry' : 'Install'}
     </Button>
   );
   const updateButton = (variant: 'outline' | 'ghost'): React.JSX.Element => (

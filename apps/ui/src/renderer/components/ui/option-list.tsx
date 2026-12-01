@@ -91,9 +91,10 @@ export function OptionList({
    */
   inert?: boolean;
   /**
-   * The picked option also carries a tint, radius 8 — for a set of ways inside a
-   * form (onboarding's team ways, as the setup guide draws them), where the dot
-   * alone is lost among the other fields. Answer cards keep the dot alone.
+   * The picked option also carries a tint, radius 8, and every option spans the
+   * list's width — for a set of ways inside a form (onboarding's team ways, as
+   * the setup guide draws them), where the dot alone is lost among the other
+   * fields. Answer cards keep the dot alone.
    */
   tintChosen?: boolean;
   /** What this set of options is FOR — prefixes the group's accessible name. */
@@ -116,6 +117,7 @@ export function OptionList({
         // exception: it keeps its outline, and framed buttons read as separate
         // controls in a row, which is what lets short answers share a line.
         arity === 'none' ? 'flex-wrap' : 'flex-col items-start',
+        tintChosen && 'items-stretch',
         className,
       )}>
       {options.map((option, index) => {

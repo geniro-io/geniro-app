@@ -939,11 +939,12 @@ export function Onboarding({
                 ) : (
                   <Button
                     busy={busy}
+                    busyLabel="Finishing…"
                     disabled={
                       blocked || (progress.route !== 'explore' && !ready)
                     }
                     onClick={() => void finish()}>
-                    {busy ? 'Finishing…' : finishLabel}
+                    {finishLabel}
                     <ArrowRight className="size-4" />
                   </Button>
                 )}

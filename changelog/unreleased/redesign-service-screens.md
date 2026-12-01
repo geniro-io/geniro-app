@@ -6,5 +6,5 @@
 - **App updates:** the title-bar update control says what it does in words (**Update 1.351.0**, **Updating 62%**, **Restart to update**) and keeps its place
 - **What's new:** after an update the changes open in a dialog in the middle of the window, each kind of change in its own colour
 - **Setup guide:** the setup guide keeps its header and buttons in place on every step, shows the example team as members with roles, and speaks of members instead of graphs
-- A button that is working shows its spinner beside its label, so you still see what it is doing
+- A working button keeps its size, and one that says what it is doing (**Pairing…**, **Deleting…**) shows its spinner beside those words
 - **Settings, Projects and Command center** follow the new design in a few more places: Storage descriptions, plugin rows, sharing places, run configuration summaries and the phone's manager message box

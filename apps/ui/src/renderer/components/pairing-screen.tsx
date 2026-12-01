@@ -156,8 +156,9 @@ export function PairingView({
             size="touch"
             disabled={!complete || submitting || locked}
             busy={submitting}
+            busyLabel="Pairing…"
             className="mt-[8px]">
-            {submitting ? 'Pairing…' : 'Pair this device'}
+            Pair this device
           </Button>
         </form>
       </div>

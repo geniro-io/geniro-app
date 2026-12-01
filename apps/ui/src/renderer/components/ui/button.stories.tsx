@@ -25,8 +25,8 @@ function StateButton({
 }): React.JSX.Element {
   if (state === 'busy') {
     return (
-      <Button variant={variant} busy>
-        {busyLabel}
+      <Button variant={variant} busy busyLabel={busyLabel}>
+        {label}
       </Button>
     );
   }
@@ -104,8 +104,8 @@ export const Playground: Story = {};
 
 /**
  * The sheet's state grid, in both themes. Hover and press change the tone
- * only; the busy state draws its spinner before its label and is never
- * narrower than the button it replaced.
+ * only; the busy state draws its spinner before its busy words and is never
+ * narrower than the button at rest.
  */
 export const Sheet: Story = {
   render: () => (

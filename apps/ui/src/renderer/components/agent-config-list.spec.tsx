@@ -834,7 +834,10 @@ describe('AgentConfigList — the install band', () => {
 
   const installButtons = (el: HTMLElement): HTMLButtonElement[] =>
     shownButtons(el).filter((b) =>
-      /^(Install|Installing…|Retry)$/.test(b.textContent ?? ''),
+      /^(Install|Installing…|Retry)$/.test(
+        (b.querySelector('[data-slot="button-busy-label"]') ?? b).textContent ??
+          '',
+      ),
     );
 
   it('offers Install on the missing CLI’s card alone, and presses through to its kind', () => {
@@ -928,7 +931,9 @@ describe('AgentConfigList — the install band', () => {
     );
 
     const [button] = installButtons(el);
-    expect(button?.textContent).toBe('Installing…');
+    expect(
+      button?.querySelector('[data-slot="button-busy-label"]')?.textContent,
+    ).toBe('Installing…');
     expect(button?.disabled).toBe(true);
   });
 

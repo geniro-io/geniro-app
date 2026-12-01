@@ -53,6 +53,7 @@ function Button({
   size,
   asChild = false,
   busy = false,
+  busyLabel,
   disabled,
   children,
   ...props
@@ -60,54 +61,53 @@ function Button({
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
     /**
-     * Working on its press: the spinner before its label, dimmed like a
-     * disabled button, and never narrower than it stood before the press.
+     * Working on its press, dimmed like a disabled button. Alone, the spinner
+     * stands over the hidden label, so the width is the label's to the pixel.
      */
     busy?: boolean;
+    /**
+     * Words shown after the spinner while busy ("Pairing…"). They share one
+     * grid cell with the hidden resting label, so the button is the wider of
+     * the two and never narrower than at rest.
+     */
+    busyLabel?: React.ReactNode;
   }): React.JSX.Element {
   const Comp = asChild ? Slot : 'button';
   const spinning = busy && !asChild;
-  const { ref: outerRef, ...rest } = props;
-  const node = React.useRef<HTMLButtonElement | null>(null);
-  const idleWidth = React.useRef(0);
-  React.useLayoutEffect(() => {
-    const el = node.current;
-    if (el === null || asChild) {
-      return;
-    }
-    if (!busy) {
-      el.style.minWidth = '';
-      idleWidth.current = el.offsetWidth;
-    } else if (idleWidth.current > 0) {
-      el.style.minWidth = `${idleWidth.current}px`;
-    }
-  });
-  const setRef = (el: HTMLButtonElement | null): void => {
-    node.current = el;
-    if (typeof outerRef === 'function') {
-      outerRef(el);
-    } else if (outerRef) {
-      outerRef.current = el;
-    }
-  };
   return (
     <Comp
       data-slot="button"
       data-size={size ?? 'default'}
       aria-busy={busy || undefined}
       disabled={disabled || busy}
-      className={cn(buttonVariants({ variant, size, className }))}
-      ref={setRef}
-      {...rest}>
-      {spinning ? (
-        <span
-          data-slot="button-label"
-          className="inline-flex items-center justify-center gap-[6px]">
-          <Spinner className="size-[14px] text-current" />
-          {children}
-        </span>
-      ) : (
+      className={cn(
+        buttonVariants({ variant, size, className }),
+        spinning && busyLabel === undefined && 'relative',
+      )}
+      {...props}>
+      {!spinning ? (
         children
+      ) : busyLabel === undefined ? (
+        <>
+          <span data-slot="button-label" className="invisible contents">
+            {children}
+          </span>
+          <Spinner className="absolute inset-0 m-auto size-[14px] text-current" />
+        </>
+      ) : (
+        <span className="grid place-items-center">
+          <span
+            data-slot="button-label"
+            className="invisible col-start-1 row-start-1 inline-flex items-center gap-[6px]">
+            {children}
+          </span>
+          <span
+            data-slot="button-busy-label"
+            className="col-start-1 row-start-1 inline-flex items-center gap-[6px]">
+            <Spinner className="size-[14px] text-current" />
+            {busyLabel}
+          </span>
+        </span>
       )}
     </Comp>
   );

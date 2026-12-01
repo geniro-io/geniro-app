@@ -227,7 +227,8 @@ describe('PairingScreen', () => {
     expect(submitButton().disabled).toBe(true);
     expect(codeInput().disabled).toBe(true);
     expect(
-      submitButton().querySelector('[data-slot="button-label"]')?.textContent,
+      submitButton().querySelector('[data-slot="button-busy-label"]')
+        ?.textContent,
     ).toBe('Pairing…');
 
     await act(async () => {

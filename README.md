@@ -336,6 +336,10 @@ Geniro gives every agent a set of MCP tools for showing results instead of descr
 
 Agents can also search your past chats and read the conversation around any hit.
 
+### ⚙️ Set Geniro up by asking
+
+Ask an agent in a chat to create, change or delete what you would otherwise set up by hand: a project (its folder, default agent or team, group and autopilot), a board label's instructions, a sidebar group, a team or plugin to delete, a team's YAML file to import or export, or an app setting (run configurations, fast actions, CLI profiles, your custom instructions and reply language, the theme, the command center's instructions, and the memory, knowledge, lessons, kept-session and search-by-meaning switches). Each change is a card that shows exactly what it does — the new values, what changes from what to what, or what a delete removes and keeps — and nothing is written until you press it, in every approval mode. A setting is applied by the window where you press Apply; from your phone, settings that only the Mac may change wait for the Mac. The agent never writes Geniro's database or files itself.
+
 <table>
 <tr>
 <td width="50%"><img src="docs/screenshots/chat-comparison.png" alt="A scorecard above a comparison table with per-cell verdicts and a recommendation"></td>

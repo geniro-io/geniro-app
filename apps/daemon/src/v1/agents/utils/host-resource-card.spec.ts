@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  HOST_PLUGIN_TOOL,
+  HOST_READ_SETTINGS_TOOL,
+  HOST_RESOURCE_CARD_TOOLS,
+  HOST_SAVE_PROJECT_TOOL,
+  type HostResourceCard,
+} from '../chat.types';
+import {
+  hostResourceResultText,
+  isHostResourceCall,
+  readHostResourceCard,
+  resourceCardKey,
+  resourceVerdict,
+} from './host-resource-card';
+
+const SERVER = 'geniro-75a31aea';
+
+const CARD: HostResourceCard = {
+  toolName: HOST_SAVE_PROJECT_TOOL,
+  plan: { create: { name: 'Atlas', folder: '/tmp/atlas' } },
+  input: {
+    resource: 'project',
+    action: 'create',
+    name: 'Atlas',
+    summary: 'Create project Atlas',
+    primary: 'Create project',
+    rows: [{ label: 'Folder', value: '/tmp/atlas' }],
+  },
+};
+
+describe('isHostResourceCall', () => {
+  it.each([...HOST_RESOURCE_CARD_TOOLS, HOST_READ_SETTINGS_TOOL])(
+    "approves %s on geniro's own server",
+    (tool) => {
+      expect(isHostResourceCall(SERVER, `mcp__${SERVER}__${tool}`)).toBe(true);
+    },
+  );
+
+  it('approves nothing when the turn was granted no geniro server', () => {
+    expect(isHostResourceCall(null, `mcp__${SERVER}__save_project`)).toBe(
+      false,
+    );
+  });
+
+  it('leaves another geniro tool to its own predicate', () => {
+    expect(
+      isHostResourceCall(SERVER, `mcp__${SERVER}__${HOST_PLUGIN_TOOL}`),
+    ).toBe(false);
+  });
+});
+
+describe('readHostResourceCard', () => {
+  it('reads back a stored card', () => {
+    expect(readHostResourceCard(JSON.parse(JSON.stringify(CARD)))).toEqual(
+      CARD,
+    );
+  });
+
+  it.each([
+    [
+      'a tool that parks no card',
+      { ...CARD, toolName: HOST_READ_SETTINGS_TOOL },
+    ],
+    ['no plan', { ...CARD, plan: null }],
+    [
+      'an input with no primary',
+      { ...CARD, input: { ...CARD.input, primary: 1 } },
+    ],
+    ['not an object', 'save_project'],
+  ])('refuses %s', (_case, value) => {
+    expect(readHostResourceCard(value)).toBeNull();
+  });
+});
+
+describe('resourceCardKey', () => {
+  it('keys on the tool and the plan, so another plan is another card', () => {
+    expect(resourceCardKey(CARD)).toBe(resourceCardKey({ ...CARD }));
+    expect(resourceCardKey(CARD)).not.toBe(
+      resourceCardKey({ ...CARD, plan: { create: { name: 'Borealis' } } }),
+    );
+  });
+});
+
+describe('resourceVerdict', () => {
+  it('records a saved card with its note', () => {
+    expect(resourceVerdict({ status: 'saved', note: 'board key ATL' })).toEqual(
+      { outcome: 'saved', answer: 'board key ATL' },
+    );
+  });
+
+  it('records why a pressed card was not saved', () => {
+    expect(
+      resourceVerdict({ status: 'not-saved', reason: 'the project changed' }),
+    ).toEqual({ outcome: 'not-saved', answer: 'the project changed' });
+  });
+
+  it('records nothing for a declined card', () => {
+    expect(resourceVerdict({ status: 'declined' })).toEqual({});
+  });
+});
+
+describe('hostResourceResultText', () => {
+  it('names the press and the new id', () => {
+    const text = hostResourceResultText({ status: 'saved', id: 'p-1' }, CARD);
+
+    expect(text).toContain('Create project');
+    expect(text).toContain('id: p-1');
+  });
+
+  it('tells a deferred card to end the turn', () => {
+    expect(hostResourceResultText({ status: 'posted' }, CARD)).toContain(
+      'END YOUR TURN',
+    );
+  });
+
+  it('says nothing changed on a decline', () => {
+    expect(hostResourceResultText({ status: 'declined' }, CARD)).toContain(
+      'Nothing changed',
+    );
+  });
+});

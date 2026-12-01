@@ -178,7 +178,7 @@ export const createChatSchema = z.object({
    * creation ({@link Run.replyLanguage}); sent for `customInstructions`' reason.
    */
   replyLanguage: ReplyLanguageSchema.optional(),
-  /** The user's per-CLI switches, snapshotted onto the run ({@link Run.agentOptions}). */
+  /** The user's per-CLI switches; the run records the copy it was created with, and each turn reads the current switches. */
   agentOptions: AgentOptionsSchema.optional(),
   /**
    * A conversation this CLI already holds (`GET /v1/agents/sessions`), taken

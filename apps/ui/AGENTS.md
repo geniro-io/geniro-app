@@ -96,7 +96,7 @@ The rules live in `.claude/rules/renderer-*.md`; start from `renderer-components
 - Hand-managed lists, three different features: `fastActions`, `runConfigs` and `configProfiles`. Never fold any two together, or into `recentConfigDirs`.
   - Nothing adds or evicts an entry, and order is preserved.
   - `readSettings` salvages each list entry by entry (`salvageList`, twin of `salvageCliRecord`) and re-applies the cap.
-- `agentOptions`: `{<cli>: {<optionId>: on}}`, from capabilities `options[]`. It is snapshotted onto the run.
+- `agentOptions`: `{<cli>: {<optionId>: on}}`, from capabilities `options[]`. Pushed to the daemon (`agent-options-push.ts`, through `onSettingsWritten`), as is every daemon start. Each turn reads the current value, so a change reaches open chats, cards and team members from their next turn (the kept CLI is replaced and resumes its session); the run's own copy is used only until the first push.
 - `notificationsEnabled`: one switch for every notification kind.
 - `archiveRetentionDays`: `null` by default. It arms a permanent deletion sweep (`POST /v1/chats/sweep-archived`), and the daemon learns the window from the client.
 - `customInstructions`: see `.claude/rules/ui-settings.md`.

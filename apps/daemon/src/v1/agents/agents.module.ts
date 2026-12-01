@@ -19,6 +19,7 @@ import { CodexAdapter } from './adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from './adapters/cursor-acp/cursor-acp.adapter';
 import { GH_COMMAND_RUNNER, type GhCommandRunner } from './chat.types';
 import { AgentActivityController } from './controllers/agent-activity.controller';
+import { AgentOptionsController } from './controllers/agent-options.controller';
 import { ArtifactsController } from './controllers/artifacts.controller';
 import { ChatController } from './controllers/chat.controller';
 import { ChatSearchController } from './controllers/chat-search.controller';
@@ -60,6 +61,7 @@ import {
 } from './services/agent-adapter.registry';
 import { AgentEventBus } from './services/agent-events.bus';
 import { AgentMcpService } from './services/agent-mcp.service';
+import { AgentOptionsService } from './services/agent-options.service';
 import { AgentSessionRegistry } from './services/agent-session.registry';
 import { AgentVersionService } from './services/agent-version.service';
 import { AgentVocabularyService } from './services/agent-vocabulary.service';
@@ -229,6 +231,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   controllers: [
     AgentActivityController,
+    AgentOptionsController,
     ArtifactsController,
     ChatController,
     GoalsController,
@@ -245,6 +248,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   providers: [
     DesktopOnlyGuard,
+    AgentOptionsService,
     ArchiveLessonsRegistry,
     ChatShellsService,
     ChatHistoryService,
@@ -903,6 +907,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     ChatService,
     // For the lessons module, which takes a delete with "Extract lessons first".
     ArchiveLessonsRegistry,
+    // For the team executor, which hands each member turn the switches the user has pushed.
+    AgentOptionsService,
   ],
 })
 export class AgentsModule {}

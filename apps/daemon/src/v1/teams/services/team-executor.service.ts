@@ -91,6 +91,7 @@ import {
   type AgentMcpListedTarget,
   AgentMcpService,
 } from '../../agents/services/agent-mcp.service';
+import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
@@ -1120,6 +1121,8 @@ export class TeamExecutorService
     @Optional()
     private readonly questionAttachments?: QuestionAttachmentsService,
     @Optional() private readonly heldWork?: HeldWorkService,
+    // Optional for the positional specs.
+    @Optional() private readonly agentOptionsLive?: AgentOptionsService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -7209,9 +7212,12 @@ export class TeamExecutorService
         nativeMemoryOff,
         // A peer on the same terms; ranked right after the user's own text.
         taskInstructions,
-        // This member's own CLI's slice; an option it does not carry reads as
-        // that option's declared default, never as off.
-        agentOptions: agentOptions[node.agent],
+        // This member's own CLI's slice, the user's current switches first (the
+        // run's copy until Electron has pushed any); an option it does not carry
+        // reads as that option's declared default, never as off.
+        agentOptions: this.agentOptionsLive
+          ? this.agentOptionsLive.forTurn(node.agent, agentOptions)
+          : agentOptions[node.agent],
         // A questionCapable AUTO member spawns in ask mode when its CLI's
         // question channel COSTS that posture (the daemon auto-approves plain
         // permissions below, so unattended semantics survive).

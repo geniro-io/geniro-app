@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeChild, fakeSpawn } from '../../__tests__/fake-child';
 import type { AgentTurnInput } from '../adapter.types';
 import { ClaudeAdapter } from './claude.adapter';
+import { CLAUDE_BROWSER_TOOLS_OPTION } from './claude.const';
 
 /** A real chat turn: a mode is what keeps stdin — and so the session — open. */
 const CHAT: AgentTurnInput = {
@@ -81,6 +82,38 @@ describe('a run-scoped claude session', () => {
     expect(session.startTurn({ ...CHAT, model: 'opus' }, () => {})).toBeNull();
     // …while the same argv still is served.
     expect(session.startTurn(CHAT, () => {})).not.toBeNull();
+  });
+
+  it('refuses a turn whose browser-tools switch differs, so the caller spawns afresh', async () => {
+    // The switch sets an env var at spawn, and the Chrome tools a process loads
+    // follow it: a process spawned under one value cannot serve a turn that
+    // switched it, or the turn would run on the old tools while the switch
+    // reads the new one.
+    const { spawn, child } = fakeSpawn();
+    const session = new ClaudeAdapter({
+      spawn,
+      waitForMcpServers: false,
+    }).startSession(CHAT, {
+      runScoped: true,
+    });
+
+    const first = session.startTurn(CHAT, () => {});
+    endTurn(child);
+    await first?.done;
+
+    expect(
+      session.startTurn(
+        { ...CHAT, agentOptions: { [CLAUDE_BROWSER_TOOLS_OPTION]: false } },
+        () => {},
+      ),
+    ).toBeNull();
+    // …while the same switch still is served.
+    expect(
+      session.startTurn(
+        { ...CHAT, agentOptions: { [CLAUDE_BROWSER_TOOLS_OPTION]: true } },
+        () => {},
+      ),
+    ).not.toBeNull();
   });
 
   it('refuses a turn that must load no MCP servers on a process that loaded them', async () => {

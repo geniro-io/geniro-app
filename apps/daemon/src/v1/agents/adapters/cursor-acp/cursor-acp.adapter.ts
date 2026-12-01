@@ -84,7 +84,7 @@ import type {
   ToolCallMetric,
   TurnDriver,
 } from '../adapter.types';
-import { ACCOUNT_SIGNED_OUT } from '../adapter.types';
+import { ACCOUNT_SIGNED_OUT, AGENT_OPTION_TIMING } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
@@ -574,8 +574,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         {
           id: CURSOR_MAX_MODE_OPTION,
           label: 'Max Mode — run models at their largest context window',
-          description:
-            'On by default: without it a model with no window of its own runs at 200k where Cursor gives it 1M. Billed at the model’s API rate plus 20% on legacy request-based plans. Applies to new chats.',
+          description: `On by default: without it a model with no window of its own runs at 200k where Cursor gives it 1M. Billed at the model’s API rate plus 20% on legacy request-based plans. ${AGENT_OPTION_TIMING}`,
           defaultValue: CURSOR_MAX_MODE,
         },
       ],

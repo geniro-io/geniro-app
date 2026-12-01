@@ -126,6 +126,7 @@ import { ActionPublishService } from './action-publish.service';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
 import type { AgentEventBus } from './agent-events.bus';
 import type { AgentMcpService } from './agent-mcp.service';
+import { AgentOptionsService } from './agent-options.service';
 import { AgentSessionRegistry } from './agent-session.registry';
 import { AnalysisBroker } from './analysis.broker';
 import type { AnalysisReportsService } from './analysis-reports.service';
@@ -1260,6 +1261,8 @@ function setup(
     /** The monitor registry a Stop reaches, when a test drives one. */
     monitors?: MonitorRegistry;
     monitorSinks?: MonitorBroker;
+    /** The switches the user has pushed, when a test flips one under a chat that already exists. */
+    agentOptionsLive?: AgentOptionsService;
     runWrites?: RunWriteQueue;
     /** The mailbox between threads, when a test drives one. */
     threadInbox?: ThreadInboxService;
@@ -1606,6 +1609,7 @@ function setup(
     opts.pluginCards,
     questionAttachments,
     opts.heldWork as HeldWorkService | undefined,
+    opts.agentOptionsLive,
   );
   // Nest calls this for us in production; a hand-built service gets it here so
   // every spec runs against the same wiring rather than a subset of it.
@@ -10266,6 +10270,25 @@ describe('ChatService', () => {
       },
     });
 
+    await service.sendMessage(run.id, 'go');
+    expect(cursor.start.mock.calls[0]?.[0].agentOptions).toEqual({
+      maxMode: false,
+    });
+  });
+
+  it('hands a chat created before a switch the new value from its next turn', async () => {
+    // The run keeps the copy it was created with, but the user's current
+    // switches are what a turn carries: a chat opened before a flip reads the
+    // flip on its next message.
+    const live = new AgentOptionsService();
+    const { service, cursor } = setup({ agentOptionsLive: live });
+    const run = await service.createChat({
+      agentKind: 'cursor-agent',
+      cwd: dir,
+      agentOptions: { 'cursor-agent': { maxMode: true } },
+    });
+
+    live.set({ 'cursor-agent': { maxMode: false } });
     await service.sendMessage(run.id, 'go');
     expect(cursor.start.mock.calls[0]?.[0].agentOptions).toEqual({
       maxMode: false,

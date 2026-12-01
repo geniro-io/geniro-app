@@ -65,6 +65,7 @@ import type {
   TurnDriver,
   TurnImage,
 } from '../adapter.types';
+import { AGENT_OPTION_TIMING } from '../adapter.types';
 import { AgentAdapter } from '../agent-adapter';
 import { readFileSafe } from '../utils/fs-safe.utils';
 import {
@@ -541,9 +542,8 @@ export class ClaudeAdapter extends AgentAdapter {
         {
           id: CLAUDE_BROWSER_TOOLS_OPTION,
           label: 'Let claude drive your browser (Claude in Chrome)',
-          description:
-            'Needs Anthropic’s Chrome extension and a browser running it. Off by default: 22 extra tools in every prompt, paid for on each. Applies to new chats.',
-          defaultValue: false,
+          description: `Needs Anthropic’s Chrome extension in a running Chrome. ${AGENT_OPTION_TIMING}`,
+          defaultValue: true,
         },
       ],
       // This CLI has no reopen-without-prompting mechanism wired here: the
@@ -836,10 +836,10 @@ export class ClaudeAdapter extends AgentAdapter {
           // inheriting this ran every chat that named none under a different
           // account, resuming session ids that profile does not hold.
           CLAUDE_CONFIG_DIR_ENV,
-          // A feature switch, not a credential: `buildEnv` sets it only when the
-          // user turned the browser tools on, and Claude Code's own terminal
-          // exports `=1` — inherited, it put 22 tool schemas into every prompt
-          // with the setting off and nothing on screen saying so.
+          // A feature switch, not a credential: `buildEnv` sets it only while the
+          // browser-tools option is on, and Claude Code's own terminal exports
+          // `=1` — inherited, it would decide the tools for the user, whatever the
+          // option says.
           CLAUDE_BROWSER_TOOLS_ENV,
           ...CLAUDE_CREDENTIAL_ENV_KEYS,
         ],
@@ -2466,8 +2466,8 @@ export class ClaudeAdapter extends AgentAdapter {
       // which is what ends a turn held for a background delegate without a
       // timer — see `CLAUDE_SESSION_STATE_SUBTYPE`.
       [CLAUDE_SESSION_STATE_EVENTS_ENV]: '1',
-      // Claude in Chrome, only when the user switched it on: 22 tool schemas
-      // in every prompt, useless without their browser extension.
+      // Claude in Chrome, only while the option is on (on by default): its tool
+      // schemas are deferred behind the CLI's own tool search.
       ...(this.agentOption(input, CLAUDE_BROWSER_TOOLS_OPTION)
         ? { [CLAUDE_BROWSER_TOOLS_ENV]: '1' }
         : {}),

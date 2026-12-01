@@ -21,6 +21,8 @@ import type {
   AgentKind,
   AgentMcpConfigDto,
   AgentMcpListingDto,
+  AgentOptionsConfigDto,
+  AgentOptionsConfigDtoOutput,
   AgentSessionListingDto,
   AgentSkillDto,
   AgentVocabularyDto,
@@ -84,6 +86,10 @@ export interface AgentsApiRecheckAgentMcpServerRequest {
 
 export interface AgentsApiSetAgentMcpServerEnabledRequest {
     setMcpServerEnabledDto: SetMcpServerEnabledDto;
+}
+
+export interface AgentsApiSetAgentOptionsRequest {
+    agentOptionsConfigDto: AgentOptionsConfigDto;
 }
 
 export interface AgentsApiSetKeptSessionConfigRequest {
@@ -749,6 +755,53 @@ export class AgentsApi extends runtime.BaseAPI {
      */
     async setAgentMcpServerEnabled(requestParameters: AgentsApiSetAgentMcpServerEnabledRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AgentMcpListingDto> {
         const response = await this.setAgentMcpServerEnabledRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setAgentOptionsRaw(requestParameters: AgentsApiSetAgentOptionsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<AgentOptionsConfigDtoOutput>> {
+        if (requestParameters['agentOptionsConfigDto'] == null) {
+            throw new runtime.RequiredError(
+                'agentOptionsConfigDto',
+                'Required parameter "agentOptionsConfigDto" was null or undefined when calling setAgentOptions().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/agents/options`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['agentOptionsConfigDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setAgentOptions(requestParameters: AgentsApiSetAgentOptionsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AgentOptionsConfigDtoOutput> {
+        const response = await this.setAgentOptionsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

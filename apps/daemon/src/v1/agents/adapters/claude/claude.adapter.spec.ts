@@ -373,10 +373,9 @@ describe('ClaudeAdapter', () => {
     expect(on.captured.env?.[CLAUDE_DISABLE_AUTO_MEMORY_ENV]).toBe('1');
   });
 
-  it('hands over the browser tools only when the run’s option asks for them', () => {
-    // 22 tool schemas in every prompt, and useless without the Chrome
-    // extension — so this is one of the adapter's options, off by default, and
-    // the CLI's own variable is set from it alone.
+  it('hands over the browser tools unless the run’s option switches them off', () => {
+    // On by default (user decision, 2026-12-01): a turn that carries no switch
+    // gets the tools, and an explicit `false` takes them away.
     //
     // The AMBIENT value is set to `1` on purpose: Claude Code exports it in its
     // own terminal, so a daemon launched from one inherits it, and the "off"
@@ -387,23 +386,23 @@ describe('ClaudeAdapter', () => {
     // Registered as the daemon registers every adapter — what arms the strip.
     new AgentAdapterRegistry([new ClaudeAdapter()]);
     try {
-      const off = fakeSpawn();
-      new ClaudeAdapter({ spawn: off.spawn, waitForMcpServers: false }).start(
+      const on = fakeSpawn();
+      new ClaudeAdapter({ spawn: on.spawn, waitForMcpServers: false }).start(
         { prompt: 'go', cwd: '/proj' },
         () => {},
       );
-      expect(off.captured.env).not.toHaveProperty(CLAUDE_BROWSER_TOOLS_ENV);
+      expect(on.captured.env?.[CLAUDE_BROWSER_TOOLS_ENV]).toBe('1');
 
-      const on = fakeSpawn();
-      new ClaudeAdapter({ spawn: on.spawn, waitForMcpServers: false }).start(
+      const off = fakeSpawn();
+      new ClaudeAdapter({ spawn: off.spawn, waitForMcpServers: false }).start(
         {
           prompt: 'go',
           cwd: '/proj',
-          agentOptions: { [CLAUDE_BROWSER_TOOLS_OPTION]: true },
+          agentOptions: { [CLAUDE_BROWSER_TOOLS_OPTION]: false },
         },
         () => {},
       );
-      expect(on.captured.env?.[CLAUDE_BROWSER_TOOLS_ENV]).toBe('1');
+      expect(off.captured.env).not.toHaveProperty(CLAUDE_BROWSER_TOOLS_ENV);
     } finally {
       if (previousInherited === undefined) {
         delete process.env[CLAUDE_BROWSER_TOOLS_ENV];

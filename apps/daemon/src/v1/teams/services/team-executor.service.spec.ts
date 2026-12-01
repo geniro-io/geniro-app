@@ -95,6 +95,7 @@ import { ActionPublishService } from '../../agents/services/action-publish.servi
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
+import { AgentOptionsService } from '../../agents/services/agent-options.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
@@ -1374,6 +1375,8 @@ function setup(
     resolutions?: Record<string, string>;
     /** The model catalog the claude adapter prices and sizes models from. */
     prices?: ModelPriceLookup;
+    /** The switches the user has pushed since the run started, read by every member turn. */
+    agentOptionsLive?: AgentOptionsService;
     /**
      * Runs claude members on the REAL adapter over this spawn instead of the
      * double — for what only the shipped turn machinery does, such as holding
@@ -1975,6 +1978,7 @@ function setup(
     opts.contextRecorder as FreshSessionContextRecorder | undefined,
     questionAttachments,
     opts.heldWork as HeldWorkService | undefined,
+    opts.agentOptionsLive,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -10460,6 +10464,31 @@ describe('TeamExecutorService — agent calls', () => {
     });
     await drain();
     expect(cursor.starts[0]!.input.agentOptions).toEqual({ maxMode: false });
+  });
+
+  it('hands a member the switches pushed since the run started, over the run’s own copy', async () => {
+    // The run snapshot says browserTools is on; the user has since switched it
+    // off, and the member's next turn must read the switch, not the snapshot.
+    const live = new AgentOptionsService();
+    live.set({ claude: { browserTools: false } });
+    const { service, claude, storeGet } = setup(undefined, {
+      agentOptionsLive: live,
+    });
+    storeGet.mockResolvedValue({
+      slug: 'solo',
+      team: teamOf([member('a')], { name: 'solo' }),
+    });
+
+    await service.startRunBySlug('solo', {
+      cwd: dir,
+      prompt: 'go',
+      agentOptions: { claude: { browserTools: true } },
+    });
+    await drain();
+
+    expect(claude.starts[0]!.input.agentOptions).toEqual({
+      browserTools: false,
+    });
   });
 
   it('startRunBySlug carries a card’s task instructions to their own column and every member', async () => {

@@ -10,9 +10,6 @@ export const APPROVAL_LABEL: Record<ApprovalMode, string> = {
   auto: RUNS_UNASKED_LABEL,
 };
 
-/** How a member stands against the saved team a proposal replaces. */
-export type PreviewMark = 'added' | 'changed';
-
 /**
  * Whether a member, or any member of its pool, runs tools without asking — a
  * pool member with no `approval` of its own takes the member's.

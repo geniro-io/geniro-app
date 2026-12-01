@@ -1017,6 +1017,37 @@ describe('TeamProposalCard', () => {
     expect(foldOf(el, 'team-proposal-members')?.textContent).toBe('Show fewer');
   });
 
+  it('brings the row a chip names into view and flashes it, for a member, a stage, a block and the team line', () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const changeEl = render(card({ input: BIG_TEAM_CHANGE }));
+    click(chipOf(changeEl, 'member:release')!);
+    const release = memberRow(changeEl, 'release');
+    expect(scrolled.at(-1)).toBe(release);
+    expect(release.className).toContain('cc-flash');
+    unmount();
+
+    const autoEl = render(card());
+    click(chipOf(autoEl, 'block:style')!);
+    expect(scrolled.at(-1)).toBe(blockRow(autoEl, 'style'));
+    expect(blockRow(autoEl, 'style').className).toContain('cc-flash');
+    click(chipOf(autoEl, 'team:description')!);
+    const line = autoEl.querySelector('[data-slot="team-line"]')!;
+    expect(scrolled.at(-1)).toBe(line);
+    expect(line.className).toContain('cc-flash');
+    expect(blockRow(autoEl, 'style').className).not.toContain('cc-flash');
+    unmount();
+
+    const stagesEl = render(card({ input: STAGES_PROPOSAL }));
+    click(chipOf(stagesEl, 'stage:review')!);
+    const review = stagesEl.querySelector('li[data-stage-id="review"]')!;
+    expect(scrolled.at(-1)).toBe(review);
+    expect(review.className).toContain('cc-flash');
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
   it('shows seven members whole, and folds an eighth into Show 2 more', () => {
     const body = BIG_TEAM_PROPOSAL as { team: { members: unknown[] } };
     const seven = render(
@@ -1424,6 +1455,24 @@ describe('run_team cards', () => {
     );
     expect(buttonNamed(el, 'Apply')).toBeDefined();
     expect(buttonNamed(el, 'Decline')).toBeDefined();
+  });
+
+  it('brings a run change row into view from its chip, and invents no CLI or approval for an agent the run team does not list', () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    const el = render(changeCard());
+    click(chipOf(el, 'member:coder')!);
+    expect(scrolled.at(-1)).toBe(memberRow(el, 'coder'));
+    expect(memberRow(el, 'coder').className).toContain('cc-flash');
+    const reviewer = memberRow(el, 'reviewer');
+    expect(reviewer.textContent).toContain(
+      'Finishes its current call, then leaves',
+    );
+    expect(reviewer.textContent).not.toContain('Asks first');
+    expect(reviewer.textContent).not.toContain('claude');
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
   it('names a model change as was → now, and quotes a long instruction change as an excerpt', () => {

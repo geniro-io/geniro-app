@@ -577,9 +577,11 @@ function RunMemberRow({
   onToggle,
   flash,
 }: {
-  member: Pick<RunCardMember, 'memberId' | 'agent' | 'model' | 'approval'> & {
-    role: string | null;
-  };
+  /** What the row knows of the agent: a removed or changed one is known only through the run's team. */
+  member: Pick<RunCardMember, 'memberId'> &
+    Partial<Pick<RunCardMember, 'agent' | 'model' | 'approval'>> & {
+      role: string | null;
+    };
   face: TeamMember | undefined;
   label: string;
   task?: string | null;
@@ -620,11 +622,17 @@ function RunMemberRow({
           <TaskLine task={task} />
         </>
       }
-      run={[
-        agentShortName(identities, member.agent),
-        member.model ?? 'default',
-      ].join(' · ')}
-      approval={<ApprovalText mode={member.approval} />}
+      {...(member.agent === undefined
+        ? {}
+        : {
+            run: [
+              agentShortName(identities, member.agent),
+              member.model ?? 'default',
+            ].join(' · '),
+          })}
+      {...(member.approval === undefined
+        ? {}
+        : { approval: <ApprovalText mode={member.approval} /> })}
       open={open}
       onToggle={onToggle}>
       {long.length === 0
@@ -830,9 +838,13 @@ function RunTeamCard({
                       return rowOf(`member:${change.memberId}`, {
                         member: {
                           memberId: change.memberId,
-                          agent: face?.agent ?? 'claude',
-                          model: face?.model ?? null,
-                          approval: face?.approval ?? 'ask',
+                          ...(face === undefined
+                            ? {}
+                            : {
+                                agent: face.agent,
+                                model: face.model ?? null,
+                                approval: face.approval,
+                              }),
                           role: face?.role ?? null,
                         },
                         face,
@@ -846,9 +858,13 @@ function RunTeamCard({
                       return rowOf(`member:${change.memberId}`, {
                         member: {
                           memberId: change.memberId,
-                          agent: face?.agent ?? 'claude',
-                          model: face?.model ?? null,
-                          approval: face?.approval ?? 'ask',
+                          ...(face === undefined
+                            ? {}
+                            : {
+                                agent: face.agent,
+                                model: face.model ?? null,
+                                approval: face.approval,
+                              }),
                           role: face?.role ?? null,
                         },
                         face,

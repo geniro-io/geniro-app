@@ -11,6 +11,7 @@ import {
 } from '@nestjs/websockets';
 import type { Subscription } from 'rxjs';
 import type { Server, Socket } from 'socket.io';
+import { z } from 'zod';
 
 import { cameViaRemote } from '../../../auth/remote-marker';
 import { RUNTIME_TOKEN, type RuntimeInfo } from '../../../auth/runtime';
@@ -21,6 +22,7 @@ import {
 } from '../../agents/chat.types';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
+import { CardReportsService } from '../../agents/services/card-reports.service';
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
@@ -124,6 +126,20 @@ function extractRunId(data: unknown): string | null {
 const DESKTOP_ROOM = 'desktop';
 
 /**
+ * A settings card's report from the window that applied it.
+ *
+ * TWIN PARSER: `sendCardReport` in apps/ui/src/renderer/daemon-client.ts writes
+ * this shape.
+ */
+const CardReportWireSchema = z.object({
+  runId: z.string().min(1).max(128),
+  requestId: z.string().min(1).max(128),
+  outcome: z.enum(['saved', 'not-saved']),
+  revision: z.string().min(1).max(128).optional(),
+  reason: z.string().min(1).max(500).optional(),
+});
+
+/**
  * Loopback notifications gateway (Socket.IO). The renderer authenticates with
  * the per-launch loopback token via the handshake `auth` payload (browsers
  * can't set an Authorization header on the WS upgrade). `cors.origin: '*'` is
@@ -204,6 +220,7 @@ export class NotificationsGateway
     @Optional() private readonly systemAnalyses?: SystemAnalysisEventBus,
     @Optional() private readonly embeddings?: EmbeddingIndexService,
     @Optional() private readonly plugins?: PluginEventBus,
+    @Optional() private readonly cardReports?: CardReportsService,
   ) {}
 
   afterInit(server: Server): void {
@@ -800,6 +817,15 @@ export class NotificationsGateway
         status: applied ? 'applied' : 'expired',
       },
     };
+  }
+
+  /** The window that applied a settings card reports whether it saved the change. */
+  @SubscribeMessage('card_report')
+  cardReport(@MessageBody() data: unknown): void {
+    const parsed = CardReportWireSchema.safeParse(data);
+    if (parsed.success) {
+      this.cardReports?.report(parsed.data);
+    }
   }
 
   @SubscribeMessage('echo')

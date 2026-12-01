@@ -2,6 +2,7 @@ import { createContext } from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import {
+  type ChatHistoryDto,
   type ItemDto,
   ListRunItemsConversationEnum,
   type RunArtifact,
@@ -25,6 +26,9 @@ export const QUESTION_CONTEXT_MESSAGES = 3;
 
 /** How many of the thread's rows one read takes to find what led up to its question. */
 const CONTEXT_PAGE = 200;
+
+/** How many daemon reads one reader keeps in flight; the rest wait here, not in the daemon's queue. */
+const CONTEXT_READS_AT_ONCE = 2;
 
 /** The most of a call's words one read may ask for (the daemon's `CALL_MESSAGES_MAX`). */
 const CALL_MESSAGES_PAGE = 20;
@@ -170,6 +174,32 @@ function publishedOf(artifact: RunArtifact): PublishedArtifact {
 }
 
 /**
+ * Runs the tasks handed to it at most `slots` at once, in the order they were
+ * handed over; a task's slot is freed when it settles, resolved or rejected.
+ */
+function limiter(slots: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  const startNext = () => {
+    const start = running < slots ? waiting.shift() : undefined;
+    if (start !== undefined) {
+      running += 1;
+      start();
+    }
+  };
+  return <T>(task: () => Promise<T>): Promise<T> =>
+    new Promise<void>((resolve) => {
+      waiting.push(() => resolve());
+      startNext();
+    })
+      .then(task)
+      .finally(() => {
+        running -= 1;
+        startNext();
+      });
+}
+
+/**
  * The reader over the daemon's runs. A question raised inside a member call is
  * answered from the call's brief and its last messages, cut at the question;
  * any other from the thread's root conversation, cut at the question as well.
@@ -190,6 +220,37 @@ export function threadContextReaderOf(
     string,
     { pages: Promise<PublishedArtifact[]>; finishes: ReadonlySet<string> }
   >();
+  const slot = limiter(CONTEXT_READS_AT_ONCE);
+  const runPages = new Map<string, Promise<ChatHistoryDto>>();
+  const runPage = (
+    threadRunId: string,
+    conversation: 'root' | 'run',
+  ): Promise<ChatHistoryDto> => {
+    const key = `${threadRunId}:${conversation}`;
+    const kept = runPages.get(key);
+    if (kept !== undefined) {
+      return kept;
+    }
+    const pending = slot(() =>
+      chats.listRunItems(
+        conversation === 'root'
+          ? {
+              runId: threadRunId,
+              limit: CONTEXT_PAGE,
+              conversation: ListRunItemsConversationEnum.Root,
+            }
+          : { runId: threadRunId, limit: CONTEXT_PAGE },
+      ),
+    );
+    runPages.set(key, pending);
+    const drop = () => {
+      if (runPages.get(key) === pending) {
+        runPages.delete(key);
+      }
+    };
+    pending.then(drop, drop);
+    return pending;
+  };
   const holds = (
     pages: readonly PublishedArtifact[],
     wanted: readonly { artifactId: string; version: number }[],
@@ -233,35 +294,26 @@ export function threadContextReaderOf(
   };
   return {
     read: async (threadRunId, threadRequestId) => {
-      const { items: root, anchors } = await chats.listRunItems({
-        runId: threadRunId,
-        limit: CONTEXT_PAGE,
-        conversation: ListRunItemsConversationEnum.Root,
-      });
+      const { items: root, anchors } = await runPage(threadRunId, 'root');
       if (threadRequestId === null) {
         return messagesBefore(root, null);
       }
       const onRoot = root.find((row) => isAskedBy(row, threadRequestId));
       const elsewhere =
-        onRoot === undefined
-          ? (
-              await chats.listRunItems({
-                runId: threadRunId,
-                limit: CONTEXT_PAGE,
-              })
-            ).items
-          : [];
+        onRoot === undefined ? (await runPage(threadRunId, 'run')).items : [];
       const asked =
         onRoot ?? elsewhere.find((row) => isAskedBy(row, threadRequestId));
       const callId = asked === undefined ? null : callOf(asked);
       if (asked === undefined || callId === null) {
         return messagesBefore(root, threadRequestId);
       }
-      const { messages } = await chats.listCallMessages({
-        runId: threadRunId,
-        callId,
-        limit: CALL_MESSAGES_PAGE,
-      });
+      const { messages } = await slot(() =>
+        chats.listCallMessages({
+          runId: threadRunId,
+          callId,
+          limit: CALL_MESSAGES_PAGE,
+        }),
+      );
       return [
         ...briefOf([...root, ...elsewhere, ...anchors], callId, asked.seq),
         ...messagesUpTo(messages, asked.seq),

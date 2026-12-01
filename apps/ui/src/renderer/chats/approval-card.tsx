@@ -53,6 +53,7 @@ import { readProposalOutcome, readTeamProposal } from './team-proposal-payload';
 import { HazardWarning, useHazardGate } from './text-hazard-gate';
 import {
   readThreadQuestionRelay,
+  type RelayedQuestionLine,
   ThreadQuestionCard,
   type ThreadQuestionRelay,
 } from './thread-question-card';
@@ -239,6 +240,16 @@ function oneLine(text: string): string {
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter((line) => line.length > 0)
     .join(' · ');
+}
+
+/** The first non-empty line of `text`, its whitespace collapsed; the rest of it is left out. */
+function firstLineOf(text: string): string {
+  return (
+    text
+      .split('\n')
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .find((line) => line.length > 0) ?? ''
+  );
 }
 
 /**
@@ -2090,7 +2101,19 @@ function RelayedRequestCard({
   onRespond: React.ComponentProps<typeof ApprovalCard>['onRespond'];
 }): React.JSX.Element {
   const card = relay.questions ?? recordOf(relay.input)?.questions;
-  const asksQuestion = readQuestions(card).length > 0;
+  const parsed = readQuestions(card);
+  const asksQuestion = parsed.length > 0;
+  const [first] = parsed;
+  const question: RelayedQuestionLine | null =
+    first === undefined
+      ? null
+      : {
+          heading: first.header,
+          line:
+            parsed.length > 1
+              ? `${firstLineOf(plainMarkdownText(first.question))} (+${parsed.length - 1} more)`
+              : firstLineOf(plainMarkdownText(first.question)),
+        };
   const [press, setPress] = useThreadOverride(
     asksQuestion ? questionMemoryKey(requestId) : undefined,
   );
@@ -2108,7 +2131,8 @@ function RelayedRequestCard({
       verdict={verdict}
       outcome={outcome}
       expired={expired}
-      folded={fold?.collapsed ?? false}>
+      folded={fold?.collapsed ?? false}
+      question={question}>
       <ApprovalCard
         toolName={relay.toolName}
         input={relay.input}

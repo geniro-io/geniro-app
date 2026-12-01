@@ -2328,3 +2328,130 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
     expect(row?.querySelector('[data-slot="agent-event-card"]')).not.toBeNull();
   });
 });
+
+describe('TranscriptItem — a told question its caller answers or passes on', () => {
+  const slot = (name: string): Element | null =>
+    container.querySelector(`[data-slot="agent-event-${name}"]`);
+  const told = item('system', {
+    severity: 'info',
+    message:
+      "Passed Epilogue's question in call-1 to this agent while it was working.",
+    toldWorking: {
+      callId: 'call-1',
+      callee: 'Epilogue',
+      calleeNodeId: 'epilogue',
+      reason: 'asked',
+      question: 'Which color?',
+      options: ['Red', 'Blue'],
+    },
+  });
+  const callerCard = {
+    ...item('approval_request', {
+      id: 'req-1',
+      questions: [{ question: 'Which color?', options: [] }],
+    }),
+    id: 'approval-1',
+    seq: 2,
+  };
+  const answerTool = (seq: number) => ({
+    ...item('tool_call', {
+      name: 'mcp__geniro-run-1__answer_agent',
+      input: { call_id: 'call-1', answer: 'Blue' },
+    }),
+    id: 'tool-1',
+    seq,
+  });
+  const orphanRow = {
+    ...item('system', {
+      severity: 'info',
+      orphanQuestion: {
+        callId: 'call-1',
+        callee: 'Epilogue',
+        calleeNodeId: 'epilogue',
+        outcome: 'continues',
+      },
+    }),
+    id: 'orphan-1',
+    seq: 2,
+  };
+
+  it('draws a told question its caller passed on as its own card, with no text or options', () => {
+    render(
+      <CallAnswerPairsContext.Provider
+        value={pairCallAnswers([told, callerCard])}>
+        <TranscriptItem item={told} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(slot('card')?.getAttribute('data-kind')).toBe('asked');
+    expect(slot('text')).toBeNull();
+    expect(container.querySelectorAll('[role="group"] button')).toHaveLength(0);
+    expect(slot('outcome')?.textContent).toContain(
+      'Orchestrator passed this on to you as its own question.',
+    );
+  });
+
+  it('draws a passed-on told question as answered, with the answer, once its caller answers it', () => {
+    render(
+      <CallAnswerPairsContext.Provider
+        value={pairCallAnswers([told, callerCard, answerTool(3)])}>
+        <TranscriptItem item={told} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(slot('card')?.getAttribute('data-kind')).toBe('answered');
+    expect(slot('text')).toBeNull();
+    expect(slot('outcome')?.textContent).toContain(
+      'Orchestrator answered: Blue',
+    );
+  });
+
+  it('draws a question its caller answered before raising any card with its text and options', () => {
+    render(
+      <CallAnswerPairsContext.Provider
+        value={pairCallAnswers([
+          told,
+          answerTool(2),
+          { ...callerCard, seq: 3 },
+        ])}>
+        <TranscriptItem item={told} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(slot('card')?.getAttribute('data-kind')).toBe('answered');
+    expect(slot('text')?.textContent).toContain('Which color?');
+    expect(container.querySelectorAll('[role="group"] button')).toHaveLength(2);
+    expect(slot('outcome')?.textContent).toContain(
+      'Orchestrator answered: Blue',
+    );
+  });
+
+  it('draws a told question its caller has not answered as the asker’s card, with its text and options', () => {
+    render(<TranscriptItem item={told} nodes={NODES} />);
+    expect(slot('card')?.getAttribute('data-kind')).toBe('asked');
+    expect(slot('text')?.textContent).toContain('Which color?');
+    expect(container.querySelectorAll('[role="group"] button')).toHaveLength(2);
+    expect(slot('outcome')?.textContent).toContain(
+      'Orchestrator answers this — or passes it on to you as its own question.',
+    );
+  });
+
+  it('draws a told question left without an answer as no answer, in red, and not the row saying so', () => {
+    render(
+      <CallAnswerPairsContext.Provider
+        value={pairCallAnswers([told, orphanRow])}>
+        <TranscriptItem item={told} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(slot('card')?.getAttribute('data-kind')).toBe('no-answer');
+    expect(slot('text')?.textContent).toContain('Which color?');
+    expect(slot('outcome')?.textContent).toBe(
+      'No turn of its caller was left to answer, so it went on without an answer.',
+    );
+
+    render(
+      <CallAnswerPairsContext.Provider
+        value={pairCallAnswers([told, orphanRow])}>
+        <TranscriptItem item={orphanRow} nodes={NODES} />
+      </CallAnswerPairsContext.Provider>,
+    );
+    expect(container.textContent).toBe('');
+  });
+});

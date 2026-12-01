@@ -5,6 +5,7 @@ import {
   type AgentCallEvent,
   readAgentCallEvents,
 } from './agent-event-payload';
+import { geniroToolOf } from './geniro-tool';
 import { payloadString } from './transcript-payload';
 
 /** What became of a question a callee put to its caller. */
@@ -17,7 +18,10 @@ export interface PairedCallAnswer {
 
 /** Each loaded question's answer row, and the rows a question card now shows. */
 export interface CallAnswerPairs {
-  /** By the `call_question` row's id. */
+  /**
+   * By the question's key: a `call_question` row's id, or `askedEventKey` for
+   * a told or woken 'asked' event of a `system` row.
+   */
   byQuestion: ReadonlyMap<string, PairedCallAnswer>;
   /**
    * The `call_answer` rows, and the `system` rows saying no turn was left to
@@ -25,9 +29,9 @@ export interface CallAnswerPairs {
    */
   shownOnQuestion: ReadonlySet<string>;
   /**
-   * The `call_question` rows their caller passed on to the user as its own
-   * question card while they were still open: drawn without their text and
-   * options, since that card is the one the user answers.
+   * The questions (keyed as `byQuestion`) their caller passed on to the user as
+   * its own question card while they were still open: drawn without their text
+   * and options, since that card is the one the user answers.
    */
   passedOn: ReadonlySet<string>;
 }
@@ -38,9 +42,19 @@ export const NO_CALL_ANSWER_PAIRS: CallAnswerPairs = {
   passedOn: new Set(),
 };
 
+/**
+ * The key of a told or woken 'asked' event in `byQuestion` and `passedOn`: the
+ * id of the `system` row carrying it, and the call's id, so a row naming several
+ * calls keys each one apart.
+ */
+export function askedEventKey(rowId: string, callId: string): string {
+  return `${rowId}:${callId}`;
+}
+
 interface OpenQuestion {
   questionId: string;
-  callerNodeId: string | null;
+  /** Whether a row is the caller's own: its question card passes the question on. */
+  isCaller: (row: ChatItem) => boolean;
 }
 
 function answerOutcomeOf(item: ChatItem): PairedCallAnswer['outcome'] | null {
@@ -69,52 +83,124 @@ function orphanOf(item: ChatItem): AgentCallEvent | null {
   return events?.length === 1 && only?.kind === 'no-answer' ? only : null;
 }
 
+function askedEventsOf(item: ChatItem): AgentCallEvent[] {
+  return (readAgentCallEvents(item.payload) ?? []).filter(
+    (event) => event.kind === 'asked',
+  );
+}
+
+function conversationOf(item: ChatItem): string | null {
+  return item.inCall || null;
+}
+
+function inputOf(payload: unknown): unknown {
+  return typeof payload === 'object' && payload !== null && 'input' in payload
+    ? payload.input
+    : null;
+}
+
+/** The call and the answer of an answer_agent call, or null for any other row. */
+function answerAgentOf(
+  item: ChatItem,
+): { callId: string; answer: string } | null {
+  const payload: unknown = item.payload;
+  const name = payloadString(payload, 'name');
+  if (name === null || geniroToolOf(name, item.runId) !== 'answer_agent') {
+    return null;
+  }
+  const callId = payloadString(inputOf(payload), 'call_id');
+  const answer = payloadString(inputOf(payload), 'answer');
+  return callId === null || answer === null ? null : { callId, answer };
+}
+
+/** Marks a question orphaned unless an answer already settled it. */
+function markOrphaned(
+  byQuestion: Map<string, PairedCallAnswer>,
+  questionId: string | undefined,
+  noAnswer: AgentCallEvent['noAnswer'],
+): boolean {
+  if (questionId === undefined) {
+    return false;
+  }
+  const paired = byQuestion.get(questionId);
+  if (paired !== undefined && paired.outcome !== 'orphaned') {
+    return false;
+  }
+  byQuestion.set(questionId, { outcome: 'orphaned', answer: null, noAnswer });
+  return true;
+}
+
 /**
  * Pairs every loaded `call_question` with the answer row that settled it: the
  * first answer of the same call written after it and before the call's next
  * question. A `message_agent` message is never an answer. The row saying no
  * turn of the caller was left to answer goes on the call's latest question,
- * before or after its answer row, unless that question was answered. A question
- * card its caller raises while the question is open marks that question as
- * passed on to the user.
+ * before or after its answer row, unless that question was answered.
+ *
+ * A told or woken 'asked' event of a `system` row is a question too, keyed by
+ * `askedEventKey`. It is settled by the call's answer row, or by an answer_agent
+ * call its caller made in the same conversation. A question card its caller
+ * raises while a question is open marks it as passed on to the user; a
+ * `call_question` is marked by any card of its caller, an event only by one
+ * in the same conversation.
  */
 export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
   const open = new Map<string, OpenQuestion>();
   const latest = new Map<string, string>();
+  const openTold = new Map<string, OpenQuestion>();
+  const latestTold = new Map<string, string>();
   const byQuestion = new Map<string, PairedCallAnswer>();
   const shownOnQuestion = new Set<string>();
   const passedOn = new Set<string>();
   for (const item of [...rows].sort((a, b) => a.seq - b.seq)) {
     if (item.kind === 'system') {
       const orphan = orphanOf(item);
-      const questionId =
-        orphan === null ? undefined : latest.get(orphan.callId);
-      const paired =
-        questionId === undefined ? undefined : byQuestion.get(questionId);
-      if (
-        orphan !== null &&
-        questionId !== undefined &&
-        (paired === undefined || paired.outcome === 'orphaned')
-      ) {
-        byQuestion.set(questionId, {
-          outcome: 'orphaned',
-          answer: null,
-          noAnswer: orphan.noAnswer,
-        });
-        shownOnQuestion.add(item.id);
+      if (orphan !== null) {
+        const marked = [
+          latest.get(orphan.callId),
+          latestTold.get(orphan.callId),
+        ].map((questionId) =>
+          markOrphaned(byQuestion, questionId, orphan.noAnswer),
+        );
+        if (marked.some(Boolean)) {
+          shownOnQuestion.add(item.id);
+        }
+      }
+      const caller = item.memberId;
+      if (caller !== null) {
+        for (const event of askedEventsOf(item)) {
+          const questionId = askedEventKey(item.id, event.callId);
+          openTold.set(event.callId, {
+            questionId,
+            isCaller: (row) =>
+              row.memberId === caller &&
+              conversationOf(row) === conversationOf(item),
+          });
+          latestTold.set(event.callId, questionId);
+        }
       }
       continue;
     }
     if (item.kind === 'approval_request') {
       if (isQuestionCard(item)) {
-        for (const question of open.values()) {
-          if (
-            question.callerNodeId !== null &&
-            question.callerNodeId === item.memberId
-          ) {
+        for (const question of [...open.values(), ...openTold.values()]) {
+          if (question.isCaller(item)) {
             passedOn.add(question.questionId);
           }
         }
+      }
+      continue;
+    }
+    if (item.kind === 'tool_call') {
+      const answer = answerAgentOf(item);
+      const told = answer === null ? undefined : openTold.get(answer.callId);
+      if (answer !== null && told !== undefined && told.isCaller(item)) {
+        openTold.delete(answer.callId);
+        byQuestion.set(told.questionId, {
+          outcome: 'answered',
+          answer: answer.answer,
+          noAnswer: byQuestion.get(told.questionId)?.noAnswer ?? null,
+        });
       }
       continue;
     }
@@ -123,9 +209,11 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
       continue;
     }
     if (item.kind === 'call_question') {
+      const callerNodeId = payloadString(item.payload, 'callerNodeId');
       open.set(callId, {
         questionId: item.id,
-        callerNodeId: payloadString(item.payload, 'callerNodeId'),
+        isCaller: (row) =>
+          callerNodeId !== null && row.memberId === callerNodeId,
       });
       latest.set(callId, item.id);
       continue;
@@ -135,15 +223,22 @@ export function pairCallAnswers(rows: readonly ChatItem[]): CallAnswerPairs {
     }
     const outcome = answerOutcomeOf(item);
     const question = open.get(callId);
-    if (outcome === null || question === undefined) {
+    const told = openTold.get(callId);
+    if (outcome === null || (question === undefined && told === undefined)) {
       continue;
     }
     open.delete(callId);
-    byQuestion.set(question.questionId, {
-      outcome,
-      answer: payloadString(item.payload, 'answer'),
-      noAnswer: byQuestion.get(question.questionId)?.noAnswer ?? null,
-    });
+    openTold.delete(callId);
+    const answer = payloadString(item.payload, 'answer');
+    for (const settled of [question, told]) {
+      if (settled !== undefined) {
+        byQuestion.set(settled.questionId, {
+          outcome,
+          answer,
+          noAnswer: byQuestion.get(settled.questionId)?.noAnswer ?? null,
+        });
+      }
+    }
     shownOnQuestion.add(item.id);
   }
   return byQuestion.size === 0 && passedOn.size === 0

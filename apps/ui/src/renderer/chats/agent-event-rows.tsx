@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+
 import {
   AgentEventStack,
   type EventOutcome,
@@ -6,7 +8,12 @@ import {
   MonitorEventCard,
 } from './agent-event-card';
 import { type AgentCallEvent, memberIdOfEvent } from './agent-event-payload';
-import type { PairedCallAnswer } from './call-answers';
+import {
+  askedEventKey,
+  type CallAnswerPairs,
+  CallAnswerPairsContext,
+  type PairedCallAnswer,
+} from './call-answers';
 import { drawnMonitorEntries, type MonitorNotice } from './monitor-payload';
 import type { TranscriptNodeMeta } from './transcript-payload';
 
@@ -33,6 +40,45 @@ export function noAnswerWords(
   return noAnswer === 'continues'
     ? 'No turn of its caller was left to answer, so it went on without an answer.'
     : 'No turn of its caller was left to answer, so it was stopped.';
+}
+
+/**
+ * What a question's card reads once its caller passed it on to the user or its
+ * answer settled it: the kind it is drawn as and its outcome line. A
+ * `call_question` card and the told or woken 'asked' event of its caller both
+ * read it, so the words exist once.
+ */
+export function questionOutcomeOf(
+  caller: string,
+  passedOn: boolean,
+  paired: PairedCallAnswer | undefined,
+): { kind: 'asked' | 'answered' | 'no-answer'; outcome: EventOutcome } {
+  if (paired === undefined) {
+    return {
+      kind: 'asked',
+      outcome: {
+        text: passedOn
+          ? `${caller} passed this on to you as its own question.`
+          : `${caller} answers this — or passes it on to you as its own question.`,
+      },
+    };
+  }
+  if (paired.outcome === 'answered') {
+    return {
+      kind: 'answered',
+      outcome: { text: `${caller} answered: ${paired.answer ?? ''}` },
+    };
+  }
+  return {
+    kind: 'no-answer',
+    outcome: {
+      text:
+        paired.noAnswer === null
+          ? unansweredWords(paired.outcome)
+          : noAnswerWords(paired.noAnswer),
+      tone: 'destructive',
+    },
+  };
 }
 
 function eventKindOf(event: AgentCallEvent): MemberEventKind {
@@ -69,36 +115,75 @@ function tailOf(event: AgentCallEvent, agent: string | null): string | null {
     : `told ${agent} mid-turn`;
 }
 
+/**
+ * What an event's card draws. An 'asked' event is drawn as its caller's question
+ * card is, from the pairing of its own row; the other kinds as they always were.
+ */
+function eventCardOf(
+  event: AgentCallEvent,
+  rowId: string,
+  caller: string,
+  pairs: CallAnswerPairs,
+): {
+  kind: MemberEventKind;
+  text: string | null;
+  options: string[];
+  outcome: EventOutcome | null;
+} {
+  if (event.kind !== 'asked') {
+    return {
+      kind: eventKindOf(event),
+      text: event.result,
+      options: [],
+      outcome: eventOutcomeOf(event),
+    };
+  }
+  const key = askedEventKey(rowId, event.callId);
+  const passedOn = pairs.passedOn.has(key);
+  const drawn = questionOutcomeOf(caller, passedOn, pairs.byQuestion.get(key));
+  return {
+    kind: drawn.kind,
+    text: passedOn ? null : event.question,
+    options: passedOn ? [] : event.options,
+    outcome: drawn.outcome,
+  };
+}
+
 /** A row telling an agent what became of its calls, one card per call. */
 export function AgentCallEventRow({
   events,
   nodes,
   agent,
+  rowId,
   memoryKey,
 }: {
   events: readonly AgentCallEvent[];
   nodes: Nodes;
   /** The agent whose transcript holds the row. */
   agent: string | null;
+  /** The id of the `system` row that carries the events. */
+  rowId: string;
   memoryKey: string;
 }): React.JSX.Element {
+  const pairs = useContext(CallAnswerPairsContext);
   return (
     <AgentEventStack>
       {events.map((event, index) => {
         const memberId = memberIdOfEvent(event, nodes);
         const meta = memberId === null ? undefined : nodes?.get(memberId);
+        const drawn = eventCardOf(event, rowId, agent ?? 'The caller', pairs);
         return (
           <MemberEventCard
             key={`${event.callId}:${index}`}
-            kind={eventKindOf(event)}
+            kind={drawn.kind}
             name={meta?.name ?? event.callee}
             memberId={memberId}
             meta={meta}
             callId={event.callId}
             tail={tailOf(event, agent)}
-            text={event.kind === 'asked' ? event.question : event.result}
-            options={event.kind === 'asked' ? event.options : []}
-            outcome={eventOutcomeOf(event)}
+            text={drawn.text}
+            options={drawn.options}
+            outcome={drawn.outcome}
             memoryKey={`${memoryKey}:${index}`}
           />
         );

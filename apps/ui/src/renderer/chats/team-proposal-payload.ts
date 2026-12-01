@@ -954,10 +954,10 @@ export interface DiffEntryField {
 }
 
 /** How the daemon quotes a field one side of the diff does not have. */
-const UNSET = '(unset)';
+export const UNSET = '(unset)';
 
 /** A diff value as a reader sees it: a quoted string loses its quotes. */
-function shown(json: string): string {
+export function shown(json: string): string {
   try {
     const value: unknown = JSON.parse(json);
     return typeof value === 'string' ? value : json;

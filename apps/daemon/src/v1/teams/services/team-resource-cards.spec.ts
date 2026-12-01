@@ -172,3 +172,68 @@ describe('DeleteTeamCard', () => {
     expect(chats.deleteTeam).not.toHaveBeenCalled();
   });
 });
+
+describe('ImportTeamCard members', () => {
+  it('shows each pool member by name, its profile name and its MCP line, and notices the unasked ones', async () => {
+    const team = {
+      name: 'Crew',
+      members: [
+        {
+          name: 'Ada',
+          agent: 'claude',
+          model: 'sonnet',
+          approval: 'ask',
+          configDir: '/Users/me/.claude-work',
+          mcpDisabled: ['github'],
+          pool: [
+            {
+              agent: 'codex',
+              model: 'gpt-5',
+              approval: 'auto',
+              configDir: '/Users/me/.codex-two',
+              mcpAllowed: ['linear'],
+            },
+          ],
+        },
+      ],
+    };
+    const s = store({
+      previewImport: vi.fn(async () => ({ team, hash: 'h1' })),
+    });
+    const profiles = {
+      register: vi.fn(),
+      profileName: vi.fn((dir: string) =>
+        dir.endsWith('.claude-work') ? 'Work' : 'codex-two',
+      ),
+    } as unknown as ResourceCardService;
+    const card = new ImportTeamCard(s, profiles);
+    const prepared = await card.prepare({ path: '/Users/me/crew.yaml' });
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) {
+      return;
+    }
+    expect(prepared.card.input.members).toEqual([
+      {
+        name: 'Ada',
+        agent: 'claude',
+        model: 'sonnet',
+        approval: 'ask',
+        runsUnasked: false,
+        profile: 'Work',
+        mcpServers: ['all except: github'],
+      },
+      {
+        name: 'Ada, pool member 2',
+        agent: 'codex',
+        model: 'gpt-5',
+        approval: 'auto',
+        runsUnasked: true,
+        profile: 'codex-two',
+        mcpServers: ['only: linear'],
+      },
+    ]);
+    expect(prepared.card.input.notices).toEqual([
+      'Ada, pool member 2 runs without asking: its CLI acts without an approval step',
+    ]);
+  });
+});

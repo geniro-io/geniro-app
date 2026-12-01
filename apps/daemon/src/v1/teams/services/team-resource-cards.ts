@@ -21,7 +21,7 @@ import {
 } from '../../agents/services/resource-card.service';
 import { notSavedOf, refusalOf } from '../../agents/utils/resource-card-values';
 import { ProjectDao } from '../../projects/dao/project.dao';
-import { configDirToken } from '../utils/config-dir-redaction';
+import type { Team } from '../teams.types';
 import { isAbsoluteYamlPath } from '../utils/team-file-paths';
 import { TeamChatService } from './team-chat.service';
 import { TeamStoreService } from './team-store.service';
@@ -50,6 +50,23 @@ function codeOf(error: unknown): string {
   return error instanceof BaseException
     ? error.errorCode
     : 'TEAM_IMPORT_INVALID';
+}
+
+/**
+ * The MCP servers a member may use, one line: every server, every server but
+ * the named ones, or only the named ones (`only: none` when none).
+ */
+function mcpServersOf(
+  allowed: string[] | undefined,
+  disabled: string[] | undefined,
+): string[] {
+  if (allowed !== undefined) {
+    return [
+      allowed.length === 0 ? 'only: none' : `only: ${allowed.join(', ')}`,
+    ];
+  }
+  const off = disabled ?? [];
+  return [off.length === 0 ? 'all' : `all except: ${off.join(', ')}`];
 }
 
 function isMissing(error: unknown): boolean {
@@ -180,18 +197,7 @@ export class ImportTeamCard
       return refused(codeOf(error), UNREADABLE_TEAM_FILE);
     }
     const { team } = preview;
-    const members: ResourceCardMember[] = team.members.map((member) => ({
-      name: member.name,
-      agent: member.agent,
-      model: member.model ?? null,
-      approval: member.approval,
-      runsUnasked: member.approval === 'auto',
-      profile:
-        member.configDir === undefined
-          ? null
-          : configDirToken(member.configDir),
-      mcpServers: member.mcpDisabled ?? [],
-    }));
+    const members = this.memberRowsOf(team);
     const notices = members
       .filter((member) => member.runsUnasked)
       .map(
@@ -214,6 +220,54 @@ export class ImportTeamCard
           ...(notices.length > 0 ? { notices } : {}),
         },
       },
+    };
+  }
+
+  private memberRowsOf(team: Team): ResourceCardMember[] {
+    return team.members.flatMap((member) => [
+      this.memberRow({
+        name: member.name,
+        agent: member.agent,
+        model: member.model,
+        approval: member.approval,
+        configDir: member.configDir,
+        mcpAllowed: member.mcpAllowed,
+        mcpDisabled: member.mcpDisabled,
+      }),
+      ...(member.pool ?? []).map((pool, index) =>
+        this.memberRow({
+          name: `${member.name}, pool member ${index + 2}`,
+          agent: pool.agent,
+          model: pool.model,
+          approval: pool.approval ?? member.approval,
+          configDir: pool.configDir,
+          mcpAllowed: pool.mcpAllowed,
+          mcpDisabled: pool.mcpDisabled,
+        }),
+      ),
+    ]);
+  }
+
+  private memberRow(source: {
+    name: string;
+    agent: string;
+    model?: string;
+    approval: string;
+    configDir?: string;
+    mcpAllowed?: string[];
+    mcpDisabled?: string[];
+  }): ResourceCardMember {
+    return {
+      name: source.name,
+      agent: source.agent,
+      model: source.model ?? null,
+      approval: source.approval,
+      runsUnasked: source.approval === 'auto',
+      profile:
+        source.configDir === undefined
+          ? null
+          : this.resources.profileName(source.configDir),
+      mcpServers: mcpServersOf(source.mcpAllowed, source.mcpDisabled),
     };
   }
 

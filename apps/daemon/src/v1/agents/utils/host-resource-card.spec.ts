@@ -155,7 +155,8 @@ describe('hostResourceResultText — a card that wrote nothing', () => {
     const text = hostResourceResultText(
       {
         status: 'unavailable',
-        reason: 'the app did not confirm the change, so it may have been applied',
+        reason:
+          'the app did not confirm the change, so it may have been applied',
         unconfirmed: true,
       },
       CARD,

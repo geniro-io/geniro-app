@@ -468,12 +468,10 @@ describe('applySettingsWhenAcked', () => {
   it('repaints this window in the theme it applied, past the preference it was painting', async () => {
     setThemePreference('dark');
     window.geniro = createPreloadStub({
-      applySettingsChange: vi.fn(
-        async (): Promise<SettingsChangeResult> => ({
-          ok: true,
-          revision: 'rev-2',
-        }),
-      ),
+      applySettingsChange: vi.fn(async (): Promise<SettingsChangeResult> => ({
+        ok: true,
+        revision: 'rev-2',
+      })),
     });
     const { port, sendCardReport, ack } = fakePort();
 

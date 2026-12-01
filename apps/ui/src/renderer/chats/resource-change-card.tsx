@@ -669,7 +669,9 @@ export function ResourceChangeBody({
           <span className="min-w-0 break-words">{notice}</span>
         </div>
       ))}
-      {pending && card.settings !== null && !settingsWaitForMac(card.settings) ? (
+      {pending &&
+      card.settings !== null &&
+      !settingsWaitForMac(card.settings) ? (
         <p
           data-slot="resource-applied-here"
           className="m-0 text-[12.5px] text-hint">

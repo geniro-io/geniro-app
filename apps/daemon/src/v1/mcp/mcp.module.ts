@@ -28,6 +28,8 @@ import { ProjectChatBroker } from '../agents/services/project-chat.broker';
 import { ProjectInstructionsBroker } from '../agents/services/project-instructions.broker';
 import { ProjectInstructionsChangeService } from '../agents/services/project-instructions-change.service';
 import { QuestionAttachmentsService } from '../agents/services/question-attachments.service';
+import { ResourceCardBroker } from '../agents/services/resource-card.broker';
+import { ResourceCardService } from '../agents/services/resource-card.service';
 import { ReviewCommentsService } from '../agents/services/review-comments.service';
 import { RunOutcomeBroker } from '../agents/services/run-outcome.broker';
 import { SurfaceBroker } from '../agents/services/surface.broker';
@@ -149,6 +151,8 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         pluginProposals: PluginProposalService,
         chatTeams: ChatTeamService,
         questionPages: QuestionAttachmentsService,
+        resourceCards: ResourceCardBroker,
+        resources: ResourceCardService,
       ) =>
         createMcpTools({
           calls,
@@ -203,6 +207,8 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           pluginProposals,
           chatTeams,
           questionPages,
+          resourceCards,
+          resources,
         }),
       inject: [
         CallBroker,
@@ -257,6 +263,8 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         PluginProposalService,
         ChatTeamService,
         QuestionAttachmentsService,
+        ResourceCardBroker,
+        ResourceCardService,
       ],
     },
     McpServerService,

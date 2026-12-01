@@ -3,11 +3,13 @@ import type {
   HostPluginProposal,
   HostProjectInstructions,
   HostQuestion,
+  HostResourceCard,
 } from '../chat.types';
 import { readHostPlan } from './host-plan';
 import { readHostPluginProposal } from './host-plugin';
 import { readHostProjectInstructions } from './host-project-instructions';
 import { readHostQuestions } from './host-question';
+import { readHostResourceCard } from './host-resource-card';
 
 /**
  * The durable half of a DEFERRED card — what `Run.pendingQuestion` holds, and
@@ -19,7 +21,7 @@ import { readHostQuestions } from './host-question';
  * registry entry itself carries, since `PendingApproval.input` is what the
  * verdict path and the badge read.
  *
- * One column, four cards, each naming its `kind`.
+ * One column, five cards, each naming its `kind`.
  */
 export interface PendingQuestionSnapshot {
   kind: 'question';
@@ -53,11 +55,19 @@ export interface PendingPluginSnapshot {
   proposal: HostPluginProposal;
 }
 
+/** A deferred resource card; its primary button runs the write `card.plan` names. */
+export interface PendingResourceSnapshot {
+  kind: 'resource';
+  requestId: string;
+  card: HostResourceCard;
+}
+
 export type PendingCardSnapshot =
   | PendingQuestionSnapshot
   | PendingPlanSnapshot
   | PendingProjectInstructionsSnapshot
-  | PendingPluginSnapshot;
+  | PendingPluginSnapshot
+  | PendingResourceSnapshot;
 
 /**
  * What an agent is told when it raises a DIFFERENT card while one is already
@@ -97,6 +107,12 @@ export function serializePendingQuestion(
         kind: 'plugin',
         requestId: snapshot.requestId,
         proposal: snapshot.proposal,
+      });
+    case 'resource':
+      return JSON.stringify({
+        kind: 'resource',
+        requestId: snapshot.requestId,
+        card: snapshot.card,
       });
   }
 }
@@ -156,6 +172,7 @@ export function readPendingQuestion(
     steps?: unknown;
     change?: unknown;
     proposal?: unknown;
+    card?: unknown;
   };
   if (typeof record.requestId !== 'string' || record.requestId.length === 0) {
     return null;
@@ -183,6 +200,12 @@ export function readPendingQuestion(
     return proposal === null
       ? null
       : { kind: 'plugin', requestId: record.requestId, proposal };
+  }
+  if (record.kind === 'resource') {
+    const card = readHostResourceCard(record.card);
+    return card === null
+      ? null
+      : { kind: 'resource', requestId: record.requestId, card };
   }
   if (record.kind !== 'question') {
     return null;

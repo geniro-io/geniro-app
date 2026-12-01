@@ -25,6 +25,8 @@ import type { ProjectChatBroker } from '../../agents/services/project-chat.broke
 import type { ProjectInstructionsBroker } from '../../agents/services/project-instructions.broker';
 import type { ProjectInstructionsChangeService } from '../../agents/services/project-instructions-change.service';
 import type { QuestionAttachmentsService } from '../../agents/services/question-attachments.service';
+import type { ResourceCardBroker } from '../../agents/services/resource-card.broker';
+import type { ResourceCardService } from '../../agents/services/resource-card.service';
 import type { ReviewCommentsService } from '../../agents/services/review-comments.service';
 import type { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import type { SurfaceBroker } from '../../agents/services/surface.broker';
@@ -170,6 +172,9 @@ export interface McpToolDeps {
   threadDelivery: ThreadDeliveryService;
   commandCenters: CommandCenterBroker;
   commandCenterOps: CommandCenterOpsBroker;
+  /** The resource tools' card sink and the adapters behind their cards; optional for the positional specs. */
+  resourceCards?: ResourceCardBroker;
+  resources?: ResourceCardService;
 }
 
 /**

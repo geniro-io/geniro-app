@@ -28,7 +28,10 @@ import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { projectPlace } from '../knowledge/knowledge-text';
 import { useKnowledgeCounts } from '../knowledge/use-knowledge';
-import { ProjectRunConfig } from '../tasks/project-run-config';
+import {
+  ProjectRunConfig,
+  projectTargetPatch,
+} from '../tasks/project-run-config';
 import { PropertyGroup, PropertyRow } from '../tasks/task-fields';
 import { taskStatusMeta } from '../tasks/task-status';
 import { ProjectAutopilotRows } from './project-autopilot-rows';
@@ -42,6 +45,7 @@ import { ProjectLessonsCard } from './project-lessons-card';
 import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectRunConfigs } from './project-run-configs';
 import { ProjectSummary } from './project-summary';
+import { ProjectTeamOffer } from './project-team-offer';
 import {
   ProjectKeptOverlays,
   ProjectTeamOverrides,
@@ -57,12 +61,11 @@ const NAME_MAX = 120;
 export const PROJECT_PAGE_COLUMN =
   'mx-auto w-full max-w-[1120px] px-[16px] sm:px-[24px]';
 
-type ProjectTab = 'instructions' | 'running' | 'team';
+type ProjectTab = 'instructions' | 'settings';
 
 const TABS = [
   { id: 'instructions', label: 'Instructions' },
-  { id: 'running', label: 'Running' },
-  { id: 'team', label: 'Team' },
+  { id: 'settings', label: 'Settings' },
 ] as const satisfies readonly { id: ProjectTab; label: string }[];
 
 /** One figure of the board's queue, as the daemon counted it. */
@@ -93,7 +96,8 @@ function QueueFigure({
 
 /**
  * One project's page: its header with the save state and actions, a summary
- * line, then three tabs — Instructions, Running and Team.
+ * line, then two tabs — Instructions, and Settings: who runs it (and how its
+ * team works here), its board, run configurations, lessons and knowledge.
  */
 export function ProjectDetail({
   project,
@@ -107,6 +111,7 @@ export function ProjectDetail({
   onError,
   onOpenBoard,
   onOpenTeam,
+  onOpenTeams,
   onOpenKnowledge,
   onOpenThread,
   onBack,
@@ -130,6 +135,8 @@ export function ProjectDetail({
   onError: (message: string) => void;
   onOpenBoard: (projectId: string) => void;
   onOpenTeam: (slug: string) => void;
+  /** Open the team library — where a project with no team yet gets one. */
+  onOpenTeams?: () => void;
   /** Open Knowledge with this project picked. */
   onOpenKnowledge: (projectId: string) => void;
   /** Open a chat on the Chats screen — the project's own chat. */
@@ -449,9 +456,9 @@ export function ProjectDetail({
 
           <div
             role="tabpanel"
-            id={tabPanelId('project', 'running')}
-            aria-labelledby={tabId('project', 'running')}
-            hidden={tab !== 'running'}
+            id={tabPanelId('project', 'settings')}
+            aria-labelledby={tabId('project', 'settings')}
+            hidden={tab !== 'settings'}
             className="flex flex-col gap-[24px]">
             <SettingsGroup
               title="Runs as"
@@ -472,7 +479,34 @@ export function ProjectDetail({
                   />
                 </PropertyRow>
               </PropertyGroup>
+              {teamSlug === null ? (
+                <ProjectTeamOffer
+                  projectName={project.name}
+                  teams={sources.teams}
+                  onChoose={(slug) =>
+                    void patchProject(projectTargetPatch(`team:${slug}`))
+                  }
+                  {...(onOpenTeams === undefined ? {} : { onOpenTeams })}
+                />
+              ) : null}
             </SettingsGroup>
+
+            {apis === null || teamSlug === null ? null : (
+              <ProjectTeamOverrides
+                key={teamSlug}
+                projectId={project.id}
+                projectName={project.name}
+                projectColor={projectColor}
+                projectFolder={project.folder}
+                slug={teamSlug}
+                apis={apis}
+                chatWorking={chatWorking}
+                reloadKey={chatTurns}
+                flushRef={overlayFlush}
+                onStaleChange={overlayStale}
+                onOpenTeam={onOpenTeam}
+              />
+            )}
 
             <SettingsGroup
               title="Task board"
@@ -553,44 +587,14 @@ export function ProjectDetail({
                 />
               </button>
             </SettingsPanel>
-          </div>
 
-          <div
-            role="tabpanel"
-            id={tabPanelId('project', 'team')}
-            aria-labelledby={tabId('project', 'team')}
-            hidden={tab !== 'team'}
-            className="flex flex-col gap-[24px]">
             {apis === null ? null : (
-              <>
-                {teamSlug === null ? (
-                  <p className="m-0 text-[12.5px] text-muted-foreground">
-                    {project.name} runs as one agent, so it has no team to set
-                    up here.
-                  </p>
-                ) : (
-                  <ProjectTeamOverrides
-                    key={teamSlug}
-                    projectId={project.id}
-                    projectName={project.name}
-                    projectColor={projectColor}
-                    projectFolder={project.folder}
-                    slug={teamSlug}
-                    apis={apis}
-                    chatWorking={chatWorking}
-                    reloadKey={chatTurns}
-                    flushRef={overlayFlush}
-                    onStaleChange={overlayStale}
-                    onOpenTeam={onOpenTeam}
-                  />
-                )}
-                <ProjectKeptOverlays
-                  apis={apis}
-                  projectId={project.id}
-                  projectName={project.name}
-                  defaultTeamSlug={teamSlug}
-                />
-              </>
+              <ProjectKeptOverlays
+                apis={apis}
+                projectId={project.id}
+                projectName={project.name}
+                defaultTeamSlug={teamSlug}
+              />
             )}
           </div>
         </div>

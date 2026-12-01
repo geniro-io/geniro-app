@@ -193,8 +193,22 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** One project's page: its header, a summary line, then the instructions, running and team tabs. */
+/** One project's page: its header, a summary line, then the Instructions and Settings tabs. */
 export const Billing: Story = {};
+
+/** A project that runs as one agent, offered the library's teams in its Settings. */
+export const OfferedATeam: Story = {
+  args: {
+    onOpenTeams: () => {},
+    sources: {
+      ...SOURCES,
+      teams: [
+        { slug: 'review-crew', name: 'Review crew', memberCount: 2 },
+        { slug: 'dev-team', name: 'Dev Team', memberCount: 6 },
+      ],
+    },
+  },
+};
 
 /** Before the board's queue has been read. */
 export const QueueNotRead: Story = { args: { queue: null } };

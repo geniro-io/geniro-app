@@ -1314,6 +1314,84 @@ describe('Projects page', () => {
     expect(teamsApi.listTeamOverlays).not.toHaveBeenCalled();
   });
 
+  it('draws two tabs, Instructions and Settings, and Settings holds who runs it, the board, configurations, lessons and knowledge', async () => {
+    const el = await mountOpen();
+
+    expect(
+      [...el.querySelectorAll('[role="tab"]')].map((tab) =>
+        tab.textContent?.trim(),
+      ),
+    ).toEqual(['Instructions', 'Settings']);
+    const settings = el.querySelector<HTMLElement>('#project-panel-settings')!;
+    expect(settings.getAttribute('role')).toBe('tabpanel');
+    expect(
+      [...settings.querySelectorAll('section[aria-label]')].map((section) =>
+        section.getAttribute('aria-label'),
+      ),
+    ).toEqual(
+      expect.arrayContaining(['Runs as', 'Task board']) as unknown as string[],
+    );
+    expect(settings.textContent).toContain('Run configurations');
+    expect(settings.textContent).toContain('Lessons from threads');
+    expect(
+      settings.querySelector('[data-slot="project-knowledge"]'),
+    ).not.toBeNull();
+  });
+
+  it('offers a one-agent project a team: picking one points it at the team and clears the agent’s own settings', async () => {
+    teamsApi.listTeams.mockResolvedValue([
+      { slug: 'crew', name: 'Crew', memberCount: 3 },
+    ] as never);
+    projectsApi.updateProject.mockResolvedValue(
+      aProject({ teamSlug: 'crew', agentKind: null }),
+    );
+    const el = await mountOpen();
+
+    const offer = el.querySelector<HTMLElement>(
+      'section[aria-label="Runs as"] [data-slot="project-team-offer"]',
+    )!;
+    await act(async () => {
+      offer.querySelector<HTMLButtonElement>('[data-menu-trigger]')!.click();
+    });
+    const crew = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((option) => option.textContent?.includes('Crew'))!;
+    expect(crew.textContent).toContain('3 members');
+    await act(async () => {
+      crew.click();
+    });
+    await settle();
+
+    expect(projectsApi.updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: {
+        agentKind: null,
+        teamSlug: 'crew',
+        model: null,
+        effort: null,
+        contextWindow: null,
+        modelParameters: null,
+        approval: null,
+        configDir: null,
+      },
+    });
+  });
+
+  it('sends a one-agent project to Teams when the library has no team to offer', async () => {
+    teamsApi.listTeams.mockResolvedValue([]);
+    const onOpenTeams = vi.fn();
+    const el = await mountOpen({ onOpenTeams });
+
+    const offer = el.querySelector<HTMLElement>(
+      '[data-slot="project-team-offer"]',
+    )!;
+    expect(offer.querySelector('[data-menu-trigger]')).toBeNull();
+    await act(async () => {
+      buttonReading('Open Teams').click();
+    });
+    expect(onOpenTeams).toHaveBeenCalledTimes(1);
+  });
+
   it('opens the project’s own chat from the page’s header on the Chats screen, drawing no dock', async () => {
     projectsApi.openProjectChat.mockResolvedValue({ id: 'chat-1' });
     const onOpenThread = vi.fn();
@@ -1494,6 +1572,26 @@ describe('Projects page', () => {
         expect.objectContaining({ slug: 'crew', projectId: 'p1' }) as unknown,
       );
       expect(section.textContent).not.toContain('Be brief.');
+    });
+
+    it('draws the team in the Settings tab right after who runs it, and offers no other team', async () => {
+      const el = await mountOpen();
+
+      const settings = el.querySelector<HTMLElement>(
+        '#project-panel-settings',
+      )!;
+      const runsAs = settings.querySelector('section[aria-label="Runs as"]')!;
+      const team = settings.querySelector('[data-slot="project-team"]')!;
+      const board = settings.querySelector('section[aria-label="Task board"]')!;
+      expect(
+        runsAs.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        team.compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        settings.querySelector('[data-slot="project-team-offer"]'),
+      ).toBeNull();
     });
 
     it('adds a block with an empty overlay, narrows it to a member, and saves it to the overlay, never the team', async () => {

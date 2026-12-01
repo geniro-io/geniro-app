@@ -46,6 +46,25 @@ export interface ProjectRunConfigPatch {
   configDir?: string | null;
 }
 
+/**
+ * The patch that points a project at `target`. A model, an effort level, an
+ * approval mode and a config directory each belong to the CLI that offered
+ * them, so any change of target clears all of them.
+ */
+export function projectTargetPatch(
+  target: string | null,
+): ProjectRunConfigPatch {
+  return {
+    ...targetPatch(target),
+    model: null,
+    effort: null,
+    contextWindow: null,
+    modelParameters: null,
+    approval: null,
+    configDir: null,
+  };
+}
+
 /** The run defaults this control draws: a saved project, or a draft of one. */
 export type ProjectRunDefaults = Pick<
   ProjectDto,
@@ -226,26 +245,7 @@ export function ProjectRunConfig({
               aria-label="Agent or team for this project"
               {...(target === null ? { triggerLabel: 'Choose an agent…' } : {})}
               onChange={(next) => {
-                // A model, an effort level, an approval mode and a config
-                // directory each belong to the CLI that offered them, so ANY
-                // change of target clears all four — a switch to a team
-                // (whose runs are graphs) AND a switch between two CLIs alike.
-                //
-                // The two that matter most are the two the screen cannot show
-                // you. `configDir`'s row is withheld for a CLI that reads
-                // none; `approval`'s options are filtered to the modes the
-                // CLI supports, so a `plan` carried from claude to
-                // cursor-agent is absent from the chip while still refusing
-                // every start with `does not support the approval mode`.
-                onUpdate({
-                  ...targetPatch(next),
-                  model: null,
-                  effort: null,
-                  contextWindow: null,
-                  modelParameters: null,
-                  approval: null,
-                  configDir: null,
-                });
+                onUpdate(projectTargetPatch(next));
               }}
             />
           </label>

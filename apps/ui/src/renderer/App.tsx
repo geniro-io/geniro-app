@@ -1128,6 +1128,7 @@ export function App(): React.JSX.Element {
                               setTeamRequest(slug);
                               setView('teams');
                             }}
+                            onOpenTeams={() => setView('teams')}
                             onOpenKnowledge={(projectId) => {
                               setKnowledgeRequest({
                                 place: projectPlace(projectId),

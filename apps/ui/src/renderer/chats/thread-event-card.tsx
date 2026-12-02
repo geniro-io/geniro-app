@@ -408,7 +408,16 @@ export function ThreadEventRow({
               title={done.title}
               handle={done.handle}
               text={done.summary}
-              pullRequest={done.pullRequest}
+              pullRequest={
+                done.pullRequest !== null &&
+                typeof done.pullRequestUrl === 'string'
+                  ? {
+                      number: done.pullRequest,
+                      state: null,
+                      url: done.pullRequestUrl,
+                    }
+                  : done.pullRequest
+              }
               at={at}
               seq={seq ?? null}
             />

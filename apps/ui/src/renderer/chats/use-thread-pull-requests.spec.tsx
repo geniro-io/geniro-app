@@ -165,6 +165,35 @@ describe('GitLab merge requests', () => {
     expect(gitlab).not.toBe(answered);
   });
 
+  it('measures a merge request’s changes from the branch it targets, in its full-path repository', () => {
+    const ref = refOf(mergeRequest(1));
+    const info = {
+      number: 1,
+      title: 'Release fix',
+      state: 'open',
+      isDraft: false,
+      headRefName: 'fix/retry',
+      headRefOid: 'b'.repeat(40),
+      baseRefName: 'release/2.4',
+      isCrossRepository: false,
+      headRepositoryOwner: 'acme',
+      author: 'someone',
+      url: ref.url,
+      updatedAt: '2026-11-06T00:00:00Z',
+      added: null,
+      removed: null,
+      changedFiles: null,
+    } satisfies PullRequestInfo;
+    expect(changesPullRequestsOf([{ ref, pullRequest: info }])).toEqual([
+      {
+        repository: ref.path,
+        headRefName: 'fix/retry',
+        headRefOid: 'b'.repeat(40),
+        baseRefName: 'release/2.4',
+      },
+    ]);
+  });
+
   it('names a merge request’s repository by its full path for the changes read', () => {
     const ref = refOf(mergeRequest(1));
     const info = {

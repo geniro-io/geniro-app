@@ -143,6 +143,17 @@ describe('readPullRequestsByRef for GitLab', () => {
     expect(results[0]?.access).toBeUndefined();
   });
 
+  it('hands on the branch a merge request targets as its base', async () => {
+    installGlabShim(
+      authStatus([{ host: HOST, state: 'success' }]),
+      answerOf([mergeRequest(7, { targetBranch: 'release/2.4' })]),
+    );
+
+    const results = await readPullRequestsByRef([ref('group/web', 7)]);
+
+    expect(results[0]?.pullRequest?.baseRefName).toBe('release/2.4');
+  });
+
   it('runs no glab api for a host that is signed out', async () => {
     installGlabShim(
       authStatus([{ host: HOST, state: 'error' }]),

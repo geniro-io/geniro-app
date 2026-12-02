@@ -206,6 +206,7 @@ describe('readThreadMessageRow', () => {
           handle: 't22',
           summary: 'PRI-10 cancelled.',
           pullRequest: 146,
+          pullRequestUrl: null,
         },
         {
           runId: 'r-elves',
@@ -213,9 +214,33 @@ describe('readThreadMessageRow', () => {
           handle: 't23',
           summary: null,
           pullRequest: null,
+          pullRequestUrl: null,
         },
       ],
     });
+  });
+
+  it('keeps a finished thread’s pull request URL only when it names that number', () => {
+    const url = 'https://git.acme.dev/acme/platform/web/-/merge_requests/42';
+    const done = (pullRequest: number, pullRequestUrl: string) => {
+      const row = readThreadMessageRow({
+        severity: 'info',
+        message: 't22 is done',
+        threadDone: [
+          {
+            runId: 'r-otter',
+            title: 'Otter',
+            handle: 't22',
+            pullRequest,
+            pullRequestUrl,
+          },
+        ],
+      });
+      return row?.kind === 'done' ? row.done[0]?.pullRequestUrl : undefined;
+    };
+    expect(done(42, url)).toBe(url);
+    expect(done(43, url)).toBeNull();
+    expect(done(42, 'https://example.com/not-a-pull-request')).toBeNull();
   });
 
   it('reads nothing from a done row missing its thread or handle, as rows before it was written', () => {

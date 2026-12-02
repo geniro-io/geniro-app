@@ -6248,6 +6248,8 @@ export interface ThreadDoneRow {
   handle: string;
   summary: string | null;
   pullRequest: number | null;
+  /** Its URL, which tells a merge request (`!N`) apart; absent on a row with no pull request. */
+  pullRequestUrl?: string;
 }
 
 export const WAITING_ITEM_KINDS = ['memory', 'lesson', 'knowledge'] as const;

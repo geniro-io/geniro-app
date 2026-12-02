@@ -17908,6 +17908,29 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       );
     });
 
+    it('stands the open block, its row and its card, on one tonal panel darker than the chat, and drops it once folded', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        approval('r1', 1, 'req-1'),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const panel = container.querySelector<HTMLElement>(
+        '[data-slot="pinned-request-panel"]',
+      )!;
+
+      expect(panel.contains(pinnedToggle(container))).toBe(true);
+      expect(panel.contains(pinnedCards(container)[0]!)).toBe(true);
+      expect(panel.className).toContain('bg-sidebar');
+
+      await act(async () => {
+        pinnedToggle(container).click();
+      });
+
+      expect(panel.className).not.toContain('bg-sidebar');
+    });
+
     it('folds the cards to that one row and back without losing a typed answer', async () => {
       api.listRunItems.mockResolvedValue([
         msg(0, 'user', 'hi'),

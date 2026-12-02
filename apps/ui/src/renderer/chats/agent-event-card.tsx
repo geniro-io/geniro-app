@@ -346,7 +346,7 @@ export function AgentEventCard({
             <meta.icon aria-hidden="true" className={ICON_TONE[meta.tone]} />
           }
           title={identity.title}
-          chips={<ThreadLabelsRow view={identity} slot={slot} wrap={gallery} />}
+          chips={<ThreadLabelsRow view={identity} slot={slot} />}
         />
       ) : line === undefined && identity !== undefined ? (
         <ThreadHead

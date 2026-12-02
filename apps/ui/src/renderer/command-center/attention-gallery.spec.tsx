@@ -396,8 +396,8 @@ describe('AttentionGallery', () => {
     ).toBeNull();
   });
 
-  it('heads the gallery with the split by kind, each count with its icon', () => {
-    paint([QUESTION, APPROVAL, FINISHED]);
+  it('heads the gallery with the split by kind, each count with its icon, a failed card counted under a red tag of its own', () => {
+    paint([QUESTION, APPROVAL, FAILED, FINISHED]);
     const tags = [
       ...document.body.querySelectorAll<HTMLElement>(
         '[data-slot="attention-gallery-split"] [data-slot="tag"]',
@@ -406,12 +406,18 @@ describe('AttentionGallery', () => {
 
     expect(tags.map((tag) => [tag.dataset.group, tag.textContent])).toEqual([
       ['questions', '1 question'],
-      ['finished', '1 finished'],
       ['approvals', '1 approval'],
+      ['failed', '1 failed'],
+      ['finished', '1 finished'],
     ]);
     for (const tag of tags) {
       expect(tag.querySelector('svg')).not.toBeNull();
     }
+    const failed = tags.find((tag) => tag.dataset.group === 'failed')!;
+    expect(failed.className).toContain('bg-destructive-soft');
+    expect(failed.querySelector('span')!.className).toContain(
+      'text-destructive',
+    );
   });
 });
 

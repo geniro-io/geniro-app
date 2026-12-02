@@ -35,7 +35,8 @@ export interface AttentionCounts {
   finished: number;
   /** Tool approvals and memory, lesson and knowledge reviews. */
   approvals: number;
-  /** Failed threads and Settings notices. */
+  failed: number;
+  /** Settings notices. */
   other: number;
 }
 
@@ -175,6 +176,7 @@ export function attentionCountsOf(
     questions: 0,
     finished: 0,
     approvals: 0,
+    failed: 0,
     other: 0,
   };
   for (const card of cards) {
@@ -190,6 +192,8 @@ export function attentionCountsOf(
         counts.approvals += 1;
         break;
       case 'failed':
+        counts.failed += 1;
+        break;
       case 'notice':
         counts.other += 1;
         break;
@@ -209,8 +213,9 @@ export interface AttentionSplitPart {
 
 const GROUP_WORDS: readonly [AttentionGroup, string, string][] = [
   ['questions', 'question', 'questions'],
-  ['finished', 'finished', 'finished'],
   ['approvals', 'approval', 'approvals'],
+  ['failed', 'failed', 'failed'],
+  ['finished', 'finished', 'finished'],
   ['other', 'other', 'other'],
 ];
 
@@ -226,7 +231,7 @@ export function attentionSplitParts(
   });
 }
 
-/** The split in words: "2 questions · 1 finished · 3 other", only the kinds that wait. */
+/** The split in words: "2 questions · 1 failed · 3 other", only the kinds that wait. */
 export function attentionSplitText(counts: AttentionCounts): string {
   return attentionSplitParts(counts)
     .map((part) => part.text)

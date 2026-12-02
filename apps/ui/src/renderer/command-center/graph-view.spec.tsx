@@ -523,6 +523,51 @@ describe('GraphView', () => {
     expect(drawnIn()).toBe(before);
   });
 
+  it('keeps a block where it stands when Show N more grows it, and moves a block placed beside it out of its way', async () => {
+    const base = graphThreadsOf(30);
+    const capped = shownThreads(base);
+    const hidden = base.filter((thread) => !capped.includes(thread));
+    const tiny = new Set([
+      capped.at(-1)!.id,
+      ...hidden.slice(0, 3).map((t) => t.id),
+    ]);
+    const threads = base.map((thread) =>
+      tiny.has(thread.id) ? { ...thread, projectId: 'project-tiny' } : thread,
+    );
+    await draw({ threads, projects: FIXTURE_PROJECTS });
+    const grownId = blockIdOf({ projectId: 'project-tiny' });
+    const more = nodesOfType('more').find(
+      (node) => node.data.blockId === grownId,
+    )!;
+    expect(more.data.hidden).toBe(3);
+    const neighbour = nodesOfType('block').find((node) => node.id !== grownId)!;
+    const manager = nodesOfType('manager')[0]!;
+    const grown = flowNode(grownId);
+    const beside = {
+      x: grown.position.x + (grown.width ?? 0) + 40 - manager.position.x,
+      y: grown.position.y - manager.position.y,
+    };
+    await draw({
+      threads,
+      projects: FIXTURE_PROJECTS,
+      blockPlaces: { [neighbour.id]: beside },
+    });
+    const before = flowNode(grownId).position;
+
+    const press = container.querySelector<HTMLElement>(
+      `.react-flow__node[data-id="${more.id}"] [data-slot="graph-more"]`,
+    )!;
+    act(() => press.click());
+    await settle();
+
+    const after = flowNode(grownId);
+    expect(after.width!).toBeGreaterThan(grown.width!);
+    expect(after.position).toEqual(before);
+    expect(flowNode(neighbour.id).position.x).toBeGreaterThanOrEqual(
+      after.position.x + (after.width ?? 0),
+    );
+  });
+
   it('reveals the block of a thread past the cap when the view is asked to focus it', async () => {
     const threads = graphThreadsOf(30);
     await draw({ threads, projects: FIXTURE_PROJECTS });

@@ -483,7 +483,7 @@ function MoreNode({ data }: NodeProps<MoreFlowNode>): React.JSX.Element {
             ? 'Show only the threads that need you most'
             : `Show the ${data.hidden} other ${data.hidden === 1 ? 'thread' : 'threads'} of this project`
         }
-        className="nodrag nopan text-[12px]"
+        className="nodrag nopan text-[12.5px]"
         onClick={() => toggleMore(data.blockId)}>
         {shown ? (
           <ChevronUp aria-hidden="true" />
@@ -962,19 +962,14 @@ function GraphCanvas({
     }
   }
   const unopened =
-    onCanvas.size === 0 && pinned.size === 0 && placedBlocks.size === 0
+    onCanvas.size === 0 &&
+    pinned.size === 0 &&
+    placedBlocks.size === 0 &&
+    showingAll.size === 0
       ? null
       : layoutBlocks(
           root,
-          graphBlocks(
-            shown,
-            projects,
-            new Map(),
-            heights,
-            threads,
-            {},
-            showingAll,
-          ),
+          graphBlocks(capped, projects, new Map(), heights, threads),
           perLine,
         );
   const laidOut: GraphGeometry = narrow

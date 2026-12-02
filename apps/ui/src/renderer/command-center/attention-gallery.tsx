@@ -1,11 +1,4 @@
-import {
-  ChevronLeft,
-  ChevronRight,
-  CircleCheck,
-  Inbox,
-  MessageCircleQuestion,
-  ShieldCheck,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { EmptyState } from '../components/empty-state';
@@ -13,12 +6,12 @@ import { ErrorText } from '../components/error-text';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Tag, type TagHue } from '../components/ui/tag';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { ATTENTION_GROUP_LOOK } from './attention-kinds';
 import {
   type AttentionCard,
   type AttentionCounts,
-  type AttentionGroup,
   attentionSplitParts,
 } from './use-attention-cards';
 
@@ -112,16 +105,6 @@ const CARD_BODY = cn(
 /** The slide's width: the card's own, leaving room for a neighbour at each side; nearly the whole width on a phone. */
 const SLIDE_WIDTH =
   '[--slide:min(620px,calc(100cqw-200px))] max-sm:[--slide:calc(100cqw-40px)]';
-
-const GROUP_LOOK: Record<
-  AttentionGroup,
-  { hue: TagHue; icon: React.ReactNode }
-> = {
-  questions: { hue: 'caramel', icon: <MessageCircleQuestion /> },
-  finished: { hue: 'green', icon: <CircleCheck /> },
-  approvals: { hue: 'caramel', icon: <ShieldCheck /> },
-  other: { hue: 'neutral', icon: <Inbox /> },
-};
 
 /** Arrows at the gallery's sides, over the neighbouring cards. */
 function SideArrow({
@@ -433,17 +416,20 @@ export function AttentionGallery({
             <span
               data-slot="attention-gallery-split"
               className="flex min-w-0 items-center gap-[6px] overflow-hidden font-normal">
-              {split.map((part) => (
-                <Tag
-                  key={part.group}
-                  variant="kind"
-                  hue={GROUP_LOOK[part.group].hue}
-                  icon={GROUP_LOOK[part.group].icon}
-                  data-group={part.group}
-                  className="font-medium">
-                  {part.text}
-                </Tag>
-              ))}
+              {split.map((part) => {
+                const { hue, icon: Icon } = ATTENTION_GROUP_LOOK[part.group];
+                return (
+                  <Tag
+                    key={part.group}
+                    variant="kind"
+                    hue={hue}
+                    icon={<Icon />}
+                    data-group={part.group}
+                    className="font-medium">
+                    {part.text}
+                  </Tag>
+                );
+              })}
             </span>
           )}
         </span>

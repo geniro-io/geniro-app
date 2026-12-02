@@ -142,6 +142,13 @@ function MoreMembersLine({ count }: { count: number }): React.JSX.Element {
   );
 }
 
+/**
+ * The loading body at the loaded pane's own geometry: the members' rows and
+ * heading, the first-message line and the stages block, each drawn with the
+ * type role its text uses (`1lh` is that text's line), so the pane does not
+ * move when the team lands. A team's description, when it has one, is not
+ * drawn here: a loaded team without one has none to move.
+ */
 function TeamPreviewSkeleton({
   memberCount = 2,
 }: {
@@ -155,10 +162,6 @@ function TeamPreviewSkeleton({
     <div
       data-slot="team-preview-loading"
       className="flex flex-col gap-[8px] pb-[6px]">
-      <div className={cn(INSET, 'flex flex-col gap-[6px] pt-[2px]')}>
-        <Skeleton className="h-[12px] w-[85%]" />
-        <Skeleton className="h-[12px] w-[60%]" />
-      </div>
       <div className="flex flex-col">
         <div className={PANEL_HEADING_CLASS}>Members</div>
         {rows.map((index) => (
@@ -168,20 +171,29 @@ function TeamPreviewSkeleton({
             data-slot="team-preview-member-skeleton"
             className={cn(INSET, 'py-[4px]')}>
             <Skeleton variant="block" className="size-[24px] rounded-full" />
-            <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
-              <Skeleton className="h-[12px] w-[55%]" />
-              <Skeleton className="h-[10px] w-[75%]" />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <Skeleton className="type-body h-[1lh] w-[55%]" />
+              <Skeleton className="type-description h-[1lh] w-[75%]" />
             </span>
           </Row>
         ))}
         {memberCount > MEMBERS_SHOWN ? (
-          <div className={cn(INSET, 'py-[4px]')}>
-            <Skeleton className="h-[12px] w-[30%]" />
-          </div>
+          <Row gap={2} className={cn(INSET, 'py-[4px]')}>
+            <Skeleton className="type-meta h-[1lh] w-[30%]" />
+          </Row>
         ) : null}
       </div>
-      <div className={INSET}>
-        <Skeleton className="h-[12px] w-[45%]" />
+      <Row
+        gap={2}
+        className={INSET}
+        data-slot="team-preview-first-message-skeleton">
+        <Skeleton className="type-meta h-[1lh] w-[45%]" />
+      </Row>
+      <div className="flex flex-col" data-slot="team-preview-stages-skeleton">
+        <div className={PANEL_HEADING_CLASS}>Stages</div>
+        <div className={INSET}>
+          <Skeleton className="type-meta h-[1lh] w-[60%]" />
+        </div>
       </div>
     </div>
   );

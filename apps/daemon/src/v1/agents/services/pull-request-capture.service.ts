@@ -71,27 +71,33 @@ type ScanState = Pick<
 >;
 
 /**
+ * The texts a tool result printed, one per stream, whatever shape the CLI gave
+ * it.
+ *
+ * claude's and codex's are one string, both streams merged. cursor's ACP
+ * `execute` answers `{exitCode, stdout, stderr}`, and `git push` prints
+ * GitLab's `View merge request for …` notice and its URL on stderr. Each
+ * stream is read on its own, so a line of one never stands above a line of
+ * the other.
+ */
+function resultTexts(result: unknown): string[] {
+  const text = asString(result);
+  if (text !== null) {
+    return [text];
+  }
+  const record = asRecord(result);
+  return [asString(record?.stdout), asString(record?.stderr)].filter(
+    (stream): stream is string => stream !== null && stream.length > 0,
+  );
+}
+
+/**
  * One `Item.payload` as an object, or null.
  *
  * The column is JSON TEXT — only the wire projection parses it — so every
  * reader of a raw row does this for itself; {@link ItemDao.findToolCallPair}
  * carries the same two lines for the same reason.
  */
-/**
- * The text a tool result printed, whatever shape the CLI gave it.
- *
- * claude's is a string. cursor's ACP `execute` answers with an object —
- * `{exitCode, stdout, stderr}` — so reading only a string captured no pull
- * request cursor ever opened: the URL was in `stdout`, one level down.
- */
-function resultText(result: unknown): string | null {
-  const text = asString(result);
-  if (text !== null) {
-    return text;
-  }
-  return asString(asRecord(result)?.stdout);
-}
-
 function parseRow(payload: string): Record<string, unknown> | null {
   try {
     return asRecord(JSON.parse(payload));
@@ -843,13 +849,13 @@ export class PullRequestCaptureService implements OnModuleInit {
     const reported = rows.flatMap((row) => {
       const payload = parseRow(row.payload);
       const callId = asString(payload?.id);
-      const text = resultText(payload?.result);
-      if (callId === null || text === null) {
+      const texts = resultTexts(payload?.result);
+      if (callId === null) {
         return [];
       }
-      return readPullRequestUrls(text).length === 0
-        ? []
-        : [{ seq: row.seq, callId, text }];
+      return texts.some((text) => readPullRequestUrls(text).length > 0)
+        ? [{ seq: row.seq, callId, texts }]
+        : [];
     });
     if (reported.length === 0) {
       return [];
@@ -868,11 +874,13 @@ export class PullRequestCaptureService implements OnModuleInit {
         calls.set(id, payload);
       }
     }
-    return reported.flatMap(({ seq, callId, text }) => {
+    return reported.flatMap(({ seq, callId, texts }) => {
       const call = pullRequestCreateCall(calls.get(callId)?.input);
       return call === null
         ? []
-        : readCreatedPullRequests(text, call).map((url) => ({ ...url, seq }));
+        : texts.flatMap((text) =>
+            readCreatedPullRequests(text, call).map((url) => ({ ...url, seq })),
+          );
     });
   }
 }

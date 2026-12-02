@@ -59,7 +59,7 @@ export function PullRequestAccessNote({
   return (
     <div
       data-slot="pull-request-access"
-      className="flex flex-wrap items-center gap-x-2 px-2 py-1 text-[12px] text-muted-foreground">
+      className="flex flex-wrap items-center gap-x-2 px-2 py-1 text-[12.5px] text-muted-foreground">
       <span>{pullRequestAccessText(access)}</span>
       {canRun ? (
         <Button

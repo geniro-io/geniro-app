@@ -7,3 +7,7 @@
 ### Improved
 
 - **Pull requests:** when `gh` or `glab` is missing or not signed in, the pull request's row says what is missing and offers a button that runs the fix in Terminal
+
+### Fixed
+
+- **Pull requests:** a pull request whose title could not be read no longer shows its number twice in the side panel

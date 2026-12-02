@@ -575,6 +575,21 @@ describe('Dialog — full screen', () => {
     expect(overlay()!.className).toContain('h-dvh');
   });
 
+  it('starts a full-screen header where the title bar’s content does, clear of the window buttons', async () => {
+    await renderViewer({ onClose: vi.fn() });
+
+    expect(closeButton().parentElement!.className).toContain(
+      'var(--window-controls-inset,0px)',
+    );
+  });
+
+  it('keeps a card and a viewer card below the title bar’s band, at both ends', async () => {
+    await renderViewer({ onClose: vi.fn(), fullScreen: false });
+    expect(overlay()!.className).toContain(
+      'py-[max(16px,var(--window-controls-top,0px))]',
+    );
+  });
+
   it('keeps a card dialog’s ✕ and header as they were', async () => {
     await renderViewer({ onClose: vi.fn(), fullScreen: false });
 
@@ -731,6 +746,9 @@ describe('Dialog — full screen', () => {
     expect(push).toHaveBeenCalledTimes(1);
     expect(closeButton().className).toContain('size-[44px]');
     expect(overlay()!.className).toContain('env(safe-area-inset-top)');
+    expect(overlay()!.className).toContain(
+      'pt-[max(1rem,env(safe-area-inset-top),var(--window-controls-top,0px))]',
+    );
     expect(overlay()!.className).toContain('h-dvh');
     expect(overlay()!.querySelector('[tabindex="-1"]')!.className).toContain(
       'rounded-dialog',

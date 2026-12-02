@@ -66,7 +66,7 @@ export function RunOutcomeRow({
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
           title={open ? 'Hide the outcome' : 'Show the outcome'}
-          className="flex min-w-0 items-center gap-1.5 text-left text-[12.5px] hover:text-foreground focus-outline">
+          className="flex max-w-full min-w-0 items-center gap-1.5 text-left text-[12.5px] hover:text-foreground focus-outline">
           <b className="shrink-0">
             {author === null ? 'Pull request' : `${author} · pull request`}
           </b>
@@ -79,7 +79,7 @@ export function RunOutcomeRow({
               {info.title}
             </span>
           )}
-          <span className="min-w-0 truncate text-muted-foreground">
+          <span className="min-w-0 shrink-[4] truncate text-muted-foreground">
             {figures}
           </span>
           <AcceptanceBadge acceptance={outcome.acceptance} muted={superseded} />

@@ -44,6 +44,10 @@ const InViewerDialog = React.createContext(false);
  * open, so the platform's Back closes the top one; the ✕, Escape and the
  * backdrop pop that entry rather than close beside it, so every way out runs
  * `onClose` exactly once. A viewer's ✕ is 44px and sits inside the safe area.
+ *
+ * In the desktop window it also keeps clear of the macOS window buttons
+ * (`window-controls.ts`): a card stays below the title bar's band, and a
+ * full-screen dialog's header starts where the title bar's content does.
  */
 export function Dialog({
   open,
@@ -196,8 +200,9 @@ export function Dialog({
         fullScreen && 'h-dvh p-0',
         viewer &&
           !fullScreen &&
-          'h-dvh pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]',
-        !isViewer && 'h-full p-[16px]',
+          'h-dvh pt-[max(1rem,env(safe-area-inset-top),var(--window-controls-top,0px))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom),var(--window-controls-top,0px))] pl-[max(1rem,env(safe-area-inset-left))]',
+        !isViewer &&
+          'h-full px-[16px] py-[max(16px,var(--window-controls-top,0px))]',
       )}
       onClick={dismissible ? close : undefined}>
       <div className="absolute inset-0 bg-overlay" aria-hidden="true" />
@@ -223,7 +228,7 @@ export function Dialog({
           className={cn(
             'flex shrink-0 items-center justify-between gap-[8px] border-b border-border',
             fullScreen &&
-              'pt-[max(0.375rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[6px] pl-[max(1.25rem,env(safe-area-inset-left))]',
+              'pt-[max(0.375rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[6px] pl-[max(1.25rem,env(safe-area-inset-left),var(--window-controls-inset,0px))]',
             viewer && !fullScreen && 'py-[6px] pr-[8px] pl-[20px]',
             !isViewer && 'h-[48px] pr-[10px] pl-[18px]',
           )}>

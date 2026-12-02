@@ -2780,10 +2780,10 @@ const RICH_PAGE = [
   '<!doctype html>',
   '<html lang="en">',
   '<head><meta charset="utf-8"><title>Release plan 4.12</title>',
-  '<style>body{font-family:system-ui,sans-serif;margin:0;padding:16px;color:var(--foreground,#1f2328)}',
+  '<style>body{font-family:system-ui,sans-serif;margin:0;padding:16px}',
   'h1{font-size:18px;margin:0 0 8px}table{border-collapse:collapse;width:100%;font-size:13px}',
-  'td,th{border-bottom:1px solid var(--border,#d0d7de);padding:6px 8px;text-align:left}',
-  'button{margin-top:12px;padding:6px 12px;border-radius:6px;border:1px solid var(--border,#d0d7de);background:transparent;color:inherit}</style>',
+  'td,th{border-bottom:1px solid var(--geniro-border,#d0d7de);padding:6px 8px;text-align:left}',
+  'button{margin-top:12px;padding:6px 12px;border-radius:6px;border:1px solid var(--geniro-border,#d0d7de);background:transparent;color:inherit}</style>',
   '</head>',
   '<body>',
   '<h1>Release plan 4.12</h1>',
@@ -3373,6 +3373,30 @@ function richBuilderCall(): SeedItem[] {
       },
     }),
     builder('status', { nodeId: 'builder', status: 'running' }),
+    builder(
+      'message',
+      { text: 'Reading the charge path before I touch it.' },
+      'assistant',
+    ),
+    builder('tool_call', {
+      id: 'rich-builder-read',
+      name: 'Read',
+      input: { file_path: 'src/payments/charge.ts' },
+    }),
+    builder('tool_result', {
+      id: 'rich-builder-read',
+      name: 'Read',
+      result:
+        'export async function charge(order: Order) { const key = randomUUID(); return gateway.charge({ key, amount: order.total }); }',
+      isError: false,
+    }),
+    builder(
+      'message',
+      {
+        text: 'The key is minted on every call, so a retry is a second charge. Switching to the order key.',
+      },
+      'assistant',
+    ),
     builder('tool_call', {
       id: 'rich-builder-edit',
       name: 'Edit',
@@ -3411,6 +3435,24 @@ function richBuilderCall(): SeedItem[] {
       text: 'The payments suite needs GATEWAY_FAKE=1, or it calls the live sandbox and times out.',
       nodeId: 'builder',
       conversationId: callId,
+    }),
+    builder(
+      'message',
+      {
+        text: 'Keeping the old column, per the answer. Running the payments suite.',
+      },
+      'assistant',
+    ),
+    builder('tool_call', {
+      id: 'rich-builder-test',
+      name: 'Bash',
+      input: { command: 'pnpm test src/payments' },
+    }),
+    builder('tool_result', {
+      id: 'rich-builder-test',
+      name: 'Bash',
+      result: 'Test Files  3 passed (3)  Tests  24 passed (24)',
+      isError: false,
     }),
     builder(
       'message',
@@ -3518,6 +3560,12 @@ function richReviewerCalls(): SeedItem[] {
       },
     }),
     reviewer('call-3', 'status', { nodeId: 'reviewer', status: 'running' }),
+    reviewer(
+      'call-3',
+      'message',
+      { text: 'Reading the diff first.' },
+      'assistant',
+    ),
     reviewer('call-3', 'tool_call', {
       id: 'rich-review-diff',
       name: 'Bash',
@@ -3528,6 +3576,45 @@ function richReviewerCalls(): SeedItem[] {
       name: 'Bash',
       result:
         ' src/payments/charge.ts  | 4 ++--\n src/payments/webhook.ts | 2 +-',
+      isError: false,
+    }),
+    reviewer(
+      'call-3',
+      'message',
+      {
+        text: 'Two files changed. Checking the webhook for a second charge path.',
+      },
+      'assistant',
+    ),
+    reviewer('call-3', 'tool_call', {
+      id: 'rich-review-webhook',
+      name: 'Read',
+      input: { file_path: 'src/payments/webhook.ts' },
+    }),
+    reviewer('call-3', 'tool_result', {
+      id: 'rich-review-webhook',
+      name: 'Read',
+      result:
+        'export async function onGatewayReplay(event) { return orders.markPaid(event.orderKey); }',
+      isError: false,
+    }),
+    reviewer(
+      'call-3',
+      'message',
+      {
+        text: 'The webhook reuses the order key, so a replay cannot charge twice. Running the parked-order test.',
+      },
+      'assistant',
+    ),
+    reviewer('call-3', 'tool_call', {
+      id: 'rich-review-test',
+      name: 'Bash',
+      input: { command: 'pnpm test src/payments/parked-order.spec.ts' },
+    }),
+    reviewer('call-3', 'tool_result', {
+      id: 'rich-review-test',
+      name: 'Bash',
+      result: 'Test Files  1 passed (1)  Tests  6 passed (6)',
       isError: false,
     }),
     reviewer('call-3', 'milestone', {

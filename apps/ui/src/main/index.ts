@@ -783,6 +783,12 @@ function createWindow(): void {
 
   win.on('ready-to-show', () => win.show());
 
+  const sendFullScreen = (): void => {
+    win.webContents.send(IPC.onWindowFullScreen, win.isFullScreen());
+  };
+  win.on('enter-full-screen', sendFullScreen);
+  win.on('leave-full-screen', sendFullScreen);
+
   // `will-navigate` is the main frame's alone. The one subframe is a sandboxed
   // artifact page, and neither its sandbox nor its CSP stops a link in it from
   // navigating the frame itself, which then goes blank.
@@ -792,6 +798,7 @@ function createWindow(): void {
 
   const loads = recoverRendererLoads(win, load);
   win.webContents.on('did-finish-load', () => {
+    sendFullScreen();
     // Worded off the failure count rather than reported as a plain success,
     // because this fires for Chromium's ERROR PAGE too — and it keeps the
     // failed URL, so the two are indistinguishable from here. Measured against

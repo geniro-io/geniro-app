@@ -762,6 +762,18 @@ describe('StandScenariosSeeder', () => {
       ).toEqual([]);
     });
 
+    it('writes call-3 as a whole conversation, with at least three assistant messages', async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(RICH_THREAD_RUN_ID);
+      const call3Messages = rows.filter(
+        (row) =>
+          row.kind === 'message' &&
+          row.role === 'assistant' &&
+          (JSON.parse(row.payload) as { callId?: string }).callId === 'call-3',
+      );
+      expect(call3Messages.length).toBeGreaterThanOrEqual(3);
+    });
+
     it('draws the question cards answered and declined, and the page card with the key that opens it', async () => {
       await seed(['rich-thread']);
       const rows = await itemsOf(RICH_THREAD_RUN_ID);

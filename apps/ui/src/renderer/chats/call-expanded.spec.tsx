@@ -150,7 +150,7 @@ describe('an opened call row', () => {
     ).toBeNull();
   });
 
-  it('opens the whole conversation of THIS call through the host, and reads its newest messages from the daemon', async () => {
+  it('opens the whole conversation of THIS call through the host from a filled button with its icon, and reads its newest messages from the daemon', async () => {
     const openConversation = vi.fn();
     const listCallMessages = vi.fn(() =>
       Promise.resolve({
@@ -189,6 +189,13 @@ describe('an opened call row', () => {
       container.querySelector('[data-slot="call-recent-messages"]')
         ?.textContent,
     ).toContain('Tess — From the daemon.');
+
+    const showWhole = container.querySelector<HTMLButtonElement>(
+      '[data-slot="call-show-conversation"]',
+    )!;
+    expect(showWhole.className).toContain('bg-accent');
+    expect(showWhole.className).toContain('h-control');
+    expect(showWhole.querySelector('svg')).not.toBeNull();
 
     act(() =>
       container

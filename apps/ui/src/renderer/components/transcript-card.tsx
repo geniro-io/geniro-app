@@ -112,7 +112,7 @@ export function TranscriptCardHeader({
   );
 }
 
-/** A card's body: 12px at the sides and the bottom. */
+/** A card's body: 12px at the sides and the bottom; as the card's first block, 10px above too, so its first line sits where a header's would. */
 export function TranscriptCardBody({
   className,
   ...props
@@ -120,7 +120,7 @@ export function TranscriptCardBody({
   return (
     <div
       data-slot="transcript-card-body"
-      className={cn('px-[12px] pb-[12px]', className)}
+      className={cn('px-[12px] pb-[12px] first:pt-[10px]', className)}
       {...props}
     />
   );

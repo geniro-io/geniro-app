@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +16,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { environment } from '../../environments';
 import { CODEX_TOOL_NAMES } from '../../v1/agents/adapters/codex/codex.const';
 import {
+  HOST_PLAN_TOOL,
   HOST_QUESTION_TOOL,
   type HostQuestion,
   type RunOutcomePayload,
@@ -65,12 +68,17 @@ import {
 } from '../../v1/teams/utils/team-snapshot';
 import {
   clearFixtureRuns,
+  delegate,
+  detached,
   FIXTURE_ID_PREFIX,
   fixtureId,
+  gallery,
+  REPO_ROOT,
   reply,
   say,
   seedCwd,
   type SeedItem,
+  taskList,
   type TeamRunSpec,
   turnComplete,
   writeChat,
@@ -81,6 +89,21 @@ export const STAND_SCENARIOS_ENV = 'GENIRO_SEED_SCENARIOS';
 
 const STAND_PREFIX = `${FIXTURE_ID_PREFIX}stand-`;
 
+/**
+ * The rich thread's run id. A UUID, not a fixture id: pictures and pages are
+ * stored only for a run whose id is one (`AttachmentStoreService`,
+ * `ArtifactStoreService`), so the seed clears this id by name beside the prefix.
+ */
+export const RICH_THREAD_RUN_ID = '5eed0000-0000-4000-8000-000000000001';
+
+/** Rows keyed by a run the stand scenarios write: the prefix's, and the rich thread's. */
+const STAND_RUN_ROWS = {
+  $or: [
+    { runId: { $like: `${STAND_PREFIX}%` } },
+    { runId: RICH_THREAD_RUN_ID },
+  ],
+};
+
 export const STAND_SCENARIO_NAMES = [
   'waiting-question',
   'long-transcript',
@@ -89,6 +112,7 @@ export const STAND_SCENARIO_NAMES = [
   'board-states',
   'chat-cards',
   'command-center',
+  'rich-thread',
 ] as const;
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
@@ -144,11 +168,11 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     em: EntityManager,
     context: StandScenariosContext,
   ): Promise<void> {
-    await clearFixtureRuns(em, STAND_PREFIX);
-    await em.nativeDelete(UsageEvent, { runId: { $like: `${STAND_PREFIX}%` } });
+    await clearFixtureRuns(em, STAND_PREFIX, [RICH_THREAD_RUN_ID]);
+    await em.nativeDelete(UsageEvent, STAND_RUN_ROWS);
     await em.nativeDelete(Task, { id: { $like: `${STAND_PREFIX}%` } });
     await em.nativeDelete(Project, { id: { $like: `${STAND_PREFIX}%` } });
-    await em.nativeDelete(UiSurface, { runId: { $like: `${STAND_PREFIX}%` } });
+    await em.nativeDelete(UiSurface, STAND_RUN_ROWS);
     await em.nativeDelete(LessonProposal, {
       id: { $like: `${STAND_PREFIX}%` },
     });
@@ -188,7 +212,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
  * and the boot sweep reads them the same way.
  */
 async function replayLiveFigures(em: EntityManager): Promise<void> {
-  const runs = await em.find(Run, { id: { $like: `${STAND_PREFIX}%` } });
+  const runs = await em.find(Run, {
+    $or: [{ id: { $like: `${STAND_PREFIX}%` } }, { id: RICH_THREAD_RUN_ID }],
+  });
   const runDao = new RunDao(em);
   const nodeStateDao = new NodeStateDao(em);
   const usageDao = new UsageEventDao(em);
@@ -281,6 +307,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'board-states': writeBoardStates,
   'chat-cards': writeChatCards,
   'command-center': writeCommandCenter,
+  'rich-thread': writeRichThread,
 };
 
 const WAITING_QUESTIONS: HostQuestion[] = [
@@ -2337,27 +2364,82 @@ function writeReleaseChat(
   userDataDir: string,
 ): void {
   const runId = fixtureId('stand-cards-release');
-  const browserTool = (tool: string): string =>
-    `mcp__geniro-${runId.slice(0, 8)}__${tool}`;
   const screenshot = writeScreenshotFile(
     join(userDataDir, 'attachments', runId),
     'stand-sign-in.png',
   );
-  const form = releaseFormSnapshot();
   const items: SeedItem[] = [
     say('Cut release 4.12.0 on the stable channel once the checks are green.'),
     reply(
       'Here is the release form. Check the values, then cut the release or run a dry run first.',
     ),
-    {
-      kind: 'show_ui',
-      payload: {
-        surfaceId: RELEASE_SURFACE,
-        version: 1,
-        op: 'create',
-        title: 'Release settings',
-      },
+    releaseSurfaceRow(),
+    ...browserScreenshotRows(runId, screenshot),
+    releaseRecommendations(),
+    ...releaseLessons(),
+  ];
+  writeChat(em, {
+    id: 'stand-cards-release',
+    title: 'Release cards',
+    minutesAgo: 7,
+    cwd,
+    items,
+  });
+  writeReleaseSurface(em, runId, SINGLE_AGENT_NODE, items);
+}
+
+/** The release form's `show_ui` row; its card is the `UiSurface` row {@link writeReleaseSurface} writes. */
+function releaseSurfaceRow(): SeedItem {
+  return {
+    kind: 'show_ui',
+    payload: {
+      surfaceId: RELEASE_SURFACE,
+      version: 1,
+      op: 'create',
+      title: 'Release settings',
     },
+  };
+}
+
+/** The release form's stored surface, as the live `show_ui` path keeps it beside its row in `items`. */
+function writeReleaseSurface(
+  em: EntityManager,
+  runId: string,
+  memberId: string,
+  items: readonly SeedItem[],
+): void {
+  const form = releaseFormSnapshot();
+  em.create(UiSurface, {
+    runId,
+    surfaceId: RELEASE_SURFACE,
+    version: 1,
+    title: 'Release settings',
+    snapshot: JSON.stringify(form.snapshot),
+    drafts: '{}',
+    agentWrites: JSON.stringify(form.writes),
+    overriddenDrafts: '[]',
+    oneShotPressed: '[]',
+    media: '{}',
+    memberId,
+    conversationId: null,
+    callId: null,
+    agentLabel: null,
+    firstSeq: items.findIndex((item) => item.kind === 'show_ui') + 1,
+    removedAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+}
+
+/** A sign-in tab opened in the chat browser and a screenshot of it, saved at `screenshot`. */
+function browserScreenshotRows(
+  runId: string,
+  screenshot: string,
+  memberId: string | null = null,
+): SeedItem[] {
+  const browserTool = (tool: string): string =>
+    `mcp__geniro-${runId.slice(0, 8)}__${tool}`;
+  const rows: SeedItem[] = [
     {
       kind: 'tool_call',
       payload: {
@@ -2396,48 +2478,57 @@ function writeReleaseChat(
         isError: false,
       },
     },
-    {
-      kind: 'recommendations',
-      payload: {
-        summary: null,
-        timing: null,
-        teamStats: null,
-        hotspots: [],
-        members: [],
-        sourceKind: 'chat',
-        items: [
-          analysisItem({
-            id: 'R-1',
-            target: 'team',
-            kind: 'instruction',
-            location: 'QA',
-            title:
-              'Tell QA to add a gateway fake before writing payment tests.',
-          }),
-          analysisItem({
-            id: 'R-2',
-            target: 'team',
-            kind: 'instruction',
-            location: 'Manager',
-            title:
-              'Manager: give the callee the failing order id in the brief.',
-          }),
-          analysisItem({
-            id: 'K-1',
-            target: 'knowledge',
-            kind: 'new_document',
-            location: 'Project knowledge',
+  ];
+  return memberId === null ? rows : rows.map((row) => ({ ...row, memberId }));
+}
+
+/** A thread analysis's card: two team instructions and one knowledge document. */
+function releaseRecommendations(): SeedItem {
+  return {
+    kind: 'recommendations',
+    payload: {
+      summary: null,
+      timing: null,
+      teamStats: null,
+      hotspots: [],
+      members: [],
+      sourceKind: 'chat',
+      items: [
+        analysisItem({
+          id: 'R-1',
+          target: 'team',
+          kind: 'instruction',
+          location: 'QA',
+          title: 'Tell QA to add a gateway fake before writing payment tests.',
+        }),
+        analysisItem({
+          id: 'R-2',
+          target: 'team',
+          kind: 'instruction',
+          location: 'Manager',
+          title: 'Manager: give the callee the failing order id in the brief.',
+        }),
+        analysisItem({
+          id: 'K-1',
+          target: 'knowledge',
+          kind: 'new_document',
+          location: 'Project knowledge',
+          title: 'How idempotency keys are built',
+          change: 'New document: How idempotency keys are built',
+          document: {
+            place: 'project',
+            handle: null,
             title: 'How idempotency keys are built',
-            change: 'New document: How idempotency keys are built',
-            document: {
-              place: 'project',
-              handle: null,
-              title: 'How idempotency keys are built',
-            },
-          }),
-        ],
-      },
+          },
+        }),
+      ],
     },
+  };
+}
+
+/** A reflection's three lessons, two of them saved to memory. */
+function releaseLessons(): SeedItem[] {
+  return [
     {
       kind: 'lessons',
       payload: {
@@ -2485,33 +2576,6 @@ function writeReleaseChat(
       'project',
     ),
   ];
-  writeChat(em, {
-    id: 'stand-cards-release',
-    title: 'Release cards',
-    minutesAgo: 7,
-    cwd,
-    items,
-  });
-  em.create(UiSurface, {
-    runId,
-    surfaceId: RELEASE_SURFACE,
-    version: 1,
-    title: 'Release settings',
-    snapshot: JSON.stringify(form.snapshot),
-    drafts: '{}',
-    agentWrites: JSON.stringify(form.writes),
-    overriddenDrafts: '[]',
-    oneShotPressed: '[]',
-    media: '{}',
-    memberId: SINGLE_AGENT_NODE,
-    conversationId: null,
-    callId: null,
-    agentLabel: null,
-    firstSeq: items.findIndex((item) => item.kind === 'show_ui') + 1,
-    removedAt: null,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  });
 }
 
 function lessonProposal(
@@ -2555,6 +2619,923 @@ function lessonSaved(
   };
 }
 
+const RICH_THREAD_ATTACHMENT = '5eed0000-0000-4000-8000-00000000a001.png';
+
+const RICH_THREAD_ARTIFACT = 'rich-release-plan';
+
+const RICH_TEAM_ID = 'stand-rich-team';
+
+const RICH_TEAM = TeamSchema.parse({
+  name: 'Release team',
+  mode: 'lead',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Plans the release and answers the user',
+      agent: 'claude',
+      approval: 'ask',
+    },
+    {
+      id: 'builder',
+      name: 'Builder',
+      role: 'Makes the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'reviewer',
+      name: 'Reviewer',
+      role: 'Reviews the change',
+      agent: 'codex',
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+  stages: [
+    {
+      id: 'plan',
+      title: 'Plan',
+      goal: 'The user approved the plan.',
+      responsible: ['lead'],
+      next: ['build'],
+    },
+    {
+      id: 'build',
+      title: 'Build',
+      goal: 'The change is pushed with its tests.',
+      responsible: ['builder'],
+      next: ['review'],
+    },
+    {
+      id: 'review',
+      title: 'Review',
+      goal: 'The reviewer found nothing left to fix.',
+      responsible: ['reviewer'],
+      next: ['ship'],
+    },
+    {
+      id: 'ship',
+      title: 'Ship',
+      goal: 'The pull request is open and the user has seen it.',
+      responsible: ['lead'],
+    },
+  ],
+});
+
+const RICH_PULL_REQUEST = commandCenterPullRequest(14292);
+
+const RICH_USER_MESSAGE = [
+  'Add **retry with backoff** to the payment webhook, then get it ready to ship.',
+  '',
+  '- keep the order open between attempts',
+  '- no more than 5 attempts',
+  '',
+  'The screenshot shows the sign-in page the smoke test lands on.',
+].join('\n');
+
+const RICH_REPORT = [
+  '## Retry with backoff is in',
+  '',
+  'The webhook now retries a failed charge with a capped backoff, and the order stays open between attempts.',
+  '',
+  '### What changed',
+  '',
+  '1. \`chargeWithRetry\` wraps the gateway call and stops after **5** attempts.',
+  "2. Each attempt reuses the order's idempotency key, so a retry never charges twice.",
+  '3. A parked order shows its last error on the dashboard.',
+  '',
+  '| Attempt | Wait | Total |',
+  '| --- | ---: | ---: |',
+  '| 1 | 0 s | 0 s |',
+  '| 2 | 2 s | 2 s |',
+  '| 3 | 4 s | 6 s |',
+  '| 4 | 8 s | 14 s |',
+  '| 5 | 16 s | 30 s |',
+  '',
+  '\`\`\`ts',
+  'export async function chargeWithRetry(order: Order): Promise<Charge> {',
+  '  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {',
+  '    const result = await gateway.charge(order, { key: order.idempotencyKey });',
+  '    if (result.ok) {',
+  '      return result.charge;',
+  '    }',
+  '    await sleep(backoffMs(attempt));',
+  '  }',
+  '  throw new ChargeParkedError(order.id);',
+  '}',
+  '\`\`\`',
+  '',
+  '> The smoke test passed on staging; the pull request is a draft until you have looked at it.',
+  '',
+  '- [x] retry with backoff',
+  '- [x] tests for the parked order',
+  '- [ ] the dashboard copy, after your review',
+  '',
+  'The design note is at [docs.example.com/atlas/retries](https://docs.example.com/atlas/retries), and the app icon stays as it was:',
+  '',
+  '![the app icon](apps/ui/resources/icon.png)',
+].join('\n');
+
+const RICH_PAGE = [
+  '<!doctype html>',
+  '<html lang="en">',
+  '<head><meta charset="utf-8"><title>Release plan 4.12</title>',
+  '<style>body{font-family:system-ui,sans-serif;margin:0;padding:16px;color:var(--foreground,#1f2328)}',
+  'h1{font-size:18px;margin:0 0 8px}table{border-collapse:collapse;width:100%;font-size:13px}',
+  'td,th{border-bottom:1px solid var(--border,#d0d7de);padding:6px 8px;text-align:left}',
+  'button{margin-top:12px;padding:6px 12px;border-radius:6px;border:1px solid var(--border,#d0d7de);background:transparent;color:inherit}</style>',
+  '</head>',
+  '<body>',
+  '<h1>Release plan 4.12</h1>',
+  '<p>Retry with backoff ships behind no flag. Staging first, then stable.</p>',
+  '<table><thead><tr><th>Step</th><th>Owner</th><th>State</th></tr></thead><tbody>',
+  '<tr><td>Merge the retry change</td><td>Builder</td><td>Done</td></tr>',
+  '<tr><td>Smoke test on staging</td><td>Lead</td><td>Done</td></tr>',
+  '<tr><td>Cut 4.12.0 on stable</td><td>You</td><td>Waiting</td></tr>',
+  '</tbody></table>',
+  '<button type="button" onclick="this.textContent=\'Marked as read\'">Mark as read</button>',
+  '</body>',
+  '</html>',
+  '',
+].join('\n');
+
+/**
+ * One team run holding a row of every item kind, in the order a release would
+ * produce them: the user's request with a picture, the lead's plan and tools,
+ * two members called (one asks a question, one fails and is retried), every
+ * card an agent can draw, and the outcome.
+ */
+function writeRichThread(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
+  const runId = RICH_THREAD_RUN_ID;
+  const attachments = join(userDataDir, 'attachments', runId);
+  const artifacts = join(userDataDir, 'artifacts', runId);
+  rmSync(attachments, { recursive: true, force: true });
+  rmSync(artifacts, { recursive: true, force: true });
+  writeScreenshotFile(attachments, RICH_THREAD_ATTACHMENT);
+  const screenshot = writeScreenshotFile(attachments, 'stand-sign-in.png');
+  writeRichPage(join(artifacts, RICH_THREAD_ARTIFACT));
+
+  const items = richThreadItems(runId, screenshot);
+  writeChat(em, {
+    id: 'stand-rich-thread',
+    runId,
+    title: 'Rich thread — every transcript element',
+    minutesAgo: 2,
+    cwd: REPO_ROOT,
+    pullRequests: [RICH_PULL_REQUEST],
+    team: {
+      teamId: RICH_TEAM_ID,
+      snapshot: teamSnapshotOf(RICH_TEAM),
+      members: [
+        { id: 'lead', agentKind: AgentKind.Claude },
+        { id: 'builder', agentKind: AgentKind.Claude },
+        { id: 'reviewer', agentKind: AgentKind.Codex },
+      ],
+    },
+    items,
+  });
+  writeReleaseSurface(em, runId, 'lead', items);
+}
+
+/** A page as the artifact store keeps it: its first version and the key that opens it. */
+function writeRichPage(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'v1.html'), RICH_PAGE);
+  writeFileSync(
+    join(dir, 'meta.json'),
+    JSON.stringify({ key: randomUUID(), version: 1 }),
+  );
+}
+
+function richThreadItems(runId: string, screenshot: string): SeedItem[] {
+  const rows: SeedItem[] = [];
+  const add = (...more: SeedItem[]): number => {
+    const seq = rows.length + 1;
+    rows.push(...more);
+    return seq;
+  };
+  const lead = (kind: ItemKind, payload: unknown, role: string | null = null) =>
+    ({ kind, role, payload, memberId: 'lead' }) satisfies SeedItem;
+  const own = { nodeId: 'lead', conversationId: null };
+  const leadTurn = (status: string) =>
+    lead('status', { nodeId: 'lead', status });
+  const usage = (costUsd: number, minutes: number) => ({
+    usage: { costUsd, durationMs: minutes * 60_000 },
+  });
+
+  add(
+    {
+      kind: 'message',
+      role: 'user',
+      payload: {
+        text: RICH_USER_MESSAGE,
+        images: [{ id: RICH_THREAD_ATTACHMENT, mediaType: 'image/png' }],
+      },
+    },
+    leadTurn('running'),
+    lead('reasoning', {
+      text: 'The webhook charges once and gives up. A retry needs the same idempotency key on every attempt, or a slow gateway turns into a double charge. I will read the handler first, then plan.',
+    }),
+    leadOf(
+      taskList([
+        { id: '1', title: 'Read the webhook handler', status: 'completed' },
+        {
+          id: '2',
+          title: 'Plan the retry',
+          status: 'in_progress',
+          activeForm: 'Planning the retry',
+        },
+        { id: '3', title: 'Build and test it', status: 'pending' },
+        { id: '4', title: 'Review and ship', status: 'pending' },
+      ]),
+    ),
+    ...richToolRows(),
+    ...richDelegateRows(),
+    ...richWorkflowRows(),
+    ...detached('rich-shell-dev', 'pnpm dev', 900).map(leadOf),
+    ...detached(
+      'rich-shell-watch',
+      'pnpm --filter @geniro/daemon test:unit --watch',
+      840,
+    ).map(leadOf),
+    lead('shell_info', {
+      id: 'rich-shell-watch',
+      workId: 'w_rich-shell-watch',
+    }),
+    lead('report_findings', {
+      summary: 'Two places charge without a key.',
+      findings: [
+        {
+          file: 'src/payments/webhook.ts',
+          line: 42,
+          summary: 'The charge has no idempotency key.',
+        },
+        {
+          file: 'src/payments/refund.ts',
+          line: 17,
+          summary: 'The refund retries with a fresh key.',
+        },
+      ],
+    }),
+    lead('approval_request', {
+      id: 'rich-plan',
+      toolName: HOST_PLAN_TOOL,
+      nodeId: 'lead',
+      input: {
+        title: 'Retry the payment webhook with backoff',
+        steps: [
+          {
+            title: 'Wrap the gateway call in chargeWithRetry',
+            detail: 'At most 5 attempts, waiting 2, 4, 8 and 16 seconds.',
+          },
+          {
+            title: 'Reuse the order idempotency key on every attempt',
+            detail: 'A retry must never charge twice.',
+          },
+          { title: 'Park the order after the last attempt' },
+          { title: 'Test the parked order and the double-charge case' },
+        ],
+      },
+    }),
+    lead('approval_verdict', { id: 'rich-plan', nodeId: 'lead', allow: true }),
+    lead('approval_request', {
+      id: 'rich-question',
+      toolName: 'AskUserQuestion',
+      nodeId: 'lead',
+      input: askUserInput('Keep the order open between attempts?'),
+    }),
+    lead('approval_verdict', {
+      id: 'rich-question',
+      nodeId: 'lead',
+      allow: true,
+      answer: 'Yes',
+    }),
+    lead('stage_change', {
+      action: 'complete',
+      stageId: 'plan',
+      stageTitle: 'Plan',
+      next: 'build',
+      text: 'The user approved the plan.',
+      rev: 1,
+      by: { kind: 'agent', nodeId: 'lead' },
+    }),
+    lead('team_note', {
+      kind: 'decision',
+      text: 'Every attempt reuses the order idempotency key; a new key per attempt is what charged twice.',
+      ...own,
+    }),
+    lead('milestone', {
+      text: 'The plan is approved; building starts.',
+      kind: 'progress',
+      ...own,
+    }),
+    ...richBuilderCall(),
+    ...richReviewerCalls(),
+    lead('system', {
+      message: 'The staging deploy watch finished.',
+      monitors: [
+        {
+          id: 'm1',
+          description: 'Watch the staging deploy',
+          event: 'end',
+          end: { kind: 'exit', code: 0 },
+          lines: [
+            'deploy 4.12.0-rc.1: building',
+            'deploy 4.12.0-rc.1: healthy on 3 of 3 hosts',
+          ],
+          omitted: 0,
+          command: 'pnpm deploy:watch --env staging',
+          startedAt: new Date().toISOString(),
+          timeoutMs: 600_000,
+        },
+      ],
+      woke: true,
+    }),
+    lead('system', {
+      message:
+        'Context compacted: the conversation was summarized to free space.',
+      severity: 'info',
+    }),
+    lead('system', {
+      message: 'The staging database answered slowly; a read took 9 seconds.',
+      severity: 'warning',
+    }),
+    lead(
+      'message',
+      { text: 'The build and review are done. Running the smoke test next.' },
+      'assistant',
+    ),
+    lead('error', {
+      message: 'The connection to the model API was reset during the turn.',
+    }),
+    leadTurn('failed'),
+    {
+      kind: 'message',
+      role: 'user',
+      payload: { text: 'Try again, and show me the figures.' },
+    },
+    leadTurn('running'),
+    ...doubleChargeCards().map(leadOf),
+    leadOf(
+      gallery('Release screenshots', [
+        {
+          path: 'apps/ui/resources/icon.png',
+          caption: 'icon.png',
+          description: 'The app icon, unchanged by this release.',
+        },
+        {
+          path: 'apps/ui/src/renderer/assets/logo.png',
+          caption: 'logo.png',
+          description: 'The logo on the sign-in page the smoke test opens.',
+        },
+        { path: screenshot, caption: 'The sign-in page on staging' },
+      ]),
+    ),
+    ...browserScreenshotRows(runId, screenshot, 'lead'),
+    leadOf(releaseSurfaceRow()),
+    lead('show_artifact', {
+      artifactId: RICH_THREAD_ARTIFACT,
+      version: 1,
+      title: 'Release plan 4.12',
+      summary: 'Who does what before 4.12.0 reaches stable',
+    }),
+    lead('turn_cancelled', usage(0.12, 2)),
+    leadTurn('cancelled'),
+    {
+      kind: 'message',
+      role: 'user',
+      payload: { text: 'Sorry, stopped you by mistake. Go on.' },
+    },
+    leadTurn('running'),
+  );
+  const actionSeq = add(
+    lead('action', {
+      actionId: 'smoke-test',
+      label: 'Run the smoke test',
+      description: 'Sends a message asking for the staging smoke test.',
+      once: true,
+      spec: { kind: 'message', text: 'Run the smoke test against staging.' },
+      publisher: { nodeId: 'lead', conversationId: '' },
+    }),
+  );
+  add(
+    lead('action_outcome', {
+      actionSeq,
+      actionId: 'smoke-test',
+      nodeId: 'lead',
+      conversationId: '',
+      state: 'succeeded',
+      via: 'desktop',
+    }),
+    {
+      kind: 'message',
+      role: 'user',
+      payload: { text: 'Run the smoke test against staging.' },
+    },
+    lead('approval_request', {
+      id: 'rich-smoke',
+      toolName: 'Bash',
+      nodeId: 'lead',
+      input: { command: 'pnpm smoke --env staging' },
+    }),
+    lead('approval_verdict', { id: 'rich-smoke', nodeId: 'lead', allow: true }),
+    lead('approval_request', {
+      id: 'rich-force-push',
+      toolName: 'Bash',
+      nodeId: 'lead',
+      input: { command: 'git push --force origin main' },
+    }),
+    lead('approval_verdict', {
+      id: 'rich-force-push',
+      nodeId: 'lead',
+      allow: false,
+    }),
+    lead('approval_request', {
+      id: 'rich-edit-copy',
+      toolName: 'Edit',
+      nodeId: 'lead',
+      input: {
+        file_path: 'src/auth/redirect.ts',
+        old_string: REDIRECT_OLD,
+        new_string: REDIRECT_NEW,
+      },
+    }),
+    lead('unanswerable', { id: 'rich-edit-copy', toolName: 'Edit' }),
+    lead('stage_change', {
+      action: 'complete',
+      stageId: 'review',
+      stageTitle: 'Review',
+      next: 'ship',
+      text: 'Looked through it myself; ship it.',
+      rev: 3,
+      by: { kind: 'user', via: 'desktop' },
+    }),
+  );
+  const cardSeq = add(leadOf(releaseRecommendations()));
+  add(
+    lead('recommendation_outcome', {
+      cardSeq,
+      outcomes: [
+        { id: 'R-1', status: 'applied', note: 'Added to the QA instructions.' },
+        {
+          id: 'R-2',
+          status: 'skipped',
+          note: 'The brief already names the order.',
+        },
+      ],
+    }),
+    ...releaseLessons().map(leadOf),
+    lead('run_outcome', {
+      prOwner: RICH_PULL_REQUEST.owner,
+      prRepo: RICH_PULL_REQUEST.repo,
+      prNumber: RICH_PULL_REQUEST.number,
+      prUrl: RICH_PULL_REQUEST.url,
+      draft: true,
+      reviewRounds: 1,
+      acceptance: 'not_yet',
+      questionsAsked: 1,
+      summary: 'Retry with backoff, one review round, waiting on the user.',
+      teamSlug: RICH_TEAM_ID,
+      ...own,
+    }),
+    lead('stage_change', {
+      action: 'complete',
+      stageId: 'ship',
+      stageTitle: 'Ship',
+      text: 'The draft pull request is open.',
+      rev: 4,
+      by: { kind: 'agent', nodeId: 'lead' },
+    }),
+    lead('milestone', {
+      text: 'The draft pull request is open.',
+      kind: 'done',
+      ...own,
+    }),
+    lead('thread_outcome', {
+      kind: 'success',
+      summary:
+        'Retry with backoff is built, reviewed and in a draft pull request.',
+      teamSlug: RICH_TEAM_ID,
+      ...own,
+    }),
+    lead('message', { text: RICH_REPORT }, 'assistant'),
+    lead('turn_complete', usage(1.84, 26)),
+    leadTurn('completed'),
+  );
+  return spreadOverMinutes(rows, 30);
+}
+
+/** One row of each tool kind the transcript draws, the last one failed. */
+function richToolRows(): SeedItem[] {
+  const pair = (
+    id: string,
+    name: string,
+    input: Record<string, unknown>,
+    result: string,
+    isError = false,
+  ): SeedItem[] => [
+    { kind: 'tool_call', memberId: 'lead', payload: { id, name, input } },
+    {
+      kind: 'tool_result',
+      memberId: 'lead',
+      payload: { id, name, result, isError },
+    },
+  ];
+  return [
+    ...pair(
+      'rich-read',
+      'Read',
+      { file_path: 'src/payments/webhook.ts' },
+      'export async function onChargeFailed(event: WebhookEvent) {\n  return gateway.charge(event.order);\n}',
+    ),
+    ...pair(
+      'rich-grep',
+      'Grep',
+      { pattern: 'idempotencyKey', path: 'src/payments' },
+      'src/payments/order.ts:12:  idempotencyKey: string;\nsrc/payments/refund.ts:17:    idempotencyKey: randomUUID(),',
+    ),
+    ...pair(
+      'rich-fetch',
+      'WebFetch',
+      { url: 'https://docs.example.com/gateway/retries' },
+      'The gateway keeps an idempotency key for 24 hours.',
+    ),
+    ...pair(
+      'rich-linear',
+      'mcp__linear__get_issue',
+      { id: 'ATL-41' },
+      '{"id":"ATL-41","title":"Checkout: retry failed payments","state":"In Progress"}',
+    ),
+    ...pair(
+      'rich-write',
+      'Write',
+      {
+        file_path: 'src/payments/backoff.ts',
+        content:
+          'export function backoffMs(attempt: number): number {\n  return 2 ** (attempt - 1) * 1000;\n}\n',
+      },
+      'File created successfully at: src/payments/backoff.ts',
+    ),
+    ...pair(
+      'rich-edit',
+      'Edit',
+      {
+        file_path: 'src/payments/webhook.ts',
+        old_string: '  return gateway.charge(event.order);',
+        new_string: '  return chargeWithRetry(event.order);',
+      },
+      'The file src/payments/webhook.ts has been updated.',
+    ),
+    ...pair(
+      'rich-test',
+      'Bash',
+      { command: 'pnpm --filter @atlas/payments test:unit' },
+      'FAIL src/payments/webhook.spec.ts\n  ✕ parks the order after the last attempt (12 ms)\n\nTests: 1 failed, 23 passed, 24 total',
+      true,
+    ),
+  ];
+}
+
+/** A finished sub-agent with one tool call of its own inside its block. */
+function richDelegateRows(): SeedItem[] {
+  const id = 'rich-explore';
+  const rows: SeedItem[] = [
+    ...delegate(
+      id,
+      'Find every charge without a key',
+      'List each place in src/payments that charges or refunds without an idempotency key.',
+    ),
+    {
+      kind: 'tool_call',
+      payload: {
+        id: 'rich-explore-grep',
+        name: 'Grep',
+        input: { pattern: 'gateway\\.(charge|refund)', path: 'src/payments' },
+        parentToolUseId: id,
+      },
+    },
+    {
+      kind: 'tool_result',
+      payload: {
+        id: 'rich-explore-grep',
+        name: 'Grep',
+        result: 'src/payments/webhook.ts:42\nsrc/payments/refund.ts:17',
+        isError: false,
+        parentToolUseId: id,
+      },
+    },
+    {
+      kind: 'tool_result',
+      payload: {
+        id,
+        name: 'Task',
+        result:
+          'Two places: the webhook charge has no key, and the refund mints a new key per attempt.',
+        isError: false,
+      },
+    },
+  ];
+  return rows.map(leadOf);
+}
+
+/** A dynamic workflow with three agents, one of them failed. */
+function richWorkflowRows(): SeedItem[] {
+  const id = 'rich-workflow';
+  const agent = (
+    index: number,
+    label: string,
+    state: string,
+    error: string | null = null,
+  ) => ({
+    index,
+    label,
+    phase: 'Check',
+    state,
+    model: 'claude-sonnet-5-5',
+    tokens: 18_000 + index * 4_000,
+    toolCalls: 6 + index,
+    durationMs: 40_000 + index * 15_000,
+    error,
+  });
+  const rows: SeedItem[] = [
+    {
+      kind: 'tool_call',
+      payload: {
+        id,
+        name: 'Workflow',
+        input: { name: 'release-check', description: 'Check the release' },
+      },
+    },
+    {
+      kind: 'workflow_info',
+      payload: {
+        id,
+        name: 'release-check',
+        title: 'Check the release before shipping',
+        activity: 'Check: the changelog links',
+        tokens: 66_000,
+        toolUses: 21,
+        durationMs: 145_000,
+        agents: [
+          agent(0, 'Changelog links', 'done'),
+          agent(1, 'Migration dry run', 'done'),
+          agent(
+            2,
+            'Licence scan',
+            'failed',
+            'The licence server did not answer.',
+          ),
+        ],
+      },
+    },
+    {
+      kind: 'tool_result',
+      payload: {
+        id,
+        name: 'Workflow',
+        result:
+          'Two checks passed; the licence scan could not reach its server.',
+        isError: false,
+      },
+    },
+  ];
+  return rows.map(leadOf);
+}
+
+/** The builder's call: it asks the lead a question, gets an answer and finishes. */
+function richBuilderCall(): SeedItem[] {
+  const callId = 'call-1';
+  const builder = (
+    kind: ItemKind,
+    payload: Record<string, unknown>,
+    role: string | null = null,
+  ): SeedItem => ({
+    kind,
+    role,
+    memberId: 'builder',
+    payload: { ...payload, callId },
+  });
+  const ends = { callId, callerNodeId: 'lead', calleeNodeId: 'builder' };
+  return [
+    leadOf({
+      kind: 'call_started',
+      payload: {
+        ...ends,
+        mode: 'sync',
+        title: 'Build the retry',
+        message:
+          'Wrap the gateway charge in chargeWithRetry, reuse the order key on every attempt, and test the parked order.',
+      },
+    }),
+    builder('status', { nodeId: 'builder', status: 'running' }),
+    builder('tool_call', {
+      id: 'rich-builder-edit',
+      name: 'Edit',
+      input: {
+        file_path: 'src/payments/charge.ts',
+        old_string: 'const key = randomUUID();',
+        new_string: 'const key = order.idempotencyKey;',
+      },
+    }),
+    builder('tool_result', {
+      id: 'rich-builder-edit',
+      name: 'Edit',
+      result: 'The file src/payments/charge.ts has been updated.',
+      isError: false,
+    }),
+    leadOf({
+      kind: 'call_question',
+      payload: {
+        ...ends,
+        question:
+          'The old charge_attempts column is unused. Drop it in this change?',
+        options: ['Drop it now', 'Keep it for a release'],
+        payload: null,
+      },
+    }),
+    leadOf({
+      kind: 'call_answer',
+      payload: {
+        ...ends,
+        answer: 'Keep it for a release',
+        outcome: 'answered',
+      },
+    }),
+    builder('team_note', {
+      kind: 'pitfall',
+      text: 'The payments suite needs GATEWAY_FAKE=1, or it calls the live sandbox and times out.',
+      nodeId: 'builder',
+      conversationId: callId,
+    }),
+    builder(
+      'message',
+      { text: 'Built and tested: 24 of 24 pass. The old column stays.' },
+      'assistant',
+    ),
+    builder('turn_complete', {
+      usage: { costUsd: 0.92, durationMs: 9 * 60_000 },
+    }),
+    builder('status', { nodeId: 'builder', status: 'completed' }),
+    leadOf({
+      kind: 'call_result',
+      payload: {
+        ...ends,
+        mode: 'sync',
+        sessionId: null,
+        status: 'ok',
+        result: 'Built and tested: 24 of 24 pass. The old column stays.',
+      },
+    }),
+    leadOf({
+      kind: 'stage_change',
+      payload: {
+        action: 'complete',
+        stageId: 'build',
+        stageTitle: 'Build',
+        next: 'review',
+        text: 'Pushed with its tests.',
+        rev: 2,
+        by: { kind: 'agent', nodeId: 'lead' },
+      },
+    }),
+  ];
+}
+
+/** The reviewer's first call fails on a limit; the lead is woken, retries, and collects the second. */
+function richReviewerCalls(): SeedItem[] {
+  const reviewer = (
+    callId: string,
+    kind: ItemKind,
+    payload: Record<string, unknown>,
+    role: string | null = null,
+  ): SeedItem => ({
+    kind,
+    role,
+    memberId: 'reviewer',
+    payload: { ...payload, callId },
+  });
+  const ends = (callId: string) => ({
+    callId,
+    callerNodeId: 'lead',
+    calleeNodeId: 'reviewer',
+  });
+  const brief = 'Review the retry change for double charges and missing tests.';
+  return [
+    leadOf({
+      kind: 'call_started',
+      payload: {
+        ...ends('call-2'),
+        mode: 'async',
+        title: 'Review the retry',
+        message: brief,
+      },
+    }),
+    reviewer('call-2', 'status', { nodeId: 'reviewer', status: 'running' }),
+    reviewer('call-2', 'error', {
+      message: 'Weekly usage limit reached before the review finished.',
+      usage: { costUsd: 0.31, durationMs: 4 * 60_000 },
+    }),
+    reviewer('call-2', 'status', { nodeId: 'reviewer', status: 'failed' }),
+    leadOf({
+      kind: 'call_result',
+      payload: {
+        ...ends('call-2'),
+        mode: 'async',
+        sessionId: null,
+        status: 'error',
+        error:
+          'CALLEE_FAILED[rate_limited]: Weekly usage limit reached before the review finished.',
+      },
+    }),
+    leadOf({
+      kind: 'system',
+      payload: {
+        message: 'Reviewer finished call-2.',
+        wake: [
+          {
+            callId: 'call-2',
+            callee: 'Reviewer',
+            calleeNodeId: 'reviewer',
+            reason: 'finished',
+            status: 'error',
+            result: 'Weekly usage limit reached before the review finished.',
+          },
+        ],
+      },
+    }),
+    leadOf({
+      kind: 'call_started',
+      payload: {
+        ...ends('call-3'),
+        mode: 'async',
+        title: 'Review the retry again',
+        message: brief,
+      },
+    }),
+    reviewer('call-3', 'status', { nodeId: 'reviewer', status: 'running' }),
+    reviewer('call-3', 'tool_call', {
+      id: 'rich-review-diff',
+      name: 'Bash',
+      input: { command: 'git diff origin/main -- src/payments' },
+    }),
+    reviewer('call-3', 'tool_result', {
+      id: 'rich-review-diff',
+      name: 'Bash',
+      result:
+        ' src/payments/charge.ts  | 4 ++--\n src/payments/webhook.ts | 2 +-',
+      isError: false,
+    }),
+    reviewer('call-3', 'milestone', {
+      text: 'Found no double charge; one test name is off.',
+      kind: 'problem',
+      nodeId: 'reviewer',
+      conversationId: 'call-3',
+    }),
+    reviewer(
+      'call-3',
+      'message',
+      {
+        text: 'No double charge left. Rename the parked-order test; nothing else.',
+      },
+      'assistant',
+    ),
+    reviewer('call-3', 'turn_complete', {
+      usage: { costUsd: 0.44, durationMs: 6 * 60_000 },
+    }),
+    reviewer('call-3', 'status', { nodeId: 'reviewer', status: 'completed' }),
+    leadOf({
+      kind: 'call_result',
+      payload: {
+        ...ends('call-3'),
+        mode: 'async',
+        sessionId: null,
+        status: 'ok',
+        result:
+          'No double charge left. Rename the parked-order test; nothing else.',
+      },
+    }),
+    leadOf({
+      kind: 'await_collected',
+      payload: { callId: 'call-3', callerNodeId: 'lead' },
+    }),
+  ];
+}
+
+/** Dates the rows evenly over the last \`minutes\`, oldest first, so the clocks read as a working session. */
+function spreadOverMinutes(rows: SeedItem[], minutes: number): SeedItem[] {
+  const step = (minutes * 60) / rows.length;
+  return rows.map((row, index) => ({
+    ...row,
+    secondsAgo: Math.round((rows.length - index) * step),
+  }));
+}
+
 /** A metrics chat: a daily bar chart, the figures after the fix, and the key comparison. */
 function writeMetricsChat(em: EntityManager, cwd: string): void {
   writeChat(em, {
@@ -2569,91 +3550,98 @@ function writeMetricsChat(em: EntityManager, cwd: string): void {
       reply(
         'Double charges fell to zero after the fix. Here are the daily count, the scorecard and the key comparison.',
       ),
-      {
-        kind: 'show_chart',
-        payload: {
-          title: 'Double charges per day',
-          kind: 'bar',
-          labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-          series: [{ name: 'Double charges', values: [5, 6, 6, 9, 7, 3, 1] }],
-          xLabel: null,
-          yLabel: null,
-        },
-      },
-      {
-        kind: 'show_metrics',
-        payload: {
-          title: 'After the fix',
-          metrics: [
-            {
-              label: 'Double charges',
-              value: '0',
-              delta: '−100% vs last week',
-              sentiment: 'good',
-              note: null,
-            },
-            {
-              label: 'Retries per order',
-              value: '1.3',
-              delta: '−0.4',
-              sentiment: 'good',
-              note: null,
-            },
-            {
-              label: 'Suite time',
-              value: '14s',
-              delta: '+2s',
-              sentiment: 'bad',
-              note: null,
-            },
-          ],
-        },
-      },
-      {
-        kind: 'show_comparison',
-        payload: {
-          title: 'Where the key should live',
-          options: [
-            { name: 'Per attempt', note: null },
-            { name: 'Per order', note: null },
-            { name: 'Order + group', note: null },
-          ],
-          criteria: [
-            {
-              label: 'Stops double charges',
-              cells: [
-                { value: 'no', verdict: 'bad' },
-                { value: 'yes', verdict: 'good' },
-                { value: 'yes', verdict: 'good' },
-              ],
-            },
-            {
-              label: 'Allows a manual re-charge',
-              cells: [
-                { value: 'yes', verdict: 'good' },
-                { value: 'no', verdict: 'bad' },
-                { value: 'yes', verdict: 'good' },
-              ],
-            },
-            {
-              label: 'Migration needed',
-              cells: [
-                { value: 'none', verdict: 'neutral' },
-                { value: 'none', verdict: 'neutral' },
-                { value: 'one column', verdict: 'neutral' },
-              ],
-            },
-          ],
-          recommendation: {
-            option: 'Order + group',
-            reason:
-              'It stops double charges and still allows a manual re-charge. The cost is one column.',
-          },
-        },
-      },
+      ...doubleChargeCards(),
       { kind: 'turn_complete', payload: {} },
     ],
   });
+}
+
+/** The double-charge figures: a daily bar chart, the scorecard after the fix and the key comparison. */
+function doubleChargeCards(): SeedItem[] {
+  return [
+    {
+      kind: 'show_chart',
+      payload: {
+        title: 'Double charges per day',
+        kind: 'bar',
+        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+        series: [{ name: 'Double charges', values: [5, 6, 6, 9, 7, 3, 1] }],
+        xLabel: null,
+        yLabel: null,
+      },
+    },
+    {
+      kind: 'show_metrics',
+      payload: {
+        title: 'After the fix',
+        metrics: [
+          {
+            label: 'Double charges',
+            value: '0',
+            delta: '−100% vs last week',
+            sentiment: 'good',
+            note: null,
+          },
+          {
+            label: 'Retries per order',
+            value: '1.3',
+            delta: '−0.4',
+            sentiment: 'good',
+            note: null,
+          },
+          {
+            label: 'Suite time',
+            value: '14s',
+            delta: '+2s',
+            sentiment: 'bad',
+            note: null,
+          },
+        ],
+      },
+    },
+    {
+      kind: 'show_comparison',
+      payload: {
+        title: 'Where the key should live',
+        options: [
+          { name: 'Per attempt', note: null },
+          { name: 'Per order', note: null },
+          { name: 'Order + group', note: null },
+        ],
+        criteria: [
+          {
+            label: 'Stops double charges',
+            cells: [
+              { value: 'no', verdict: 'bad' },
+              { value: 'yes', verdict: 'good' },
+              { value: 'yes', verdict: 'good' },
+            ],
+          },
+          {
+            label: 'Allows a manual re-charge',
+            cells: [
+              { value: 'yes', verdict: 'good' },
+              { value: 'no', verdict: 'bad' },
+              { value: 'yes', verdict: 'good' },
+            ],
+          },
+          {
+            label: 'Migration needed',
+            cells: [
+              { value: 'none', verdict: 'neutral' },
+              { value: 'none', verdict: 'neutral' },
+              { value: 'one column', verdict: 'neutral' },
+            ],
+          },
+        ],
+        recommendation: {
+          option: 'Order + group',
+          reason:
+            'It stops double charges and still allows a manual re-charge. The cost is one column.',
+        },
+      },
+    },
+  ];
 }
 
 /** A solid PNG of a sign-in page, synthetic and small. */

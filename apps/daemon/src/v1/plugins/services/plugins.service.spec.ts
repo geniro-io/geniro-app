@@ -80,7 +80,7 @@ describe('PluginsService', () => {
     const outcome = await broker.write(proposal({ baseHash: null }));
 
     expect(outcome).toMatchObject({ status: 'stale' });
-    expect((await store.get('deploys'))?.state).toBe('changed');
+    expect((await store.get('deploys'))?.state).toBe('unapproved');
   });
 
   it('rethrows a failure that is not a refusal', async () => {

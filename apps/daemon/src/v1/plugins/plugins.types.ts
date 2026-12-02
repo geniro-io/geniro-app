@@ -118,7 +118,12 @@ export interface Plugin extends PluginFile {
   resolvedFolders: string[];
 }
 
-export const PLUGIN_STATES = ['approved', 'changed', 'invalid'] as const;
+export const PLUGIN_STATES = [
+  'approved',
+  'unapproved',
+  'changed',
+  'invalid',
+] as const;
 export type PluginState = (typeof PLUGIN_STATES)[number];
 
 /** One plugin file as the store reads it. */

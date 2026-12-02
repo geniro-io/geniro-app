@@ -303,11 +303,11 @@ function PluginRow({
   const name = plugin.name ?? plugin.slug;
   const invalid = plugin.state === 'invalid';
   const changed = plugin.state === 'changed';
-  const unapproved = !invalid && plugin.state !== 'approved';
+  const unapproved = plugin.state === 'unapproved';
   const waiting = changed || unapproved;
 
   const items: MenuItem[] = [
-    ...(changed ? [{ value: 'review', label: 'Review…', action: true }] : []),
+    ...(waiting ? [{ value: 'review', label: 'Review…', action: true }] : []),
     ...(remote
       ? []
       : [{ value: 'finder', label: 'Show file in Finder', action: true }]),
@@ -342,7 +342,7 @@ function PluginRow({
   ) : changed ? (
     <WarnPill>Changed since you approved it</WarnPill>
   ) : unapproved ? (
-    <WarnPill>Not approved</WarnPill>
+    <WarnPill>Not approved yet</WarnPill>
   ) : null;
 
   const approvalText = 'review and approve it to turn it on';
@@ -405,12 +405,16 @@ function PluginRow({
             )}
           </span>
         </span>
-        {changed ? (
+        {waiting ? (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            title="See what changed in this plugin and approve it"
+            title={
+              changed
+                ? 'See what changed in this plugin and approve it'
+                : 'Read this plugin and approve it'
+            }
             className="shrink-0"
             onClick={onReview}>
             Review…

@@ -8,8 +8,8 @@ import { describeDaemonError } from '../daemon-api';
 import { DiffView } from './diff-view';
 
 /**
- * A plugin file changed since it was approved: the approved text against
- * the current one, and Approve, which approves exactly the text shown — a
+ * A plugin waiting for approval — never approved, or changed since — as the
+ * approved text against the current one, and Approve, which approves exactly the text shown — a
  * file that moves on meanwhile is refused and read again.
  */
 export function PluginReviewDialog({
@@ -81,10 +81,9 @@ export function PluginReviewDialog({
       title={`Review plugin ${name}`}>
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
-          The plugin file changed since you approved it, so nothing of it runs.
           {detail?.approvedText === null
-            ? ' It was never approved.'
-            : ' Red is what you approved, green is the file now.'}
+            ? 'This plugin is not approved yet, so nothing of it runs. Green is the file you would approve.'
+            : 'The plugin file changed since you approved it, so nothing of it runs. Red is what you approved, green is the file now.'}
         </p>
         {detail === null ? (
           error === null ? (

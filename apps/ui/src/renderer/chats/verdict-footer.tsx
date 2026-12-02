@@ -10,6 +10,7 @@ import { cn } from '../components/ui/utils';
 import { formatClockTime } from './relative-time';
 import { HazardAck, type useHazardGate } from './text-hazard-gate';
 import { useThreadOverride } from './thread-ui-memory';
+import { VerdictNoteEcho } from './verdict-note';
 
 /** The phone's full-width 40px press; a no-op above the phone breakpoint. */
 export const PHONE_BUTTON_CLASS =
@@ -54,7 +55,7 @@ export function VerdictFooter({
   detailsButton?: React.ReactNode;
   /** Remarks drawn under the answer row. */
   notes?: React.ReactNode;
-  /** The verdict line, drawn once the call is answered. */
+  /** The card's verdict, drawn once the call is answered: a {@link CardVerdict}. */
   verdictLine: React.ReactNode;
   /** The filled button's label: "Approve", or a card's own action ("Create project"). */
   primaryLabel?: string;
@@ -85,7 +86,11 @@ export function VerdictFooter({
     );
   }
   if (verdict !== null) {
-    return <TranscriptCardFooter>{verdictLine}</TranscriptCardFooter>;
+    return (
+      <TranscriptCardFooter className="flex-col items-stretch">
+        {verdictLine}
+      </TranscriptCardFooter>
+    );
   }
   return (
     <TranscriptCardFooter className="flex-col items-stretch">
@@ -139,8 +144,55 @@ export function VerdictFooter({
 }
 
 /**
- * A card the user has answered, drawn as its receipt: one line — "You approved ·
- * pnpm db:migrate" — that opens onto the card as it was. Closed until pressed.
+ * The foot of a card the user answered, which stays drawn whole: who did what
+ * and when ("You approved · Saved as release-crew · 15:31"), the note they
+ * typed, and whatever the card offers after the answer (Open team, why it was
+ * not saved).
+ */
+export function CardVerdict({
+  outcome,
+  verb,
+  detail = null,
+  time = null,
+  note = null,
+  children,
+}: {
+  /** Whether it went through: the glyph and its colour. */
+  outcome: boolean;
+  /** "You approved", "You declined", "You answered", "You pressed". */
+  verb: string;
+  /** What came of it: "Saved as …", "Not saved — …", the option picked. */
+  detail?: string | null;
+  /** The verdict's time (ISO). */
+  time?: string | null;
+  /** The user's own words, sent with the verdict. */
+  note?: string | null;
+  children?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <div
+      data-slot="card-verdict"
+      data-outcome={outcome ? 'yes' : 'no'}
+      aria-live="polite"
+      className="flex min-w-0 flex-col gap-[6px] border-t border-border/60 pt-[10px]">
+      <ReceiptRow
+        outcome={outcome ? 'yes' : 'no'}
+        verb={verb}
+        detail={
+          detail === null ? undefined : <span title={detail}>{detail}</span>
+        }
+        time={time ? formatClockTime(time) : undefined}
+      />
+      <VerdictNoteEcho note={note} />
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A plain tool permission the user answered, drawn as its receipt: one line —
+ * "You approved · pnpm db:migrate" — that opens onto the card as it was. The
+ * tool row under it already shows the same call, so nothing is lost closed.
  */
 export function AnsweredReceipt({
   outcome,

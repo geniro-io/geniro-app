@@ -54,7 +54,6 @@ import {
   ResourceChangeBody,
   resourceHeaderOf,
   resourceIconOf,
-  resourceReceiptDetailOf,
   resourceVerbOf,
   SETTINGS_APPLY_ANSWER,
   settingsWaitForMac,
@@ -75,7 +74,7 @@ import { disclosesInput } from './tool-render';
 import { recordOf } from './tool-result-text';
 import { type StagedAttachment, useAttachments } from './use-attachments';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import { AnsweredReceipt, VerdictFooter } from './verdict-footer';
+import { AnsweredReceipt, CardVerdict, VerdictFooter } from './verdict-footer';
 import { MAX_ANSWER_LENGTH } from './verdict-note';
 
 /** One question of the card (defensive — bad shapes are dropped). */
@@ -573,7 +572,7 @@ function QuestionCard({
   age?: string | null;
   /** Who asks, as the card names it; absent, "Agent". */
   requester: string | null;
-  /** The verdict row's time, drawn on the receipt. */
+  /** The verdict row's time, drawn on its verdict. */
   verdictTime: string | null;
   attached?: QuestionAttachmentSet;
   runId: string | null;
@@ -649,12 +648,11 @@ function QuestionCard({
   );
   const pending = verdict === null && !expired;
   const settled = verdict !== null;
-  const receipt = settled && fold === undefined;
   const layout = useCardLayout();
   const gallery = layout === 'gallery';
   const docked = layout === 'docked';
   const collapsed =
-    gallery || receipt || docked
+    gallery || docked
       ? false
       : (fold?.collapsed ?? startsCollapsed(foldPress, verdict));
   const setCollapsed = fold?.setCollapsed ?? setFoldPress;
@@ -891,7 +889,7 @@ function QuestionCard({
           : (active.header ?? null)
       }
       aside={
-        receipt || docked ? undefined : (
+        docked ? undefined : (
           <ChevronDown
             aria-hidden="true"
             data-slot="question-card-chevron"
@@ -914,7 +912,7 @@ function QuestionCard({
           target for the one press that gets the card out of the way. */}
       {gallery ? (
         (headline ?? headerRow)
-      ) : receipt || docked ? (
+      ) : docked ? (
         headerRow
       ) : (
         <button
@@ -1242,60 +1240,26 @@ function QuestionCard({
                 </TranscriptCardFooter>
               </>
             ) : (
-              <div className="flex flex-col gap-1.5">
-                <p
-                  className={cn(
-                    'm-0 text-xs',
-                    verdict ? 'text-success' : 'text-destructive',
-                  )}>
-                  {verdict
-                    ? questions.some((q) => q.secret)
-                      ? // The whole card, not the secret question: the daemon
-                        // records none of a card's answers once any one is secret.
-                        '✓ answered — answers are not saved when a question is secret'
-                      : '✓ answered'
-                    : '✗ declined'}
-                </p>
-                {/* The words the user actually sent, which the card used to swallow:
-              a question was asked, answered, and the answer then existed
-              nowhere on screen — while the AGENT's every sentence stays in the
-              transcript forever. It carries the user bubble's own language
-              (`bg-primary/10` over `border-primary/20`, straight from
-              `message-bubble`'s `user` variant) rather than the muted grey of
-              card chrome, because that is whose sentence it is.
-
-              A multi-question card sends one labelled line per question, so
-              `whitespace-pre-wrap` is what keeps that shape; the height is
-              capped because the answer shares the wire budget with a 32k
-              limit and a settled card must never push the live one off
-              screen. */}
-                {verdict && answer !== null && answer.trim() !== '' ? (
-                  <p className="m-0 max-h-40 overflow-auto rounded-md border border-primary/20 bg-primary/10 px-2.5 py-1.5 text-sm break-words whitespace-pre-wrap">
-                    {answer}
-                  </p>
-                ) : null}
-              </div>
+              <CardVerdict
+                outcome={verdict}
+                verb={verdict ? 'You answered' : 'You declined'}
+                detail={
+                  verdict && questions.some((q) => q.secret)
+                    ? // The whole card, not the secret question: the daemon
+                      // records none of a card's answers once any one is secret.
+                      'answers are not saved when a question is secret'
+                    : null
+                }
+                time={verdictTime}
+                note={verdict ? answer : null}
+              />
             )}
           </>
         )}
       </TranscriptCardBody>
     </TranscriptCard>
   );
-  if (!receipt) {
-    return card;
-  }
-  return (
-    <AnsweredReceipt
-      outcome={verdict === true}
-      time={verdictTime}
-      verb={verdict === true ? 'You answered' : 'You declined'}
-      detail={
-        verdict === true && answerLine !== '' ? answerLine : settledQuestion
-      }
-      memoryKey={memoryKey === undefined ? undefined : `${memoryKey}:receipt`}>
-      {card}
-    </AnsweredReceipt>
-  );
+  return card;
 }
 
 /**
@@ -1477,7 +1441,7 @@ function PermissionCard({
   age?: string | null;
   /** The folder the run works in, drawn under a command. */
   folder: string | null;
-  /** The verdict row's time, drawn on the receipt. */
+  /** The verdict row's time, drawn on its verdict. */
   verdictTime: string | null;
   /** What the agent offers beside a one-time Approve and Deny. */
   options: ParsedApprovalOption[];
@@ -1583,23 +1547,6 @@ function PermissionCard({
   const gate = useHazardGate(hazardScanText);
   const unwritten =
     verdict === true && changeCard ? unwrittenVerbOf(outcome) : null;
-  const verdictLine =
-    unwritten !== null ? (
-      <p className="text-xs text-destructive">
-        ✗ {unwritten}
-        {answer === null ? null : ` — ${answer}`}
-      </p>
-    ) : (
-      <p
-        className={cn(
-          'text-xs',
-          verdict ? 'text-success' : 'text-destructive',
-        )}>
-        {verdict ? '✓ approved' : '✗ denied'}
-        {verdictOption === null ? null : ` — ${verdictOption}`}
-        {verdict && answer !== null && changeCard ? ` — ${answer}` : null}
-      </p>
-    );
   const command = commandOf(input);
   const folderName =
     folder === null
@@ -1614,17 +1561,29 @@ function PermissionCard({
           ? toolName
           : `${toolName.toLowerCase()} ${filePath}`)));
   const notSaved = unwritten !== null;
-  const receiptDetail =
+  const verdictVerb =
     resource === null
-      ? permissionReceiptDetail
-      : resourceReceiptDetailOf(resource, notSaved, answer);
-  const receiptVerb =
-    unwritten ??
-    (resource === null
       ? verdict
         ? 'You approved'
         : 'You denied'
-      : resourceVerbOf(resource, verdict === true));
+      : resourceVerbOf(resource, verdict === true);
+  const appliedHere =
+    verdict === true && requestId !== null && wasAppliedByThisWindow(requestId);
+  const verdictLine = (
+    <CardVerdict
+      outcome={verdict === true && !notSaved}
+      verb={verdictVerb}
+      detail={
+        notSaved
+          ? [unwritten, answer].filter((part) => part !== null).join(' — ')
+          : (verdictOption ?? (verdict === true && changeCard ? answer : null))
+      }
+      time={verdictTime}>
+      {appliedHere ? (
+        <p className="m-0 text-[12.5px] text-hint">Applied by this window.</p>
+      ) : null}
+    </CardVerdict>
+  );
   const headerTitle =
     resourceHeader?.title ??
     permissionTitleOf(requester ?? 'Agent', toolName, input, proposal, diff);
@@ -1780,25 +1739,19 @@ function PermissionCard({
       />
     </TranscriptCard>
   );
-  if (verdict === null) {
+  // A plain tool call keeps its receipt: the tool row under it shows the same
+  // call. A change card's content lives only here, so it stays drawn whole.
+  if (verdict === null || changeCard) {
     return card;
   }
-  const appliedHere = requestId !== null && wasAppliedByThisWindow(requestId);
   return (
-    <>
-      <AnsweredReceipt
-        outcome={verdict && !notSaved}
-        verb={receiptVerb}
-        time={verdictTime}
-        detail={receiptDetail}>
-        {card}
-      </AnsweredReceipt>
-      {appliedHere ? (
-        <p className="m-0 px-[12px] pb-[6px] text-[12.5px] text-hint">
-          Applied by this window.
-        </p>
-      ) : null}
-    </>
+    <AnsweredReceipt
+      outcome={verdict}
+      verb={verdictVerb}
+      time={verdictTime}
+      detail={permissionReceiptDetail}>
+      {card}
+    </AnsweredReceipt>
   );
 }
 
@@ -1813,6 +1766,7 @@ function ThreadMessageApproval({
   title,
   text,
   verdict,
+  verdictTime,
   expired,
   headline,
   age,
@@ -1822,6 +1776,7 @@ function ThreadMessageApproval({
   title: string;
   text: string;
   verdict: boolean | null;
+  verdictTime: string | null;
   expired: boolean;
   headline?: React.ReactNode;
   age?: string | null;
@@ -1830,7 +1785,7 @@ function ThreadMessageApproval({
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   // Line breaks are control characters the scan would flag, so they are read as spaces.
   const gate = useHazardGate(`${title} ${text}`.replace(/[\n\t\r]/g, ' '));
-  const card = (
+  return (
     <TranscriptCard needsYou={verdict === null && !expired}>
       {headline ?? (
         <TranscriptCardHeader
@@ -1852,27 +1807,14 @@ function ThreadMessageApproval({
         age={age}
         respond={respond}
         verdictLine={
-          <p
-            className={cn(
-              'text-[12px]',
-              verdict ? 'text-success' : 'text-destructive',
-            )}>
-            {verdict ? '✓ approved' : '✗ denied'}
-          </p>
+          <CardVerdict
+            outcome={verdict === true}
+            verb={verdict ? 'You approved' : 'You denied'}
+            time={verdictTime}
+          />
         }
       />
     </TranscriptCard>
-  );
-  if (verdict === null) {
-    return card;
-  }
-  return (
-    <AnsweredReceipt
-      outcome={verdict}
-      verb={verdict ? 'You approved' : 'You denied'}
-      detail={title}>
-      {card}
-    </AnsweredReceipt>
   );
 }
 
@@ -1920,7 +1862,7 @@ export function ApprovalCard({
   requester?: string | null;
   /** The folder the run works in, drawn under a command. */
   folder?: string | null;
-  /** The verdict row's time, drawn on the receipt of an answered card. */
+  /** The verdict row's time, drawn on an answered card's verdict. */
   verdictTime?: string | null;
   /**
    * The title of the thread a `message_thread` call would write to, and the
@@ -2098,6 +2040,7 @@ export function ApprovalCard({
         title={threadTitle}
         text={threadText}
         verdict={verdict}
+        verdictTime={verdictTime}
         expired={expired}
         headline={headline}
         age={age}

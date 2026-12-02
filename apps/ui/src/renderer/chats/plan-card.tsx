@@ -11,13 +11,8 @@ import {
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import { PHONE_BUTTON_CLASS } from './verdict-footer';
-import { AnsweredReceipt } from './verdict-footer';
-import {
-  useVerdictNote,
-  VerdictNoteEcho,
-  VerdictNoteField,
-} from './verdict-note';
+import { CardVerdict, PHONE_BUTTON_CLASS } from './verdict-footer';
+import { useVerdictNote, VerdictNoteField } from './verdict-note';
 
 /**
  * geniro's OWN plan-proposal tool.
@@ -110,7 +105,7 @@ export function PlanCard({
   plan: ParsedPlan;
   /** Who proposes the plan, as the card names it; absent, "Agent". */
   requester?: string | null;
-  /** The verdict row's time, drawn on the receipt. */
+  /** The verdict row's time, drawn on its verdict. */
   verdictTime?: string | null;
   /** null while pending; the user's decision once the verdict item arrived. */
   verdict: boolean | null;
@@ -123,7 +118,7 @@ export function PlanCard({
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   const { draft, setDraft, tooLong, send } = useVerdictNote(respond);
   const gallery = useCardLayout() === 'gallery';
-  const card = (
+  return (
     <TranscriptCard needsYou={verdict === null && !expired}>
       <TranscriptCardHeader
         icon={<ListChecks aria-hidden="true" />}
@@ -197,28 +192,14 @@ export function PlanCard({
         </TranscriptCardFooter>
       ) : (
         <TranscriptCardFooter className="flex-col items-stretch">
-          <p
-            className={cn(
-              'm-0 text-[12px]',
-              verdict ? 'text-success' : 'text-destructive',
-            )}>
-            {verdict ? '✓ approved' : '✗ rejected'}
-          </p>
-          <VerdictNoteEcho note={note} />
+          <CardVerdict
+            outcome={verdict}
+            verb={verdict ? 'You approved' : 'You declined'}
+            time={verdictTime}
+            note={note}
+          />
         </TranscriptCardFooter>
       )}
     </TranscriptCard>
-  );
-  if (verdict === null) {
-    return card;
-  }
-  return (
-    <AnsweredReceipt
-      outcome={verdict}
-      verb={verdict ? 'You approved' : 'You declined'}
-      time={verdictTime}
-      detail={plan.title}>
-      {card}
-    </AnsweredReceipt>
   );
 }

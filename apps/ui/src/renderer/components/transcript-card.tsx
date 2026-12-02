@@ -230,9 +230,9 @@ export function EventRow({
 }
 
 /**
- * What a card that needed the user collapses to once answered: one line —
- * "You approved · pnpm db:migrate · 15:31" — with a glyph in the outcome's
- * colour, expandable to the card as it was.
+ * One line saying what the user answered — "You approved · pnpm db:migrate ·
+ * 15:31" — with a glyph in the outcome's colour: the verdict at an answered
+ * card's foot, or, given `onToggle`, a receipt that opens onto the card.
  */
 export function ReceiptRow({
   outcome,

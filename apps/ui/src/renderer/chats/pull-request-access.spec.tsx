@@ -97,15 +97,19 @@ describe('PullRequestAccessNote', () => {
     });
   });
 
-  it('labels the sign-in and update buttons', async () => {
-    await mount({ ...GLAB_MISSING, reason: 'signed-out', host: 'x.io' });
-    expect(container.querySelector('button')?.textContent).toBe(
+  it.each<[PullRequestAccess, string]>([
+    [GLAB_MISSING, 'Install glab in Terminal'],
+    [
+      { ...GLAB_MISSING, reason: 'signed-out', host: 'x.io' },
       'Sign in in Terminal',
-    );
-    await mount({ ...GLAB_MISSING, reason: 'outdated-cli' });
-    expect(container.querySelector('button')?.textContent).toBe(
-      'Update glab in Terminal',
-    );
+    ],
+    [{ ...GLAB_MISSING, reason: 'outdated-cli' }, 'Update glab in Terminal'],
+  ])('puts the terminal icon before the label of %j', async (access, label) => {
+    await mount(access);
+    const button = container.querySelector('button');
+    expect(button?.textContent).toBe(label);
+    expect(button?.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(button?.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('has no button on a paired device', async () => {

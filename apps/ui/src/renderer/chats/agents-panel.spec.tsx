@@ -4321,8 +4321,8 @@ describe('ThreadPullRequestsSection — a merge request glab could not read', ()
     expect(
       el.querySelector('[data-slot="pull-request-access"]')?.textContent,
     ).toBe('Not signed in to gitlab.com in glab.');
-    expect(
-      el.querySelector('[data-slot="pull-request-list-detail"]')?.textContent,
-    ).toBe('!42');
+    const detail = el.querySelector('[data-slot="pull-request-list-detail"]');
+    expect(detail?.textContent).toBe('!42');
+    expect(detail?.classList.contains('text-foreground')).toBe(true);
   });
 });

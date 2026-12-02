@@ -1,3 +1,5 @@
+import { TerminalIcon } from 'lucide-react';
+
 import type { PullRequestAccess } from '../../shared/contracts';
 import { Button } from '../components/ui/button';
 import { isRemoteRuntime } from '../remote/remote-session';
@@ -59,12 +61,12 @@ export function PullRequestAccessNote({
   return (
     <div
       data-slot="pull-request-access"
-      className="flex flex-wrap items-center gap-x-2 px-2 py-1 text-[12.5px] text-muted-foreground">
+      className="mx-2 mt-1 mb-2 flex flex-col items-start gap-[6px] rounded-lg bg-muted p-2 type-meta text-muted-foreground">
       <span>{pullRequestAccessText(access)}</span>
       {canRun ? (
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="sm"
           onClick={() => {
             void window.geniro.openInTerminal({
@@ -73,6 +75,7 @@ export function PullRequestAccessNote({
               cwd: '/',
             });
           }}>
+          <TerminalIcon aria-hidden="true" />
           {label}
         </Button>
       ) : null}

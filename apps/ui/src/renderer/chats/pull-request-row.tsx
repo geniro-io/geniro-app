@@ -393,7 +393,10 @@ export function PullRequestListRow({
       )}
       <span
         data-slot="pull-request-list-detail"
-        className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">
+        className={cn(
+          'flex shrink-0 items-center gap-2 tabular-nums',
+          pullRequest === null ? 'text-foreground' : 'text-muted-foreground',
+        )}>
         {name}
         {outcome === null ? null : (
           <AcceptanceLabel acceptance={outcome.acceptance} />

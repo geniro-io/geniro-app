@@ -718,3 +718,55 @@ describe('TurnBlock reasoning', () => {
     );
   });
 });
+
+describe('a turn end the run owns', () => {
+  function renderPass(soloNodeId: string | null): void {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'Reviewed.' }, 'fox', 'assistant'),
+        item(
+          'turn_complete',
+          { usage: null, stopReason: 'team_completed' },
+          null,
+        ),
+      ]),
+    );
+    act(() => {
+      root.render(
+        <>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView
+              key={index}
+              entry={entry}
+              nodes={NODES}
+              soloNodeId={soloNodeId}
+            />
+          ))}
+        </>,
+      );
+    });
+  }
+
+  it('starts at the member blocks’ column when every member is framed', () => {
+    renderPass(null);
+    const end = container.querySelector('[data-slot="turn-end"]');
+    expect(end?.textContent).toContain('Done');
+    const column = end?.closest<HTMLElement>('[data-slot="member-column"]');
+    expect(column).not.toBeNull();
+    const frame = container.querySelector<HTMLElement>(
+      '[data-role="turn-block"]:not([data-solo])',
+    )!;
+    const avatar = frame.querySelector('[data-slot="avatar"]')!;
+    const avatarSize = Number(/size-\[(\d+)px\]/.exec(avatar.className)?.[1]);
+    expect(column!.style.paddingLeft).toBe(
+      `${avatarSize + parseFloat(frame.style.gap)}px`,
+    );
+  });
+
+  it('stays in the flow when the lead’s own rows sit bare', () => {
+    renderPass('writer');
+    const end = container.querySelector('[data-slot="turn-end"]');
+    expect(end?.textContent).toContain('Done');
+    expect(end?.closest('[data-slot="member-column"]')).toBeNull();
+  });
+});

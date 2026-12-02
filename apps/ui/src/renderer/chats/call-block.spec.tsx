@@ -347,14 +347,14 @@ describe('CallBlock', () => {
     // Wire plumbing stays out — no mode label, no call id.
     expect(container.textContent).not.toContain('async');
     expect(container.textContent).not.toContain('call-1');
-    // The ask and the callee's newest words are quiet lines, each under its speaker.
+    // The ask is the request block; the callee's newest words are quiet lines.
+    const request = container.querySelector('[data-slot="block-request"]');
+    expect(request?.textContent).toContain('Providing instructions for Poet');
+    expect(request?.textContent).toContain('Write a haiku about the sea.');
     const quiet = [
       ...container.querySelectorAll('[data-slot="call-recent-message"]'),
     ].map((line) => line.textContent);
-    expect(quiet).toEqual([
-      'Orchestrator — Write a haiku about the sea.',
-      'Poet — Waves rise and retreat',
-    ]);
+    expect(quiet).toEqual(['Poet — Waves rise and retreat']);
     // Live sub-turn: spinner + running chip + thinking line, no status rows.
     expect(container.querySelector('svg.animate-spin')).not.toBeNull();
     expect(container.textContent).toContain('running');
@@ -452,13 +452,13 @@ describe('CallBlock', () => {
     ).toContain('Poet is thinking...');
 
     expand();
+    expect(
+      container.querySelector('[data-slot="block-request"]')?.textContent,
+    ).toContain('Now one about mountains.');
     const quiet = [
       ...container.querySelectorAll('[data-slot="call-recent-message"]'),
     ].map((line) => line.textContent);
-    expect(quiet).toEqual([
-      'Orchestrator — Now one about mountains.',
-      'Poet — Waves rise and retreat',
-    ]);
+    expect(quiet).toEqual(['Poet — Waves rise and retreat']);
   });
 
   it('a continuation that carried NO ask draws no brief of its own', () => {
@@ -497,11 +497,11 @@ describe('CallBlock', () => {
       ),
     );
     expand();
-    expect(
-      [...container.querySelectorAll('[data-slot="call-recent-message"]')].map(
-        (line) => line.textContent,
-      ),
-    ).toEqual(['Orchestrator — Write a haiku.']);
+    const requests = [
+      ...container.querySelectorAll('[data-slot="block-request"]'),
+    ];
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.textContent).toContain('Write a haiku.');
     expect(container.querySelectorAll('[data-role="call-block"]')).toHaveLength(
       1,
     );
@@ -2582,9 +2582,14 @@ describe('CallBlock', () => {
     expand();
 
     expect(
-      container.querySelector('[data-slot="call-recent-messages"]')
-        ?.textContent,
+      container.querySelector('[data-slot="block-result"]')?.textContent,
+    ).toContain('Result from Poet');
+    expect(
+      container.querySelector('[data-slot="block-result"]')?.textContent,
     ).toContain('Waves rise and retreat');
+    expect(
+      container.querySelector('[data-slot="call-recent-messages"]'),
+    ).toBeNull();
     expect(container.textContent).toContain('completed');
     expect(container.textContent).not.toContain('is thinking');
 
@@ -3377,5 +3382,101 @@ describe("a call's whole conversation", () => {
     expect(failed?.textContent).toContain('Couldn’t load this conversation');
     act(() => failed!.querySelector('button')!.click());
     expect(value.retry).toHaveBeenCalledWith('call-1');
+  });
+});
+
+describe('a shut call row', () => {
+  function settledBlock(usage: Record<string, unknown>): CallBlockEntry {
+    const [block] = groupTranscript([
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
+        'orch',
+      ),
+      item(
+        'status',
+        { status: 'running', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+      item('message', { text: 'Done.', callId: 'call-1' }, 'poet'),
+      item('turn_complete', { usage, callId: 'call-1' }, 'poet'),
+      item(
+        'status',
+        { status: 'completed', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+    ]);
+    return block as CallBlockEntry;
+  }
+
+  it('states the callee’s context and spend after its clock, and leaves them to the body once open', () => {
+    act(() =>
+      root.render(
+        <CallBlock
+          block={settledBlock({
+            costUsd: 0.92,
+            contextTokens: 84_200,
+            contextWindowTokens: 200_000,
+          })}
+          nodes={NODES}
+        />,
+      ),
+    );
+    const figures = container.querySelector(
+      '[data-slot="call-summary-figures"]',
+    );
+    expect(
+      figures?.querySelector('[data-slot="call-summary-context"]'),
+    ).not.toBeNull();
+    expect(
+      figures?.querySelector('[data-slot="call-summary-tokens"]')?.textContent,
+    ).toBe('84.2k / 200k');
+    expect(
+      figures?.querySelector('[data-slot="call-summary-cost"]')?.textContent,
+    ).toBe('$0.92');
+    expect(
+      figures?.closest('[data-slot="work-row-toggle"]'),
+      'the ring is a control of its own, never inside the row’s toggle',
+    ).toBeNull();
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="work-row-toggle"]')!
+        .click(),
+    );
+    expect(
+      container.querySelector('[data-slot="call-summary-figures"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-slot="call-figures-cost"]')?.textContent,
+    ).toBe('$0.92');
+  });
+
+  it('states a running callee’s live context on the shut row', () => {
+    act(() =>
+      root.render(
+        <CalleeContextResolverContext.Provider
+          value={() => ({
+            contextTokens: 50_000,
+            contextWindowTokens: 200_000,
+          })}>
+          <CallBlock block={makeBlock()} nodes={NODES} />
+        </CalleeContextResolverContext.Provider>,
+      ),
+    );
+    expect(
+      container.querySelector(
+        '[data-slot="call-summary-figures"] [data-slot="call-summary-tokens"]',
+      )?.textContent,
+    ).toBe('50k / 200k');
+  });
+
+  it('draws no figures when nothing measured the callee', () => {
+    act(() =>
+      root.render(<CallBlock block={settledBlock({})} nodes={NODES} />),
+    );
+    expect(
+      container.querySelector('[data-slot="call-summary-figures"]'),
+    ).toBeNull();
   });
 });

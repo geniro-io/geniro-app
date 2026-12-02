@@ -21,7 +21,7 @@ import {
   TranscriptItem,
   type TranscriptNodeMeta,
 } from './transcript-item';
-import { TurnBlock } from './turn-block';
+import { MEMBER_COLUMN_INSET, TurnBlock } from './turn-block';
 import { continuesAfterInterrupt } from './turn-duration';
 
 /** Item kinds that read as a MESSAGE from someone (avatar + name + time). */
@@ -168,6 +168,14 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
     nested ||
     runOwned ||
     (soloNodeId !== null && ownNodeId !== null && ownNodeId === soloNodeId);
+  // Every member's block is framed (no member's rows sit bare), so a row the
+  // run owns starts where the frames' cards do, not in their avatar gutter.
+  const inMemberColumn =
+    runOwned &&
+    !soloAgent &&
+    !nested &&
+    soloNodeId === null &&
+    !(entry.type === 'item' && entry.item.role === 'user');
   const nameOf = (id: string | null): string | null =>
     id === null ? null : (nodes?.get(id)?.name ?? id);
   const agentName = (id: string | null): string =>
@@ -195,13 +203,22 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
         </div>
       );
     }
-    return (
+    const block = (
       <TurnBlock
         block={entry}
         nodes={nodes}
         chatAgentName={chatAgentName}
         soloAgent={solo}
       />
+    );
+    return inMemberColumn ? (
+      <div
+        data-slot="member-column"
+        style={{ paddingLeft: MEMBER_COLUMN_INSET }}>
+        {block}
+      </div>
+    ) : (
+      block
     );
   }
   if (entry.type === 'tools') {
@@ -245,7 +262,15 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
   }
   const item = entry.item;
   if (!SENDER_KINDS.has(item.kind)) {
-    return <TranscriptItem item={item} nodes={nodes} />;
+    return inMemberColumn ? (
+      <div
+        data-slot="member-column"
+        style={{ paddingLeft: MEMBER_COLUMN_INSET }}>
+        <TranscriptItem item={item} nodes={nodes} />
+      </div>
+    ) : (
+      <TranscriptItem item={item} nodes={nodes} />
+    );
   }
   const content = <TranscriptItem item={item} nodes={nodes} />;
   const time = formatClockTime(item.createdAt);

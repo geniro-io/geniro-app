@@ -38,6 +38,11 @@ import {
 import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
 import { JumpMarkContext } from './use-transcript-jump';
 
+/** A framed member block's avatar, the gap after it, and the inset of its card they make. */
+export const MEMBER_AVATAR_SIZE = 24;
+const MEMBER_AVATAR_GAP = 12;
+export const MEMBER_COLUMN_INSET = MEMBER_AVATAR_SIZE + MEMBER_AVATAR_GAP;
+
 /**
  * One agent's contiguous run of work as ONE avatar-framed block — the
  * geniro thread story: the agent's starting message, its tool groups and
@@ -287,8 +292,10 @@ export const TurnBlock = memo(function TurnBlock({
     <div
       data-role="turn-block"
       data-subagent={block.subagentId ?? undefined}
-      className="flex w-full gap-3">
+      className="flex w-full"
+      style={{ gap: MEMBER_AVATAR_GAP }}>
       <MemberAvatar
+        size={MEMBER_AVATAR_SIZE}
         name={name}
         colorKey={block.memberId ?? name}
         avatar={

@@ -242,7 +242,7 @@ export interface WorkRowFold {
   /** Without it the open row draws no Jump to end. */
   onJumpToEnd?: () => void;
   rootRef: React.RefObject<HTMLDivElement | null>;
-  /** Drawn beside the header, outside the disclosure, while open. */
+  /** Drawn beside the header, outside the disclosure. */
   headerAction?: React.ReactNode;
 }
 
@@ -479,7 +479,7 @@ export function BlockRequest({
   memoryKey?: string;
 }): React.JSX.Element {
   return (
-    <div>
+    <div data-slot="block-request">
       <SectionLabel>{label}</SectionLabel>
       <InlineClampText
         text={text}
@@ -501,7 +501,7 @@ export function BlockResult({
   memoryKey?: string;
 }): React.JSX.Element {
   return (
-    <div>
+    <div data-slot="block-result">
       <SectionLabel>{label}</SectionLabel>
       <InlineClampText
         text={text}

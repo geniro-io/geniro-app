@@ -183,6 +183,7 @@ describe('standScenariosFrom', () => {
       'chat-cards',
       'command-center',
       'rich-thread',
+      'relay-thread',
     ]);
   });
 
@@ -885,6 +886,43 @@ describe('StandScenariosSeeder', () => {
     });
   });
 
+  describe('relay-thread', () => {
+    const RELAY_RUN_ID = 'seed-fixture-stand-relay-thread';
+
+    it('writes a relay-mode run whose three passes end cancelled, failed and completed at run level', async () => {
+      await seed(['relay-thread']);
+      const run = await db.em.fork().findOneOrFail(Run, RELAY_RUN_ID);
+      expect(readTeamSnapshot(run.teamSnapshot)?.mode).toBe('relay');
+      const rows = await itemsOf(RELAY_RUN_ID);
+      const endings = rows
+        .filter((row) => row.kind === 'turn_complete' && row.memberId === null)
+        .map(
+          (row) =>
+            (JSON.parse(row.payload) as { stopReason: string }).stopReason,
+        );
+      expect(endings).toEqual([
+        'team_cancelled',
+        'team_failed',
+        'team_completed',
+      ]);
+    });
+
+    it("follows the reviewer's milestone with its question sequence", async () => {
+      await seed(['relay-thread']);
+      const rows = await itemsOf(RELAY_RUN_ID);
+      const milestone = rows.findIndex(
+        (row) => row.kind === 'milestone' && row.memberId === 'reviewer',
+      );
+      const next = rows.slice(milestone + 1, milestone + 5);
+      expect(next.map((row) => [row.kind, row.memberId])).toEqual([
+        ['tool_call', 'reviewer'],
+        ['approval_request', 'reviewer'],
+        ['approval_verdict', 'reviewer'],
+        ['tool_result', 'reviewer'],
+      ]);
+    });
+  });
+
   describe('rich-thread', () => {
     const payloadsOf = (rows: Item[], kind: string) =>
       rows
@@ -904,6 +942,57 @@ describe('StandScenariosSeeder', () => {
           (kind) => !kinds.has(kind) && !undrawn.includes(kind),
         ),
       ).toEqual([]);
+    });
+
+    it("follows the lead's milestone with claude's own question sequence, ids matching", async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(RICH_THREAD_RUN_ID);
+      const milestone = rows.findIndex(
+        (row) =>
+          row.kind === 'milestone' &&
+          (JSON.parse(row.payload) as { text: string }).text ===
+            'The plan is approved; building starts.',
+      );
+      const next = rows.slice(milestone + 1, milestone + 5);
+      expect(next.map((row) => row.kind)).toEqual([
+        'tool_call',
+        'approval_request',
+        'approval_verdict',
+        'tool_result',
+      ]);
+      const [call, card, verdict, result] = next.map(
+        (row) => JSON.parse(row.payload) as Record<string, unknown>,
+      );
+      expect(call?.name).toBe('AskUserQuestion');
+      expect(card?.toolName).toBe('AskUserQuestion');
+      expect((card?.questions as unknown[]).length).toBeGreaterThan(0);
+      expect(verdict?.id).toBe(card?.id);
+      expect(result?.id).toBe(call?.id);
+    });
+
+    it("holds a sub-agent's rows inside the builder's call", async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(RICH_THREAD_RUN_ID);
+      const inside = rows
+        .map((row) => ({
+          row,
+          payload: JSON.parse(row.payload) as Record<string, unknown>,
+        }))
+        .filter(
+          ({ row, payload }) =>
+            row.memberId === 'builder' &&
+            payload.callId === 'call-1' &&
+            (payload.parentToolUseId === 'rich-builder-explore' ||
+              payload.id === 'rich-builder-explore'),
+        );
+      expect(inside.map(({ row }) => row.kind)).toEqual(
+        expect.arrayContaining([
+          'tool_call',
+          'subagent_info',
+          'message',
+          'tool_result',
+        ]),
+      );
     });
 
     it('writes call-3 as a whole conversation, with at least three assistant messages', async () => {
@@ -927,6 +1016,7 @@ describe('StandScenariosSeeder', () => {
       expect(questions.map((request) => request.id)).toEqual([
         'rich-question',
         'rich-question-declined',
+        'rich-ask-card',
       ]);
       const verdicts = new Map(
         payloadsOf(rows, 'approval_verdict').map((verdict) => [

@@ -33,6 +33,7 @@ import {
   openCallBlocks,
   type PairCardEntry,
   pullFileChangesOutOfGroups,
+  questionToolCallIdsOf,
   resolveCallChains,
   runningCallCallees,
   type SubagentBlockEntry,
@@ -7551,5 +7552,117 @@ describe('groupCallActivity', () => {
       type: 'call-activity',
       blocks: [{ callId: 'call-3' }],
     });
+  });
+});
+
+describe('a question tool call whose approval card follows', () => {
+  const card = (
+    toolName: string,
+    questions: unknown[] | undefined,
+    memberId: string | null = 'orch',
+  ): ChatItem =>
+    item(
+      'approval_request',
+      { id: 'card-1', toolName, questions, nodeId: memberId },
+      memberId,
+    );
+  const types = (entries: TranscriptEntry[]): string[] =>
+    entries.map((entry) => entry.type);
+
+  it('hides the call and its result, keeping the card', () => {
+    const entries = groupTranscript([
+      call('AskQ', 'q-1', { questions: [] }),
+      card('AskQ', [{ question: 'Which?' }]),
+      item('approval_verdict', { id: 'card-1', verdict: 'allow' }),
+      result('q-1'),
+    ]);
+    expect(types(entries)).not.toContain('tools');
+    expect(
+      entries.some((e) => e.type === 'item' && e.item.kind === 'tool_result'),
+    ).toBe(false);
+    expect(
+      entries.some(
+        (e) => e.type === 'item' && e.item.kind === 'approval_request',
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps a same-named call that no card follows', () => {
+    const entries = groupTranscript([call('AskQ', 'q-1'), result('q-1')]);
+    expect(types(entries)).toEqual(['tools']);
+  });
+
+  it('keeps the call of a plain permission card without questions', () => {
+    const entries = groupTranscript([
+      call('Bash', 'b-1'),
+      card('Bash', undefined),
+      result('b-1'),
+    ]);
+    expect(types(entries)).toContain('tools');
+  });
+
+  it('does not hide another member’s call', () => {
+    const entries = groupTranscript([
+      call('AskQ', 'q-1', {}, 'other'),
+      card('AskQ', [{ question: 'Which?' }], 'orch'),
+      result('q-1', 'ok', 'other'),
+    ]);
+    expect(types(entries)).toContain('tools');
+  });
+
+  it('does not hide a call its result already answered before the card', () => {
+    const entries = groupTranscript([
+      call('AskQ', 'q-1'),
+      result('q-1'),
+      card('AskQ', [{ question: 'Which?' }]),
+    ]);
+    expect(types(entries)).toContain('tools');
+  });
+
+  it('pairs each card with its own call when two questions follow one another', () => {
+    const first = call('AskQ', 'q-1');
+    const second = call('AskQ', 'q-2');
+    const ids = questionToolCallIdsOf([
+      first,
+      card('AskQ', [{ question: 'Which?' }]),
+      result('q-1'),
+      second,
+      card('AskQ', [{ question: 'And then?' }]),
+      result('q-2'),
+    ]);
+    expect([...ids]).toEqual(['q-1', 'q-2']);
+  });
+
+  it('hides nothing for a card whose question list is empty', () => {
+    expect(
+      questionToolCallIdsOf([call('AskQ', 'q-1'), card('AskQ', [])]).size,
+    ).toBe(0);
+  });
+
+  it('does not take a sub-agent’s call for its parent’s card', () => {
+    const delegated = item('tool_call', {
+      id: 'q-1',
+      name: 'AskQ',
+      input: {},
+      parentToolUseId: 'task-1',
+    });
+    expect(
+      questionToolCallIdsOf([delegated, card('AskQ', [{ question: 'Which?' }])])
+        .size,
+    ).toBe(0);
+  });
+
+  it('does not take a call from another call conversation', () => {
+    const inCall = { ...call('AskQ', 'q-1'), inCall: 'call-3' };
+    expect(
+      questionToolCallIdsOf([inCall, card('AskQ', [{ question: 'Which?' }])])
+        .size,
+    ).toBe(0);
+    expect([
+      ...questionToolCallIdsOf([
+        inCall,
+        { ...card('AskQ', [{ question: 'Which?' }]), inCall: 'call-3' },
+      ]),
+    ]).toEqual(['q-1']);
   });
 });

@@ -2824,6 +2824,60 @@ function foldOneMore(
 }
 
 /**
+ * The tool calls a question card speaks for: for each `approval_request` that
+ * carries questions, the nearest earlier unanswered call of the same tool by
+ * the same member, sub-agent and call. Paired by row fields alone, so it holds
+ * for any CLI whose question tool asks through a card.
+ */
+export function questionToolCallIdsOf(items: readonly ChatItem[]): Set<string> {
+  const claimed = new Set<string>();
+  const unanswered = new Map<string, ChatItem>();
+  for (const item of items) {
+    const id = payloadString(item.payload, 'id');
+    if (item.kind === 'tool_call') {
+      if (id !== null) {
+        unanswered.set(id, item);
+      }
+      continue;
+    }
+    if (item.kind === 'tool_result') {
+      if (id !== null) {
+        unanswered.delete(id);
+      }
+      continue;
+    }
+    if (item.kind !== 'approval_request') {
+      continue;
+    }
+    const payload = item.payload as {
+      toolName?: unknown;
+      questions?: unknown;
+    } | null;
+    if (
+      typeof payload?.toolName !== 'string' ||
+      !Array.isArray(payload.questions) ||
+      payload.questions.length === 0
+    ) {
+      continue;
+    }
+    const open = [...unanswered.entries()]
+      .reverse()
+      .find(
+        ([, call]) =>
+          payloadString(call.payload, 'name') === payload.toolName &&
+          call.memberId === item.memberId &&
+          subagentIdOf(call) === subagentIdOf(item) &&
+          (call.inCall ?? null) === (item.inCall ?? null),
+      );
+    if (open !== undefined) {
+      claimed.add(open[0]);
+      unanswered.delete(open[0]);
+    }
+  }
+  return claimed;
+}
+
+/**
  * Fold a transcript into render entries: agent calls collapse into nested
  * call blocks, tool calls collapse into per-node groups (Claude/Cursor-style
  * "used N tools" rows), everything else stays a plain item entry.
@@ -2851,6 +2905,8 @@ function foldOneMore(
  *   call) stays a plain item entry.
  * - geniro's own tool calls and their results are dropped entirely (see
  *   `isGeniroToolName`).
+ * - a question tool's call whose approval card (with questions) follows is
+ *   hidden like geniro's own, with its result: the card is the row.
  */
 export function groupTranscript(
   items: readonly ChatItem[],
@@ -3053,6 +3109,7 @@ export function groupTranscript(
       taskToolCallIds.add(toolCallId);
     }
   }
+  const questionToolCallIds = questionToolCallIdsOf(items);
   // A `team_note` or `record_outcome` call is hidden because its row tells the
   // story — but a REFUSED one writes no row, so its call and the refusal stay
   // on screen.
@@ -3210,7 +3267,8 @@ export function groupTranscript(
           tool === MESSAGE_THREAD);
       if (
         (isGeniroToolName(name, item.runId) && !refusedNote) ||
-        (callId !== null && taskToolCallIds.has(callId))
+        (callId !== null &&
+          (taskToolCallIds.has(callId) || questionToolCallIds.has(callId)))
       ) {
         if (callId) {
           hiddenCallIds.add(callId);

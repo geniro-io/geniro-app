@@ -605,10 +605,10 @@ export const fixtureId = (name: string): string =>
  * fixture is not history: a soft-deleted run keeps its id, and the next seed
  * would then collide on the primary key rather than replacing anything.
  *
- * The other tables are deliberately LEFT ALONE — the same repo's rule that
- * runtime state is not a seed's to touch. `usage_events` is an append-only
- * spend ledger the Stats page reads and is exempt even from run teardown;
- * `node_state` is the executor's, except the rows of a fixture team run: those
+ * The ledgers are LEFT ALONE here: `usage_events` and `usage_activity` outlive
+ * a run's teardown, and the stand scenarios, the one seeder that writes them,
+ * replace their own `usage_events` rows and add each `usage_activity` row
+ * once. `node_state` is the executor's, except the rows of a fixture team run: those
  * name the run they belong to and go with it, and so do a fixture run's goals, which are keyed by run and number. The command center's roster rows
  * that name a deleted run are the other exception: they would point at nothing,
  * and the next seed would collide with them on the unique thread key.

@@ -894,3 +894,61 @@ describe('ChatHeader — the browser globe', () => {
     expect(el.querySelector('[data-slot="browser-toggle"]')).toBeNull();
   });
 });
+
+describe('ChatHeader — the phone sheet and the desktop header’s changes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubPhoneViewport(): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
+  }
+
+  it('lists Timeline in the phone sheet, with its summary, and no Context row', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        progressSummary="5 of 8 goals"
+        onOpenProgress={vi.fn()}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>('li > button'),
+    ].map((row) => row.textContent ?? '');
+    expect(rows.find((row) => row.includes('Timeline'))).toContain(
+      '5 of 8 goals',
+    );
+    expect(rows.some((row) => row.includes('Context'))).toBe(false);
+  });
+
+  it('draws no Changes button in the desktop header, whatever the count', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        changesCount={2}
+        onOpenChanges={vi.fn()}
+      />,
+    );
+
+    expect(el.querySelector('button[aria-label="Changes"]')).toBeNull();
+    expect(el.textContent).not.toContain('Changes 2');
+  });
+});

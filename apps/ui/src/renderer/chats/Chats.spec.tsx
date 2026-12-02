@@ -21811,6 +21811,42 @@ describe('Chats — a fast action writes into the composer', () => {
     expect(document.activeElement).toBe(field);
     expect(field.selectionStart).toBe(field.value.length);
   });
+
+  it('keeps the fast-actions button while the thread works, and a press fills the thread’s message', async () => {
+    withActions([action]);
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: 'running',
+        activity: 'running Bash',
+      });
+    });
+
+    const button = container.querySelector<HTMLButtonElement>(
+      '[data-slot="fast-actions-button"]',
+    );
+    expect(button).not.toBeNull();
+    await act(async () => {
+      button?.click();
+    });
+    const pick = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [role="option"]',
+      ),
+    ].find((el) => el.textContent?.includes('Review'));
+    await act(async () => {
+      pick?.click();
+    });
+
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Message the agent"]',
+    );
+    expect(field?.value).toBe('Review what changed and report findings.');
+    expect(document.activeElement).toBe(field);
+  });
 });
 
 describe('Chats — the thread list is resizable', () => {

@@ -20,7 +20,9 @@ import {
   STAND_SUBAGENTS_PROMPT,
   STAND_TERMINALS_PROMPT,
   STANDS_ROOT,
+  STAND_TEAM_PROMPT,
   SUBAGENTS_SCENARIO,
+  TEAM_SCENARIO,
   TERMINALS_SCENARIO,
   buildKillList,
   callerProcesses,
@@ -52,10 +54,11 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
   --slot k          port slot 0-9 (default: the lowest free one)
   --profile <dir>   scratch userData (default: ${STANDS_ROOT}/<worktree>-slot<k>)
   --fresh           wipe the default profile first
-  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, working-threads, working-terminals, working-subagents, all, or fixtures
+  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, working-threads, working-terminals, working-subagents, working-team, all, or fixtures
                     (working-threads starts two live threads on the agent's light model once the stand is up;
                     working-terminals starts one thread of the command-center stub claude with three background commands;
-                    working-subagents starts two threads of that stub that play sub-agents)
+                    working-subagents starts two threads of that stub that play sub-agents;
+                    working-team starts a team run of that stub whose builder and reviewer work until release)
   --working-agent <cli>  the CLI for working-threads: claude (default), codex or cursor-agent
   --timeout <s>     how long to wait for the stand (default 300)
   --no-build        skip building the daemon`;
@@ -469,6 +472,70 @@ async function startSubagentThreads(
   };
 }
 
+const STAND_TEAM_SLUG = 'stand-working-team';
+
+/** The team the working-team scenario runs: three stub claude members, the lead calling the other two. */
+const STAND_TEAM = {
+  name: 'Working team',
+  mode: 'lead',
+  members: [
+    { id: 'lead', name: 'Lead', role: 'Splits the work and answers the user', agent: 'claude', approval: 'auto' },
+    { id: 'builder', name: 'Builder', role: 'Makes the change', agent: 'claude', approval: 'auto' },
+    { id: 'reviewer', name: 'Reviewer', role: 'Reviews the change', agent: 'claude', approval: 'auto' },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+};
+
+/**
+ * One team run of the stub claude: the lead calls the builder and the reviewer
+ * and ends its turn, and both keep working until the release file exists.
+ */
+async function startTeamThread(daemonUrl, token, profile, deadline, parentPid, log) {
+  assertStubClaude(profile, TEAM_SCENARIO);
+  const dir = join(profile, LIVE_SCENARIO);
+  mkdirSync(dir, { recursive: true });
+  rmSync(join(dir, 'release'), { force: true });
+  await daemonRequest(daemonUrl, token, 'PUT', `/v1/teams/${STAND_TEAM_SLUG}`, {
+    team: STAND_TEAM,
+  });
+  const run = await daemonRequest(
+    daemonUrl,
+    token,
+    'POST',
+    `/v1/teams/${STAND_TEAM_SLUG}/runs`,
+    { cwd: dir, prompt: STAND_TEAM_PROMPT },
+  );
+  await daemonRequest(daemonUrl, token, 'PATCH', `/v1/chats/${run.id}`, {
+    title: 'Team at work',
+  });
+  await waitFor(
+    'the team run to have its builder and reviewer working',
+    deadline,
+    async () => {
+      const nodes = await daemonRequest(
+        daemonUrl,
+        token,
+        'GET',
+        `/v1/teams/runs/${run.id}/nodes`,
+      );
+      const failed = nodes.find((node) => node.status === 'failed');
+      if (failed) {
+        fail(`team run ${run.id}: ${failed.memberId} failed`);
+      }
+      const working = new Set(
+        nodes
+          .filter((node) => node.status === 'running')
+          .map((node) => node.memberId),
+      );
+      return working.has('builder') && working.has('reviewer') ? true : null;
+    },
+    parentPid,
+    log,
+  );
+  return { runId: run.id, stopFile: join(dir, 'release') };
+}
+
 const ONBOARDED = `(async () => {
   if (!window.geniro?.getSettings) return 'not-ready';
   const settings = await window.geniro.getSettings();
@@ -692,6 +759,16 @@ async function main() {
           log,
         )
       : null;
+    const teamThread = seed.team
+      ? await startTeamThread(
+          daemonUrl,
+          daemon.token,
+          profile,
+          deadline,
+          parentPid,
+          log,
+        )
+      : null;
     const terminalsThread = seed.terminals
       ? await startTerminalsThread(
           daemonUrl,
@@ -724,6 +801,7 @@ async function main() {
       workingThreads,
       terminalsThread,
       subagentsThreads,
+      teamThread,
       startedAt: new Date().toISOString(),
     };
     mkdirSync(STANDS_ROOT, { recursive: true });

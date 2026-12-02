@@ -149,6 +149,36 @@ const message = (seq: number, text: string): ItemDto => ({
 });
 
 describe('WorkingAgentsChip', () => {
+it('opens its list on hover, as the corner card did, and a press keeps it open', async () => {
+    vi.useFakeTimers();
+    try {
+      const { el } = renderChip([named('call-1', 'Engineer', 'working')]);
+      const wrapper = slot(el, 'working-agents-toggle')!;
+
+      await act(async () => {
+        wrapper.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(panelOf()).not.toBeNull();
+      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('draws one divider between the heading and the finished runs when nobody is live', async () => {
+    const { el } = renderChip([named('call-1', 'Engineer', 'finished')]);
+
+    await press(toggleOf(el));
+    await settle();
+
+    const panel = panelOf()!;
+    expect(
+      slot(panel, 'working-agents-panel-summary')?.textContent,
+    ).toBe('No current runs');
+    expect(panel.querySelectorAll('.border-t, .border-b')).toHaveLength(1);
+  });
+
   it('draws nothing with no agent started', () => {
     const { el } = renderChip([]);
 
@@ -173,13 +203,13 @@ describe('WorkingAgentsChip', () => {
       named('call-1', 'Engineer', 'working'),
       named('call-2', 'QA', 'finished'),
     ]);
-    const face = slot(el, 'working-agents-face')!;
+    const face = slot(el, 'working-agents-tile-face')!;
 
     expect(face.dataset.activity).toBe('working');
     expect(
       face.querySelector('[data-slot="avatar"]')?.getAttribute('title'),
     ).toBe('Engineer');
-    expect(slot(el, 'working-agents-face-ring')?.className).toContain(
+    expect(slot(el, 'working-agents-tile-ring')?.className).toContain(
       'animate-spin',
     );
   });
@@ -187,8 +217,8 @@ describe('WorkingAgentsChip', () => {
   it('draws no ring and dims the square once everyone has finished', () => {
     const { el } = renderChip([named('call-1', 'QA', 'finished')]);
 
-    expect(slot(el, 'working-agents-face')?.dataset.activity).toBe('idle');
-    expect(slot(el, 'working-agents-face-ring')).toBeNull();
+    expect(slot(el, 'working-agents-tile-face')?.dataset.activity).toBe('idle');
+    expect(slot(el, 'working-agents-tile-ring')).toBeNull();
     expect(toggleOf(el).className).toContain('opacity-60');
   });
 
@@ -277,7 +307,7 @@ describe('WorkingAgentsChip', () => {
     ]);
 
     expect(
-      slot(el, 'working-agents-face')
+      slot(el, 'working-agents-tile-face')
         ?.querySelector('[data-slot="avatar"]')
         ?.getAttribute('title'),
     ).toBe('QA');

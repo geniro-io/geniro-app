@@ -1180,6 +1180,10 @@ export const STAND_STUB_PROMPTS = {
   subagents: 'stand:subagents',
   /** One background sub-agent and a turn that ends, so a message sent meanwhile is answered at once. */
   backgroundSubagent: 'stand:background-subagent',
+  /** A team lead that calls the builder and the reviewer through geniro's `call_agent` and ends its turn. */
+  teamLead: 'stand:team-lead',
+  /** What the lead's calls carry: a member that works until the release file exists. */
+  teamMember: 'stand:team-member',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -1213,13 +1217,15 @@ const STAND_BACKGROUND_COMMANDS = [
  * sub-agent prompts write the lines the CLI writes for an Agent call
  * (`task_started`, the sub-agent's own lines carrying its parent id, the tool
  * results), and the synchronous one ends its turn with a reply of its own once
- * its sub-agents report back. The sub-agent behaviours keep reading stdin until
+ * its sub-agents report back. `teamLead` calls two members through the
+ * geniro endpoint its `--mcp-config` names and ends its turn; `teamMember`
+ * works until the release file exists. The sub-agent behaviours keep reading stdin until
  * EOF and answer a later user line as claude does; the others exit once
  * released.
  */
 const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
 'use strict';
-const { appendFileSync, existsSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const { createInterface } = require('node:readline');
 const { randomUUID } = require('node:crypto');
 const STOP_FILE = __STOP_FILE__;
@@ -1371,6 +1377,65 @@ const backgroundSubagentTurn = () => {
   });
   return { exitsOnEof: true, onUser: (message) => { send(initLine(['Bash', 'Agent'])); answer(message); } };
 };
+const geniroServer = () => {
+  for (let at = argv.indexOf('--mcp-config'); at !== -1; at = argv.indexOf('--mcp-config', at + 1)) {
+    const value = argv[at + 1] || '';
+    try {
+      const servers = JSON.parse(value.trim().startsWith('{') ? value : readFileSync(value, 'utf8')).mcpServers || {};
+      const found = Object.entries(servers).find(([, server]) => server && typeof server.url === 'string' && server.url.includes('/v1/mcp/'));
+      if (found) return { name: found[0], url: found[1].url, headers: found[1].headers || {} };
+    } catch {}
+  }
+  return null;
+};
+const callGeniroTool = async (server, name, args) => {
+  const post = async (id, method, params) => {
+    const reply = await fetch(server.url, { method: 'POST', headers: { ...server.headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: id, method: method, params: params }) });
+    const body = (await reply.text()).trim();
+    const json = body.startsWith('{') ? body : body.split(/\\r?\\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5)).pop();
+    return JSON.parse(json || '{}');
+  };
+  await post(0, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'stand-stub', version: '1' } });
+  const reply = await post(1, 'tools/call', { name: name, arguments: args });
+  const content = (reply.result && reply.result.content) || [];
+  return content.map((part) => part.text || '').join('\\n') || JSON.stringify(reply.error || reply);
+};
+const TEAM_CALLS = [
+  { agent: 'builder', title: 'Build the export button', task: 'Build the export button and its tests.' },
+  { agent: 'reviewer', title: 'Review the export route', task: 'Review the export route as it lands.' },
+];
+const teamLeadTurn = () => {
+  const server = geniroServer();
+  const callTool = 'mcp__' + (server ? server.name : 'geniro') + '__call_agent';
+  send(initLine(['Bash', callTool]));
+  const calls = TEAM_CALLS.map((call) => ({ ...call, toolUseId: newId('toolu'), input: { agent: call.agent, title: call.title, message: PROMPTS.teamMember + ' ' + call.task, mode: 'async' } }));
+  send(assistantLine([{ type: 'text', text: 'Splitting the work between the builder and the reviewer.' }, ...calls.map((call) => ({ type: 'tool_use', id: call.toolUseId, name: callTool, input: call.input }))], null, 'stand-stub', usage, 'tool_use'));
+  (async () => {
+    for (const call of calls) {
+      const text = server === null ? 'No geniro MCP endpoint was handed to this process.' : await callGeniroTool(server, 'call_agent', call.input).catch((error) => String(error));
+      send(toolResultLine(null, call.toolUseId, text, server === null));
+    }
+    send(assistantLine([{ type: 'text', text: 'Both are on it; their reports come back here.' }], null, 'stand-stub', usage, 'end_turn'));
+    send(resultLine('Both are on it; their reports come back here.'));
+  })();
+  return { exitsOnEof: true, onUser: (message) => { send(initLine(['Bash', callTool])); answer(message); } };
+};
+const teamMemberTurn = () => {
+  send(initLine(['Bash']));
+  const toolUseId = newId('toolu');
+  send(assistantLine([{ type: 'text', text: 'On it: working through the task until the release file exists.' }, { type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Work until the release file exists' } }], null, 'stand-stub', usage, 'tool_use'));
+  const held = [];
+  let released = false;
+  const later = (message) => { send(initLine(['Bash'])); answer(message); };
+  waitForRelease(() => {
+    send(toolResultLine(null, toolUseId, 'released', false));
+    send(assistantLine([{ type: 'text', text: 'Done: the work is in.' }], null, 'stand-stub', usage, 'end_turn'));
+    send(resultLine('Done: the work is in.'));
+    released = true;
+    held.splice(0).forEach(later);
+  });
+  return { exitsOnEof: true, onUser: (message) => (released ? later(message) : held.push(message)) };
+};
 const answered = new Set();
 const ask = (index) => {
   const toolUseId = 'toolu_stand_q' + (index + 1);
@@ -1402,6 +1467,8 @@ const BEHAVIOURS = {
   questions: questionsTurn,
   subagents: subagentsTurn,
   backgroundSubagent: backgroundSubagentTurn,
+  teamLead: teamLeadTurn,
+  teamMember: teamMemberTurn,
 };
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');

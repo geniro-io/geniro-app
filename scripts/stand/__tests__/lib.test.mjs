@@ -361,36 +361,49 @@ describe('seed list', () => {
       live: false,
       terminals: false,
       subagents: false,
+      team: false,
     });
     assert.deepEqual(splitSeedList('fixtures'), {
       rows: '',
       live: false,
       terminals: false,
       subagents: false,
+      team: false,
     });
     assert.deepEqual(splitSeedList(' working-threads , long-transcript '), {
       rows: 'long-transcript',
       live: true,
       terminals: false,
       subagents: false,
+      team: false,
     });
     assert.deepEqual(splitSeedList('all'), {
       rows: 'all',
       live: true,
       terminals: false,
       subagents: false,
+      team: false,
     });
     assert.deepEqual(splitSeedList('command-center,working-terminals'), {
       rows: 'command-center',
       live: false,
       terminals: true,
       subagents: false,
+      team: false,
     });
     assert.deepEqual(splitSeedList('command-center,working-subagents'), {
       rows: 'command-center',
       live: false,
       terminals: false,
       subagents: true,
+      team: false,
+    });
+    assert.deepEqual(splitSeedList('command-center,working-team'), {
+      rows: 'command-center',
+      live: false,
+      terminals: false,
+      subagents: false,
+      team: true,
     });
   });
 });

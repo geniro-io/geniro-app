@@ -21,7 +21,7 @@ import {
   SHELF_CHIP_WRAPPER_CLASS,
   SHELF_STATUS_TRIGGER_CLASS,
 } from './shelf-chip';
-import { ShelfPanelHeader } from './shelf-panel-header';
+import { CallGlyph } from './shelf-glyphs';
 import { useThreadFlag, useThreadFlags } from './thread-ui-memory';
 import { payloadString } from './transcript-payload';
 import { useRecentCallMessages } from './use-recent-call-messages';
@@ -33,12 +33,17 @@ import {
   WorkingAgentTitle,
 } from './working-agent-row';
 import {
+  isWorkingAgentBusy,
   isWorkingAgentLive,
   leadWorkingAgent,
   type WorkingAgentRow,
   workingAgentsSummary,
 } from './working-agents';
-import { CONTROL_HOVER, type TileActivity } from './working-card-parts';
+import {
+  AgentsTileFace,
+  CONTROL_HOVER,
+  type TileActivity,
+} from './working-card-parts';
 
 function failureSeenKey(row: WorkingAgentRow): string {
   return `working-agents:failure-seen:${row.callId}`;
@@ -217,23 +222,32 @@ function AgentsPanel({
   onOpen: (row: WorkingAgentRow) => void;
 }): React.JSX.Element {
   const current = rows.filter(isWorkingAgentLive);
+  const busy = rows.some(isWorkingAgentBusy);
   const settled = rows.filter((row) => !isWorkingAgentLive(row));
   const [settledOpen, setSettledOpen] = useThreadFlag(
     'working-agents:finished',
     false,
   );
   return (
-    <div className="flex flex-col gap-1.5 p-1.5">
-      <ShelfPanelHeader
-        title="Agents"
-        summary={
-          <span data-slot="working-agents-panel-summary">
-            {current.length === 0
-              ? 'No current runs'
-              : workingAgentsSummary(current)}
-          </span>
-        }
-      />
+    <div className="flex flex-col">
+      <div className="flex min-w-0 items-center gap-2 px-3 py-2">
+        <CallGlyph
+          live={busy}
+          className={cn('size-3.5 shrink-0', busy && 'text-info')}
+        />
+        <span className="shrink-0 text-sm font-semibold text-foreground">
+          Agents
+        </span>
+        <span
+          data-slot="working-agents-panel-summary"
+          className="min-w-0 truncate text-xs text-muted-foreground">
+          {current.length === 0
+            ? 'No current runs'
+            : workingAgentsSummary(current)}
+        </span>
+      </div>
+      {current.length === 0 ? null : (
+        <div className="flex flex-col gap-1.5 border-t border-border/60 p-1.5">
       {current.map((run) => (
         <div
           key={run.conversationId}
@@ -278,6 +292,8 @@ function AgentsPanel({
           </div>
         </div>
       ))}
+        </div>
+      )}
       {settled.length === 0 ? null : (
         <div className="flex flex-col gap-0.5 border-t border-border/60 p-1">
           <button
@@ -313,45 +329,10 @@ function AgentsPanel({
   );
 }
 
-/** The lead's face with the working ring, sized to the shelf's 24px row. */
-function ChipFace({
-  lead,
-  activity,
-}: {
-  lead: WorkingAgentRow;
-  activity: TileActivity;
-}): React.JSX.Element {
-  return (
-    <span
-      data-slot="working-agents-face"
-      data-activity={activity}
-      className="relative flex size-[20px] shrink-0 items-center justify-center">
-      {activity === 'idle' ? null : (
-        <span
-          aria-hidden="true"
-          data-slot="working-agents-face-ring"
-          className={cn(
-            'absolute -inset-[2px] rounded-full border-2',
-            activity === 'working'
-              ? 'animate-spin border-info/25 border-t-info motion-reduce:animate-none'
-              : 'border-muted-foreground/40',
-          )}
-        />
-      )}
-      <MemberAvatar
-        size={20}
-        name={lead.callee}
-        colorKey={lead.calleeKey}
-        avatar={lead.calleeAvatar}
-      />
-    </span>
-  );
-}
-
 /**
- * The team run's agents, as a shelf chip: the face of whoever works now, the
- * count of live agents beside it, and a panel — on a press — that lists who
- * runs what. A press on a run opens its whole conversation through
+ * The team run's agents, as a shelf chip: the face of whoever works now in
+ * its ring — spinning while anyone works — the count of live agents beside it,
+ * and a panel that lists who runs what, opened on hover and kept by a press. A press on a run opens its whole conversation through
  * `onOpenConversation`, the dialog the transcript's own call rows open.
  */
 export function WorkingAgentsChip({
@@ -397,7 +378,6 @@ export function WorkingAgentsChip({
   return (
     <HoverPopover
       slot="working-agents-toggle"
-      openOn="click"
       label={`Agents · ${summary}`}
       panelLabel="Agents this run started"
       side="top"
@@ -406,14 +386,21 @@ export function WorkingAgentsChip({
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={cn(
         SHELF_STATUS_TRIGGER_CLASS,
-        'relative rounded-full',
+        'relative h-[28px] rounded-full pr-[8px] pl-0',
         dimmed && 'opacity-60 hover:opacity-100 focus-visible:opacity-100',
       )}
-      panelClassName="w-[300px] max-h-[390px] overflow-y-auto p-0"
+      panelClassName="w-[320px] max-h-[390px] overflow-y-auto p-0"
       trigger={
         <>
           {tile === null ? null : (
-            <ChipFace lead={tile.lead} activity={activity} />
+            <AgentsTileFace
+              face={{
+                name: tile.lead.callee,
+                colorKey: tile.lead.calleeKey,
+                avatar: tile.lead.calleeAvatar,
+              }}
+              activity={activity}
+            />
           )}
           {live.length > 0 ? (
             <span

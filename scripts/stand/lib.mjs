@@ -425,12 +425,14 @@ export function splitSeedList(list) {
           name !== LIVE_SCENARIO &&
           name !== TERMINALS_SCENARIO &&
           name !== SUBAGENTS_SCENARIO &&
+          name !== TEAM_SCENARIO &&
           name !== 'fixtures',
       )
       .join(','),
     live: names.includes(LIVE_SCENARIO) || names.includes('all'),
     terminals: names.includes(TERMINALS_SCENARIO),
     subagents: names.includes(SUBAGENTS_SCENARIO),
+    team: names.includes(TEAM_SCENARIO),
   };
 }
 
@@ -447,6 +449,18 @@ export const TERMINALS_SCENARIO = 'working-terminals';
  * sub-agents: they need that stub, so they never reach a model.
  */
 export const SUBAGENTS_SCENARIO = 'working-subagents';
+
+/**
+ * A live team run whose lead, the command-center seed's stub claude, calls two
+ * members that keep working until the release file exists: no model call.
+ */
+export const TEAM_SCENARIO = 'working-team';
+
+/**
+ * The message that makes the stub claude lead that team run (twin:
+ * `STAND_STUB_PROMPTS.teamLead` in the daemon's `stand-scenarios.seeder.ts`).
+ */
+export const STAND_TEAM_PROMPT = 'stand:team-lead';
 
 /**
  * The message that makes the stub claude launch its background commands

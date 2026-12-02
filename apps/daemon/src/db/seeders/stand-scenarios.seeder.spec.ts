@@ -7,6 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -1745,6 +1746,153 @@ describe('StandScenariosSeeder', () => {
       );
       expect(answered?.result).toBe('Got it — And the changelog?');
       expect(stream.lines[endedAt + 1]?.subtype).toBe('init');
+    }, 20_000);
+
+it('leads a team run: calls the builder and the reviewer through the geniro endpoint, then ends its turn', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const calls: { method: string; params: unknown; auth?: string }[] = [];
+      const server = createServer((request, response) => {
+        let body = '';
+        request.on('data', (chunk: Buffer) => {
+          body += chunk.toString('utf8');
+        });
+        request.on('end', () => {
+          const rpc = JSON.parse(body) as {
+            id: number;
+            method: string;
+            params: unknown;
+          };
+          calls.push({
+            method: rpc.method,
+            params: rpc.params,
+            auth: request.headers.authorization,
+          });
+          response.setHeader('content-type', 'text/event-stream');
+          response.end(
+            `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: `started call-${calls.length}` }] } })}\n\n`,
+          );
+        });
+      });
+      await new Promise<void>((resolve) => {
+        server.listen(0, '127.0.0.1', resolve);
+      });
+      const { port } = server.address() as { port: number };
+      const config = join(userDataRoot, 'turn-mcp.json');
+      writeFileSync(
+        config,
+        JSON.stringify({
+          mcpServers: {
+            geniro: {
+              type: 'http',
+              url: `http://127.0.0.1:${port}/v1/mcp/run-1/lead`,
+              headers: { Authorization: 'Bearer stand-token' },
+            },
+          },
+        }),
+      );
+      try {
+        const child = spawn(stub, [...argv, '--mcp-config', config], {
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
+        const lines: Line[] = [];
+        let pending = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk: string) => {
+          const parts = (pending + chunk).split('\n');
+          pending = parts.pop() ?? '';
+          lines.push(...parts.map((part) => JSON.parse(part) as Line));
+        });
+        const exit = new Promise<number | null>((resolve) => {
+          child.on('exit', (code) => resolve(code));
+        });
+        child.stdin.write(userText(STAND_STUB_PROMPTS.teamLead));
+        await until(
+          () => resultsOf(lines).length === 1,
+          "the lead's turn to end",
+        );
+        child.stdin.end();
+        expect(await exit).toBe(0);
+
+        const toolCalls = calls.filter((call) => call.method === 'tools/call');
+        expect(
+          toolCalls.map((call) => {
+            const params = call.params as {
+              name: string;
+              arguments: { agent: string; message: string; mode: string };
+            };
+            return [
+              params.name,
+              params.arguments.agent,
+              params.arguments.message.startsWith(
+                STAND_STUB_PROMPTS.teamMember,
+              ),
+              params.arguments.mode,
+            ];
+          }),
+        ).toEqual([
+          ['call_agent', 'builder', true, 'async'],
+          ['call_agent', 'reviewer', true, 'async'],
+        ]);
+        expect(calls.every((call) => call.auth === 'Bearer stand-token')).toBe(
+          true,
+        );
+        const launch = lines.find(
+          (line) =>
+            line.type === 'assistant' &&
+            blocksOf(line).some((block) => block.type === 'tool_use'),
+        );
+        const launched = blocksOf(launch as Line)
+          .filter((block) => block.type === 'tool_use')
+          .map((block) => (block as { id?: string; name?: string }).name);
+        expect(launched).toEqual([
+          'mcp__geniro__call_agent',
+          'mcp__geniro__call_agent',
+        ]);
+        const answers = lines
+          .filter((line) => line.type === 'user')
+          .flatMap((line) => blocksOf(line))
+          .filter((block) => block.type === 'tool_result')
+          .map((block) => (block as { content?: unknown }).content);
+        expect(answers).toEqual(['started call-2', 'started call-4']);
+      } finally {
+        await new Promise((resolve) => {
+          server.close(resolve);
+        });
+      }
+    }, 20_000);
+
+    it('works a team call until the release file exists, then ends its turn', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const stream = openStub(stub);
+      stream.child.stdin.write(
+        userText(`${STAND_STUB_PROMPTS.teamMember} Build the export button.`),
+      );
+      await until(
+        () =>
+          stream.lines.some(
+            (line) =>
+              line.type === 'assistant' &&
+              blocksOf(line).some((block) => block.type === 'tool_use'),
+          ),
+        'the member to start working',
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 600);
+      });
+      expect(resultsOf(stream.lines)).toHaveLength(0);
+
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(join(userDataRoot, 'working-threads', 'release'), '');
+      await until(
+        () => resultsOf(stream.lines).length === 1,
+        "the member's turn to end",
+      );
+      stream.child.stdin.end();
+      expect(await stream.exit).toBe(0);
+      expect(stream.invalid).toEqual([]);
+      expect(resultsOf(stream.lines)[0]?.result).toBe('Done: the work is in.');
     }, 20_000);
 
     it('echoes a message sent while a background sub-agent runs at once, and answers it', async () => {

@@ -84,13 +84,13 @@ Run from the repo root. pnpm only. Run `pnpm install` first.
 
 ```bash
 pnpm install            # install workspace deps
-pnpm rebuild:native     # rebuild better-sqlite3 for Electron's ABI
+pnpm rebuild:native     # make better-sqlite3 load under Electron's Node, or fail
 pnpm dev                # launch the Electron app; it spawns and supervises the daemon
 pnpm daemon:dev         # daemon-only watch loop from TS source under Electron-node
 pnpm storybook          # component catalog (dev only, never packaged)
 ```
 
-- Run `pnpm rebuild:native` after every `pnpm install` and after any Electron or Node version change. The daemon runs under Electron's Node (`ELECTRON_RUN_AS_NODE`), so `better-sqlite3` must match Electron's ABI; without it the daemon and `@packages/mikroorm` tests crash.
+- Run `pnpm rebuild:native` after every `pnpm install` and after any Electron or Node version change. The daemon and the `@packages/mikroorm` tests run under Electron's Node (`ELECTRON_RUN_AS_NODE`), so `better-sqlite3` must load there. better-sqlite3 13 is N-API and loads its bundled `prebuilds/<platform>-<arch>.node` ahead of `build/Release/`, so electron-rebuild compiles nothing while that prebuild exists and an empty `build/Release/` is normal. The command then opens a database under Electron (`scripts/check-native.mjs`), prints the binary it loaded, and exits non-zero with the load error when it does not load.
 - Beside an installed Geniro, run `GENIRO_UI_USER_DATA=<dir> pnpm dev`; otherwise dev shares the real profile's single-instance lock and quits silently.
 - Never move `pnpm daemon:dev` to `tsx`/esbuild: esbuild emits no decorator metadata, so Nest DI breaks.
 - Never add `--watch-kill-signal=SIGKILL`: the default SIGTERM lets Nest shutdown hooks remove the pidfile and reap spawned agents.

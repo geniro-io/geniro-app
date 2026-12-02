@@ -12,6 +12,8 @@ import {
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { betterSqliteUnderElectron } from '../check-native.mjs';
+
 import {
   LIVE_SCENARIO,
   STAND_TERMINALS_PROMPT,
@@ -100,20 +102,14 @@ function checkInstall(worktree) {
   if (!existsSync(electronVite) || !existsSync(electron)) {
     fail(`dependencies are missing in ${worktree}: run pnpm install there`);
   }
-  try {
-    execFileSync(
-      electron,
-      ['-e', "require('better-sqlite3')(':memory:').close()"],
-      {
-        cwd: join(worktree, 'apps', 'daemon'),
-        env: { ...scrubbedEnv(), ELECTRON_RUN_AS_NODE: '1' },
-        stdio: 'ignore',
-        timeout: 60_000,
-      },
-    );
-  } catch {
+  const sqlite = betterSqliteUnderElectron({
+    root: worktree,
+    electron,
+    env: scrubbedEnv(),
+  });
+  if (!sqlite.ok) {
     fail(
-      `better-sqlite3 does not load under Electron in ${worktree}: run pnpm rebuild:native there`,
+      `better-sqlite3 does not load under Electron in ${worktree} (${sqlite.reason}): run pnpm rebuild:native there`,
     );
   }
   return { electronVite, electron };

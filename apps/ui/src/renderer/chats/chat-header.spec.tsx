@@ -226,6 +226,36 @@ describe('ChatHeader', () => {
     }
   });
 
+  it.each([
+    [480, false],
+    [560, true],
+  ])('at a header %ipx wide draws the member avatars: %s', (width, shown) => {
+    const widthSpy = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(width);
+    try {
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          members={[
+            { id: 'lead', name: 'Lead', colorIndex: 0, working: true },
+            { id: 'qa', name: 'QA', colorIndex: 1, working: false },
+          ]}
+          onOpenAgents={vi.fn()}
+          onTogglePanel={vi.fn()}
+        />,
+      );
+      expect(el.querySelector('[data-slot="header-members"]') !== null).toBe(
+        shown,
+      );
+      expect(
+        el.querySelector('button[aria-label="Side panel"]'),
+      ).not.toBeNull();
+    } finally {
+      widthSpy.mockRestore();
+    }
+  });
+
   it('names the folder in the where readout and keeps the full path out of the bar', () => {
     const el = render(
       <ChatHeader

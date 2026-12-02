@@ -80,6 +80,8 @@ import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 /** The header's own width under which where, worked and cost move into the menu. */
 const NARROW_HEADER_PX = 640;
+/** The header's own width at or under which the member avatars leave it; the side panel's Agents tab lists them. */
+const MEMBERS_HEADER_MIN_PX = 480;
 
 /**
  * The "nothing is running" default, hoisted so it is one identity: a `[]`
@@ -925,6 +927,8 @@ export function ChatHeader({
   const phone = useNarrowViewport();
   const [measureHeader, headerSize] = useElementSize<HTMLElement>();
   const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
+  const membersShown =
+    headerSize.width === 0 || headerSize.width > MEMBERS_HEADER_MIN_PX;
   useSecondTick(openTurns.length > 0);
   const reading = metricsReadingOf({
     settledMs: workedMs,
@@ -1248,7 +1252,7 @@ export function ChatHeader({
             </>
           ) : null}
           {metricsShown ? <MetricsReadout reading={reading} /> : null}
-          {surface ? (
+          {surface && membersShown ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />
           ) : null}
           {panelShown && onToggleBrowser !== undefined ? (

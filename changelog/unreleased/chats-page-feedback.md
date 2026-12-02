@@ -6,6 +6,7 @@
 - **New chat:** hovering a team in the agent picker shows its description, members with their roles, who gets the first message and its stages, without the panel jumping while they load
 - **Menus:** a submenu (More settings, Auto-compact…) opens beside its menu, flipping to the other side when there is no room, instead of covering it
 - **Terminal:** the shell fills its panel edge to edge again
+- **Thread header:** on a narrow header, such as an iPad with the side panel open, the member pictures step aside so the thread's title has room; the side panel's Agents tab still shows who is working
 
 ### Internal
 

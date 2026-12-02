@@ -6,6 +6,7 @@ import { HoverPopover } from '../components/hover-popover';
 import { ProgressRing } from '../components/ui/progress-ring';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { useMediaQuery } from '../components/use-media-query';
 import {
   CONTEXT_ESTIMATE_NOTE,
   costEstimateNote,
@@ -63,6 +64,7 @@ const LIVE_REREAD_MS = 10_000;
 function MeterReadout({
   ring,
   label,
+  title,
   side,
   className,
   runId,
@@ -77,6 +79,8 @@ function MeterReadout({
   ring: React.ReactNode;
   /** The whole reading, as the button's accessible name. */
   label: string;
+  /** The trigger's tooltip, for a ring that draws no figure of its own. */
+  title?: string;
   side: 'top' | 'bottom';
   className?: string;
   /** Which chat to fetch the full readout for, or null for none. */
@@ -120,6 +124,7 @@ function MeterReadout({
       // accessible name — a screen reader gets it without having to open
       // anything, which a hover-only readout could never provide.
       label={label}
+      title={title}
       panelLabel="Context usage"
       side={side}
       onOpenChange={setOpen}
@@ -467,7 +472,7 @@ export function ContextMeter({
   withFigures = false,
   compaction,
   layout = 'popover',
-  className,
+  className: callerClassName,
 }: {
   /**
    * Which TEAM node of {@link runId} the readout reports on, or null for a
@@ -561,6 +566,10 @@ export function ContextMeter({
   layout?: ContextPanelLayout;
   className?: string;
 }): React.JSX.Element | null {
+  // The figures keep their own width: the composer row gives the room to its model chip.
+  const narrow = useMediaQuery('(max-width: 374px)');
+  const showFigures = withFigures && !narrow;
+  const className = cn(withFigures && 'shrink-0', callerClassName);
   // The model's OWN window, or NOTHING. A window of 0 is rejected here, not
   // just upstream: this is the ONE place that divides by it, and the result
   // ("Context Infinity% full") would land in the accessible name.
@@ -708,6 +717,10 @@ export function ContextMeter({
 
   const fraction = contextTokens / windowTokens;
   const percent = Math.round(fraction * 100);
+  const figure = markContextEstimate(
+    `${formatTokens(contextTokens)} / ${formatTokens(windowTokens)}`,
+    contextEstimated,
+  );
   return (
     <MeterReadout
       side={side}
@@ -719,6 +732,7 @@ export function ContextMeter({
       runningCost={runningCost}
       compaction={compaction}
       layout={layout}
+      title={withFigures && narrow ? figure : undefined}
       // Deliberately still the bare reading, with no "which measurement"
       // qualifier: this is the control's accessible NAME, and a name that
       // explains itself stops being one — it is announced on every focus, and
@@ -745,16 +759,13 @@ export function ContextMeter({
               fraction >= NEAR_LIMIT_AT ? 'text-attention' : 'text-primary',
             )}
           />
-          {withFigures ? (
+          {showFigures ? (
             <span
               className={cn(
                 'tabular-nums whitespace-nowrap',
                 fraction >= NEAR_LIMIT_AT ? 'text-attention' : 'text-hint',
               )}>
-              {markContextEstimate(
-                `${formatTokens(contextTokens)} / ${formatTokens(windowTokens)}`,
-                contextEstimated,
-              )}
+              {figure}
             </span>
           ) : null}
         </>

@@ -109,6 +109,31 @@ describe('TeamPreviewPane', () => {
     expect(el.textContent).not.toContain('PM');
   });
 
+  it('draws each skeleton member row with the avatar and the two text lines of a loaded row', () => {
+    const el = render({ status: 'loading' }, { ...SUMMARY, memberCount: 2 });
+    const rowsDrawn = el.querySelectorAll(
+      '[data-slot="team-preview-member-skeleton"]',
+    );
+    expect(rowsDrawn).toHaveLength(2);
+    for (const row of rowsDrawn) {
+      expect(row.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
+      expect(row.querySelector('.type-body')).not.toBeNull();
+      expect(row.querySelector('.type-description')).not.toBeNull();
+    }
+  });
+
+  it('keeps the first-message line and the stages block in the skeleton, where the loaded pane has them', () => {
+    const el = render({ status: 'loading' });
+    expect(
+      el.querySelectorAll('[data-slot="team-preview-first-message-skeleton"]'),
+    ).toHaveLength(1);
+    const stages = el.querySelector(
+      '[data-slot="team-preview-stages-skeleton"]',
+    );
+    expect(stages?.textContent).toBe('Stages');
+    expect(stages?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(1);
+  });
+
   it('caps the member skeleton at six rows', () => {
     const el = render({ status: 'loading' }, { ...SUMMARY, memberCount: 9 });
     expect(

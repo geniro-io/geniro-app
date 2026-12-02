@@ -397,10 +397,16 @@ export function WhoChip({
         }
         className={cn(
           chipVariants({ interactive: true, look, tone: 'active' }),
+          'min-w-0 shrink',
         )}
         onClick={() => setOpen((current) => !current)}>
         {glyph}
-        <span className={cn('min-w-0 truncate', oneLine && 'max-sm:hidden')}>
+        <span
+          className={cn(
+            'min-w-0 truncate',
+            oneLine && 'max-sm:hidden',
+            modelText !== null && 'max-w-[60%] shrink-0',
+          )}>
           {whoText}
         </span>
         {modelText === null ? null : (

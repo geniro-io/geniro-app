@@ -362,6 +362,43 @@ describe('the composer ring figures', () => {
   });
 });
 
+describe('the composer ring on a narrow phone', () => {
+  it('draws the ring alone under 375px, and carries the figures in its title', () => {
+    const original = window.matchMedia;
+    window.matchMedia = (query: string) => ({
+      matches: query === '(max-width: 374px)',
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    });
+    try {
+      render(
+        <ContextMeter
+          contextTokens={67_100}
+          contextWindowTokens={1_000_000}
+          withFigures
+        />,
+      );
+      expect(
+        [...container.querySelectorAll<HTMLElement>('span.tabular-nums')].some(
+          (el) => el.textContent === '67.1k / 1M',
+        ),
+      ).toBe(false);
+      expect(
+        container
+          .querySelector('[data-slot="context-meter"] button')
+          ?.getAttribute('title'),
+      ).toBe('67.1k / 1M');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+});
+
 describe('where the meter lives', () => {
   const CONTEXT = { contextTokens: 250_000, contextWindowTokens: 1_000_000 };
 

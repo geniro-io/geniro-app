@@ -8,3 +8,4 @@
 
 - Hovering over the composer's pickers opens each row's submenu again: Model, Effort, Approval and Profile open as the pointer moves down, and a diagonal move into an open submenu no longer closes it.
 - The fast-action (lightning) button in a thread stays put while the agent works; a press adds its text to your message, which goes out like any message sent mid-turn.
+- A plugin you have never approved says **Not approved yet** in Settings and in the chat's side panel, instead of claiming it changed since you approved it.

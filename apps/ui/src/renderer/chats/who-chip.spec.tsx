@@ -234,7 +234,19 @@ describe('WhoChip', () => {
     expect(chip(el).textContent).toContain('Opus 5·Extra high');
   });
 
-  it('names a stored effort the list does not hold by its id', () => {
+  it('names a stored effort the CLI-wide list does not hold by its id while no model is chosen', () => {
+    const el = render({
+      defaultOpen: false,
+      settings: {
+        ...settings(),
+        efforts: [{ id: 'high', label: 'High' }],
+        effort: 'max',
+      },
+    });
+    expect(chip(el).textContent).toContain('default model·max');
+  });
+
+  it('shows no effort the chosen model refuses, as its menu row reads default', () => {
     const el = render({
       defaultOpen: false,
       settings: {
@@ -244,7 +256,8 @@ describe('WhoChip', () => {
         effort: 'max',
       },
     });
-    expect(chip(el).textContent).toContain('Opus 5·max');
+    expect(chip(el).textContent).not.toContain('max');
+    expect(chip(el).textContent).toContain('Opus 5');
   });
 
   it('shows no effort while it is the default, or the model offers none', () => {

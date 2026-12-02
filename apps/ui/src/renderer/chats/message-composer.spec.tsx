@@ -55,7 +55,7 @@ describe('MessageComposer actions', () => {
       const stop = card.querySelector<HTMLButtonElement>(
         'button[aria-label="Stop"]',
       )!;
-      expect(stop.parentElement!.className).toContain('gap-[8px]');
+      expect(stop.parentElement!.className).toContain('gap-[12px]');
     },
   );
 });

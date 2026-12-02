@@ -169,7 +169,7 @@ export function MessageComposer({
               {fastActions}
               {children}
             </div>
-            <span className="flex shrink-0 items-center gap-[8px]">
+            <span className="flex shrink-0 items-center gap-[12px]">
               {actions}
             </span>
           </>
@@ -186,7 +186,7 @@ export function MessageComposer({
               <div className="-ml-[8px] flex min-w-0 flex-1 items-center gap-[2px] [&>*]:min-w-0">
                 {bar}
               </div>
-              <span className="flex shrink-0 items-center gap-[8px]">
+              <span className="flex shrink-0 items-center gap-[12px]">
                 {actions}
               </span>
             </div>

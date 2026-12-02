@@ -234,10 +234,15 @@ export function WhoChip({
       : settings.model === null
         ? 'default model'
         : optionLabel(settings.models, settings.model));
+  const effortRefused =
+    settings !== undefined &&
+    settings.model !== null &&
+    !settings.efforts.some((entry) => entry.id === settings.effort);
   const effortText =
     settings === undefined ||
     settings.effort === null ||
-    settings.efforts.length === 0
+    settings.efforts.length === 0 ||
+    effortRefused
       ? null
       : optionLabel(settings.efforts, settings.effort);
   const whoText =

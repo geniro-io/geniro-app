@@ -1285,7 +1285,7 @@ const subBash = (agent, command, description) => {
 };
 const subResult = (agent, toolUseId, output, isError) => send(fromAgent(agent, toolResultLine(agent.toolUseId, toolUseId, output, isError)));
 const subFinal = (agent) => send(fromAgent(agent, assistantLine([{ type: 'text', text: agent.report }], agent.toolUseId, SUB_MODEL, subUsage(agent.n), 'end_turn')));
-const notification = (agent, status) => ({ type: 'system', subtype: 'task_notification', session_id: SESSION_ID, task_id: agent.taskId, tool_use_id: agent.toolUseId, status: status, summary: agent.description, output_file: '', usage: { total_tokens: 4000 + 900 * agent.n, tool_uses: 1, duration_ms: 0 } });
+const notification = (agent, status) => ({ type: 'system', subtype: 'task_notification', session_id: SESSION_ID, task_id: agent.taskId, tool_use_id: agent.toolUseId, status: status, summary: agent.description, output_file: '', usage: { total_tokens: 4000 + 900 * agent.n, tool_uses: 1, duration_ms: 25000 + 20000 * agent.n } });
 const agentResult = (agent, content, isError) => send(toolResultLine(null, agent.toolUseId, content, isError));
 const asyncText = (taskId) => 'Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\\nagentId: ' + taskId + ' (internal ID - do not mention to user.)\\nThe agent is working in the background. You will be notified automatically when it completes.';
 const subagentsTurn = () => {

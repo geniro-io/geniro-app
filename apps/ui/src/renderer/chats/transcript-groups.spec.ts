@@ -47,6 +47,7 @@ import {
   type TranscriptEntry,
   transcriptEntryKey,
   type TurnBlockEntry,
+  turnBlockFigures,
   withDurableTaskLists,
   withLiveText,
 } from './transcript-groups';
@@ -7664,5 +7665,94 @@ describe('a question tool call whose approval card follows', () => {
         { ...card('AskQ', [{ question: 'Which?' }]), inCall: 'call-3' },
       ]),
     ]).toEqual(['q-1']);
+  });
+});
+
+describe('one member turn cut by rows no agent owns', () => {
+  const say = (text: string, memberId = 'rev'): ChatItem =>
+    item('message', { text }, memberId, 'assistant');
+  const end = (usage: Record<string, number>, memberId = 'rev'): ChatItem =>
+    item('turn_complete', { usage, stopReason: 'end_turn' }, memberId);
+  const blocks = (rows: ChatItem[]): TurnBlockEntry[] =>
+    buildTurnBlocks(groupTranscript(rows)).filter(
+      (entry): entry is TurnBlockEntry => entry.type === 'turn-block',
+    );
+
+  it('links the earlier part to the part the turn goes on in, which holds its end', () => {
+    const [first, last] = blocks([
+      say('Reading the draft.'),
+      item(
+        'milestone',
+        { text: 'One question left.', kind: 'progress' },
+        'rev',
+      ),
+      item(
+        'approval_request',
+        { id: 'card-1', toolName: 'AskQ', questions: [{ question: 'Which?' }] },
+        'rev',
+      ),
+      item('approval_verdict', { id: 'card-1', allow: true }, 'rev'),
+      say('Reviewed.'),
+      end({ costUsd: 0.38, durationMs: 240_000 }),
+    ]);
+    expect(first!.continuesIn).toBe(last!.id);
+    expect(last!.continuesIn).toBeUndefined();
+    expect(turnBlockFigures(first!)).toBeNull();
+    expect(turnBlockFigures(last!)).toMatchObject({
+      costUsd: 0.38,
+      durationMs: 240_000,
+    });
+    expect(last!.open).toBeUndefined();
+  });
+
+  it('does not link across the user’s message or the member’s next turn', () => {
+    const acrossUser = blocks([
+      say('First.'),
+      item('message', { text: 'Go on.' }, null, 'user'),
+      say('Second.'),
+    ]);
+    expect(acrossUser[0]!.continuesIn).toBeUndefined();
+    const acrossTurn = blocks([
+      say('First.'),
+      item('status', { status: 'running', nodeId: 'rev' }, 'rev'),
+      say('Second.'),
+    ]);
+    expect(acrossTurn[0]!.continuesIn).toBeUndefined();
+  });
+
+  it('ends a block at the member’s turn end, so its next turn is a block of its own', () => {
+    const [first, second] = blocks([
+      say('First.'),
+      end({ costUsd: 0.1 }),
+      say('Second.'),
+    ]);
+    expect(second).toBeDefined();
+    expect(first!.continuesIn).toBeUndefined();
+    expect(second!.open).toBe(true);
+  });
+
+  it('reads a failed turn’s figures off the error it ended on, and none when nothing measured it', () => {
+    const [failed] = blocks([
+      say('Opening the draft.'),
+      item(
+        'error',
+        {
+          message: 'refused',
+          usage: {
+            costUsd: 0.06,
+            contextTokens: 22_900,
+            contextWindowTokens: 200_000,
+          },
+        },
+        'rev',
+      ),
+    ]);
+    expect(turnBlockFigures(failed!)).toMatchObject({
+      costUsd: 0.06,
+      contextTokens: 22_900,
+      contextWindowTokens: 200_000,
+    });
+    const [bare] = blocks([say('Only words.')]);
+    expect(turnBlockFigures(bare!)).toBeNull();
   });
 });

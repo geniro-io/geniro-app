@@ -74,6 +74,13 @@ function errorOnlyBlock(block: TurnBlockEntry): ChatItem[] | null {
   const errors: ChatItem[] = [];
   for (const entry of block.entries) {
     if (
+      entry.type === 'item' &&
+      (entry.item.kind === 'turn_complete' ||
+        entry.item.kind === 'turn_cancelled')
+    ) {
+      continue;
+    }
+    if (
       entry.type !== 'item' ||
       entry.item.kind !== 'error' ||
       continuesAfterInterrupt(entry.item.payload)

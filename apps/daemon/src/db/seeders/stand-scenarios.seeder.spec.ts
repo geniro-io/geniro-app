@@ -921,6 +921,40 @@ describe('StandScenariosSeeder', () => {
         ['tool_result', 'reviewer'],
       ]);
     });
+
+    it("cuts the reviewer's last turn with its milestone and question, and ends every member turn on a row carrying usage", async () => {
+      await seed(['relay-thread']);
+      const rows = await itemsOf(RELAY_RUN_ID);
+      const milestone = rows.findIndex(
+        (row) => row.kind === 'milestone' && row.memberId === 'reviewer',
+      );
+      const reviewerBefore = rows
+        .slice(0, milestone)
+        .reverse()
+        .find((row) => row.memberId === 'reviewer' && row.kind !== 'status');
+      expect(reviewerBefore?.kind).toBe('tool_result');
+      const ends = rows
+        .filter(
+          (row) =>
+            row.memberId !== null &&
+            ['turn_complete', 'turn_cancelled', 'error'].includes(row.kind),
+        )
+        .map((row) => ({
+          member: row.memberId,
+          kind: row.kind,
+          usage: (JSON.parse(row.payload) as { usage?: { costUsd?: number } })
+            .usage,
+        }));
+      expect(ends.map(({ member, kind }) => [member, kind])).toEqual([
+        ['lead', 'turn_cancelled'],
+        ['lead', 'turn_complete'],
+        ['reviewer', 'error'],
+        ['reviewer', 'turn_complete'],
+      ]);
+      expect(
+        ends.every(({ usage }) => typeof usage?.costUsd === 'number'),
+      ).toBe(true);
+    });
   });
 
   describe('rich-thread', () => {

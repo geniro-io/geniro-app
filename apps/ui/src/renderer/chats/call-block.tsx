@@ -55,7 +55,7 @@ import {
   NestedWorkBox,
 } from './call-expanded';
 import { CallMessagePanel } from './call-message-box';
-import { ContextMeter } from './context-meter';
+import { ContextFigures } from './context-figures';
 import { jumpAnchorProps } from './jump-target';
 import { formatElapsed } from './live-row';
 import { THINKING_WORDS, useLiveWord } from './live-words';
@@ -142,6 +142,22 @@ export const RevealCallContext = createContext<
   ((callId: string) => (() => void) | null) | null
 >(null);
 
+/** "continued below ↓": the earlier part of a conversation or turn points at where it goes on. */
+export function ContinuedBelowMark({
+  slot,
+}: {
+  slot: string;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot={slot}
+      className="flex shrink-0 items-center gap-1 text-muted-foreground">
+      continued below
+      <ArrowDown aria-hidden="true" className="size-3" />
+    </span>
+  );
+}
+
 /**
  * Where an EARLIER call of a continued conversation was made — a pointer to the
  * card, which is drawn at the conversation's newest call.
@@ -201,12 +217,7 @@ export function CallContinuedRow({
           <span className="text-foreground">{identityText}</span>
         )}
       </span>
-      <span
-        data-slot="call-continued-where"
-        className="flex shrink-0 items-center gap-1 text-muted-foreground">
-        continued below
-        <ArrowDown aria-hidden="true" className="size-3" />
-      </span>
+      <ContinuedBelowMark slot="call-continued-where" />
     </>
   );
   const rowClass =
@@ -349,7 +360,7 @@ function CallFigures({
           figures ("also current tasks icon with popover"). The list is the
           callee's own, folded out of this block. */}
       <CallTaskChip tasks={tasks} live={live} callee={callee} />
-      <CallContextFigures
+      <ContextFigures
         slot={slot}
         runId={runId}
         callId={callId}
@@ -361,86 +372,6 @@ function CallFigures({
         runningCost={runningCost}
         live={live}
       />
-    </>
-  );
-}
-
-/** The callee's context ring, its figure in words, and the conversation's spend. */
-function CallContextFigures({
-  slot,
-  runId,
-  callId,
-  contextTokens,
-  contextWindowTokens,
-  contextEstimated,
-  costUsd,
-  estimatedCostUsd,
-  runningCost,
-  live,
-}: {
-  slot: 'call-summary' | 'call-footer';
-  runId: string | null;
-  callId: string;
-  contextTokens: number | null;
-  contextWindowTokens: number | null;
-  contextEstimated: boolean;
-  costUsd: number | null;
-  estimatedCostUsd: number | null;
-  runningCost: LiveCost | null;
-  live: boolean;
-}): React.JSX.Element {
-  return (
-    <>
-      {/* HOW FULL the callee's own window is — the one figure about this call
-          that the caller's ring cannot state, each side of a call holding a
-          window of its own. Its readout is that CONVERSATION's full breakdown,
-          plan limits and totals, asked by call id: it could only restate the
-          ring's own figure while the run was the one thing the daemon could be
-          asked about — REPORTED as "when hovering to context in footer - i
-          wanna see full details with subscription and so on, same as in main
-          chat". */}
-      {contextTokens === null ? null : (
-        <span data-slot={`${slot}-context`} className="shrink-0">
-          <ContextMeter
-            runId={runId}
-            callId={callId}
-            contextTokens={contextTokens}
-            contextWindowTokens={contextWindowTokens}
-            contextEstimated={contextEstimated}
-            live={live}
-            runningCost={runningCost}
-          />
-        </span>
-      )}
-      {/* The ring's own figure, in words. This slot used to print the callee's
-          input + output as "N tokens" right beside the ring, and it was read as
-          the context — REPORTED as wrong numbers over a call reading "838
-          tokens" whose window held 843k. It then rode the HOVER, said for what
-          it is, and that is gone too: REPORTED as "я не понимаю, что такое
-          in/out", and on a cached conversation the pair is a fraction of what
-          actually moved — 8.7k over a call that read 4.26M tokens out of cache.
-          What a call holds is this figure; what it SPENT is the cost beside. */}
-      {contextTokens === null ? null : (
-        <span
-          data-slot={`${slot}-tokens`}
-          className="shrink-0 tabular-nums"
-          title={contextEstimated ? CONTEXT_ESTIMATE_NOTE : undefined}>
-          {markContextEstimate(
-            contextWindowTokens === null
-              ? `${formatTokens(contextTokens)} context`
-              : `${formatTokens(contextTokens)} / ${formatTokens(contextWindowTokens)}`,
-            contextEstimated,
-          )}
-        </span>
-      )}
-      {costUsd === null ? null : (
-        <span
-          data-slot={`${slot}-cost`}
-          className="shrink-0 tabular-nums"
-          title={costEstimateTitle(costUsd, estimatedCostUsd)}>
-          {markEstimate(formatExactUsd(costUsd), estimatedCostUsd)}
-        </span>
-      )}
     </>
   );
 }
@@ -544,7 +475,7 @@ function useCallReadings(block: CallBlockEntry, callee: string): CallReadings {
     ),
     contextFigures:
       usage.costUsd === null && context.contextTokens === null ? null : (
-        <CallContextFigures
+        <ContextFigures
           slot="call-summary"
           runId={runId}
           callId={block.callId}

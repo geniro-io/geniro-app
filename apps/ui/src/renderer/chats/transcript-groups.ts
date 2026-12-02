@@ -448,6 +448,13 @@ export interface TurnBlockEntry {
    */
   subagentId: string | null;
   entries: TranscriptEntry[];
+  /**
+   * The id of the block this agent's same turn goes on in, when a row no agent
+   * owns (a question card, a milestone, a call) cut the turn here.
+   */
+  continuesIn?: string;
+  /** Whether this is the newest block of its owner, with no turn end yet. */
+  open?: boolean;
 }
 
 /**
@@ -1145,6 +1152,9 @@ function ownerOf(entry: TranscriptEntry): EntryOwner | typeof NO_OWNER {
   if (item.kind === 'message' && item.role !== 'user') {
     return { memberId: item.memberId, subagentId: subagentIdOf(item) };
   }
+  if (isMemberTurnEnd(item)) {
+    return { memberId: item.memberId, subagentId: subagentIdOf(item) };
+  }
   if (
     item.kind === 'reasoning' ||
     item.kind === 'error' ||
@@ -1198,30 +1208,150 @@ export function buildTurnBlocks(
   const out: TranscriptEntry[] = [];
   let open: TurnBlockEntry | null = null;
   let openOwner: EntryOwner | null = null;
+  // Each owner's newest block whose turn has not ended: the block a later part
+  // of the same turn continues, once a row no agent owns has cut it.
+  const unfinished = new Map<string, TurnBlockEntry>();
+  const ownerKey = (owner: EntryOwner): string =>
+    `${owner.memberId ?? ''}\u0000${owner.subagentId ?? ''}`;
   for (const entry of entries) {
     const owner = ownerOf(entry);
     if (owner === NO_OWNER) {
       open = null;
       openOwner = null;
+      const startsTurn = startsMemberTurn(entry);
+      if (startsTurn === 'all') {
+        unfinished.clear();
+      } else if (startsTurn !== null) {
+        for (const key of [...unfinished.keys()]) {
+          if (key.startsWith(`${startsTurn}\u0000`)) {
+            unfinished.delete(key);
+          }
+        }
+      }
       out.push(entry);
       continue;
     }
-    if (open && openOwner && sameOwner(openOwner, owner)) {
-      open.entries.push(entry);
-      continue;
+    if (!(open && openOwner && sameOwner(openOwner, owner))) {
+      open = {
+        type: 'turn-block',
+        id: entryId(entry),
+        createdAt: entryCreatedAt(entry),
+        memberId: owner.memberId,
+        subagentId: owner.subagentId,
+        entries: [],
+      };
+      openOwner = owner;
+      const earlier = unfinished.get(ownerKey(owner));
+      if (earlier !== undefined) {
+        earlier.continuesIn = open.id;
+      }
+      unfinished.set(ownerKey(owner), open);
+      out.push(open);
     }
-    open = {
-      type: 'turn-block',
-      id: entryId(entry),
-      createdAt: entryCreatedAt(entry),
-      memberId: owner.memberId,
-      subagentId: owner.subagentId,
-      entries: [entry],
-    };
-    openOwner = owner;
-    out.push(open);
+    open.entries.push(entry);
+    if (
+      entry.type === 'item' &&
+      isMemberTurnEnd(entry.item) &&
+      !endsInsideTurn(entry.item)
+    ) {
+      unfinished.delete(ownerKey(owner));
+      open = null;
+      openOwner = null;
+    }
+  }
+  for (const block of unfinished.values()) {
+    block.open = true;
   }
   return out;
+}
+
+/** What one agent turn reported about itself: its spend, its length, its window. */
+export interface TurnFigures {
+  costUsd: number | null;
+  durationMs: number | null;
+  contextTokens: number | null;
+  contextWindowTokens: number | null;
+  contextEstimated: boolean;
+}
+
+/**
+ * The figures the turn a block holds reported on its own last row — its
+ * `turn_complete`, `turn_cancelled`, or the error a failed turn ended on —
+ * or null when no row of the block carries any.
+ */
+export function turnBlockFigures(block: TurnBlockEntry): TurnFigures | null {
+  for (let index = block.entries.length - 1; index >= 0; index -= 1) {
+    const entry = block.entries[index]!;
+    if (
+      entry.type !== 'item' ||
+      (entry.item.kind !== 'turn_complete' &&
+        entry.item.kind !== 'turn_cancelled' &&
+        entry.item.kind !== 'error')
+    ) {
+      continue;
+    }
+    const usage = recordOf(recordOf(entry.item.payload)?.usage);
+    if (usage === undefined) {
+      continue;
+    }
+    const figures: TurnFigures = {
+      costUsd: measured(usage.costUsd),
+      durationMs: measured(usage.durationMs),
+      contextTokens: measured(usage.contextTokens),
+      contextWindowTokens: measured(usage.contextWindowTokens),
+      contextEstimated: usage.contextEstimated === true,
+    };
+    if (
+      figures.costUsd !== null ||
+      figures.durationMs !== null ||
+      figures.contextTokens !== null
+    ) {
+      return figures;
+    }
+  }
+  return null;
+}
+
+/** A member's own turn-end row: what its turn spent, read back by its block. */
+function isMemberTurnEnd(item: ChatItem): boolean {
+  return (
+    item.memberId !== null &&
+    (item.kind === 'turn_complete' || item.kind === 'turn_cancelled')
+  );
+}
+
+function endsInsideTurn(item: ChatItem): boolean {
+  return payloadBoolean(item.payload, 'insideTurn') === true;
+}
+
+/**
+ * Whose turn a row no agent owns begins: `'all'` for the user's message, a
+ * member id for that member's `running` status row, null for a row that sits
+ * inside a turn (a card, a milestone, a call).
+ */
+function startsMemberTurn(entry: TranscriptEntry): string | 'all' | null {
+  if (entry.type !== 'item') {
+    return null;
+  }
+  const item = entry.item;
+  if (item.kind === 'message' && item.role === 'user') {
+    return 'all';
+  }
+  if (
+    item.memberId === null &&
+    (item.kind === 'turn_complete' || item.kind === 'turn_cancelled')
+  ) {
+    return 'all';
+  }
+  if (
+    item.kind === 'status' &&
+    item.memberId !== null &&
+    payloadString(item.payload, 'status') === 'running' &&
+    payloadString(item.payload, 'callId') === null
+  ) {
+    return item.memberId;
+  }
+  return null;
 }
 
 /**

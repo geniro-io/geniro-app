@@ -3243,6 +3243,16 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
     memberId: null,
     payload: { usage, stopReason },
   });
+  const usage = (
+    costUsd: number,
+    seconds: number,
+    contextTokens: number,
+  ): Record<string, number> => ({
+    costUsd,
+    durationMs: seconds * 1000,
+    contextTokens,
+    contextWindowTokens: 200_000,
+  });
   const rows: SeedItem[] = [
     say('Add a retry to the payment webhook.'),
     status('lead', 'running'),
@@ -3251,6 +3261,7 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
       { text: 'Reading the webhook handler first.' },
       'assistant',
     ),
+    lead('turn_cancelled', { usage: usage(0.04, 40, 18_300) }),
     ending('team_cancelled'),
     status('lead', 'cancelled'),
 
@@ -3261,6 +3272,10 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
       { text: 'The retry is drafted; handing it to the reviewer.' },
       'assistant',
     ),
+    lead('turn_complete', {
+      usage: usage(0.12, 130, 41_200),
+      stopReason: 'end_turn',
+    }),
     {
       kind: 'stage_change',
       memberId: null,
@@ -3276,16 +3291,32 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
     },
     status('lead', 'completed'),
     status('reviewer', 'running'),
-    reviewer(
-      'message',
-      { text: 'The gateway refused the review request.' },
-      'assistant',
-    ),
+    reviewer('message', { text: 'Opening the draft for review.' }, 'assistant'),
+    reviewer('error', {
+      message: 'The gateway refused the review request (HTTP 503).',
+      usage: usage(0.06, 50, 22_900),
+    }),
     ending('team_failed'),
     status('reviewer', 'failed'),
 
     say('Try the review again.'),
     status('reviewer', 'running'),
+    reviewer(
+      'message',
+      { text: 'Reading the draft against the plan before I decide.' },
+      'assistant',
+    ),
+    reviewer('tool_call', {
+      id: 'relay-read',
+      name: 'Read',
+      input: { file_path: 'src/payments/retry.ts' },
+    }),
+    reviewer('tool_result', {
+      id: 'relay-read',
+      name: 'Read',
+      result: 'export async function chargeWithRetry(order: Order) { … }',
+      isError: false,
+    }),
     reviewer('milestone', {
       text: 'The draft holds; one question is left for the user.',
       kind: 'progress',
@@ -3304,6 +3335,10 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
       { text: 'Reviewed: the retry is sound, and a failed order is refunded.' },
       'assistant',
     ),
+    reviewer('turn_complete', {
+      usage: usage(0.38, 240, 96_400),
+      stopReason: 'end_turn',
+    }),
     ending('team_completed', { costUsd: 0.38, durationMs: 4 * 60_000 }),
     status('reviewer', 'completed'),
   ];

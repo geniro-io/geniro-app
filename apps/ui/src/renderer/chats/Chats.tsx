@@ -222,6 +222,7 @@ import {
   targetAgentKind,
   teamSlugOf,
 } from './composer-values';
+import type { MemberTurnReading } from './context-figures';
 import { AutoCompactHint, ContextMeter } from './context-meter';
 import { useContextReadings } from './context-reading';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
@@ -5961,6 +5962,32 @@ export function Chats({
     }),
     [liveText, nodeReadings, ownToolSeqs, callClocks],
   );
+  const resolveMemberTurnReading = useLatestCallback(
+    (memberId: string): MemberTurnReading | null => {
+      const live = liveText.get(memberId);
+      const row = nodeReadings.get(memberId);
+      if (live === undefined && row?.status !== 'running') {
+        return null;
+      }
+      const ownRow = row !== undefined && row.calls.length === 0 ? row : null;
+      const contextTokens =
+        live?.contextTokens ?? ownRow?.contextTokens ?? null;
+      const runningCost = liveCostOf(live);
+      if (contextTokens === null && runningCost === null) {
+        return null;
+      }
+      return {
+        contextTokens,
+        contextWindowTokens:
+          live?.contextWindowTokens ?? ownRow?.contextWindowTokens ?? null,
+        contextEstimated:
+          (live?.contextTokens === null || live?.contextTokens === undefined) &&
+          ownRow?.contextEstimated === true,
+        runningCost,
+      };
+    },
+    [liveText, nodeReadings],
+  );
   /**
    * The direct line to a running call's callee, past the agent that called it.
    * Team runs only — a chat holds no calls. The queues live here, above
@@ -10603,6 +10630,9 @@ export function Chats({
           signIn={resolveSignIn}
           retry={retryActiveRun}
           callContext={resolveCallReading}
+          memberTurnReading={
+            activeRun?.teamId ? resolveMemberTurnReading : null
+          }
           callChannel={callChannel}
           artifactUrl={artifactUrl}
           artifactAnswers={artifactAnswers}

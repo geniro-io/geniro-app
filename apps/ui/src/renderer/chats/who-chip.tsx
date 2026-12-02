@@ -415,7 +415,7 @@ export function WhoChip({
         data-slot="who-chip"
         tone="muted"
         look={look}
-        className={cn(modelText !== null && 'shrink', className)}>
+        className={cn('shrink', className)}>
         {label}
       </Chip>
     );

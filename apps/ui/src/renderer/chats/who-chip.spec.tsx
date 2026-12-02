@@ -236,7 +236,7 @@ describe('WhoChip', () => {
     expect(chip(el).textContent).toContain('fable');
   });
 
-  it('in a thread with nothing to open it is a static chip: no button, no chevron, no panel', () => {
+  it('in a thread with nothing to open it is a static chip: no button, no chevron, no panel, and it shrinks', () => {
     const el = render({
       defaultOpen: true,
       target: undefined,
@@ -254,6 +254,19 @@ describe('WhoChip', () => {
     expect(document.querySelector('[data-slot="composer-panel"]')).toBeNull();
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    act(() => root?.unmount());
+    container?.remove();
+    const bare = render({
+      defaultOpen: false,
+      target: undefined,
+      onTargetChange: undefined,
+      settings: undefined,
+      who: 'Mira',
+    });
+    const bareNode = bare.querySelector<HTMLElement>('[data-slot="who-chip"]')!;
+    expect(bareNode.classList.contains('shrink')).toBe(true);
+    expect(bareNode.classList.contains('shrink-0')).toBe(false);
   });
 
   it('a thread chip that still has model settings to show stays a menu button', () => {

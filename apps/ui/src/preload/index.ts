@@ -148,6 +148,13 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onUpdateState, handler);
     return () => ipcRenderer.removeListener(IPC.onUpdateState, handler);
   },
+  onWindowFullScreen: (listener) => {
+    const handler = (_event: IpcRendererEvent, fullScreen: unknown): void => {
+      listener(fullScreen === true);
+    };
+    ipcRenderer.on(IPC.onWindowFullScreen, handler);
+    return () => ipcRenderer.removeListener(IPC.onWindowFullScreen, handler);
+  },
   getSearchModelState: () =>
     ipcRenderer.invoke(IPC.getSearchModelState) as ReturnType<
       GeniroApi['getSearchModelState']

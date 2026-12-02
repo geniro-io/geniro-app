@@ -2123,6 +2123,8 @@ export interface GeniroApi {
   relaunchForUpdate(): Promise<UpdateState>;
   /** Subscribe to update-state changes (check progress, download progress). */
   onUpdateState(listener: (state: UpdateState) => void): () => void;
+  /** Whether the window is in macOS full screen, where the window buttons are hidden; sent on every change and on each load. */
+  onWindowFullScreen(listener: (fullScreen: boolean) => void): () => void;
   /** The search-model state (the switch's download, index and update), for a screen that just mounted. */
   getSearchModelState(): Promise<SearchModelState>;
   /** Subscribe to search-model state changes. */
@@ -2656,6 +2658,7 @@ export const IPC = {
   installUpdate: 'geniro:installUpdate',
   relaunchForUpdate: 'geniro:relaunchForUpdate',
   onUpdateState: 'geniro:onUpdateState',
+  onWindowFullScreen: 'geniro:onWindowFullScreen',
   getSearchModelState: 'geniro:getSearchModelState',
   onSearchModelState: 'geniro:onSearchModelState',
   setSearchByMeaning: 'geniro:setSearchByMeaning',

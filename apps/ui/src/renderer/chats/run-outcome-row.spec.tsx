@@ -128,6 +128,15 @@ describe('RunOutcomeRow', () => {
     ).toBeNull();
   });
 
+  it('caps the line at its row, so a long title is cut with an ellipsis instead of past the edge', () => {
+    render({});
+    const line = container.querySelector<HTMLButtonElement>(
+      'button[aria-expanded]',
+    );
+    expect(line?.className).toContain('max-w-full');
+    expect(line?.className).toContain('min-w-0');
+  });
+
   it('draws a current row at full strength with no superseded tag', () => {
     render({});
     const row = container.querySelector('[data-slot="run-outcome"]');

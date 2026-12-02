@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CardAge,
   CardLayoutProvider,
+  TranscriptCardBody,
   TranscriptCardFooter,
   TranscriptCardHeader,
 } from './transcript-card';
@@ -136,3 +137,28 @@ describe('TranscriptCardHeader', () => {
     ).toContain('max-sm:basis-full');
   });
 });
+
+describe('TranscriptCardBody', () => {
+  it('pads its top only as the card’s first block, where no header row stands above it', () => {
+    const body = bodyOf(<TranscriptCardBody>Lessons</TranscriptCardBody>);
+    expect(body.className).toContain('first:pt-[10px]');
+    expect(body.className).toContain('pb-[12px]');
+    expect(body.className).not.toMatch(/(^|\s)pt-/);
+  });
+});
+
+function bodyOf(node: React.ReactNode): HTMLElement {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => root.render(node));
+  const body = container.querySelector<HTMLElement>(
+    '[data-slot="transcript-card-body"]',
+  );
+  if (body === null) {
+    throw new Error('no body drawn');
+  }
+  act(() => root.unmount());
+  container.remove();
+  return body;
+}

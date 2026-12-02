@@ -106,6 +106,7 @@ const STAND_RUN_ROWS = {
 
 export const STAND_SCENARIO_NAMES = [
   'waiting-question',
+  'waiting-questions',
   'long-transcript',
   'waterfall-figures',
   'large-team-transcript',
@@ -307,6 +308,7 @@ type Scenario = (em: EntityManager, cwd: string, userDataDir: string) => void;
 
 const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-question': writeWaitingQuestion,
+  'waiting-questions': writeWaitingQuestions,
   'long-transcript': writeLongTranscript,
   'waterfall-figures': writeWaterfallFigures,
   'large-team-transcript': writeLargeTeamTranscript,
@@ -426,6 +428,164 @@ function waitingQuestionExtra(requestId: string): { pendingQuestion: string } {
       questions: WAITING_QUESTIONS,
     }),
   };
+}
+
+const RELEASE_TONE_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Tone',
+    question: 'How should the 2.4 release notes sound?',
+    options: [
+      { label: 'Plain', description: 'Short sentences, what changed and why.' },
+      {
+        label: 'Friendly',
+        description: 'A warmer opening line for each part.',
+      },
+    ],
+  },
+  {
+    header: 'Audience',
+    question: 'Who reads them first?',
+    options: [
+      { label: 'Users', description: 'Lead with what they will notice.' },
+      { label: 'Maintainers', description: 'Lead with the internal changes.' },
+    ],
+  },
+];
+
+const RELEASE_VERSION_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Version',
+    question: 'Is this release 2.4.0 or 2.4.1?',
+    options: [
+      { label: '2.4.0', description: 'The features ship in this one.' },
+      { label: '2.4.1', description: 'Only fixes since 2.4.0.' },
+    ],
+  },
+];
+
+const BILLING_SCOPE_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Scope',
+    question: 'Should the cache cover invoices as well as receipts?',
+    options: [
+      { label: 'Receipts only', description: 'The smaller change.' },
+      { label: 'Both', description: 'One cache for every billing document.' },
+    ],
+  },
+];
+
+const BILLING_OWNER_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Owner',
+    question: 'Who approves the cache lifetime before it ships?',
+    options: [
+      { label: 'Billing team', description: 'They own the invoice flow.' },
+      { label: 'Platform team', description: 'They own the cache service.' },
+    ],
+  },
+];
+
+const QUESTIONS_TEAM_ID = 'stand-questions-team';
+
+const QUESTIONS_TEAM = TeamSchema.parse({
+  name: 'Billing pair',
+  mode: 'lead',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Plans the change and answers the user',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'reviewer',
+      name: 'Reviewer',
+      role: 'Checks the change before it ships',
+      agent: 'claude',
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
+function waitingCard(
+  id: string,
+  questions: HostQuestion[],
+  memberId: string | null = null,
+): SeedItem {
+  return {
+    kind: 'approval_request',
+    memberId,
+    payload: {
+      id,
+      toolName: 'AskUserQuestion',
+      ...(memberId === null ? {} : { nodeId: memberId }),
+      input: { questions },
+      questions: hostCardQuestions(questions),
+    },
+  };
+}
+
+/**
+ * Several questions waiting at once, for the dock's tabs: a chat whose agent
+ * asked two cards (the first of two questions), and a team run whose two
+ * members each hold one. Drawn only: no turn holds them, so their answers have
+ * nowhere to go — the stub claude's `questions` prompt (`STAND_STUB_PROMPTS`) gives live ones.
+ */
+function writeWaitingQuestions(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  writeChat(em, {
+    id: 'stand-questions-thread',
+    title: 'Release notes — two questions waiting',
+    minutesAgo: 4,
+    cwd,
+    items: [
+      say('Write the release notes for 2.4.'),
+      reply('Before I write them I need a few answers.'),
+      waitingCard(fixtureId('stand-questions-tone'), RELEASE_TONE_QUESTIONS),
+      waitingCard(
+        fixtureId('stand-questions-version'),
+        RELEASE_VERSION_QUESTIONS,
+      ),
+    ],
+  });
+  writeChat(em, {
+    id: 'stand-questions-team-run',
+    title: 'Billing cache — two agents asking',
+    minutesAgo: 3,
+    cwd,
+    team: {
+      teamId: QUESTIONS_TEAM_ID,
+      snapshot: teamSnapshotOf(QUESTIONS_TEAM),
+      members: [
+        { id: 'lead', agentKind: AgentKind.Claude },
+        { id: 'reviewer', agentKind: AgentKind.Claude },
+      ],
+    },
+    items: [
+      say('Add a cache in front of the billing documents.'),
+      {
+        ...reply('Two of us need an answer before we go on.'),
+        memberId: 'lead',
+      },
+      waitingCard(
+        fixtureId('stand-questions-scope'),
+        BILLING_SCOPE_QUESTIONS,
+        'lead',
+      ),
+      waitingCard(
+        fixtureId('stand-questions-owner'),
+        BILLING_OWNER_QUESTIONS,
+        'reviewer',
+      ),
+    ],
+  });
+  setStandCliPath(userDataDir, 'claude', writeWorkingClaudeStub(userDataDir));
 }
 
 /** A real public pull request: the renderer resolves it through `gh`, so an invented one would draw the fallback. */
@@ -996,24 +1156,20 @@ function setStandCliPath(
 const WORKING_THREADS_DIR = 'working-threads';
 
 /**
- * The message that makes the stub launch its background commands (twin:
- * `STAND_TERMINALS_PROMPT` in `scripts/stand/lib.mjs`).
+ * The stub claude's prompts, one row each: a user message carrying one of them
+ * starts that behaviour in the stub (its `BEHAVIOURS`); any other message gets a
+ * plain turn. A new prompt is one entry here and one behaviour there. The
+ * `terminals`, `subagents` and `backgroundSubagent` prompts have twins in
+ * `scripts/stand/lib.mjs`.
  */
-export const STAND_TERMINALS_PROMPT = 'stand:background-terminals';
-
-/**
- * The message that makes the stub play a thread with sub-agents: two that
- * finish first, then three in one turn, two of them held open until the
- * release file exists (twin: `STAND_SUBAGENTS_PROMPT` in `scripts/stand/lib.mjs`).
- */
-export const STAND_SUBAGENTS_PROMPT = 'stand:subagents';
-
-/**
- * The message that makes the stub launch one background sub-agent and end its
- * turn, so a message sent meanwhile is echoed at once (twin:
- * `STAND_BACKGROUND_SUBAGENT_PROMPT` in `scripts/stand/lib.mjs`).
- */
-export const STAND_BACKGROUND_SUBAGENT_PROMPT = 'stand:background-subagent';
+export const STAND_STUB_PROMPTS = {
+  terminals: 'stand:background-terminals',
+  questions: 'stand:ask-questions',
+  /** Two sub-agents that finish first, then three in one turn, two held open until the release file exists. */
+  subagents: 'stand:subagents',
+  /** One background sub-agent and a turn that ends, so a message sent meanwhile is answered at once. */
+  backgroundSubagent: 'stand:background-subagent',
+} as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
 const STAND_BACKGROUND_COMMANDS = [
@@ -1037,13 +1193,16 @@ const STAND_BACKGROUND_COMMANDS = [
 /**
  * claude as a stand stub. It answers the desktop's and the daemon's probes and
  * never reaches a model or the network. Every spawn is logged with its argv, so
- * a stand shows which binary a thread ran. The first user line picks one turn
- * from the table below: a plain prompt reports one running Bash call until the
- * release file exists, the terminals prompt launches three background commands
- * first, and the sub-agent prompts write the lines the CLI writes for an Agent
- * call (`task_started`, the sub-agent's own lines carrying its parent id, the
- * tool results). The sub-agent turns keep reading stdin until EOF; the others
- * exit once released, as they always have.
+ * a stand shows which binary a thread ran. The first user line picks one
+ * behaviour by the prompt it carries ({@link STAND_STUB_PROMPTS}): a plain
+ * prompt reports one running Bash call until the release file exists;
+ * `terminals` launches three background commands first, announced the way the
+ * CLI announces one (`system/task_started`); `questions` asks one question card
+ * at once and a second once `ask-next` exists beside the release file; the
+ * sub-agent prompts write the lines the CLI writes for an Agent call
+ * (`task_started`, the sub-agent's own lines carrying its parent id, the tool
+ * results). The sub-agent behaviours keep reading stdin until EOF and answer a
+ * later user line as claude does; the others exit once released.
  */
 const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
 'use strict';
@@ -1052,10 +1211,10 @@ const { createInterface } = require('node:readline');
 const { randomUUID } = require('node:crypto');
 const STOP_FILE = __STOP_FILE__;
 const LOG_FILE = __LOG_FILE__;
-const TERMINALS_PROMPT = __TERMINALS_PROMPT__;
-const SUBAGENTS_PROMPT = __SUBAGENTS_PROMPT__;
-const BACKGROUND_SUBAGENT_PROMPT = __BACKGROUND_SUBAGENT_PROMPT__;
+const PROMPTS = __STUB_PROMPTS__;
 const BACKGROUND_COMMANDS = __BACKGROUND_COMMANDS__;
+const ASK_NEXT_FILE = __ASK_NEXT_FILE__;
+const STAND_QUESTIONS = __STAND_QUESTIONS__;
 const SESSION_ID = randomUUID();
 const SUB_MODEL = 'stand-stub-haiku';
 const argv = process.argv.slice(2);
@@ -1179,12 +1338,38 @@ const backgroundSubagentTurn = () => {
   });
   return { exitsOnEof: true, onUser: (message) => { send(initLine(['Bash', 'Agent'])); answer(message); } };
 };
+const answered = new Set();
+const ask = (index) => {
+  const toolUseId = 'toolu_stand_q' + (index + 1);
+  const input = { questions: STAND_QUESTIONS[index] };
+  send(assistantLine([{ type: 'tool_use', id: toolUseId, name: 'AskUserQuestion', input: input }], null, 'stand-stub', usage, 'tool_use'));
+  send({ type: 'control_request', request_id: 'stand-question-' + (index + 1), request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: input, tool_use_id: toolUseId, requires_user_interaction: true } });
+};
+const questionsTurn = () => {
+  send(initLine(['AskUserQuestion']));
+  send(assistantLine([{ type: 'text', text: 'I need your answers before I start.' }], null, 'stand-stub', usage, null));
+  ask(0);
+  let askedNext = false;
+  const timer = setInterval(() => {
+    if (existsSync(STOP_FILE) || answered.size === STAND_QUESTIONS.length) {
+      clearInterval(timer);
+      send(assistantLine([{ type: 'text', text: 'Thanks, that is all I needed.' }], null, 'stand-stub', usage, 'end_turn'));
+      send(resultLine('done'));
+      finish();
+    } else if (existsSync(ASK_NEXT_FILE) && !askedNext) {
+      askedNext = true;
+      ask(1);
+    }
+  }, 500);
+  return { exitsOnEof: false, onUser: () => {} };
+};
 const DEFAULT_TURN = releaseTurn(false);
-const PROMPT_TURNS = [
-  [TERMINALS_PROMPT, releaseTurn(true)],
-  [SUBAGENTS_PROMPT, subagentsTurn],
-  [BACKGROUND_SUBAGENT_PROMPT, backgroundSubagentTurn],
-];
+const BEHAVIOURS = {
+  terminals: releaseTurn(true),
+  questions: questionsTurn,
+  subagents: subagentsTurn,
+  backgroundSubagent: backgroundSubagentTurn,
+};
 if (argv.includes('--version')) {
   process.stdout.write('2.1.325 (Claude Code)\\n');
   finish();
@@ -1204,6 +1389,15 @@ if (argv.includes('--version')) {
     } catch {
       return;
     }
+    if (message.type === 'control_response') {
+      const id = message.response && message.response.request_id;
+      const index = typeof id === 'string' ? Number(id.replace('stand-question-', '')) - 1 : -1;
+      if (index >= 0 && !answered.has(index)) {
+        answered.add(index);
+        send({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_stand_q' + (index + 1), content: 'answered', is_error: false }] } });
+      }
+      return;
+    }
     if (message.type === 'control_request') {
       const subtype = message.request && message.request.subtype;
       const response = subtype === 'mcp_status' ? { mcpServers: [] } : subtype === 'initialize' ? { models: [], commands: [] } : {};
@@ -1216,8 +1410,8 @@ if (argv.includes('--version')) {
       return;
     }
     const raw = JSON.stringify(message);
-    const match = PROMPT_TURNS.find(([prompt]) => raw.includes(prompt));
-    turn = (match ? match[1] : DEFAULT_TURN)();
+    const behaviour = Object.keys(PROMPTS).find((name) => raw.includes(PROMPTS[name]));
+    turn = (behaviour ? BEHAVIOURS[behaviour] : DEFAULT_TURN)();
   });
   reader.on('close', () => {
     if (!turn || turn.exitsOnEof) finish();
@@ -1237,15 +1431,18 @@ function writeWorkingClaudeStub(userDataDir: string): string {
       JSON.stringify(join(userDataDir, WORKING_THREADS_DIR, 'release')),
     )
       .replace('__LOG_FILE__', JSON.stringify(join(dir, 'invocations.log')))
-      .replace('__TERMINALS_PROMPT__', JSON.stringify(STAND_TERMINALS_PROMPT))
-      .replace('__SUBAGENTS_PROMPT__', JSON.stringify(STAND_SUBAGENTS_PROMPT))
-      .replace(
-        '__BACKGROUND_SUBAGENT_PROMPT__',
-        JSON.stringify(STAND_BACKGROUND_SUBAGENT_PROMPT),
-      )
+      .replace('__STUB_PROMPTS__', JSON.stringify(STAND_STUB_PROMPTS))
       .replace(
         '__BACKGROUND_COMMANDS__',
         JSON.stringify(STAND_BACKGROUND_COMMANDS),
+      )
+      .replace(
+        '__ASK_NEXT_FILE__',
+        JSON.stringify(join(userDataDir, WORKING_THREADS_DIR, 'ask-next')),
+      )
+      .replace(
+        '__STAND_QUESTIONS__',
+        JSON.stringify([WAITING_QUESTIONS, BILLING_OWNER_QUESTIONS]),
       ),
   );
   chmodSync(path, 0o755);

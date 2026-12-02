@@ -285,7 +285,6 @@ import {
 import {
   awaitingKindOf,
   DOCK_COLUMN_GUTTER,
-  isQuestionRequest,
   PinnedRequests,
   waitingNoteOf,
 } from './pinned-requests';
@@ -7437,15 +7436,11 @@ export function Chats({
           }),
     [openRequests, questionPlacements, touchDevice, managerChat],
   );
-  /**
-   * The one shown: the NEWEST, which is what the turn is actually blocked on.
-   *
-   * The others stay MOUNTED and hidden rather than being unrendered, which is
-   * what keeps a half-typed answer alive when a newer question takes the pin.
-   * Unmounting resets the card's picks, its typed text and every staged
-   * attachment — and the user has no way to get any of it back.
-   */
-  const pinnedRequest = pinnedRequests.at(-1) ?? null;
+  const docked = pinnedRequests.length > 0;
+  const dockedIds = useMemo(
+    () => new Set(pinnedRequests.map((request) => request.id)),
+    [pinnedRequests],
+  );
   // A freshly opened thread lands on its tail in the frame that first draws
   // it — a layout effect, so no frame is painted at the top of the page.
   // Instant, not smooth: animating a scroll the user never asked for, through
@@ -11535,7 +11530,7 @@ export function Chats({
                               heldRunIds.has(activeRun.id)
                                 ? 'continue'
                                 : (activeRun.awaiting ??
-                                  awaitingKindOf(pinnedRequest))
+                                  awaitingKindOf(pinnedRequests))
                             }
                             lastActivityAt={lastActivityOf(activeRun)}
                             workedMs={threadTotalsShown.ms}
@@ -11967,7 +11962,7 @@ export function Chats({
                                       <MessageBubble variant="note">
                                         {waitingNoteOf(
                                           item,
-                                          pinnedRequest?.id === item.id,
+                                          dockedIds.has(item.id),
                                         )}
                                       </MessageBubble>,
                                     );
@@ -12038,12 +12033,12 @@ export function Chats({
                   It sits ABOVE the composer because that is where the answer
                   gets typed — the question and the reply belong on the same
                   edge of the screen. */}
-                            {pinnedRequest ? (
+                            {docked ? (
                               <PinnedRequests
+                                key={activeRunId ?? undefined}
                                 requests={pinnedRequests}
-                                pinnedId={pinnedRequest.id}
                                 renderCard={approvalCardFor}
-                                isQuestion={isQuestionRequest}
+                                askerOf={requesterOf}
                               />
                             ) : null}
                           </SettingsNoticesScope>
@@ -12180,9 +12175,7 @@ export function Chats({
                               ) : null}
                               <MessageComposer
                                 look={
-                                  pinnedRequest !== null || compactComposer
-                                    ? 'line'
-                                    : 'thread'
+                                  docked || compactComposer ? 'line' : 'thread'
                                 }
                                 attachments={attachments.attachments}
                                 onRemoveAttachment={attachments.remove}
@@ -12217,30 +12210,26 @@ export function Chats({
                                 }
                                 text={composerText}
                                 textareaProps={{
-                                  rows:
-                                    pinnedRequest !== null || compactComposer
-                                      ? 1
-                                      : 2,
+                                  rows: docked || compactComposer ? 1 : 2,
                                   'aria-label':
                                     hosted?.composerLabel ??
                                     'Message the agent',
-                                  placeholder:
-                                    pinnedRequest !== null
-                                      ? questionWaitingPlaceholder(
-                                          narrowViewport,
-                                          !isQuestionRequest(pinnedRequest),
-                                        )
-                                      : hosted !== null &&
-                                          (!streaming || compactComposer)
-                                        ? hosted.composerPlaceholder
-                                        : followUpPlaceholder({
-                                            archived: false,
-                                            working:
-                                              streaming && !activeRunHeld,
-                                            team: Boolean(activeRun?.teamId),
-                                            narrow: narrowViewport,
-                                            lead: relayLeadName,
-                                          }),
+                                  placeholder: docked
+                                    ? questionWaitingPlaceholder(
+                                        narrowViewport,
+                                        awaitingKindOf(pinnedRequests) ===
+                                          'approval',
+                                      )
+                                    : hosted !== null &&
+                                        (!streaming || compactComposer)
+                                      ? hosted.composerPlaceholder
+                                      : followUpPlaceholder({
+                                          archived: false,
+                                          working: streaming && !activeRunHeld,
+                                          team: Boolean(activeRun?.teamId),
+                                          narrow: narrowViewport,
+                                          lead: relayLeadName,
+                                        }),
                                   onKeyDown: (event) => {
                                     if (handleSkillMenuKeys(event)) {
                                       return;
@@ -12316,10 +12305,7 @@ export function Chats({
                                   activeRun.agentKind ? (
                                   <>
                                     <WhoChip
-                                      oneLine={
-                                        pinnedRequest !== null ||
-                                        compactComposer
-                                      }
+                                      oneLine={docked || compactComposer}
                                       settings={{
                                         configProfiles: configProfiles.filter(
                                           (profile) =>

@@ -18020,11 +18020,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     expect(concealed[0]!.textContent).toContain('/tmp/a');
   });
 
-  it('keeps a half-typed answer when a newer question takes the pin', async () => {
-    // The draft loss. The pinned card and its transcript slot are different
-    // PARENTS, so rendering only the pinned request unmounted the card being
-    // typed into the instant a second question arrived — picks, text and every
-    // staged attachment gone, with no way to get any of it back.
+  it('keeps a half-typed answer on screen when a newer request arrives', async () => {
     // A QUESTION, not a permission request: only a question card carries the
     // free-text field a draft can live in.
     const asked: ChatItem = {
@@ -18063,13 +18059,13 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       });
     });
 
-    const concealed = pinnedCards(container).filter((card) =>
-      card.hasAttribute('hidden'),
-    );
-    expect(concealed).toHaveLength(1);
-    expect(concealed[0]!.querySelector<HTMLInputElement>('input')!.value).toBe(
+    const [first, second] = pinnedCards(container);
+    expect(first!.hasAttribute('hidden')).toBe(false);
+    expect(first!.querySelector<HTMLInputElement>('input')!.value).toBe(
       'half an answer',
     );
+    expect(second!.hasAttribute('hidden')).toBe(true);
+    expect(second!.textContent).toContain('ls /newest');
   });
 
   it('survives leaving the chat and coming back', async () => {
@@ -18141,7 +18137,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       expect(pinnedToggle(container).getAttribute('aria-expanded')).toBe(
         'true',
       );
-      expect(pinnedToggle(container).title).not.toContain('opens the next');
+      expect(pinnedToggle(container).title).toBe('Fold to one line');
 
       await act(async () => {
         emitItem(approval('r1', 2, 'req-2'));
@@ -18150,9 +18146,200 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       expect(pinnedToggle(container).textContent).toBe(
         'Waiting on you · 2 approvals',
       );
-      expect(pinnedToggle(container).title).toContain(
-        'Answering this one opens the next.',
+    });
+
+    const askedWith = (
+      seq: number,
+      id: string,
+      questions: { header?: string; question: string }[],
+    ): ChatItem => ({
+      ...approval('r1', seq, id),
+      payload: {
+        id,
+        toolName: 'AskUserQuestion',
+        input: { questions: questions.map((q) => ({ ...q, options: [] })) },
+        questions: questions.map((q) => ({ ...q, options: [] })),
+      },
+    });
+
+    const answered = (seq: number, id: string): ChatItem => ({
+      id: `r1-verdict-${seq}`,
+      runId: 'r1',
+      memberId: null,
+      seq,
+      kind: 'approval_verdict' as const,
+      role: null,
+      payload: { id, allow: true, answer: 'done' },
+      createdAt: 'now',
+    });
+
+    const dockTabs = (container: HTMLElement): HTMLButtonElement[] => [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="pinned-request"] [role="tablist"][aria-label="Waiting requests"] [role="tab"]',
+      ),
+    ];
+
+    const shownCard = (container: HTMLElement): HTMLElement =>
+      pinnedCards(container).find((card) => !card.hasAttribute('hidden'))!;
+
+    it('counts every question of a docked card, as the card itself does', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        askedWith(1, 'req-1', [
+          { header: 'Fix', question: 'Which fix?' },
+          { header: 'Scope', question: 'Which devices?' },
+        ]),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+
+      expect(pinnedToggle(container).textContent).toBe(
+        'Waiting on you · 2 questions',
       );
+      expect(pinnedCards(container)[0]!.textContent).toContain('2 questions');
+      expect(dockTabs(container)).toHaveLength(0);
+    });
+
+    it('leaves the fold to the dock: a docked question card draws no fold of its own', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        asked('r1', 1, 'req-1'),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const dock = pinned(container)!;
+
+      expect(dock.querySelectorAll('[aria-expanded]')).toHaveLength(1);
+      expect(
+        dock.querySelector('[data-slot="question-card-toggle"]'),
+      ).toBeNull();
+      expect(
+        dock.querySelector('[data-slot="question-card-chevron"]'),
+      ).toBeNull();
+    });
+
+    it('keeps the question on screen when another one arrives, and only adds its tab', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        askedWith(1, 'req-first', [{ header: 'Fix', question: 'Which fix?' }]),
+      ]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await typeInto(
+        shownCard(container).querySelector<HTMLInputElement>('input')!,
+        'half an answer',
+      );
+
+      await act(async () => {
+        emitItem(
+          askedWith(2, 'req-second', [
+            { header: 'Scope', question: 'Which devices?' },
+          ]),
+        );
+      });
+
+      expect(shownCard(container).textContent).toContain('Which fix?');
+      expect(
+        shownCard(container).querySelector<HTMLInputElement>('input')!.value,
+      ).toBe('half an answer');
+      expect(dockTabs(container).map((tab) => tab.textContent)).toEqual([
+        'Fix',
+        'Scope',
+      ]);
+      expect(
+        dockTabs(container).map((tab) => tab.getAttribute('aria-selected')),
+      ).toEqual(['true', 'false']);
+      expect(pinnedToggle(container).textContent).toBe(
+        'Waiting on you · 2 questions',
+      );
+    });
+
+    it('switches between the waiting questions with the tabs and keeps what was typed in each', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        askedWith(1, 'req-first', [{ header: 'Fix', question: 'Which fix?' }]),
+        askedWith(2, 'req-second', [
+          { header: 'Scope', question: 'Which devices?' },
+        ]),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      expect(shownCard(container).textContent).toContain('Which devices?');
+      await typeInto(
+        shownCard(container).querySelector<HTMLInputElement>('input')!,
+        'desktop only',
+      );
+
+      await act(async () => {
+        dockTabs(container)[0]!.click();
+      });
+
+      expect(shownCard(container).textContent).toContain('Which fix?');
+      expect(shownCard(container).getAttribute('aria-labelledby')).toBe(
+        dockTabs(container)[0]!.id,
+      );
+
+      await act(async () => {
+        dockTabs(container)[1]!.click();
+      });
+
+      expect(shownCard(container).textContent).toContain('Which devices?');
+      expect(
+        shownCard(container).querySelector<HTMLInputElement>('input')!.value,
+      ).toBe('desktop only');
+    });
+
+    it('shows the next waiting question once the one on screen is answered', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        askedWith(1, 'req-a', [{ header: 'A', question: 'First?' }]),
+        askedWith(2, 'req-b', [{ header: 'B', question: 'Second?' }]),
+        askedWith(3, 'req-c', [{ header: 'C', question: 'Third?' }]),
+      ]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await act(async () => {
+        dockTabs(container)[0]!.click();
+      });
+      expect(shownCard(container).textContent).toContain('First?');
+
+      await act(async () => {
+        emitItem(answered(4, 'req-a'));
+      });
+
+      expect(shownCard(container).textContent).toContain('Second?');
+      expect(dockTabs(container).map((tab) => tab.textContent)).toEqual([
+        'B',
+        'C',
+      ]);
+    });
+
+    it('shows the last waiting question once the last one, on screen, is answered', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        askedWith(1, 'req-a', [{ header: 'A', question: 'First?' }]),
+        askedWith(2, 'req-b', [{ header: 'B', question: 'Second?' }]),
+        askedWith(3, 'req-c', [{ header: 'C', question: 'Third?' }]),
+      ]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      expect(shownCard(container).textContent).toContain('Third?');
+
+      await act(async () => {
+        emitItem(answered(4, 'req-c'));
+      });
+
+      expect(shownCard(container).textContent).toContain('Second?');
+      expect(dockTabs(container).map((tab) => tab.textContent)).toEqual([
+        'A',
+        'B',
+      ]);
     });
 
     it('stands the open block, its row and its card, on one tonal panel darker than the chat, and drops it once folded', async () => {

@@ -450,19 +450,19 @@ export const SUBAGENTS_SCENARIO = 'working-subagents';
 
 /**
  * The message that makes the stub claude launch its background commands
- * (twin: `STAND_TERMINALS_PROMPT` in the daemon's `stand-scenarios.seeder.ts`).
+ * (twin: `STAND_STUB_PROMPTS.terminals` in the daemon's `stand-scenarios.seeder.ts`).
  */
 export const STAND_TERMINALS_PROMPT = 'stand:background-terminals';
 
 /**
  * The message that makes the stub claude play a thread with sub-agents (twin:
- * `STAND_SUBAGENTS_PROMPT` in the daemon's `stand-scenarios.seeder.ts`).
+ * `STAND_STUB_PROMPTS.subagents` in the daemon's `stand-scenarios.seeder.ts`).
  */
 export const STAND_SUBAGENTS_PROMPT = 'stand:subagents';
 
 /**
  * The message that makes the stub claude launch one background sub-agent and
- * end its turn (twin: `STAND_BACKGROUND_SUBAGENT_PROMPT` in the daemon's
+ * end its turn (twin: `STAND_STUB_PROMPTS.backgroundSubagent` in the daemon's
  * `stand-scenarios.seeder.ts`).
  */
 export const STAND_BACKGROUND_SUBAGENT_PROMPT = 'stand:background-subagent';

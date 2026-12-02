@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { answerButtonsOf, verdictOf } from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
+import { formatClockTime } from './relative-time';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -77,7 +78,8 @@ describe('a message to another thread, as an approval card', () => {
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
   });
 
-  it('keeps a settled message’s text on screen, with no receipt to open', () => {
+  it('keeps a settled message’s text on screen, with no receipt to open, and its verdict carries the answer’s time', () => {
+    const answeredAt = '2026-11-30T15:31:00';
     const el = render(
       <ApprovalCard
         toolName="message_thread"
@@ -85,12 +87,14 @@ describe('a message to another thread, as an approval card', () => {
         threadTitle="Pelican"
         threadText={SEND.message}
         verdict={true}
+        verdictTime={answeredAt}
         requestId="req-1"
         onRespond={() => {}}
       />,
     );
     expect(el.textContent).toContain(SEND.message);
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
+    expect(verdictOf(el).textContent).toContain(formatClockTime(answeredAt));
   });
 
   it('holds Approve until a direction override in the title is acknowledged', () => {

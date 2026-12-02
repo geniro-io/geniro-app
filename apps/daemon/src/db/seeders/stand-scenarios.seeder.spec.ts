@@ -1094,6 +1094,14 @@ describe('StandScenariosSeeder', () => {
       }
     });
 
+    it('ends the pressed button with an outcome that names its own row', async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(ANSWERED_CARDS_RUN_ID);
+      const [action] = payloadsOf(rows, 'action');
+      const [outcome] = payloadsOf(rows, 'action_outcome');
+      expect(outcome?.payload.actionSeq).toBe(action?.row.seq);
+    });
+
     it('keeps the answered cards synthetic: no home folder but the demo one', async () => {
       await seed(['rich-thread']);
       const rows = await itemsOf(ANSWERED_CARDS_RUN_ID);

@@ -420,9 +420,10 @@ export function answeredCardItems(): SeedItem[] {
     ask('answered-bash-denied', 'Bash', { command: 'pnpm db:migrate' }),
     verdict('answered-bash-denied', false),
   ];
-  const actionIndex = rows.length + 1;
+  rows.push(reply('One agent button, pressed once.'));
+  // A row's seq is its place in the chat, counted from 1.
+  const actionSeq = rows.length + 1;
   rows.push(
-    reply('One agent button, pressed once.'),
     {
       kind: 'action',
       payload: {
@@ -437,7 +438,7 @@ export function answeredCardItems(): SeedItem[] {
     {
       kind: 'action_outcome',
       payload: {
-        actionSeq: actionIndex,
+        actionSeq,
         actionId: 'run-smoke',
         nodeId: SINGLE_AGENT_NODE,
         conversationId: '',

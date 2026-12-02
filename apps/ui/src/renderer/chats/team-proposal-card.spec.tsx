@@ -25,6 +25,7 @@ import {
 import { ApprovalCard } from './approval-card';
 import { PROPOSE_TEAM, RUN_TEAM } from './geniro-tool';
 import { QueuedMessagesContext } from './queued-messages-context';
+import { formatClockTime } from './relative-time';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1349,15 +1350,18 @@ describe('TeamProposalCard', () => {
       expect(verdictOf(el).textContent).toContain('Saved as “review-pair”');
     });
 
-    it('keeps a settled proposal drawn whole, its members on screen, with no receipt to open', () => {
+    it('keeps a settled proposal drawn whole, its members on screen, with no receipt to open, and its verdict carries the answer’s time', () => {
+      const answeredAt = '2026-11-30T15:31:00';
       const el = render(
         card({
           verdict: true,
+          verdictTime: answeredAt,
           outcome: { kind: 'saved', slug: 'review-pair' },
         }),
       );
       expect(memberRow(el, 'coder')).not.toBeNull();
       expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
+      expect(verdictOf(el).textContent).toContain(formatClockTime(answeredAt));
     });
 
     it('says a card taken down unanswered expired', () => {

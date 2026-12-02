@@ -126,7 +126,7 @@ describe('CardVerdict', () => {
     expect(verdict.textContent).not.toContain(AT);
   });
 
-  it('is a success line for an allowed verdict and a destructive one for a refused verdict', () => {
+  it('is a success line for an allowed verdict', () => {
     const allowed = drawVerdict(
       <CardVerdict outcome={true} verb="You approved" />,
     );

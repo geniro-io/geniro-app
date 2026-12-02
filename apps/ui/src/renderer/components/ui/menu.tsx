@@ -196,8 +196,9 @@ function submenuLeft(
         bottom <= panel.top ||
         top >= panel.bottom,
     );
-  const stackRight = Math.max(...above.map((panel) => panel.right));
-  const stackLeft = Math.min(...above.map((panel) => panel.left));
+  const stack = [holder, ...above];
+  const stackRight = Math.max(...stack.map((panel) => panel.right));
+  const stackLeft = Math.min(...stack.map((panel) => panel.left));
   const fits = [
     rightOf,
     leftOf,

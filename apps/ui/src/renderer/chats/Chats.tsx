@@ -650,7 +650,8 @@ function BrowserAwareHeader({
  * Keeps the thread at least `THREAD_MIN_PX` wide: the chat list collapses
  * first, then the older of the inspector and the browser pane gives way to the
  * newer one, and a list shown again by hand and the inspector the same way. A
- * lone inspector always keeps its column; with no room left the thread gives
+ * list folded only for room comes back once the window has room for it again.
+ * A lone inspector always keeps its column; with no room left the thread gives
  * up width. Draws nothing.
  */
 function PaneRoom({
@@ -659,7 +660,9 @@ function PaneRoom({
   listWidth,
   listCollapsed,
   listPinned,
+  listFoldedForRoom,
   onCollapseList,
+  onRestoreList,
   onShutInspector,
   onInspectorFits,
 }: {
@@ -668,7 +671,10 @@ function PaneRoom({
   listWidth: number;
   listCollapsed: boolean;
   listPinned: boolean;
+  /** The list is folded by this component for room, not by the user or the tablet layout. */
+  listFoldedForRoom: boolean;
   onCollapseList: () => void;
+  onRestoreList: () => void;
   onShutInspector: () => void;
   onInspectorFits: (fits: boolean) => void;
 }): React.JSX.Element {
@@ -715,11 +721,13 @@ function PaneRoom({
       return;
     }
     const list = listCollapsed ? 0 : listWidth;
-    const needed =
-      list +
-      THREAD_MIN_PX +
-      (inspectorOpen ? INSPECTOR_COLUMN_PX : 0) +
-      browser;
+    const columns =
+      THREAD_MIN_PX + (inspectorOpen ? INSPECTOR_COLUMN_PX : 0) + browser;
+    const needed = list + columns;
+    if (listFoldedForRoom && width >= listWidth + columns) {
+      onRestoreList();
+      return;
+    }
     if (width < needed && !listCollapsed && !listPinned) {
       onCollapseList();
       return;
@@ -751,7 +759,9 @@ function PaneRoom({
     listWidth,
     listCollapsed,
     listPinned,
+    listFoldedForRoom,
     onCollapseList,
+    onRestoreList,
     onShutInspector,
     onInspectorFits,
     browser,
@@ -7766,6 +7776,10 @@ export function Chats({
     setListPinned(false);
     setListAutoHidden(true);
   }, []);
+  const restoreList = useLatestCallback(
+    (): void => setListAutoHidden(false),
+    [],
+  );
   const openInspector = useLatestCallback(
     (tab: InspectorTab): void => {
       if (activeRunId === null) {
@@ -10662,7 +10676,11 @@ export function Chats({
                         listWidth={listWidth}
                         listCollapsed={listCollapsed}
                         listPinned={listPinned}
+                        listFoldedForRoom={
+                          listAutoHidden && !listPinned && !tabletViewport
+                        }
                         onCollapseList={collapseList}
+                        onRestoreList={restoreList}
                         onShutInspector={shutInspector}
                         onInspectorFits={setInspectorFits}
                       />

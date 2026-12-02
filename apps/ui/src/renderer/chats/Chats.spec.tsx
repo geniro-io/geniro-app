@@ -1693,6 +1693,44 @@ describe('Chats — room for the inspector', () => {
     ).not.toBeNull();
   });
 
+  it('brings the chat list back once a widened window has room for it again', async () => {
+    const resized: ((entries: unknown[]) => void)[] = [];
+    globals.ResizeObserver = class {
+      constructor(callback: (entries: unknown[]) => void) {
+        resized.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+    stubGridWidth(1000);
+    const container = await opened();
+    const list = (): Element =>
+      container.querySelector('[data-slot="chat-list"]')!;
+    expect(classesOf(list())).toContain('hidden');
+
+    stubGridWidth(1050);
+    await act(async () => {
+      for (const callback of resized) {
+        callback([]);
+      }
+    });
+    expect(classesOf(list())).toContain('hidden');
+
+    stubGridWidth(3000);
+    await act(async () => {
+      for (const callback of resized) {
+        callback([]);
+      }
+    });
+    expect(classesOf(list())).not.toContain('hidden');
+    expect(
+      container.querySelector(
+        '[data-slot="thread-inspector"][data-placement="column"]',
+      ),
+    ).not.toBeNull();
+  });
+
   it('shuts the older of the inspector and the browser pane when both cannot fit', async () => {
     stubGridWidth(1000);
     writeThreadFlag('r1', BROWSER_PANE_OPEN_KEY, true);

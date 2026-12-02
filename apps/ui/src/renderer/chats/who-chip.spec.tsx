@@ -236,6 +236,51 @@ describe('WhoChip', () => {
     expect(chip(el).textContent).toContain('fable');
   });
 
+  it('in a thread with nothing to open it is a static chip: no button, no chevron, no panel, and it shrinks', () => {
+    const el = render({
+      defaultOpen: true,
+      target: undefined,
+      onTargetChange: undefined,
+      settings: undefined,
+      who: 'Mira',
+      model: 'fable',
+    });
+    const node = el.querySelector<HTMLElement>('[data-slot="who-chip"]')!;
+    expect(node.tagName).not.toBe('BUTTON');
+    expect(node.hasAttribute('aria-haspopup')).toBe(false);
+    expect(node.querySelector('.lucide-chevron-down')).toBeNull();
+    expect(node.textContent).toContain('Mira');
+    expect(node.textContent).toContain('fable');
+    expect(document.querySelector('[data-slot="composer-panel"]')).toBeNull();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    act(() => root?.unmount());
+    container?.remove();
+    const bare = render({
+      defaultOpen: false,
+      target: undefined,
+      onTargetChange: undefined,
+      settings: undefined,
+      who: 'Mira',
+    });
+    const bareNode = bare.querySelector<HTMLElement>('[data-slot="who-chip"]')!;
+    expect(bareNode.classList.contains('shrink')).toBe(true);
+    expect(bareNode.classList.contains('shrink-0')).toBe(false);
+  });
+
+  it('a thread chip that still has model settings to show stays a menu button', () => {
+    const el = render({
+      defaultOpen: false,
+      target: undefined,
+      onTargetChange: undefined,
+      who: 'Mira',
+    });
+    expect(chip(el).tagName).toBe('BUTTON');
+    expect(chip(el).getAttribute('aria-haspopup')).toBe('menu');
+    expect(chip(el).querySelector('.lucide-chevron-down')).not.toBeNull();
+  });
+
   it('a CLI this machine cannot run is listed disabled with its state', () => {
     const el = render();
     expect(row(el, 'codex').disabled).toBe(true);

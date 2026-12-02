@@ -161,7 +161,7 @@ describe('ChatListItem', () => {
       )!;
       expect(actions.className).toContain('max-sm:opacity-100');
       expect(actions.className).toContain('pointer-coarse:opacity-100');
-      expect(actions.className).toContain('max-sm:static');
+      expect(actions.className).toContain('max-sm:col-start-2');
 
       await act(async () => {
         more.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -176,6 +176,51 @@ describe('ChatListItem', () => {
 
       await clickMenuRow('Archive');
       expect(onArchive).toHaveBeenCalledWith('run-1');
+    });
+
+    it('keeps Archive and ⋯ in the time’s own grid cell, so they never draw over the marks beside it', async () => {
+      const container = await mount(
+        <ChatListItem {...props({ onSetPinned: vi.fn() })} />,
+      );
+      const actions = container.querySelector<HTMLElement>(
+        '[data-slot="chat-row-actions"]',
+      )!;
+      const cell = actions.parentElement!;
+      const time = container.querySelector('time')!;
+      expect(cell.classList.contains('grid')).toBe(true);
+      expect(time.parentElement).toBe(cell);
+      for (const el of [time, actions]) {
+        expect(el.classList.contains('col-start-1')).toBe(true);
+        expect(el.classList.contains('row-start-1')).toBe(true);
+      }
+      expect(actions.classList.contains('absolute')).toBe(false);
+    });
+
+    it('a working row’s spacer shares that cell too, so the actions reserve their width there as well', async () => {
+      const container = await mount(
+        <ChatListItem {...props({ status: 'running' })} />,
+      );
+      const actions = container.querySelector<HTMLElement>(
+        '[data-slot="chat-row-actions"]',
+      )!;
+      const cell = actions.parentElement!;
+      const spacer = cell.firstElementChild!;
+      expect(container.querySelector('time')).toBeNull();
+      expect(spacer.getAttribute('aria-hidden')).toBe('true');
+      expect(spacer.classList.contains('col-start-1')).toBe(true);
+      expect(spacer.classList.contains('row-start-1')).toBe(true);
+      expect(actions.classList.contains('col-start-1')).toBe(true);
+    });
+
+    it('a touch screen puts the ⋯ in a second column beside the time, never over it', async () => {
+      const container = await mount(<ChatListItem {...props()} />);
+      const actions = container.querySelector<HTMLElement>(
+        '[data-slot="chat-row-actions"]',
+      )!;
+      expect(actions.classList.contains('max-sm:col-start-2')).toBe(true);
+      expect(actions.classList.contains('pointer-coarse:col-start-2')).toBe(
+        true,
+      );
     });
 
     it('takes Archive OFF a touch screen rather than leaving it transparent', async () => {

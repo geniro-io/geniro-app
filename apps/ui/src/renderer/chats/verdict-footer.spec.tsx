@@ -126,6 +126,18 @@ describe('CardVerdict', () => {
     expect(verdict.textContent).not.toContain(AT);
   });
 
+  it('takes the full width of its footer, so a long detail gives way inside the card', () => {
+    const verdict = drawVerdict(
+      <CardVerdict
+        outcome={false}
+        verb="You approved"
+        detail="Not saved — the team file changed on disk"
+      />,
+    );
+    expect(verdict.className).toContain('w-full');
+    expect(verdict.className).toContain('min-w-0');
+  });
+
   it('is a success line for an allowed verdict', () => {
     const allowed = drawVerdict(
       <CardVerdict outcome={true} verb="You approved" />,

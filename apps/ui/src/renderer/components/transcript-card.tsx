@@ -302,7 +302,7 @@ export function ReceiptRow({
           type="button"
           aria-expanded={open === true}
           onClick={onToggle}
-          className="flex min-h-[24px] w-full min-w-0 cursor-pointer items-center gap-[8px] rounded-md text-left text-[12.5px] text-muted-foreground focus-outline">
+          className="flex min-h-[24px] w-full min-w-0 cursor-pointer items-center gap-[8px] rounded-md text-left text-[12.5px] text-muted-foreground transition-colors is-hover:text-foreground focus-outline">
           {line}
         </button>
       )}

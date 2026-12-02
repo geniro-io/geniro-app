@@ -174,7 +174,7 @@ export function CardVerdict({
       data-slot="card-verdict"
       data-outcome={outcome ? 'yes' : 'no'}
       aria-live="polite"
-      className="flex min-w-0 flex-col gap-[6px] border-t border-border/60 pt-[10px]">
+      className="flex w-full min-w-0 flex-col gap-[6px] border-t border-border/60 pt-[10px]">
       <ReceiptRow
         outcome={outcome ? 'yes' : 'no'}
         verb={verb}

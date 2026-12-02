@@ -1562,11 +1562,13 @@ function PermissionCard({
           : `${toolName.toLowerCase()} ${filePath}`)));
   const notSaved = unwritten !== null;
   const verdictVerb =
-    resource === null
-      ? verdict
+    resource !== null
+      ? resourceVerbOf(resource, verdict === true)
+      : verdict
         ? 'You approved'
-        : 'You denied'
-      : resourceVerbOf(resource, verdict === true);
+        : changeCard
+          ? 'You declined'
+          : 'You denied';
   const appliedHere =
     verdict === true && requestId !== null && wasAppliedByThisWindow(requestId);
   const verdictLine = (
@@ -1576,7 +1578,10 @@ function PermissionCard({
       detail={
         notSaved
           ? [unwritten, answer].filter((part) => part !== null).join(' — ')
-          : (verdictOption ?? (verdict === true && changeCard ? answer : null))
+          : (verdictOption ??
+            (verdict === true && changeCard
+              ? (answer ?? (outcome === 'saved' ? 'Saved' : null))
+              : null))
       }
       time={verdictTime}>
       {appliedHere ? (

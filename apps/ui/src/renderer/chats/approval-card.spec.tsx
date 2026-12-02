@@ -3525,6 +3525,33 @@ describe('ApprovalCard keeps a settled card whole', () => {
     expect(verdictOf(el).dataset.outcome).toBe('yes');
   });
 
+  it('says a declined proposed change was declined, not denied', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="save_project_instructions"
+        input={{ diff: '@@ -1 +1 @@\n-a\n+b', new_string: 'b' }}
+        verdict={false}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(verdictOf(el).textContent).toContain('You declined');
+    expect(verdictOf(el).textContent).not.toContain('You denied');
+  });
+
+  it('says Saved on an approved change whose verdict row carries no words of its own', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="save_project_instructions"
+        input={{ diff: '@@ -1 +1 @@\n-a\n+b', new_string: 'b' }}
+        verdict={true}
+        outcome="saved"
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(verdictOf(el).textContent).toContain('You approved');
+    expect(verdictOf(el).textContent).toContain('Saved');
+  });
+
   it('keeps a settled plain tool permission a closed receipt until it is pressed', () => {
     const el = render(
       <ApprovalCard

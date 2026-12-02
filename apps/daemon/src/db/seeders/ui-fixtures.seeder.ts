@@ -607,8 +607,8 @@ export const fixtureId = (name: string): string =>
  *
  * The ledgers are LEFT ALONE here: `usage_events` and `usage_activity` outlive
  * a run's teardown, and the stand scenarios, the one seeder that writes them,
- * clear their own rows. `node_state` is the executor's, except the rows of a
- * fixture team run: those
+ * replace their own `usage_events` rows and add each `usage_activity` row
+ * once. `node_state` is the executor's, except the rows of a fixture team run: those
  * name the run they belong to and go with it, and so do a fixture run's goals, which are keyed by run and number. The command center's roster rows
  * that name a deleted run are the other exception: they would point at nothing,
  * and the next seed would collide with them on the unique thread key.

@@ -1255,19 +1255,149 @@ describe('naming while the turn is still running', () => {
     );
   });
 
-  it('does not name an UNTITLED run from the agent, only from the user', async () => {
-    // A run with no title has not had its opening message yet (the user branch
-    // names it the moment that lands), so an agent message reaching `resolve`
-    // would name the chat after whatever the CLI happened to answer. Asserted
-    // through the derived path: with no user message there is nothing to derive.
-    const { assistantMessage, retitle } = build({
+  it('asks the CLI for an untitled chat’s name instead of using the agent’s raw reply', async () => {
+    const { assistantMessage, retitle, generateTitle } = build({
       run: { title: null },
       firstUserMessageText: null,
+      firstAssistantMessageText: 'I read the screenshot as a task list.',
       nativeTitle: null,
+      generatedTitle: null,
     });
 
     await assistantMessage();
 
+    expect(generateTitle).toHaveBeenCalled();
     expect(retitle).not.toHaveBeenCalled();
+  });
+});
+
+describe('a chat whose user has said nothing in words (an image pasted alone)', () => {
+  it('asks the CLI to name it from the agent’s reply', async () => {
+    const { assistantMessage, retitle, generateTitle, statuses } = build({
+      run: { title: null, agentKind: AgentKind.Claude },
+      firstUserMessageText: null,
+      firstAssistantMessageText:
+        'I read the screenshot as a task: fix the three propose_team defects.',
+      nativeTitle: null,
+      generatedTitle: 'Fix propose_team tool defects',
+    });
+
+    await assistantMessage();
+
+    expect(generateTitle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        opening: '',
+        reply:
+          'I read the screenshot as a task: fix the three propose_team defects.',
+      }),
+    );
+    expect(retitle).toHaveBeenCalledWith(
+      'run-a',
+      'Fix propose_team tool defects',
+      null,
+      expect.anything(),
+    );
+    expect(statuses.at(-1)?.title).toBe('Fix propose_team tool defects');
+  });
+
+  it('spends no attempt while neither side has said anything, and asks once the agent does', async () => {
+    const opts: Parameters<typeof build>[0] = {
+      run: { title: null, agentKind: AgentKind.Claude },
+      firstUserMessageText: null,
+      firstAssistantMessageText: null,
+      nativeTitle: null,
+      generatedTitle: 'Plan the sidebar title fix',
+    };
+    const {
+      toolCall,
+      assistantMessage,
+      waitOutCooldown,
+      generateTitle,
+      statuses,
+    } = build(opts);
+
+    for (let turn = 0; turn <= CHAT_TITLE_UPGRADE_TURNS; turn++) {
+      waitOutCooldown();
+      await toolCall();
+    }
+
+    expect(generateTitle).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+
+    opts.firstAssistantMessageText = 'Planning the fix before touching code.';
+    waitOutCooldown();
+    await assistantMessage();
+
+    expect(generateTitle).toHaveBeenCalledTimes(1);
+    expect(statuses.at(-1)?.title).toBe('Plan the sidebar title fix');
+  });
+
+  it('names a team run whose seed is an image alone by asking its first member', async () => {
+    const { nodeToolCall, retitle, generateTitle } = build({
+      run: { teamId: 'wf-1', agentKind: null, title: null },
+      firstUserMessageText: null,
+      firstAssistantMessageText: 'Reading the screenshot you sent.',
+      generatedTitle: 'Review screenshot defects',
+      firstNodeAgentKind: AgentKind.Claude,
+    });
+
+    await nodeToolCall();
+
+    expect(generateTitle).toHaveBeenCalledWith(
+      expect.objectContaining({ opening: '' }),
+    );
+    expect(retitle).toHaveBeenCalledWith(
+      'run-a',
+      'Review screenshot defects',
+      null,
+      expect.anything(),
+    );
+  });
+
+  it('never asks over a title the user gave a chat that opened with an image', async () => {
+    const { assistantMessage, retitle, generateTitle } = build({
+      run: { title: 'My rename', agentKind: AgentKind.Claude },
+      firstUserMessageText: null,
+      firstAssistantMessageText: 'Reading the screenshot you sent.',
+      nativeTitle: null,
+      generatedTitle: 'Review screenshot defects',
+    });
+
+    await assistantMessage();
+
+    expect(generateTitle).not.toHaveBeenCalled();
+    expect(retitle).not.toHaveBeenCalled();
+  });
+
+  it('does not ask on the user’s own message, which only derives', async () => {
+    const { userMessage, retitle, generateTitle, statuses } = build({
+      run: { title: null, agentKind: AgentKind.Claude },
+      firstUserMessageText: null,
+      firstAssistantMessageText: 'Reading the screenshot you sent.',
+      nativeTitle: null,
+      generatedTitle: 'Review screenshot defects',
+    });
+
+    await userMessage();
+
+    expect(generateTitle).not.toHaveBeenCalled();
+    expect(retitle).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+  });
+
+  it('leaves a team run with nothing said in words unnamed and unasked', async () => {
+    const { nodeToolCall, retitle, generateTitle, statuses } = build({
+      run: { teamId: 'wf-1', agentKind: null, title: null },
+      firstUserMessageText: null,
+      firstAssistantMessageText: null,
+      generatedTitle: 'Should not be asked',
+      firstNodeAgentKind: AgentKind.Claude,
+    });
+
+    await nodeToolCall();
+
+    expect(generateTitle).not.toHaveBeenCalled();
+    expect(retitle).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
   });
 });

@@ -5015,6 +5015,107 @@ export function Chats({
     drainQueueRef.current = (runId) => void messageQueue.drain(runId);
   });
 
+  const deliverFollowUp = useLatestCallback(
+    async (
+      runId: string,
+      message: {
+        text: string;
+        images: SendMessageDtoImagesInner[];
+        clientMessageId: string;
+      },
+      {
+        now = false,
+        release = () => undefined,
+        restore = () => undefined,
+      }: { now?: boolean; release?: () => void; restore?: () => void } = {},
+    ): Promise<void> => {
+      const decision = followUpDelivery({
+        streaming,
+        queued: hasQueuedMessages(runId),
+        held: holdingRef.current.has(runId),
+        awaitingCalls: awaitingCallsRef.current.has(runId),
+        rootsIdle: rootsIdleRef.current.has(runId),
+        subagentsOut: delegatesOutRef.current.has(runId),
+        shellsOut: shellsOutRef.current.has(runId),
+      });
+      if (decision.action === 'queue') {
+        release();
+        const queuedId = enqueueMessage(runId, message);
+        if (now) {
+          void messageQueue.steer(queuedId);
+          return;
+        }
+        // A queue nothing is driving needs the kick — there is no turn in flight
+        // whose terminal item would fire the drain, so without this the backlog
+        // waits for the user to leave the chat and come back. Not while the agent
+        // is working: that drain would spend its whole RUN_BUSY backoff refusing,
+        // and hold `drainingRef` against the drain the turn's own ending fires.
+        if (decision.kickDrain) {
+          drainQueueRef.current(runId);
+        }
+        return;
+      }
+      // Emptied BEFORE the await, text AND images — the rule `send` already
+      // follows, and for its reason. `startTurn` awaits (the return to the tail,
+      // then the POST), and a thread switch landing in that window parks whatever
+      // the composer holds as THIS thread's draft: with the images still staged,
+      // the one just sent would come back staged here, and a clear after the
+      // await would wipe the images of the thread switched TO. Everything after
+      // the await is therefore addressed to `runId`, never to the screen.
+      release();
+      try {
+        await startTurn(
+          runId,
+          message.text,
+          message.images,
+          undefined,
+          message.clientMessageId,
+        );
+      } catch (err) {
+        if (isRunBusyError(err)) {
+          // The CLI cannot be told anything mid-turn (or the turn settled as
+          // this was in flight). Queue it — the composer shows it pending and
+          // the drain sends it the moment the turn ends. Not an error: this is
+          // the documented fallback, and a red banner for it would report a
+          // failure the user has no action for.
+          //
+          // Deliberately NOT gated on `streaming`. That flag is the renderer's
+          // own belief, and the daemon's RUN_BUSY is the fact — they disagree
+          // whenever the run list has not loaded yet (`refreshRuns` is
+          // fire-and-forget while `activateRun` reads `runsRef.current`), or
+          // when a turn wedged without settling. Every one of those disagreements
+          // used to surface the raw 409 JSON as a red banner.
+          enqueueMessage(runId, message);
+          // ...and kick the drain, which is what makes the queue more than a
+          // holding pen here. The automatic drain fires on a TERMINAL ITEM, and in
+          // this branch the renderer already believed no turn was running — so
+          // when the disagreement is the daemon finishing a turn's teardown (its
+          // process being reaped a moment after the terminal item), there is no
+          // further item coming and the message would sit in the strip until the
+          // user left the chat and came back. The drain's own RUN_BUSY backoff
+          // covers exactly that window; a genuinely busy run falls through it and
+          // is still drained by its terminal item, unchanged.
+          drainQueueRef.current(runId);
+          return;
+        }
+        // Same rule as the other three send paths: show what the daemon said —
+        // in the thread it happened in and only there, the rule `drainQueue`
+        // already keeps. The banner and the live state are the OPEN thread's,
+        // and a switch made during the send means that is somebody else's.
+        if (activeRunIdRef.current === runId) {
+          setError(daemonErrorDetail(err) ?? String(err));
+          if (!streaming) {
+            setStreaming(false);
+          }
+        }
+        // Mirror drainQueue's restoreHead: a failed follow-up keeps its text and
+        // its images — in its own thread's composer, wherever the user now is.
+        restore();
+      }
+    },
+    [streaming, startTurn, enqueueMessage],
+  );
+
   /**
    * The open transcript's composer: a follow-up into the ACTIVE chat run —
    * never a run start (team runs take one task; their composer is off).
@@ -5129,94 +5230,21 @@ export function Chats({
       // any of them handed the NEWEST message straight to the CLI past the older
       // ones, which is the reported "первым будет доставлено то, которое я написал
       // последним, но должно быть фифа".
-      const decision = followUpDelivery({
-        streaming,
-        queued: hasQueuedMessages(runId),
-        held: holdingRef.current.has(runId),
-        awaitingCalls: awaitingCallsRef.current.has(runId),
-        rootsIdle: rootsIdleRef.current.has(runId),
-        subagentsOut: delegatesOutRef.current.has(runId),
-        shellsOut: shellsOutRef.current.has(runId),
-      });
-      if (decision.action === 'queue') {
-        setInput('');
-        const queuedId = enqueueMessage(runId, {
-          text,
-          images,
-          clientMessageId,
-        });
-        attachments.clear(sentKeys);
-        if (now) {
-          void messageQueue.steer(queuedId);
-          return;
-        }
-        // A queue nothing is driving needs the kick — there is no turn in flight
-        // whose terminal item would fire the drain, so without this the backlog
-        // waits for the user to leave the chat and come back. Not while the agent
-        // is working: that drain would spend its whole RUN_BUSY backoff refusing,
-        // and hold `drainingRef` against the drain the turn's own ending fires.
-        if (decision.kickDrain) {
-          drainQueueRef.current(runId);
-        }
-        return;
-      }
-      // Emptied BEFORE the await, text AND images — the rule `send` already
-      // follows, and for its reason. `startTurn` awaits (the return to the tail,
-      // then the POST), and a thread switch landing in that window parks whatever
-      // the composer holds as THIS thread's draft: with the images still staged,
-      // the one just sent would come back staged here, and a clear after the
-      // await would wipe the images of the thread switched TO. Everything after
-      // the await is therefore addressed to `runId`, never to the screen.
-      setInput('');
-      attachments.clear(sentKeys);
-      try {
-        await startTurn(runId, text, images, undefined, clientMessageId);
-      } catch (err) {
-        if (isRunBusyError(err)) {
-          // The CLI cannot be told anything mid-turn (or the turn settled as
-          // this was in flight). Queue it — the composer shows it pending and
-          // the drain sends it the moment the turn ends. Not an error: this is
-          // the documented fallback, and a red banner for it would report a
-          // failure the user has no action for.
-          //
-          // Deliberately NOT gated on `streaming`. That flag is the renderer's
-          // own belief, and the daemon's RUN_BUSY is the fact — they disagree
-          // whenever the run list has not loaded yet (`refreshRuns` is
-          // fire-and-forget while `activateRun` reads `runsRef.current`), or
-          // when a turn wedged without settling. Every one of those disagreements
-          // used to surface the raw 409 JSON as a red banner.
-          enqueueMessage(runId, { text, images, clientMessageId });
-          // ...and kick the drain, which is what makes the queue more than a
-          // holding pen here. The automatic drain fires on a TERMINAL ITEM, and in
-          // this branch the renderer already believed no turn was running — so
-          // when the disagreement is the daemon finishing a turn's teardown (its
-          // process being reaped a moment after the terminal item), there is no
-          // further item coming and the message would sit in the strip until the
-          // user left the chat and came back. The drain's own RUN_BUSY backoff
-          // covers exactly that window; a genuinely busy run falls through it and
-          // is still drained by its terminal item, unchanged.
-          drainQueueRef.current(runId);
-          return;
-        }
-        // Same rule as the other three send paths: show what the daemon said —
-        // in the thread it happened in and only there, the rule `drainQueue`
-        // already keeps. The banner and the live state are the OPEN thread's,
-        // and a switch made during the send means that is somebody else's.
-        if (activeRunIdRef.current === runId) {
-          setError(daemonErrorDetail(err) ?? String(err));
-          if (!streaming) {
-            setStreaming(false);
-          }
-        }
-        // Mirror drainQueue's restoreHead: a failed follow-up keeps its text and
-        // its images — in its own thread's composer, wherever the user now is.
-        restoreUnsent(runId, text, staged);
-      }
+      await deliverFollowUp(
+        runId,
+        { text, images, clientMessageId },
+        {
+          now,
+          release: () => {
+            setInput('');
+            attachments.clear(sentKeys);
+          },
+          restore: () => restoreUnsent(runId, text, staged),
+        },
+      );
     },
     [
-      streaming,
-      startTurn,
-      enqueueMessage,
+      deliverFollowUp,
       attachments,
       attachBusy,
       refuseUnknownCommand,
@@ -10465,9 +10493,15 @@ export function Chats({
     return null;
   }, [transcriptRows, contextMemberId]);
   const compactNow = useLatestCallback((): void => {
-    setInput('/compact');
-    void send();
-  }, [setInput, send]);
+    const runId = activeRunIdRef.current;
+    if (runId) {
+      void deliverFollowUp(runId, {
+        text: '/compact',
+        images: [],
+        clientMessageId: randomId(),
+      });
+    }
+  }, [deliverFollowUp]);
   const activityByAgent = useMemo(() => {
     const words = new Map<string, string | null>();
     for (const agent of agents) {

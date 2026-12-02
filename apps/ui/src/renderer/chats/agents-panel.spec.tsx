@@ -77,11 +77,17 @@ function openAllInstances(el: HTMLElement): void {
  * every trigger left only the last card open while reading as though it had
  * opened them all.
  */
+/**
+ * Opens a card's MCP dialog: its plug, or — on a solo chat, whose card has
+ * none — the MCP servers section's Manage.
+ */
 function openMcpList(el: HTMLDivElement, name?: string): void {
   const root = name === undefined ? el : cardFor(el, name);
-  const trigger = root.querySelector<HTMLButtonElement>(
-    'button[aria-label="MCP servers"]',
-  );
+  const trigger =
+    root.querySelector<HTMLButtonElement>('button[aria-label="MCP servers"]') ??
+    [...el.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === 'Manage',
+    );
   act(() => {
     trigger?.click();
   });
@@ -924,9 +930,8 @@ describe('AgentsTab', () => {
     // row: this agent's own delegate rows are drawn under it now, and one of
     // them is genuinely running, so a card-wide assertion would be about a
     // spinner that is telling the truth.
-    const statusRow = [...el.querySelectorAll('div')].find((row) =>
-      row.textContent?.startsWith('needs more info'),
-    )!;
+    const statusRow = el.querySelector('[data-slot="agent-status"]')!;
+    expect(statusRow.textContent).toBe('needs more info');
     expect(statusRow.querySelector('svg.animate-spin')).toBeNull();
   });
 
@@ -1162,18 +1167,11 @@ describe('AgentsTab', () => {
     expect(ring(93).classList.contains('text-attention')).toBe(true);
   });
 
-  it('keeps the status to ONE line by making it the row’s only shrinkable child', () => {
-    // "needs more info" is the only status label of more than one word, and in
-    // a 220–280px panel it wrapped: that card stood a line taller than every
-    // other card, so the one state a reader is meant to spot was the one drawn
-    // differently ("status should be in one line only"). Measured in a browser
-    // at the panel's minimum width — 71px card before, 63px after.
-    //
-    // jsdom lays nothing out, so what is pinned is the ARRANGEMENT that makes
-    // it true: the label truncates, and nothing else on the row can give up
-    // width instead. Add a sibling that is free to shrink and the flexbox has
-    // somewhere else to take the space from — the label stops truncating and
-    // the wrap comes back, with this label's own classes untouched.
+  it('puts the status on the name’s line, where the name gives way and the status never does', () => {
+    // jsdom lays nothing out, so what is pinned is the arrangement: the status
+    // is a child of the title row, kept whole (`shrink-0`, no wrap), and the
+    // name is the text that truncates. Drop either class and a long name pushes
+    // the status off its line or onto a second one.
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}
@@ -1182,21 +1180,16 @@ describe('AgentsTab', () => {
       />,
     );
 
-    const label = [...el.querySelectorAll('span')].find(
-      (node) => node.textContent === 'needs more info',
+    const title = el.querySelector('[data-slot="agent-title"]')!;
+    const status = title.querySelector('[data-slot="agent-status"]')!;
+    expect(status.textContent).toBe('needs more info');
+    expect(status.className).toContain('shrink-0');
+    expect(status.className).toContain('whitespace-nowrap');
+    const name = [...title.querySelectorAll('span')].find(
+      (node) => node.textContent === 'Orchestrator',
     )!;
-    expect(label.className).toContain('truncate');
-    // `min-w-0`, or a flex child refuses to shrink below its content width and
-    // `truncate` never engages.
-    expect(label.className).toContain('min-w-0');
-    // The full words stay reachable at the widths where it does clip.
-    expect(label.getAttribute('title')).toBe('needs more info');
-
-    for (const sibling of [...label.parentElement!.children]) {
-      if (sibling !== label) {
-        expect(sibling.getAttribute('class') ?? '').toContain('shrink-0');
-      }
-    }
+    expect(name.className).toContain('truncate');
+    expect(name.className).toContain('min-w-0');
   });
 
   it('shows an empty state when the run has no agents', () => {
@@ -2693,15 +2686,12 @@ describe('AgentsTab — the thread expander', () => {
     );
 
   it('offers no thread control at all, beside the MCP one or anywhere', () => {
-    // What used to be pinned here was the expander's PLACE — adjacent to the
-    // MCP button, as one cluster. There is no expander now, so the pin is that
-    // the cluster holds the two controls that DO something and nothing else.
+    // There is no expander: the rows it used to hide are simply there.
     const el = panel();
     const labels = [...el.querySelectorAll('button[aria-label]')].map(
       (button) => button.getAttribute('aria-label'),
     );
 
-    expect(labels).toContain('MCP servers');
     expect(labels).not.toContain('Orchestrator threads');
     // The rows it used to hide are simply there.
     expect(el.textContent).toContain('Review the diff');
@@ -4119,7 +4109,7 @@ describe('AgentsTab — the inspector blocks', () => {
     expect(quiet).toHaveBeenLastCalledWith(null);
   });
 
-  it('says what the agent is doing, with the status word kept for a reader', () => {
+  it('says what the agent is doing under its model, the status word on the name’s line', () => {
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}
@@ -4129,11 +4119,27 @@ describe('AgentsTab — the inspector blocks', () => {
       />,
     );
     const line = el.querySelector('[data-slot="agent-activity"]')!;
-    expect(line.textContent).toContain('editing src/auth.ts');
-    expect(line.querySelector('.sr-only')?.textContent).toBe('running');
+    expect(line.textContent).toBe('editing src/auth.ts');
+    expect(el.querySelector('[data-slot="agent-status"]')?.textContent).toBe(
+      'running',
+    );
   });
 
-  it('shows a clock on the working agent’s activity line only', () => {
+  it('draws no activity line that would only repeat the status word', () => {
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[{ ...agents[0]!, status: 'completed' }]}
+        onOpenThread={vi.fn()}
+      />,
+    );
+    expect(el.querySelector('[data-slot="agent-activity"]')).toBeNull();
+    expect(el.querySelector('[data-slot="agent-status"]')?.textContent).toBe(
+      'completed',
+    );
+  });
+
+  it('keeps one clock while a turn runs: the worked total, none beside the status', () => {
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}
@@ -4149,19 +4155,12 @@ describe('AgentsTab — the inspector blocks', () => {
         onOpenThread={vi.fn()}
       />,
     );
-    expect(
-      el.querySelector('[data-slot="agent-activity"]')?.textContent,
-    ).toMatch(/4[89]s$/);
-    const idle = render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={[agents[0]!]}
-        onOpenThread={vi.fn()}
-      />,
+    expect(el.querySelector('[data-slot="agent-work"]')?.textContent).toMatch(
+      /worked 4[89]s/,
     );
-    expect(
-      idle.querySelector('[data-slot="agent-activity"]')?.textContent,
-    ).not.toMatch(/\d+s$/);
+    expect(el.querySelector('[data-slot="agent-status"]')?.textContent).toBe(
+      'running',
+    );
   });
 
   it('draws a Message control per member only when the owner gives one', () => {
@@ -4228,15 +4227,65 @@ describe('AgentsTab — the inspector blocks', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
-  it('draws no MCP block for a team', () => {
+  it('draws no plug on a single agent’s card, where its MCP servers section stands', () => {
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[agents[0]!]}
+        mcpByScope={
+          new Map([
+            [
+              scope('claude'),
+              {
+                unavailableReason: null,
+                pending: false,
+                plugins: [],
+                interactiveOnlyNote: null,
+                servers: [],
+              } satisfies AgentMcpListing,
+            ],
+          ])
+        }
+        onOpenThread={vi.fn()}
+      />,
+    );
+    expect(
+      el.querySelector('section[aria-label="MCP servers"]'),
+    ).not.toBeNull();
+    expect(
+      cardFor(el, 'Orchestrator').querySelector(
+        'button[aria-label="MCP servers"]',
+      ),
+    ).toBeNull();
+  });
+
+  it('draws no MCP block for a team, and keeps each member card’s plug', () => {
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}
         agents={agents}
-        mcpByScope={new Map()}
+        mcpByScope={
+          new Map([
+            [
+              scope('claude'),
+              {
+                unavailableReason: null,
+                pending: false,
+                plugins: [],
+                interactiveOnlyNote: null,
+                servers: [],
+              } satisfies AgentMcpListing,
+            ],
+          ])
+        }
         onOpenThread={vi.fn()}
       />,
     );
     expect(el.querySelector('section[aria-label="MCP servers"]')).toBeNull();
+    expect(
+      cardFor(el, 'Orchestrator').querySelector(
+        'button[aria-label="MCP servers"]',
+      ),
+    ).not.toBeNull();
   });
 });

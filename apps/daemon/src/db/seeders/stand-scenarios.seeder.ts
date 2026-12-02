@@ -998,9 +998,36 @@ const WORKING_THREADS_DIR = 'working-threads';
 /**
  * claude as a stand stub: it answers the desktop's and the daemon's probes, and
  * for a prompt it reports one running Bash call until the release file exists,
- * then a finished turn. It never reaches a model or the network. Every spawn is
+ * then a finished turn. A prompt of {@link STAND_TERMINALS_PROMPT} first
+ * launches three long commands in the background, announced the way the CLI
+ * announces one (`system/task_started`), so the agent works with terminals out. It never reaches a model or the network. Every spawn is
  * logged with its argv, so a stand shows which binary a thread ran.
  */
+/**
+ * The message that makes the stub launch its background commands (twin:
+ * `STAND_TERMINALS_PROMPT` in `scripts/stand/lib.mjs`).
+ */
+export const STAND_TERMINALS_PROMPT = 'stand:background-terminals';
+
+/** The stub's background commands: long, so the panel shows how they cut. */
+const STAND_BACKGROUND_COMMANDS = [
+  {
+    command:
+      'pnpm --filter @geniro/ui exec electron-vite dev --host 127.0.0.1 --port 5180 --strictPort',
+    description: 'Serve the renderer for the review',
+  },
+  {
+    command:
+      'node scripts/watch-agent-rules.mjs --watch .claude/rules --out .agents/skills --verbose',
+    description: 'Regenerate the agent rules on every change',
+  },
+  {
+    command:
+      "tail -F apps/daemon/logs/daemon.jsonl | grep --line-buffered -E 'slow statement|event loop blocked'",
+    description: "Follow the daemon's slow statements",
+  },
+];
+
 const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
 'use strict';
 const { appendFileSync, existsSync } = require('node:fs');
@@ -1008,6 +1035,8 @@ const { createInterface } = require('node:readline');
 const { randomUUID } = require('node:crypto');
 const STOP_FILE = __STOP_FILE__;
 const LOG_FILE = __LOG_FILE__;
+const TERMINALS_PROMPT = __TERMINALS_PROMPT__;
+const BACKGROUND_COMMANDS = __BACKGROUND_COMMANDS__;
 const SESSION_ID = randomUUID();
 const argv = process.argv.slice(2);
 appendFileSync(LOG_FILE, JSON.stringify({ argv0: process.argv0, script: process.argv[1], argv: argv, pid: process.pid }) + '\\n');
@@ -1025,8 +1054,18 @@ if (argv.includes('--version')) {
   finish();
 } else {
   let turnStarted = false;
-  const runTurn = () => {
+  const launchBackground = () => {
+    BACKGROUND_COMMANDS.forEach((entry, index) => {
+      const toolUseId = 'toolu_stand_bg_' + (index + 1);
+      const taskId = 'bstand' + (index + 1);
+      send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_bg_' + (index + 1), type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: entry.command, description: entry.description, run_in_background: true } }], stop_reason: 'tool_use', stop_sequence: null, usage: usage } });
+      send({ type: 'system', subtype: 'task_started', session_id: SESSION_ID, task_id: taskId, task_type: 'local_bash', tool_use_id: toolUseId, description: entry.description });
+      send({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: 'Command running in background with ID: ' + taskId + '.', is_error: false }] } });
+    });
+  };
+  const runTurn = (withTerminals) => {
     send({ type: 'system', subtype: 'init', session_id: SESSION_ID, cwd: process.cwd(), model: 'stand-stub', tools: ['Bash'], mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
+    if (withTerminals) launchBackground();
     send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_1', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'Waiting for the release file.' }, { type: 'tool_use', id: 'toolu_stand_1', name: 'Bash', input: { command: 'until [ -f release ]; do sleep 2; done', description: 'Wait for the release file' } }], stop_reason: 'tool_use', stop_sequence: null, usage: usage } });
     const timer = setInterval(() => {
       if (!existsSync(STOP_FILE)) return;
@@ -1053,7 +1092,7 @@ if (argv.includes('--version')) {
     }
     if (message.type === 'user' && !turnStarted) {
       turnStarted = true;
-      runTurn();
+      runTurn(JSON.stringify(message).includes(TERMINALS_PROMPT));
     }
   });
   reader.on('close', () => {
@@ -1072,7 +1111,13 @@ function writeWorkingClaudeStub(userDataDir: string): string {
     WORKING_CLAUDE_STUB.replace(
       '__STOP_FILE__',
       JSON.stringify(join(userDataDir, WORKING_THREADS_DIR, 'release')),
-    ).replace('__LOG_FILE__', JSON.stringify(join(dir, 'invocations.log'))),
+    )
+      .replace('__LOG_FILE__', JSON.stringify(join(dir, 'invocations.log')))
+      .replace('__TERMINALS_PROMPT__', JSON.stringify(STAND_TERMINALS_PROMPT))
+      .replace(
+        '__BACKGROUND_COMMANDS__',
+        JSON.stringify(STAND_BACKGROUND_COMMANDS),
+      ),
   );
   chmodSync(path, 0o755);
   return path;

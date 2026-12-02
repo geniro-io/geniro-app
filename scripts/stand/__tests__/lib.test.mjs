@@ -356,13 +356,31 @@ describe('stand records', () => {
 
 describe('seed list', () => {
   it('splits rows the seeder writes from the live scenario boot starts', () => {
-    assert.deepEqual(splitSeedList(undefined), { rows: '', live: false });
-    assert.deepEqual(splitSeedList('fixtures'), { rows: '', live: false });
+    assert.deepEqual(splitSeedList(undefined), {
+      rows: '',
+      live: false,
+      terminals: false,
+    });
+    assert.deepEqual(splitSeedList('fixtures'), {
+      rows: '',
+      live: false,
+      terminals: false,
+    });
     assert.deepEqual(splitSeedList(' working-threads , long-transcript '), {
       rows: 'long-transcript',
       live: true,
+      terminals: false,
     });
-    assert.deepEqual(splitSeedList('all'), { rows: 'all', live: true });
+    assert.deepEqual(splitSeedList('all'), {
+      rows: 'all',
+      live: true,
+      terminals: false,
+    });
+    assert.deepEqual(splitSeedList('command-center,working-terminals'), {
+      rows: 'command-center',
+      live: false,
+      terminals: true,
+    });
   });
 });
 

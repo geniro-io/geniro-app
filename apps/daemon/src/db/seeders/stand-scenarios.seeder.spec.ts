@@ -83,6 +83,7 @@ import mikroOrmConfig from '../mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../sqlite.driver';
 import {
   RICH_THREAD_RUN_ID,
+  STAND_TERMINALS_PROMPT,
   type StandScenarioName,
   standScenariosFrom,
   StandScenariosSeeder,
@@ -1189,6 +1190,62 @@ describe('StandScenariosSeeder', () => {
           'utf8',
         ),
       ).toContain('"-p"');
+    });
+
+    it('launches three background commands first when told to, each announced as a running task', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const held = spawnSync(
+        stub,
+        [
+          '-p',
+          '--output-format',
+          'stream-json',
+          '--verbose',
+          '--input-format',
+          'stream-json',
+        ],
+        {
+          input:
+            JSON.stringify({
+              type: 'user',
+              message: {
+                role: 'user',
+                content: [{ type: 'text', text: STAND_TERMINALS_PROMPT }],
+              },
+            }) + '\n',
+          encoding: 'utf8',
+          timeout: 1_500,
+        },
+      );
+      const lines = held.stdout
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const launches = lines.flatMap((line) => {
+        const content = (line.message as { content?: unknown[] } | undefined)
+          ?.content;
+        return line.type === 'assistant' && Array.isArray(content)
+          ? content.filter(
+              (
+                block,
+              ): block is { id: string; input: Record<string, unknown> } =>
+                (block as { type?: string }).type === 'tool_use' &&
+                (block as { input?: { run_in_background?: boolean } }).input
+                  ?.run_in_background === true,
+            )
+          : [];
+      });
+      const started = lines.filter((line) => line.subtype === 'task_started');
+      expect(launches).toHaveLength(3);
+      expect(started.map((line) => line.tool_use_id)).toEqual(
+        launches.map((launch) => launch.id),
+      );
+      expect(started.every((line) => line.task_type === 'local_bash')).toBe(
+        true,
+      );
+      // Still held on its foreground wait, as a working thread is.
+      expect(lines.at(-1)?.type).toBe('assistant');
     });
 
     it('writes the manager chat with its short exchange', async () => {

@@ -184,8 +184,16 @@ describe('ChartCard plot', () => {
     }
   });
 
-  it('draws the last bar of a single series in the emphasis colour, the others in the series colour', async () => {
+  it('draws the last bar of a single series in the emphasis colour, the others in the series colour', () => {
     const restore = measureElementsAs(480);
+    // Recharts grows its bars on animation frames; a reader who asks for less
+    // motion gets them drawn in the first commit, with no clock to wait on.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
     try {
       const card = draw(
         chart({
@@ -194,21 +202,12 @@ describe('ChartCard plot', () => {
           series: [{ name: 'charges', values: [3, 1, 4] }],
         }),
       );
-      // Recharts grows its bars on a timer; the rectangles exist once it settles.
-      const barsOf = (): Element[] => [
-        ...card.querySelectorAll('.recharts-bar-rectangle path'),
-      ];
-      await vi.waitFor(
-        async () => {
-          await act(async () => {});
-          expect(barsOf().length).toBe(3);
-        },
-        { timeout: 10_000, interval: 100 },
-      );
-      const bars = barsOf();
+      const bars = [...card.querySelectorAll('.recharts-bar-rectangle path')];
+      expect(bars).toHaveLength(3);
       expect(bars[2]?.getAttribute('fill')).toBe('var(--foreground)');
       expect(bars[0]?.getAttribute('fill')).not.toBe('var(--foreground)');
     } finally {
+      vi.unstubAllGlobals();
       restore();
     }
   });

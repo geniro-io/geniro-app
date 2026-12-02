@@ -165,7 +165,10 @@ export function SubagentFacts({
         className,
       )}>
       {parts.map((part, index) => (
-        <span key={part.slot} data-slot={part.slot} className="flex min-w-0 items-center gap-x-[6px]">
+        <span
+          key={part.slot}
+          data-slot={part.slot}
+          className="flex min-w-0 items-center gap-x-[6px]">
           {index === 0 ? null : (
             <span aria-hidden="true" className="text-hint">
               ·

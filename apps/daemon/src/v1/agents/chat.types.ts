@@ -8915,6 +8915,12 @@ export const RunWireSchema = z.object({
     .describe(
       'What the held turn waits on: its sub-agents or its detached commands; null when it is not held',
     ),
+  activity: z
+    .string()
+    .nullable()
+    .describe(
+      "What the run's announces last said it is doing, while it works; null when nothing is named",
+    ),
   /**
    * How many of a TEAM run's agents are sitting inside a wait on their own
    * agent-to-agent calls — 0 for every chat run, which has no call runtime.

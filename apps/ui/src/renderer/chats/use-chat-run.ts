@@ -1452,6 +1452,20 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           ids((r) => r.subagentsOut > 0),
         ),
       );
+      // What each listed run is doing, from the SNAPSHOT: the phrase is only
+      // announced as it changes, so a window that opened or reconnected after
+      // the announce had nothing under a working badge but "Working…".
+      setActivities((prev) => {
+        const next = new Map(prev);
+        for (const row of rows) {
+          if (row.activity) {
+            next.set(row.id, row.activity);
+          } else {
+            next.delete(row.id);
+          }
+        }
+        return next;
+      });
       // A listing that reports a run settled is the settle this window may
       // have missed the announce of (a reconnect, a refresh racing it), so it
       // releases whatever ending was waiting on that announce.

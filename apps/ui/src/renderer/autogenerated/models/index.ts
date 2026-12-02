@@ -4319,6 +4319,12 @@ export interface CommandCenterCardRun {
      */
     holdingUnit: CommandCenterCardRunHoldingUnitEnum | null;
     /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    activity: string | null;
+    /**
      * Agents of this run waiting on their own calls; 0 when none is waiting
      * @type {number}
      * @memberof CommandCenterCardRun
@@ -15827,6 +15833,12 @@ export interface RunDto {
      */
     holdingUnit: RunDtoHoldingUnitEnum | null;
     /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    activity: string | null;
+    /**
      * Agents of this run waiting on their own calls; 0 when none is waiting
      * @type {number}
      * @memberof RunDto
@@ -22619,6 +22631,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     holdingUnit: ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    activity: string | null;
     /**
      * Agents of this run waiting on their own calls; 0 when none is waiting
      * @type {number}

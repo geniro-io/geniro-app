@@ -225,6 +225,8 @@ export function runToWire(
   sessionStarted = false,
   /** What the hold {@link holdingFor} counts waits on; null while nothing holds. */
   holdingUnit: RunHoldUnit | null = null,
+  /** The activity phrase the run's announces left standing (`AgentEventBus.activityOf`). */
+  activity: string | null = null,
 ): RunWire {
   return {
     id: run.id,
@@ -232,6 +234,7 @@ export function runToWire(
     awaiting,
     holdingFor,
     holdingUnit: holdingFor > 0 ? holdingUnit : null,
+    activity: run.status === 'running' ? activity : null,
     awaitingCalls,
     rootsWorking,
     shellsOpen,

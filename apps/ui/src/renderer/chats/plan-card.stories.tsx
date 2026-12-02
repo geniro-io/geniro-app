@@ -40,7 +40,7 @@ type Story = StoryObj<typeof meta>;
 /** A plan waiting on the user: its steps, Approve plan and Decline. */
 export const Pending: Story = {};
 
-/** The plan the user approved, as the receipt that opens onto it. */
+/** The plan the user approved, kept whole with its verdict at the foot. */
 export const Approved: Story = {
   args: { verdict: true, verdictTime: '2026-11-30T15:06:00' },
 };

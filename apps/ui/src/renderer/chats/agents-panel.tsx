@@ -1001,36 +1001,25 @@ function ConversationSection({
  * instance body's own open state, so folding an instance does not forget it.
  */
 function ConversationSections({
-  agent,
   subagents,
   shells,
   tasks,
   tasksLive,
-  terminal,
   settledOpen,
   onToggleSettled,
-  onOpenThread,
   onOpenSubagent,
-  onResolveHandoff,
   onOpenShell,
   onKillShell,
   leftRunningOf,
   className,
 }: {
-  agent: AgentDisplay;
   subagents: readonly AgentThread[];
   shells: readonly ShellRun[];
   tasks: readonly AgentTaskRow[];
   tasksLive: boolean;
-  terminal: { reason: string | null } | null;
   settledOpen: boolean;
   onToggleSettled: () => void;
-  onOpenThread: (agent: AgentDisplay, thread: AgentThread) => void;
   onOpenSubagent?: (subagentId: string) => void;
-  onResolveHandoff?: (
-    agent: AgentDisplay,
-    thread: AgentThread,
-  ) => Promise<HandoffTargetDto>;
   onOpenShell?: (shell: ShellRun) => void;
   onKillShell?: (shell: ShellRun) => void | Promise<void>;
   /** The commands whose call has finished — see `ShellRows`. */
@@ -1522,17 +1511,13 @@ function InstanceBlock({
             </p>
           ) : null}
           <ConversationSections
-            agent={agent}
             subagents={instance.subagents}
             shells={instance.shells}
             tasks={instance.tasks}
             tasksLive={thread.status === 'running'}
-            terminal={terminal}
             settledOpen={settledOpen}
             onToggleSettled={onToggleSettled}
-            onOpenThread={onOpenThread}
             onOpenSubagent={onOpenSubagent}
-            onResolveHandoff={onResolveHandoff}
             onOpenShell={onOpenShell}
             onKillShell={onKillShell}
             leftRunningOf={leftRunningOf}
@@ -2930,17 +2915,13 @@ export function AgentsTab({
                     spinning delegates and seven rows was read as a bug in the
                     counting, which is what it was. */}
                     <ConversationSections
-                      agent={agent}
                       subagents={[]}
                       shells={shells}
                       tasks={tasks}
                       tasksLive={tasksLive}
-                      terminal={terminal}
                       settledOpen={settledOpen}
                       onToggleSettled={() => toggleSettled(agent.id)}
-                      onOpenThread={onOpenThread}
                       onOpenSubagent={onOpenSubagent}
-                      onResolveHandoff={onResolveHandoff}
                       onOpenShell={onOpenShell}
                       onKillShell={onKillShell}
                       leftRunningOf={leftRunningOf}

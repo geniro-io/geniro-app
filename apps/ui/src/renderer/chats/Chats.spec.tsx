@@ -18952,10 +18952,14 @@ describe('Chats — running shells', () => {
         .querySelector('button')!
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    // Scoped to the chip's own panel: the agents panel's conversation
+    // sections draw the same sub-agent row, the Engineer's included.
     expect(
-      [...document.querySelectorAll('[data-slot="subagent-row"]')].map(
-        (row) => row.textContent,
-      ),
+      [
+        ...container.querySelectorAll(
+          '[data-slot="running-subagents"] [data-slot="subagent-row"]',
+        ),
+      ].map((row) => row.textContent),
     ).toEqual([expect.stringContaining('Survey the repo')]);
   });
 

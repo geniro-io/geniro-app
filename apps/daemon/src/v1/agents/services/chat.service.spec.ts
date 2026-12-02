@@ -1333,6 +1333,7 @@ function setup(
     publish: (event: RunItemEvent) => published.push(event),
     publishDelta: (event: RunDeltaEvent) => deltas.push(event),
     publishRunStatus: (event: RunStatusEvent) => statuses.push(event),
+    activityOf: () => null,
     publishRunDeleted: (runId: string) => deletedRuns.push(runId),
     publishRunsChanged: (runs: RunWire[]) => changedRuns.push(runs),
     publishRunCreated: (event: RunCreatedEvent) =>

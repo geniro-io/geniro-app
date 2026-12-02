@@ -477,7 +477,10 @@ describe('leadWorkingAgent', () => {
   });
 
   it('leads with an unseen failure once nobody is live, and with the first agent otherwise', () => {
-    const rows = [rowIn('call-1', 'A', 'finished'), rowIn('call-2', 'B', 'failed')];
+    const rows = [
+      rowIn('call-1', 'A', 'finished'),
+      rowIn('call-2', 'B', 'failed'),
+    ];
 
     expect(
       leadWorkingAgent(rows, (row) => row.callee === 'B')?.lead.callee,

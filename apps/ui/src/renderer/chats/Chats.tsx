@@ -649,8 +649,9 @@ function BrowserAwareHeader({
 /**
  * Keeps the thread at least `THREAD_MIN_PX` wide: the chat list collapses
  * first, then the older of the inspector and the browser pane gives way to the
- * newer one. A lone inspector always keeps its column; with no room left the
- * thread gives up width. Draws nothing.
+ * newer one, and a list shown again by hand and the inspector the same way. A
+ * lone inspector always keeps its column; with no room left the thread gives
+ * up width. Draws nothing.
  */
 function PaneRoom({
   runId,
@@ -659,6 +660,7 @@ function PaneRoom({
   listCollapsed,
   listPinned,
   onCollapseList,
+  onShutInspector,
   onInspectorFits,
 }: {
   runId: string;
@@ -667,6 +669,7 @@ function PaneRoom({
   listCollapsed: boolean;
   listPinned: boolean;
   onCollapseList: () => void;
+  onShutInspector: () => void;
   onInspectorFits: (fits: boolean) => void;
 }): React.JSX.Element {
   const [browserOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
@@ -674,7 +677,7 @@ function PaneRoom({
   const anchor = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
   const tick = useRef(0);
-  const stamp = useRef({ inspector: 0, browser: 0 });
+  const stamp = useRef({ inspector: 0, browser: 0, list: 0 });
   useEffect(() => {
     const grid = anchor.current?.parentElement;
     if (
@@ -702,6 +705,12 @@ function PaneRoom({
     }
   }, [browserOpen]);
   useEffect(() => {
+    if (listPinned) {
+      tick.current += 1;
+      stamp.current.list = tick.current;
+    }
+  }, [listPinned]);
+  useEffect(() => {
     if (width === 0) {
       return;
     }
@@ -717,9 +726,17 @@ function PaneRoom({
     }
     if (width < needed && inspectorOpen && browserOpen) {
       if (stamp.current.inspector < stamp.current.browser) {
-        setInspectorOpen(runId, false);
+        onShutInspector();
       } else {
         writeThreadFlag(runId, BROWSER_PANE_OPEN_KEY, false);
+      }
+      return;
+    }
+    if (width < needed && inspectorOpen && !listCollapsed) {
+      if (stamp.current.inspector < stamp.current.list) {
+        onShutInspector();
+      } else {
+        onCollapseList();
       }
       return;
     }
@@ -735,6 +752,7 @@ function PaneRoom({
     listCollapsed,
     listPinned,
     onCollapseList,
+    onShutInspector,
     onInspectorFits,
     browser,
   ]);
@@ -7768,6 +7786,10 @@ export function Chats({
     },
     [activeRunId],
   );
+  const shutInspector = useLatestCallback(
+    (): void => toggleInspector(false),
+    [toggleInspector],
+  );
   const [agentsPopupRequest, setAgentsPopupRequest] =
     useState<AgentsPanelPopup | null>(null);
   const agentsPopupRequestShown: AgentsPanelPopup | null =
@@ -10641,6 +10663,7 @@ export function Chats({
                         listCollapsed={listCollapsed}
                         listPinned={listPinned}
                         onCollapseList={collapseList}
+                        onShutInspector={shutInspector}
                         onInspectorFits={setInspectorFits}
                       />
                     ) : null}

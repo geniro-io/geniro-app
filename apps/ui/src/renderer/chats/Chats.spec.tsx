@@ -1662,6 +1662,37 @@ describe('Chats — room for the inspector', () => {
     expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
   });
 
+  it('gives the room to whichever of the chat list and the inspector was opened last', async () => {
+    stubGridWidth(1000);
+    const container = await opened();
+    const list = (): Element =>
+      container.querySelector('[data-slot="chat-list"]')!;
+    expect(classesOf(list())).toContain('hidden');
+
+    await clickEl(
+      container.querySelector<HTMLElement>(
+        '[data-slot="chat-header"] button[aria-label="Show chats"]',
+      )!,
+    );
+    expect(classesOf(list())).not.toContain('hidden');
+    expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(true);
+
+    await clickEl(
+      container.querySelector<HTMLElement>('[data-slot="timeline-chip"]')!,
+    );
+    expect(
+      container.querySelector(
+        '[data-slot="thread-inspector"][data-placement="column"]',
+      ),
+    ).not.toBeNull();
+    expect(classesOf(list())).toContain('hidden');
+    expect(
+      container.querySelector(
+        '[data-slot="chat-header"] button[aria-label="Show chats"]',
+      ),
+    ).not.toBeNull();
+  });
+
   it('shuts the older of the inspector and the browser pane when both cannot fit', async () => {
     stubGridWidth(1000);
     writeThreadFlag('r1', BROWSER_PANE_OPEN_KEY, true);

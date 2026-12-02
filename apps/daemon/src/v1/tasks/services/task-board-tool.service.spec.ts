@@ -258,6 +258,11 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
   const fresh = async (taskId: string) =>
     taskDao.getById(taskId, orm.em.fork());
 
+  const UPDATE_USAGE =
+    'INVALID_ARGS: call update_task({task: "<card key or id>", <only the fields to change>}) — task may be left out for the card this conversation works.';
+  const GET_USAGE =
+    'INVALID_ARGS: call get_task({task: "<card key or id>"}) — or get_task({}) for the card this conversation works.';
+
   const arm = async () => {
     const row = await projectDao.getById(project.id, em);
     row!.autopilotEnabled = true;
@@ -706,8 +711,8 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     for (const report of ['   ', 'x'.repeat(TASK_REPORT_MAX + 1)]) {
       const answer = await call('update_task', { report }, 'run-1');
       expect(answer.isError).toBe(true);
-      expect(answer.text).toMatch(/^INVALID_ARGS: call update_task\(/);
-      expect(answer.text.split('\n')[1]).toMatch(/^'report'/);
+      expect(answer.text).toMatch(/^INVALID_ARGS: 'report'/);
+      expect(answer.text).not.toContain('call update_task(');
     }
     expect((await fresh(task.id))?.report).toBeNull();
   });
@@ -794,16 +799,45 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     expect(jsonOf(answer.text)).toMatchObject({ key: '2G-1', title: 'tile' });
   });
 
-  it('refuses a call that changes nothing', async () => {
+  it('refuses a call that changes nothing with its reason and no call line', async () => {
     await call('create_task', { project: 'GEN', title: 'x' });
 
     const answer = await call('update_task', { task: 'GEN-1' });
 
     expect(answer.isError).toBe(true);
-    expect(answer.text.split('\n')[0]).toMatch(
-      /^INVALID_ARGS: call update_task\(/,
+    expect(answer.text).toMatch(/^INVALID_ARGS: nothing to change/);
+    expect(answer.text).not.toContain('call update_task(');
+  });
+
+  it('answers a value refusal of update_task with its reason and no call line', async () => {
+    await call('create_task', { project: 'GEN', title: 'x' });
+
+    const answer = await call('update_task', {
+      task: 'GEN-1',
+      description: 'x'.repeat(TASK_DESCRIPTION_MAX + 1),
+    });
+
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toMatch(
+      /^INVALID_ARGS: 'description' is \d+ characters, over the /,
     );
-    expect(answer.text.split('\n')[1]).toMatch(/^nothing to change/);
+    expect(answer.text).not.toContain('call update_task(');
+    expect(answer.text).not.toContain('GEN-53');
+    expect(answer.text).not.toContain('in_review');
+  });
+
+  it('leads an update_task refusal about the call’s shape with the neutral usage line', async () => {
+    await call('create_task', { project: 'GEN', title: 'x' });
+
+    const unknown = await call('update_task', { task: 'GEN-1', colour: 'red' });
+    expect(unknown.text.split('\n')[0]).toBe(UPDATE_USAGE);
+    expect(unknown.text.split('\n')[1]).toMatch(/^unknown argument 'colour'/);
+
+    const noCard = await call('update_task', { title: 'y' });
+    expect(noCard.text.split('\n')[0]).toBe(UPDATE_USAGE);
+
+    const badTask = await call('update_task', { task: 5, title: 'y' });
+    expect(badTask.text.split('\n')[0]).toBe(UPDATE_USAGE);
   });
 
   it.each<[string, Record<string, unknown>]>([
@@ -843,9 +877,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     });
 
     expect(answer.isError).toBe(true);
-    expect(answer.text.split('\n')[0]).toMatch(
-      /^INVALID_ARGS: call update_task\(/,
-    );
+    expect(answer.text.split('\n')[0]).toBe(UPDATE_USAGE);
     expect(answer.text.split('\n')[1]).toBe(
       'send task once — task and key name the same argument and disagree',
     );
@@ -859,9 +891,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     const answer = await call('get_task', { key: 'GEN-1', task_id: 'GEN-2' });
 
     expect(answer.isError).toBe(true);
-    expect(answer.text.split('\n')[0]).toBe(
-      'INVALID_ARGS: call get_task({task: "GEN-53"}) — or get_task({}) for the card this conversation works.',
-    );
+    expect(answer.text.split('\n')[0]).toBe(GET_USAGE);
     expect(answer.text.split('\n')[1]).toBe(
       'send task once — key and task_id name the same argument and disagree',
     );

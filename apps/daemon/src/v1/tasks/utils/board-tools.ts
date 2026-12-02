@@ -125,14 +125,14 @@ export const BOARD_TOOL_SYNONYMS: Readonly<
   update_task: TASK_REF_SYNONYMS,
 };
 
-/** The call a refusal of these tools opens with. */
+/** The call a refusal of these tools about the call's shape opens with. */
 export const BOARD_TOOL_CALLS: Readonly<
   Partial<Record<HostBoardTool, string>>
 > = {
   get_task:
-    'call get_task({task: "GEN-53"}) — or get_task({}) for the card this conversation works.',
+    'call get_task({task: "<card key or id>"}) — or get_task({}) for the card this conversation works.',
   update_task:
-    'call update_task({task: "GEN-53", status: "in_review", report: "<what was done>"}) — task may be left out for the card this conversation works.',
+    'call update_task({task: "<card key or id>", <only the fields to change>}) — task may be left out for the card this conversation works.',
 };
 
 const STATUS_ARG = {

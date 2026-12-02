@@ -209,7 +209,7 @@ export function SubagentRow({
       <Row gap={1.5}>
         <span
           data-slot={untracked ? 'untracked-status' : undefined}
-          className="flex shrink-0"
+          className="flex w-[14px] shrink-0 justify-center"
           title={
             untracked
               ? untrackedExplanation(thread.processEnded === true)

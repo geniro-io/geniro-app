@@ -159,7 +159,7 @@ Rules when adding or changing routes:
 - `archivedAt` is its own column, never `deletedAt` (`.claude/rules/storage-split.md`). Archive cancels only a `running` turn; an archived run refuses messages (`RUN_ARCHIVED`).
 - `PATCH /v1/tasks/:taskId` never accepts `runId` / `worktreePath` / `branch`. Status moves are a database compare-and-set (`TaskDao.compareAndSetStatus`).
 - One live project per folder, enforced in the service, not a unique index (soft delete).
-- `GET /v1/chats/:runId/image` stays an image channel: extension checked first, regular file, size cap, canonicalized before stat, URLs refused.
+- `GET /v1/chats/:runId/image` stays an image channel: extension checked first, regular file, size cap, canonicalized before stat, URLs refused. `GET /v1/tasks/:taskId/image` adds the card's folders on top (`.claude/rules/daemon-projects-tasks.md`).
 - Retry refuses a working run BEFORE closing its session, and requires a session id.
 - `shell-output` names a tool call, never a path.
 - Run snapshot (`Run.teamSnapshot`): unreadable is `409 TEAM_SNAPSHOT_UNREADABLE`, never re-frozen.

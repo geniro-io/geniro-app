@@ -15,7 +15,6 @@ import { ZodResponse } from 'nestjs-zod';
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import type { LocalImageWire } from '../../agents/chat.types';
 import { LocalImageDto } from '../../agents/dto/chat.dto';
-import { LocalImageService } from '../../agents/services/local-image.service';
 import {
   AddTaskAttachmentDto,
   AttachTaskFileDto,
@@ -41,6 +40,7 @@ import {
 } from '../dto/task-run.dto';
 import { TaskAttachmentService } from '../services/task-attachment.service';
 import { TaskFilesService } from '../services/task-files.service';
+import { TaskImageService } from '../services/task-image.service';
 import { TaskMergeService } from '../services/task-merge.service';
 import { TaskRunsService } from '../services/task-runs.service';
 import { TaskSettleService } from '../services/task-settle.service';
@@ -63,7 +63,7 @@ export class TasksController {
     private readonly tasks: TasksService,
     private readonly attachments: TaskAttachmentService,
     private readonly files: TaskFilesService,
-    private readonly localImages: LocalImageService,
+    private readonly images: TaskImageService,
     private readonly taskRuns: TaskRunsService,
     private readonly settle: TaskSettleService,
     private readonly merges: TaskMergeService,
@@ -307,20 +307,16 @@ export class TasksController {
   }
 
   /**
-   * A picture the description references, read back as base64 for the panel.
-   *
-   * The same reader the transcript uses (`LocalImageService`), through its
-   * run-free entry point: a card has no cwd to measure a relative reference
-   * against, so this route takes absolute paths only.
+   * A picture the description or report references, read back as base64 for
+   * the panel: absolute paths only, inside the folders `TaskImageService` names.
    */
   @Get(':taskId/image')
   @ApiOperation({ operationId: 'readTaskImage' })
   @ZodResponse({ status: 200, type: LocalImageDto })
-  async readImage(
+  readImage(
     @Param('taskId') taskId: string,
     @Query() query: TaskImageQueryDto,
   ): Promise<LocalImageWire> {
-    await this.tasks.get(taskId);
-    return this.localImages.readAbsolute(query.path);
+    return this.images.read(taskId, query.path);
   }
 }

@@ -249,9 +249,14 @@ export class TaskAttachmentService {
     return null;
   }
 
+  /** The directory every file this service stores for the card lives under. */
+  directoryOf(taskId: string): string {
+    return join(this.root, taskId);
+  }
+
   /** Whether `path` names a file this service stored under the card. */
   stores(taskId: string, path: string): boolean {
-    const own = join(this.root, taskId);
+    const own = this.directoryOf(taskId);
     return (
       dirname(own) === join(this.root) && isWithinDirectory(resolve(path), own)
     );
@@ -272,7 +277,7 @@ export class TaskAttachmentService {
    * wherever it points. Only the file is unlinked, never a tree.
    */
   async discard(taskId: string, path: string): Promise<boolean> {
-    const own = join(this.root, taskId);
+    const own = this.directoryOf(taskId);
     // An id that is not ONE path segment (`..`, `a/b`, empty) would move the
     // bound itself somewhere else.
     if (dirname(own) !== join(this.root)) {

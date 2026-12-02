@@ -133,6 +133,8 @@ const IMAGE_FILES: ArtifactFileKind = {
 export interface OpenedArtifactFile {
   readonly fd: number;
   readonly size: number;
+  /** The canonical path that was judged and opened. */
+  readonly real: string;
 }
 
 /**
@@ -180,7 +182,7 @@ export function openArtifactFile(
         `${path} is a hard link, so its contents may live outside the allowed folders`,
       );
     }
-    return { fd, size: stat.size };
+    return { fd, size: stat.size, real };
   } catch (error) {
     closeSync(fd);
     throw error;

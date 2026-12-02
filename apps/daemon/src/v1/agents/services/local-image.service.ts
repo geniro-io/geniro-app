@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, resolve } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
@@ -10,6 +10,10 @@ import {
   MAX_LOCAL_IMAGE_BYTES,
 } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
+import {
+  type ArtifactFileKind,
+  openArtifactFile,
+} from '../utils/artifact-image-policy';
 
 /**
  * File extension → the media type a data URL must declare for it.
@@ -24,6 +28,13 @@ const IMAGE_EXTENSIONS: Record<string, AttachmentMediaType> = {
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
   '.webp': 'image/webp',
+};
+
+const CARD_IMAGES: ArtifactFileKind = {
+  code: 'IMAGE',
+  noun: 'image',
+  plural: 'images',
+  drawnBy: 'a card',
 };
 
 /**
@@ -71,28 +82,28 @@ export class LocalImageService {
   }
 
   /**
-   * The same read with no RUN behind it — for a path that is already absolute.
-   *
-   * A task's description holds pictures too (a pasted screenshot, a diagram the
-   * user dropped in), and a card is not a run: it has no transcript, no cwd and
-   * no `Run` row. Everything the run supplied was the base a RELATIVE reference
-   * is measured against, so a caller holding an absolute path needs none of it
-   * — which is why this is a second entry point rather than a nullable runId
-   * threaded through the one above.
-   *
-   * Every guard the run-bound path applies still applies: a known image
-   * extension, a real regular file, a size ceiling, and the scheme refusal.
+   * The same read with no RUN behind it, confined to `allowedRoots` — for a
+   * board card, whose pictures are absolute paths and whose panel a paired
+   * device can open. Judged by `openArtifactFile`, the rule copying onto a card
+   * applies: as written and on its real path, so a link leading out of the
+   * folders is refused, and a hard link is refused outright. The bytes come
+   * from the descriptor that judgment opened.
    */
-  async readAbsolute(path: string): Promise<LocalImageWire> {
+  readWithin(path: string, allowedRoots: readonly string[]): LocalImageWire {
     const trimmed = path.trim();
     this.assertImagePath(trimmed);
-    if (!isAbsolute(trimmed)) {
-      throw new BadRequestException(
-        'IMAGE_PATH_NOT_ABSOLUTE',
-        `${trimmed} is not an absolute path, and there is no folder to measure it against`,
-      );
+    const opened = openArtifactFile(trimmed, allowedRoots, CARD_IMAGES);
+    try {
+      const mediaType = realImageType(trimmed, opened.real);
+      assertDisplayable(trimmed, opened.size);
+      return {
+        path: trimmed,
+        mediaType,
+        data: readFileSync(opened.fd).toString('base64'),
+      };
+    } finally {
+      closeSync(opened.fd);
     }
-    return Promise.resolve(this.readAt(trimmed, trimmed));
   }
 
   /**
@@ -137,17 +148,7 @@ export class LocalImageService {
     } catch {
       throw new NotFoundException('IMAGE_NOT_FOUND', `no file at ${absolute}`);
     }
-    // The extension of the file actually READ, not of the name the agent
-    // wrote: checked on the name alone, `/tmp/x.png -> ~/.ssh/id_rsa` passed
-    // and the key was served. The media type comes from here too, so a `.png`
-    // link to a JPEG is declared as what it is.
-    const mediaType = IMAGE_EXTENSIONS[extname(real).toLowerCase()];
-    if (mediaType === undefined) {
-      throw new BadRequestException(
-        'IMAGE_TYPE_UNSUPPORTED',
-        `${absolute} does not resolve to one of ${Object.keys(IMAGE_EXTENSIONS).join(', ')}`,
-      );
-    }
+    const mediaType = realImageType(absolute, real);
     const stat = statSync(real);
     if (!stat.isFile()) {
       throw new BadRequestException(
@@ -155,14 +156,7 @@ export class LocalImageService {
         `${absolute} is not a file`,
       );
     }
-    if (stat.size > MAX_LOCAL_IMAGE_BYTES) {
-      throw new BadRequestException(
-        'IMAGE_TOO_LARGE',
-        `${absolute} is larger than the ${Math.floor(
-          MAX_LOCAL_IMAGE_BYTES / 1024 / 1024,
-        )}MB display limit`,
-      );
-    }
+    assertDisplayable(absolute, stat.size);
     return {
       path: trimmed,
       mediaType,
@@ -193,5 +187,32 @@ export class LocalImageService {
       );
     }
     return run.cwd;
+  }
+}
+
+/**
+ * The media type of the file actually READ, not of the name the agent wrote:
+ * checked on the name alone, `/tmp/x.png -> ~/.ssh/id_rsa` passed and the key
+ * was served. A `.png` link to a JPEG is declared as what it is.
+ */
+function realImageType(written: string, real: string): AttachmentMediaType {
+  const mediaType = IMAGE_EXTENSIONS[extname(real).toLowerCase()];
+  if (mediaType === undefined) {
+    throw new BadRequestException(
+      'IMAGE_TYPE_UNSUPPORTED',
+      `${written} does not resolve to one of ${Object.keys(IMAGE_EXTENSIONS).join(', ')}`,
+    );
+  }
+  return mediaType;
+}
+
+function assertDisplayable(written: string, size: number): void {
+  if (size > MAX_LOCAL_IMAGE_BYTES) {
+    throw new BadRequestException(
+      'IMAGE_TOO_LARGE',
+      `${written} is larger than the ${Math.floor(
+        MAX_LOCAL_IMAGE_BYTES / 1024 / 1024,
+      )}MB display limit`,
+    );
   }
 }

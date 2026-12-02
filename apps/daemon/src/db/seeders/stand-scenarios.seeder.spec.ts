@@ -82,6 +82,11 @@ import {
 import mikroOrmConfig from '../mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../sqlite.driver';
 import {
+  ANSWERED_CARDS_RUN_ID,
+  ANSWERED_CARDS_TITLE,
+  answeredCardItems,
+} from './stand-answered-cards';
+import {
   RICH_THREAD_RUN_ID,
   STAND_STUB_PROMPTS,
   type StandScenarioName,
@@ -1017,6 +1022,103 @@ describe('StandScenariosSeeder', () => {
           false,
         );
       }
+    });
+  });
+
+  describe('answered cards', () => {
+    const payloadsOf = (rows: Item[], kind: string) =>
+      rows
+        .filter((row) => row.kind === kind)
+        .map((row) => ({
+          row,
+          payload: JSON.parse(row.payload) as Record<string, unknown>,
+        }));
+
+    it('writes a second thread beside the rich thread, titled for its answered cards', async () => {
+      await seed(['rich-thread']);
+      const run = await db.em.fork().findOneOrFail(Run, ANSWERED_CARDS_RUN_ID);
+      expect(run.title).toBe(ANSWERED_CARDS_TITLE);
+      expect(run.status).toBe('completed');
+    });
+
+    it('answers every approval request with exactly one verdict written after it', async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(ANSWERED_CARDS_RUN_ID);
+      const requests = payloadsOf(rows, 'approval_request');
+      const verdicts = payloadsOf(rows, 'approval_verdict');
+      expect(requests.length).toBeGreaterThan(0);
+      expect(verdicts).toHaveLength(requests.length);
+      for (const { row, payload } of requests) {
+        const answers = verdicts.filter(
+          (entry) => entry.payload.id === payload.id,
+        );
+        expect(answers, String(payload.id)).toHaveLength(1);
+        expect(answers[0]?.row.seq).toBeGreaterThan(row.seq);
+      }
+    });
+
+    it('approves and declines every tool that draws a card', async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(ANSWERED_CARDS_RUN_ID);
+      const allowOf = new Map(
+        payloadsOf(rows, 'approval_verdict').map(({ payload }) => [
+          payload.id,
+          payload.allow,
+        ]),
+      );
+      const seenByTool = new Map<string, Set<unknown>>();
+      for (const { payload } of payloadsOf(rows, 'approval_request')) {
+        const tool = String(payload.toolName);
+        const seen = seenByTool.get(tool) ?? new Set<unknown>();
+        seen.add(allowOf.get(payload.id));
+        seenByTool.set(tool, seen);
+      }
+      expect([...seenByTool.keys()].sort()).toEqual(
+        [
+          'Bash',
+          'ask_user_question',
+          'browser_host',
+          'delete_team',
+          'message_thread',
+          'propose_plan',
+          'propose_team',
+          'run_team',
+          'save_plugin',
+          'save_project',
+          'save_project_instructions',
+          'save_settings',
+        ].sort(),
+      );
+      for (const [tool, seen] of seenByTool) {
+        expect([...seen].sort(), tool).toEqual([false, true]);
+      }
+    });
+
+    it('keeps the answered cards synthetic: no home folder but the demo one', async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(ANSWERED_CARDS_RUN_ID);
+      const text = rows.map((row) => row.payload).join('\n');
+      expect(text).not.toMatch(/\/Users\/(?!demo\/)/);
+      expect(answeredCardItems().length).toBe(rows.length);
+    });
+
+    it('replaces its rows on a second seed rather than doubling them', async () => {
+      await seed(['rich-thread']);
+      const first = (await itemsOf(ANSWERED_CARDS_RUN_ID)).length;
+      await seed(['rich-thread']);
+      expect(await itemsOf(ANSWERED_CARDS_RUN_ID)).toHaveLength(first);
+      expect(await db.em.fork().count(Run, { id: ANSWERED_CARDS_RUN_ID })).toBe(
+        1,
+      );
+    });
+
+    it('is removed by a seed that names no rich thread', async () => {
+      await seed(['rich-thread']);
+      await seed([]);
+      expect(await db.em.fork().count(Run, { id: ANSWERED_CARDS_RUN_ID })).toBe(
+        0,
+      );
+      expect(await itemsOf(ANSWERED_CARDS_RUN_ID)).toHaveLength(0);
     });
   });
 

@@ -208,6 +208,7 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       <>
         {archiveAction}
         {openAction}
+        <span aria-hidden="true" className="flex-1" />
         {dismissAction}
       </>
     ) : (
@@ -255,8 +256,8 @@ export const ThreadEventCard = memo(function ThreadEventCard({
       foot={
         kind !== 'done' ? undefined : layout === 'gallery' ? (
           <TranscriptCardFooter>
-            <CardAge>{at === null ? null : formatRelativeTime(at)}</CardAge>
             {doneActions}
+            <CardAge>{at === null ? null : formatRelativeTime(at)}</CardAge>
           </TranscriptCardFooter>
         ) : (
           <ThreadFoot slot="thread-event" at={at}>

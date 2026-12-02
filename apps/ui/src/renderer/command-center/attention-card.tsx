@@ -127,7 +127,6 @@ function FailedBody({
             className="text-[13px] leading-6 text-foreground"
           />
         )}
-        <CardAge>{at === null ? null : formatRelativeTime(at)}</CardAge>
       </TranscriptCardBody>
       <TranscriptCardFooter>
         {retry === null ? null : (
@@ -152,6 +151,7 @@ function FailedBody({
             Open chat
           </ThreadActionButton>
         )}
+        <span aria-hidden="true" className="flex-1" />
         {archive === null ? null : (
           <ArchiveThreadButton
             slot="attention-failed-archive"
@@ -160,6 +160,7 @@ function FailedBody({
             onArchive={archive}
           />
         )}
+        <CardAge>{at === null ? null : formatRelativeTime(at)}</CardAge>
       </TranscriptCardFooter>
     </TranscriptCard>
   );

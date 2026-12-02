@@ -632,6 +632,65 @@ describe('layoutBlocks', () => {
     expect(overlapping(geometry, blocks)).toEqual([]);
   });
 
+  it('keeps a block an open card grows where it stood, and moves the placed block it now overlaps out of its way', () => {
+    const closed = [blockOf('A', 1), blockOf('B', 1)];
+    const free = layoutBlocks(ROOT, closed, 4);
+    const root = free.boxes.get('root')!;
+    const a = free.boxes.get('block:A')!;
+    const besideA = { x: a.x + a.width + COLUMN_GAP - root.x, y: a.y - root.y };
+    const placed = new Map([['block:B', besideA]]);
+    const before = layoutBlocks(ROOT, closed, 4, new Map(), free, placed);
+    const opened = [
+      { id: 'block:A', items: [{ id: 'A-1', width: 760, height: 520 }] },
+      blockOf('B', 1),
+    ];
+
+    const after = layoutBlocks(ROOT, opened, 4, new Map(), free, placed);
+
+    expect(before.boxes.get('block:A')).toMatchObject({ x: a.x, y: a.y });
+    expect(after.boxes.get('block:A')).toMatchObject({ x: a.x, y: a.y });
+    expect(after.boxes.get('A-1')).toMatchObject({
+      x: before.boxes.get('A-1')!.x,
+      y: before.boxes.get('A-1')!.y,
+    });
+    const grown = after.boxes.get('block:A')!;
+    expect(after.boxes.get('block:B')!.x).toBeGreaterThanOrEqual(
+      grown.x + grown.width + COLUMN_GAP,
+    );
+    expect(after.boxes.get('B-1')!.x - after.boxes.get('block:B')!.x).toBe(
+      before.boxes.get('B-1')!.x - before.boxes.get('block:B')!.x,
+    );
+    expect(after.routes.get('block:B')!.at(-1)).toEqual({
+      x: after.boxes.get('block:B')!.x + after.boxes.get('block:B')!.width / 2,
+      y: after.boxes.get('block:B')!.y,
+    });
+    expect(overlapping(after, opened)).toEqual([]);
+  });
+
+  it("keeps a pinned card an open card's block grows into clear of that block", () => {
+    const closed = [blockOf('A', 1)];
+    const free = layoutBlocks(ROOT, closed, 4);
+    const root = free.boxes.get('root')!;
+    const a = free.boxes.get('block:A')!;
+    const opened = [
+      {
+        id: 'block:A',
+        items: [
+          { id: 'A-1', width: 760, height: 520 },
+          { id: 'A-2', width: CARD_WIDTH, height: CARD_HEIGHT },
+        ],
+      },
+    ];
+    const pinned = new Map([
+      ['A-2', { x: a.x + a.width + COLUMN_GAP - root.x, y: a.y - root.y }],
+    ]);
+
+    const geometry = layoutBlocks(ROOT, opened, 4, pinned, free);
+
+    expect(geometry.boxes.get('block:A')).toMatchObject({ x: a.x, y: a.y });
+    expect(overlapping(geometry, opened, new Set(['A-2']))).toEqual([]);
+  });
+
   it('moves a block a placed one overlaps along its line, and leaves the placed block where it was put', () => {
     const blocks = [blockOf('A', 1), blockOf('B', 1), blockOf('C', 1)];
     const free = layoutBlocks(ROOT, blocks, 4);

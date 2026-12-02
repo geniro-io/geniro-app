@@ -522,7 +522,11 @@ export function CommandCenter({
       opener.focus({ preventScroll: true });
     }
   }, []);
-  const openThread = (runId: string, fromWindow: boolean): void => {
+  const openThread = (
+    runId: string,
+    fromWindow: boolean,
+    openCard = true,
+  ): void => {
     if (board.cards === null) {
       return;
     }
@@ -546,10 +550,12 @@ export function CommandCenter({
     ) {
       setProjectFilter(card.run.project?.id ?? NO_PROJECT);
     }
-    if (!cards.cards.some((open) => open.runId === runId)) {
-      cardOpeners.current.set(runId, document.activeElement);
+    if (openCard) {
+      if (!cards.cards.some((open) => open.runId === runId)) {
+        cardOpeners.current.set(runId, document.activeElement);
+      }
+      cards.open(runId, bandOf(card), fromWindow);
     }
-    cards.open(runId, bandOf(card), fromWindow);
     focusSeq.current += 1;
     setFocus({ runId, seq: focusSeq.current });
   };
@@ -559,6 +565,10 @@ export function CommandCenter({
   );
   const showThreadFromWindow = useLatestCallback(
     (runId: string): void => openThread(runId, true),
+    [],
+  );
+  const pointAtThread = useLatestCallback(
+    (runId: string): void => openThread(runId, false, narrow),
     [],
   );
   const replyFrom = (
@@ -1077,8 +1087,7 @@ export function CommandCenter({
                         {workingThreads.length === 0 ? null : (
                           <WorkingThreadsCard
                             threads={workingThreads}
-                            onOpenThread={showThread}
-                            onOpenHere={showThread}
+                            onOpenThread={pointAtThread}
                           />
                         )}
                         <button

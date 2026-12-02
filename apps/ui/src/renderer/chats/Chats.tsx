@@ -7732,7 +7732,7 @@ export function Chats({
         ) ?? 'agents');
   const inspectorPlacement: InspectorPlacement = narrowViewport
     ? 'page'
-    : tabletViewport || !inspectorFits
+    : tabletViewport || !inspectorFits || hosted?.compact === true
       ? 'overlay'
       : 'column';
   const inspectorShut =
@@ -7741,7 +7741,7 @@ export function Chats({
       : readThreadFlag(activeRunId, AGENTS_PANEL_COLLAPSED_FLAG);
   const inspectorOpen =
     activeRunId !== null &&
-    hosted?.compact !== true &&
+    hosted?.hideHeader !== true &&
     (inspectorShut === false ||
       (inspectorShut === null && inspectorPlacement === 'column'));
   const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';

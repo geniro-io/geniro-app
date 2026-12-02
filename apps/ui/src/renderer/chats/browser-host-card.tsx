@@ -117,7 +117,7 @@ export function BrowserHostCard({
       ) : verdict === null ? (
         <TranscriptCardFooter className="flex-col items-stretch">
           {gate.hazards.gates ? (
-            <div className={cn('flex', gallery && 'justify-center')}>
+            <div className="flex">
               <HazardAck
                 id={gate.ackId}
                 checked={gate.acknowledged}
@@ -125,11 +125,7 @@ export function BrowserHostCard({
               />
             </div>
           ) : null}
-          <div
-            className={cn(
-              'flex flex-wrap items-center gap-[8px]',
-              gallery && 'justify-center',
-            )}>
+          <div className="flex flex-wrap items-center gap-[8px]">
             <Button
               type="button"
               className={cn(
@@ -157,7 +153,7 @@ export function BrowserHostCard({
             <Button
               type="button"
               variant="destructive"
-              className={gallery ? GALLERY_ACTION_CLASS : 'ml-auto'}
+              className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
               onClick={() => respond(false)}>
               Deny
             </Button>

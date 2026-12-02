@@ -174,11 +174,7 @@ export function PlanCard({
             tooLong={tooLong}
             placeholder="Optional — anything to change, or to keep in mind"
           />
-          <div
-            className={cn(
-              'flex flex-wrap items-center gap-[8px]',
-              gallery && 'justify-center',
-            )}>
+          <div className="flex flex-wrap items-center gap-[8px]">
             <Button
               type="button"
               className={cn(
@@ -192,7 +188,7 @@ export function PlanCard({
             <Button
               type="button"
               variant="destructive"
-              className={gallery ? GALLERY_ACTION_CLASS : 'ml-auto'}
+              className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
               onClick={() => send(false)}
               disabled={tooLong}>
               Decline

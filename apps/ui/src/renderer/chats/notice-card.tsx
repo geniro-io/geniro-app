@@ -44,7 +44,7 @@ export function NoticeCard({
   galleryIcon?: LucideIcon;
   /** The gallery's meta word, drawn in place of the chat's label. */
   galleryMeta?: string;
-  /** The gallery's actions, drawn centred before Dismiss. */
+  /** The gallery's actions, drawn before Dismiss, which stands at the row's right end. */
   actions?: React.ReactNode;
   onDismiss?: () => void;
   children: React.ReactNode;
@@ -162,6 +162,7 @@ function GalleryNoticeCard({
       {actions === undefined && onDismiss === undefined ? null : (
         <TranscriptCardFooter>
           {actions}
+          <span aria-hidden="true" className="flex-1" />
           {onDismiss === undefined ? null : (
             <ThreadActionButton
               slot={`${slot}-dismiss`}

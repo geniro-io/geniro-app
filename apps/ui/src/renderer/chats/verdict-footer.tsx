@@ -1,4 +1,5 @@
 import {
+  CardAge,
   GALLERY_ACTION_CLASS,
   ReceiptRow,
   TranscriptCardFooter,
@@ -35,6 +36,7 @@ export function VerdictFooter({
   primaryDestructive = false,
   denyLabel = 'Deny',
   primaryUnavailable,
+  age,
 }: {
   verdict: boolean | null;
   expired: boolean;
@@ -62,6 +64,8 @@ export function VerdictFooter({
   denyLabel?: string;
   /** Stands in for the filled button, saying why it is not offered here (a phone's Mac-only settings). */
   primaryUnavailable?: string;
+  /** How long the card has waited, at the end of a gallery card's row. */
+  age?: string | null;
 }): React.JSX.Element {
   const gallery = useCardLayout() === 'gallery';
   if (expired && verdict === null) {
@@ -89,7 +93,7 @@ export function VerdictFooter({
           one click, on the same rule the question card's arity warning
           follows: only the button that COMMITS needs a second thought. */}
       {gate.hazards.gates ? (
-        <div className={cn('flex', gallery && 'justify-center')}>
+        <div className="flex">
           <HazardAck
             id={gate.ackId}
             checked={gate.acknowledged}
@@ -97,11 +101,7 @@ export function VerdictFooter({
           />
         </div>
       ) : null}
-      <div
-        className={cn(
-          'flex flex-wrap items-center gap-[8px]',
-          gallery && 'justify-center',
-        )}>
+      <div className="flex flex-wrap items-center gap-[8px]">
         {primaryUnavailable === undefined ? (
           <Button
             type="button"
@@ -125,12 +125,13 @@ export function VerdictFooter({
           variant={primaryDestructive ? 'ghost' : 'destructive'}
           className={cn(
             PHONE_BUTTON_CLASS,
-            gallery ? GALLERY_ACTION_CLASS : 'ml-auto',
-            'max-sm:order-1 max-sm:bg-accent max-sm:text-foreground',
+            gallery && GALLERY_ACTION_CLASS,
+            'ml-auto max-sm:order-1 max-sm:bg-accent max-sm:text-foreground',
           )}
           onClick={() => respond(false)}>
           {denyLabel}
         </Button>
+        <CardAge>{age}</CardAge>
       </div>
       {notes}
     </TranscriptCardFooter>

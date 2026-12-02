@@ -176,10 +176,12 @@ export const ATTENTION_TEXT: Record<ThreadAttention, string> = {
 };
 
 /** A card's ground by where its thread stands: a blocked thread tints red, the rest sit on the card ground with nothing on their edges. */
+/** The card's ground is always opaque: the failed tint lies over the card colour, so nothing behind it shows through. */
 export const attentionGroundVariants = cva('bg-card', {
   variants: {
     attention: {
-      blocked: 'bg-destructive-soft',
+      blocked:
+        'bg-[image:linear-gradient(var(--destructive-soft),var(--destructive-soft))]',
       working: '',
       question: '',
       quiet: '',
@@ -571,6 +573,7 @@ export function ThreadCard({
         {onAnswer === undefined ? null : (
           <Button
             type="button"
+            variant="secondary"
             size="sm"
             data-slot="thread-card-answer"
             className="h-[24px] rounded-md px-[10px] max-sm:h-[30px]"

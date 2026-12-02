@@ -199,18 +199,38 @@ export function attentionCountsOf(
 }
 
 /** The split in words: "2 questions · 1 finished · 3 other", only the kinds that wait. */
+export type AttentionGroup = Exclude<keyof AttentionCounts, 'total'>;
+
+export interface AttentionSplitPart {
+  group: AttentionGroup;
+  count: number;
+  /** "3 questions", "1 finished". */
+  text: string;
+}
+
+const GROUP_WORDS: readonly [AttentionGroup, string, string][] = [
+  ['questions', 'question', 'questions'],
+  ['finished', 'finished', 'finished'],
+  ['approvals', 'approval', 'approvals'],
+  ['other', 'other', 'other'],
+];
+
+/** Each group that holds a card, in the gallery's order, with its count in words. */
+export function attentionSplitParts(
+  counts: AttentionCounts,
+): AttentionSplitPart[] {
+  return GROUP_WORDS.flatMap(([group, one, many]) => {
+    const count = counts[group];
+    return count > 0
+      ? [{ group, count, text: `${count} ${count === 1 ? one : many}` }]
+      : [];
+  });
+}
+
 export function attentionSplitText(counts: AttentionCounts): string {
-  const parts: string[] = [];
-  const add = (count: number, one: string, many: string): void => {
-    if (count > 0) {
-      parts.push(`${count} ${count === 1 ? one : many}`);
-    }
-  };
-  add(counts.questions, 'question', 'questions');
-  add(counts.finished, 'finished', 'finished');
-  add(counts.approvals, 'approval', 'approvals');
-  add(counts.other, 'other', 'other');
-  return parts.join(' · ');
+  return attentionSplitParts(counts)
+    .map((part) => part.text)
+    .join(' · ');
 }
 
 export function useAttentionCards(sources: AttentionSources): {

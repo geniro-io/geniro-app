@@ -420,13 +420,31 @@ export function splitSeedList(list) {
     .filter(Boolean);
   return {
     rows: names
-      .filter((name) => name !== LIVE_SCENARIO && name !== 'fixtures')
+      .filter(
+        (name) =>
+          name !== LIVE_SCENARIO &&
+          name !== TERMINALS_SCENARIO &&
+          name !== 'fixtures',
+      )
       .join(','),
     live: names.includes(LIVE_SCENARIO) || names.includes('all'),
+    terminals: names.includes(TERMINALS_SCENARIO),
   };
 }
 
 export const LIVE_SCENARIO = 'working-threads';
+
+/**
+ * A live thread of the command-center seed's stub claude that keeps three long
+ * background commands running: it needs that stub, so it never reaches a model.
+ */
+export const TERMINALS_SCENARIO = 'working-terminals';
+
+/**
+ * The message that makes the stub claude launch its background commands
+ * (twin: `STAND_TERMINALS_PROMPT` in the daemon's `stand-scenarios.seeder.ts`).
+ */
+export const STAND_TERMINALS_PROMPT = 'stand:background-terminals';
 
 export function sameProcess(table, proc) {
   const now = table.get(proc.pid);

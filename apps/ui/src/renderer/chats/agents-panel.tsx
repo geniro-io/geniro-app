@@ -52,6 +52,7 @@ import { PanelSection } from '../components/panel-section';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Popover, POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
+import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { cn } from '../components/ui/utils';
 import { usePointerGrace } from '../components/use-pointer-grace';
@@ -1713,15 +1714,17 @@ function AgentIdentityText({
   agent,
   members,
   identities,
+  className,
 }: {
   agent: AgentDisplay;
   members: readonly PoolMember[];
   identities: React.ContextType<typeof AgentIdentityContext>;
+  className?: string;
 }): React.JSX.Element {
   const agentsApi = useContext(AgentsApiContext);
   const modelName = useModelDisplayName(agentsApi, agent.agent, agent.model);
   return (
-    <span className="min-w-0 truncate">
+    <span className={cn('min-w-0 truncate', className)}>
       {agentIdentityLine(agent, members, identities, modelName)}
     </span>
   );
@@ -1805,44 +1808,49 @@ function AgentCost({
   );
 }
 
+/**
+ * The agent's state as its glyph and word, at the end of the card's first line.
+ * Its clock is the figures row's worked total: one clock while a turn runs.
+ */
+function AgentStatus({ agent }: { agent: AgentDisplay }): React.JSX.Element {
+  return (
+    <span
+      data-slot="agent-status"
+      data-status={agent.status}
+      className="ml-auto flex shrink-0 items-center gap-[5px] pl-[4px] text-[12px] whitespace-nowrap">
+      <RunStatusIcon status={agent.status} />
+      <RunStatusLabel status={agent.status} className="text-muted-foreground" />
+    </span>
+  );
+}
+
+/**
+ * What a working agent is on, under its model line — drawn only when it says
+ * more than the status word on the first line.
+ */
 function AgentActivityLine({
   agent,
   activity,
   task,
-  openTurns,
 }: {
   agent: AgentDisplay;
   activity: string | null;
   task: AgentTaskRow | null;
-  openTurns?: readonly OpenTurn[];
-}): React.JSX.Element {
-  const liveTurns = (openTurns ?? []).filter(
-    (turn) => turn.agentKey === agent.id,
-  );
-  useSecondTick(liveTurns.length > 0);
+}): React.JSX.Element | null {
   const label = RUN_STATUS_META[agent.status].label;
   const taskWords = task === null ? null : (task.activeForm ?? task.title);
   const text =
-    activity ?? (agent.status === 'running' ? (taskWords ?? label) : label);
-  const clock =
-    agent.status === 'running' && liveTurns.length > 0
-      ? formatElapsed(openTurnWorkedMs(liveTurns, Date.now()))
-      : null;
+    activity ?? (agent.status === 'running' ? (taskWords ?? null) : null);
+  if (text === null || text === label) {
+    return null;
+  }
   return (
-    <div
+    <p
       data-slot="agent-activity"
-      className="flex min-w-0 items-center gap-[6px] text-[12px] text-muted-foreground">
-      <RunStatusIcon status={agent.status} className="size-[14px]" />
-      {text === label ? null : (
-        <RunStatusLabel status={agent.status} className="sr-only" />
-      )}
-      <span className="min-w-0 flex-1 truncate" title={text}>
-        {text}
-      </span>
-      {clock === null ? null : (
-        <span className="shrink-0 text-hint tabular-nums">{clock}</span>
-      )}
-    </div>
+      title={text}
+      className="m-0 min-w-0 truncate text-[12px] text-muted-foreground">
+      {text}
+    </p>
   );
 }
 
@@ -2797,6 +2805,7 @@ export function AgentsTab({
                   shownInstances,
                   allInstancesShown,
                 );
+                const role = nodes?.get(agent.id)?.role || null;
                 const departure = departureWord(
                   departedMembers.includes(agent.id),
                   agent.status,
@@ -2807,35 +2816,33 @@ export function AgentsTab({
                     className="flex flex-col rounded-card bg-card">
                     <div
                       data-slot="agent-head"
-                      className="flex flex-col gap-[6px] px-3 py-[10px]">
-                      <div className="flex items-start gap-[10px]">
-                        {nodes?.has(agent.id) ? (
-                          <MemberAvatar
-                            name={agent.name}
-                            colorKey={agent.id}
-                            avatar={nodes.get(agent.id)?.avatar}
-                            size={28}
+                      className="flex items-start gap-[10px] px-3 py-[10px]">
+                      {nodes?.has(agent.id) ? (
+                        <MemberAvatar
+                          name={agent.name}
+                          colorKey={agent.id}
+                          avatar={nodes.get(agent.id)?.avatar}
+                          size={28}
+                        />
+                      ) : agent.agent !== null ? (
+                        <span
+                          data-slot="agent-glyph"
+                          className="flex size-[28px] shrink-0 items-center justify-center text-hint">
+                          <AgentGlyph
+                            icon={agentIconName(identities, agent.agent)}
+                            className="size-[16px]"
                           />
-                        ) : agent.agent !== null ? (
-                          <span
-                            data-slot="agent-glyph"
-                            className="flex size-[28px] shrink-0 items-center justify-center text-hint">
-                            <AgentGlyph
-                              icon={agentIconName(identities, agent.agent)}
-                              className="size-[16px]"
-                            />
-                          </span>
-                        ) : null}
-                        <div className="flex min-w-0 flex-1 flex-col">
-                          <span className="flex min-w-0 items-baseline gap-[6px]">
-                            <span className="min-w-0 shrink-0 max-w-[70%] truncate text-[13px] font-medium">
+                        </span>
+                      ) : null}
+                      <div className="flex min-w-0 flex-1 flex-col gap-[6px]">
+                        <div className="flex min-w-0 flex-col gap-[2px]">
+                          <Row
+                            gap={1.5}
+                            data-slot="agent-title"
+                            className="min-h-[18px]">
+                            <RowText className="text-[13px] font-medium">
                               {agent.name}
-                            </span>
-                            {nodes?.get(agent.id)?.role ? (
-                              <span className="min-w-0 flex-1 truncate text-[12px] text-hint">
-                                {nodes.get(agent.id)?.role}
-                              </span>
-                            ) : null}
+                            </RowText>
                             {departure === null ? null : (
                               <span
                                 data-slot="agent-departure"
@@ -2843,189 +2850,215 @@ export function AgentsTab({
                                 {departure}
                               </span>
                             )}
-                          </span>
+                            <AgentStatus agent={agent} />
+                            <span
+                              data-slot="agent-card-context"
+                              className="ml-[8px] flex h-[18px] shrink-0 items-center [&_button]:text-[12px] [&_button]:font-normal">
+                              {shownInstances.length > 1 ? null : (
+                                <ContextMeter
+                                  // Per node on a team run, else only the chat
+                                  // agent's own card: see `metricsByNode`.
+                                  runId={
+                                    metricsByNode || agent.id === CHAT_AGENT_KEY
+                                      ? metricsRunId
+                                      : null
+                                  }
+                                  memberId={metricsByNode ? agent.id : null}
+                                  contextTokens={agent.contextTokens}
+                                  contextWindowTokens={
+                                    agent.contextWindowTokens
+                                  }
+                                  contextEstimated={
+                                    agent.contextEstimated === true
+                                  }
+                                  spentUsd={agent.spentUsd}
+                                  spentEstimatedUsd={
+                                    agent.spentEstimatedUsd ?? null
+                                  }
+                                  runningCost={agent.runningCost ?? null}
+                                  // This card's OWN status, not the run's: the panel lists
+                                  // several agents and only the working one's readout has
+                                  // anything to keep current.
+                                  live={agent.status === 'running'}
+                                  withFigures
+                                  className="justify-end gap-1.5 text-[12px] font-normal"
+                                />
+                              )}
+                            </span>
+                          </Row>
                           <span
                             data-slot="agent-model"
                             title={memberDetail(members, agent, identities)}
-                            className="flex min-w-0 items-baseline gap-[6px] text-[12px] text-muted-foreground">
+                            className="flex min-w-0 items-baseline gap-[4px] text-[12px] text-muted-foreground">
+                            {role !== null ? (
+                              <>
+                                <RowText
+                                  data-slot="agent-role"
+                                  title={role}
+                                  className="shrink-[100] text-hint">
+                                  {role}
+                                </RowText>
+                                <span aria-hidden="true" className="text-hint">
+                                  ·
+                                </span>
+                              </>
+                            ) : null}
                             <AgentIdentityText
                               agent={agent}
                               members={members}
                               identities={identities}
+                              // Beside a role, the role gives way first.
+                              className={
+                                role === null
+                                  ? undefined
+                                  : 'shrink-0 max-w-[75%]'
+                              }
                             />
                             <AgentModelPrice agent={agent} />
                           </span>
                         </div>
-                        <span
-                          data-slot="agent-card-context"
-                          className="flex shrink-0 items-center pt-px [&_button]:text-[12px] [&_button]:font-normal">
-                          {shownInstances.length > 1 ? null : (
-                            <ContextMeter
-                              // Per node on a team run, else only the chat
-                              // agent's own card: see `metricsByNode`.
-                              runId={
-                                metricsByNode || agent.id === CHAT_AGENT_KEY
-                                  ? metricsRunId
-                                  : null
-                              }
-                              memberId={metricsByNode ? agent.id : null}
-                              contextTokens={agent.contextTokens}
-                              contextWindowTokens={agent.contextWindowTokens}
-                              contextEstimated={agent.contextEstimated === true}
-                              spentUsd={agent.spentUsd}
-                              spentEstimatedUsd={
-                                agent.spentEstimatedUsd ?? null
-                              }
-                              runningCost={agent.runningCost ?? null}
-                              // This card's OWN status, not the run's: the panel lists
-                              // several agents and only the working one's readout has
-                              // anything to keep current.
-                              live={agent.status === 'running'}
-                              // The same box as the two icon buttons beside it, so the
-                              // one `gap-0.5` produces one gap. The ring is 14px and
-                              // their glyphs are 14px inside a 24px button, so left as
-                              // content-width it sat 5px tighter against the terminal
-                              // control than that control sits against the plug.
-                              withFigures
-                              className="justify-end gap-1.5 text-[12px] font-normal"
-                            />
-                          )}
-                        </span>
-                      </div>
-                      {agent.ownPool !== undefined &&
-                      members.length > 1 &&
-                      onSetPoolMember !== undefined ? (
-                        <PoolSlotControl
-                          members={members.map((member, index) =>
-                            index === 0 && agent.configuredModel !== undefined
-                              ? { ...member, model: agent.configuredModel }
-                              : member,
-                          )}
-                          ownPool={agent.ownPool}
-                          nameOf={(kind) => agentShortName(identities, kind)}
-                          onSelect={
-                            onSetPoolMember === undefined
-                              ? undefined
-                              : (member) => onSetPoolMember(agent.id, member)
-                          }
-                        />
-                      ) : null}
-                      <AgentActivityLine
-                        agent={agent}
-                        activity={activityByAgent?.get(agent.id) ?? null}
-                        task={taskProgress(tasks).current}
-                        openTurns={openTurns}
-                      />
-                      <div className="flex min-w-0 items-center gap-[10px] text-[11.5px] text-hint">
-                        <AgentFigures
+                        {agent.ownPool !== undefined &&
+                        members.length > 1 &&
+                        onSetPoolMember !== undefined ? (
+                          <PoolSlotControl
+                            members={members.map((member, index) =>
+                              index === 0 && agent.configuredModel !== undefined
+                                ? { ...member, model: agent.configuredModel }
+                                : member,
+                            )}
+                            ownPool={agent.ownPool}
+                            nameOf={(kind) => agentShortName(identities, kind)}
+                            onSelect={
+                              onSetPoolMember === undefined
+                                ? undefined
+                                : (member) => onSetPoolMember(agent.id, member)
+                            }
+                          />
+                        ) : null}
+                        <AgentActivityLine
                           agent={agent}
-                          work={workByAgent?.get(agent.id)}
-                          tasks={tasks}
-                          openTurns={openTurns}
+                          activity={activityByAgent?.get(agent.id) ?? null}
+                          task={taskProgress(tasks).current}
                         />
-                        <span className="ml-auto flex shrink-0 items-center gap-[2px]">
-                          {onMessageMember === undefined ? null : (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Message ${agent.name}`}
-                              title={`Message ${agent.name}`}
-                              onClick={() => onMessageMember(agent)}
-                              className="size-[22px] shrink-0 text-muted-foreground">
-                              <MessageSquare className="size-3.5" />
-                            </Button>
-                          )}
-                          {onOpenAgentTerminal !== undefined ? (
-                            <AgentTerminalButton
-                              name={agent.name}
-                              label={memberLabel}
-                              cwd={workFolder}
-                              color={avatarToneOf(
-                                agent.id,
-                                nodes?.get(agent.id)?.avatar,
-                              )}
-                              onOpen={onOpenAgentTerminal}
-                            />
-                          ) : mainTerminal ? (
-                            <OpenInCliButton
-                              agent={agent}
-                              thread={mainTerminal}
-                              label={`Open terminal for ${agent.name}`}
-                              unavailableReason={terminal?.reason ?? null}
-                              onOpen={onOpenThread}
-                              onResolve={onResolveHandoff}
-                            />
-                          ) : null}
-                          {mcpByScope &&
-                          mcpKind !== null &&
-                          mcpScope !== null &&
-                          mcpScopeOf !== null ? (
-                            <McpDialogButton
-                              title={`MCP servers — ${agent.name}`}
-                              open={openMcp === agent.id}
-                              // Opens on the member the newest live call runs on:
-                              // that is the conversation a reader is looking at.
-                              onOpenChange={(next) =>
-                                openMcpFor(
+                        <div className="flex min-h-[22px] min-w-0 items-center gap-[10px] text-[11.5px] text-hint">
+                          <AgentFigures
+                            agent={agent}
+                            work={workByAgent?.get(agent.id)}
+                            tasks={tasks}
+                            openTurns={openTurns}
+                          />
+                          <span className="ml-auto flex shrink-0 items-center gap-[2px]">
+                            {onMessageMember === undefined ? null : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Message ${agent.name}`}
+                                title={`Message ${agent.name}`}
+                                onClick={() => onMessageMember(agent)}
+                                className="size-[22px] shrink-0 text-muted-foreground">
+                                <MessageSquare className="size-3.5" />
+                              </Button>
+                            )}
+                            {onOpenAgentTerminal !== undefined ? (
+                              <AgentTerminalButton
+                                name={agent.name}
+                                label={memberLabel}
+                                cwd={workFolder}
+                                color={avatarToneOf(
                                   agent.id,
-                                  next,
-                                  liveMemberOf(shownInstances) ?? 1,
-                                )
-                              }
-                              header={
-                                members.length > 1 ? (
-                                  <SegmentedControl
-                                    ariaLabel="Pool member"
-                                    size="sm"
-                                    className="mb-2"
-                                    options={members.map((member, index) => ({
-                                      id: String(index + 1),
-                                      label: `${index + 1} · ${agentShortName(identities, member.agent)}`,
-                                    }))}
-                                    value={String(
-                                      Math.min(mcpMember, members.length),
-                                    )}
-                                    onSelect={(id) => setMcpMember(Number(id))}
-                                  />
-                                ) : undefined
-                              }
-                              listing={mcpByScope.get(mcpScope)}
-                              loading={mcpLoading}
-                              onRefresh={onRefreshMcp}
-                              onSetEnabled={
-                                onSetMcpEnabled
-                                  ? (server, enabled) =>
-                                      onSetMcpEnabled(
-                                        mcpScopeOf,
-                                        server,
-                                        enabled,
-                                      )
-                                  : undefined
-                              }
-                              onSignIn={
-                                onSignInMcp
-                                  ? (server) => onSignInMcp(mcpScopeOf, server)
-                                  : undefined
-                              }
-                              onAddPluginServer={
-                                onAddMcpPluginServer
-                                  ? (plugin, server, variables) =>
-                                      onAddMcpPluginServer(
-                                        mcpScopeOf,
-                                        plugin,
-                                        server,
-                                        variables,
-                                      )
-                                  : undefined
-                              }
-                              configActions={mcpConfigActionsFor?.(mcpScopeOf)}
-                              signingIn={mcpSigningIn}
-                              loginServer={mcpLoginServer}
-                              loginPanel={mcpLoginPanel}
-                            />
-                          ) : null}
-                        </span>
+                                  nodes?.get(agent.id)?.avatar,
+                                )}
+                                onOpen={onOpenAgentTerminal}
+                              />
+                            ) : mainTerminal ? (
+                              <OpenInCliButton
+                                agent={agent}
+                                thread={mainTerminal}
+                                label={`Open terminal for ${agent.name}`}
+                                unavailableReason={terminal?.reason ?? null}
+                                onOpen={onOpenThread}
+                                onResolve={onResolveHandoff}
+                              />
+                            ) : null}
+                            {mcpByScope &&
+                            mcpKind !== null &&
+                            mcpScope !== null &&
+                            mcpScopeOf !== null ? (
+                              <McpDialogButton
+                                title={`MCP servers — ${agent.name}`}
+                                // A solo chat's MCP servers section and its Manage
+                                // open this dialog; a plug beside them repeated it.
+                                variant={soloMcp === null ? 'icon' : 'none'}
+                                open={openMcp === agent.id}
+                                // Opens on the member the newest live call runs on:
+                                // that is the conversation a reader is looking at.
+                                onOpenChange={(next) =>
+                                  openMcpFor(
+                                    agent.id,
+                                    next,
+                                    liveMemberOf(shownInstances) ?? 1,
+                                  )
+                                }
+                                header={
+                                  members.length > 1 ? (
+                                    <SegmentedControl
+                                      ariaLabel="Pool member"
+                                      size="sm"
+                                      className="mb-2"
+                                      options={members.map((member, index) => ({
+                                        id: String(index + 1),
+                                        label: `${index + 1} · ${agentShortName(identities, member.agent)}`,
+                                      }))}
+                                      value={String(
+                                        Math.min(mcpMember, members.length),
+                                      )}
+                                      onSelect={(id) =>
+                                        setMcpMember(Number(id))
+                                      }
+                                    />
+                                  ) : undefined
+                                }
+                                listing={mcpByScope.get(mcpScope)}
+                                loading={mcpLoading}
+                                onRefresh={onRefreshMcp}
+                                onSetEnabled={
+                                  onSetMcpEnabled
+                                    ? (server, enabled) =>
+                                        onSetMcpEnabled(
+                                          mcpScopeOf,
+                                          server,
+                                          enabled,
+                                        )
+                                    : undefined
+                                }
+                                onSignIn={
+                                  onSignInMcp
+                                    ? (server) =>
+                                        onSignInMcp(mcpScopeOf, server)
+                                    : undefined
+                                }
+                                onAddPluginServer={
+                                  onAddMcpPluginServer
+                                    ? (plugin, server, variables) =>
+                                        onAddMcpPluginServer(
+                                          mcpScopeOf,
+                                          plugin,
+                                          server,
+                                          variables,
+                                        )
+                                    : undefined
+                                }
+                                configActions={mcpConfigActionsFor?.(
+                                  mcpScopeOf,
+                                )}
+                                signingIn={mcpSigningIn}
+                                loginServer={mcpLoginServer}
+                                loginPanel={mcpLoginPanel}
+                              />
+                            ) : null}
+                          </span>
+                        </div>
                       </div>
                     </div>
                     {/* Delegates, then commands, then the plan — most volatile
@@ -3227,7 +3260,21 @@ export function AgentsTab({
               <button
                 type="button"
                 className={INSPECTOR_LINK_CLASS}
-                onClick={() => openMcpFor(soloMcp.agent.id, true, 1)}>
+                // On the member the newest live call runs on, as the card's
+                // plug opens it on a team.
+                onClick={() =>
+                  openMcpFor(
+                    soloMcp.agent.id,
+                    true,
+                    liveMemberOf(
+                      agentInstances(
+                        soloMcp.agent,
+                        shellsByAgent?.get(soloMcp.agent.id) ?? [],
+                        tasksByAgent?.get(soloMcp.agent.id) ?? [],
+                      ),
+                    ) ?? 1,
+                  )
+                }>
                 Manage
               </button>
             }>

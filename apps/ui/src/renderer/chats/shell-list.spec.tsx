@@ -139,6 +139,47 @@ describe('ShellRows', () => {
     expect(glyph.getAttribute('class')).toContain('-translate-y-px');
   });
 
+  it('keeps the command line to the command and its clock, the note and controls under it', () => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    act(() => {
+      root.render(
+        <ShellRows
+          shells={[shell({ command: 'pnpm dev', description: 'Dev server' })]}
+          onOpen={vi.fn()}
+          onKill={vi.fn()}
+        />,
+      );
+    });
+    const row = container.querySelector('[data-slot="shell-row"]')!;
+    const [first, second] = [...row.children];
+    expect(
+      first?.querySelector('[data-slot="shell-command"]')?.textContent,
+    ).toBe('pnpm dev');
+    expect(first?.querySelector('[data-slot="shell-output"]')).toBeNull();
+    expect(first?.querySelector('[data-slot="shell-kill"]')).toBeNull();
+    expect(second?.textContent).toContain('Dev server');
+    expect(second?.querySelector('[data-slot="shell-output"]')).not.toBeNull();
+    expect(second?.querySelector('[data-slot="shell-kill"]')).not.toBeNull();
+  });
+
+  it('shows three commands and folds the rest behind Show N more, never a box that cuts a row', () => {
+    const el = render(
+      ['a', 'b', 'c', 'd', 'e'].map((id) =>
+        shell({ id, command: `run ${id}` }),
+      ),
+    );
+    expect(el.querySelectorAll('[data-slot="shell-row"]')).toHaveLength(3);
+    const more = el.querySelector<HTMLButtonElement>('[data-slot="show-all"]')!;
+    expect(more.textContent).toBe('Show 2 more');
+    expect(el.querySelector('[data-slot="shell-rows"]')?.className).not.toMatch(
+      /overflow|max-h/,
+    );
+    act(() => more.click());
+    expect(el.querySelectorAll('[data-slot="shell-row"]')).toHaveLength(5);
+  });
+
   it('withholds the clock rather than reading an unparseable stamp as zero', () => {
     // A timestamp that will not parse is not a duration of nothing, which is
     // what `NaN` renders as once it reaches `formatElapsed`'s `Math.max(0, …)`.

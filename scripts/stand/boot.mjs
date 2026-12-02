@@ -14,7 +14,9 @@ import { parseArgs } from 'node:util';
 
 import {
   LIVE_SCENARIO,
+  STAND_TERMINALS_PROMPT,
   STANDS_ROOT,
+  TERMINALS_SCENARIO,
   buildKillList,
   callerProcesses,
   cdpSession,
@@ -45,8 +47,9 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
   --slot k          port slot 0-9 (default: the lowest free one)
   --profile <dir>   scratch userData (default: ${STANDS_ROOT}/<worktree>-slot<k>)
   --fresh           wipe the default profile first
-  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, working-threads, all, or fixtures
-                    (working-threads starts two live threads on the agent's light model once the stand is up)
+  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, working-threads, working-terminals, all, or fixtures
+                    (working-threads starts two live threads on the agent's light model once the stand is up;
+                    working-terminals starts one thread of the command-center stub claude with three background commands)
   --working-agent <cli>  the CLI for working-threads: claude (default), codex or cursor-agent
   --timeout <s>     how long to wait for the stand (default 300)
   --no-build        skip building the daemon`;
@@ -297,6 +300,76 @@ async function startWorkingThreads(
   };
 }
 
+/**
+ * One thread of the stand's stub claude (written by the command-center seed)
+ * that keeps three long background commands running until the release file
+ * exists. Refused unless the profile's claude IS that stub, so it never reaches
+ * a model or the user's account.
+ */
+async function startTerminalsThread(
+  daemonUrl,
+  token,
+  profile,
+  deadline,
+  parentPid,
+  log,
+) {
+  const stub = join(profile, 'stand-cli', 'claude');
+  let cliPath = null;
+  try {
+    cliPath =
+      JSON.parse(readFileSync(join(profile, 'settings.json'), 'utf8')).cliPaths
+        ?.claude ?? null;
+  } catch {
+    cliPath = null;
+  }
+  if (cliPath !== stub || !existsSync(stub)) {
+    fail(
+      `${TERMINALS_SCENARIO} needs the command-center seed's stub claude: add command-center to --seed`,
+    );
+  }
+  const dir = join(profile, LIVE_SCENARIO);
+  mkdirSync(dir, { recursive: true });
+  rmSync(join(dir, 'release'), { force: true });
+  const run = await daemonRequest(daemonUrl, token, 'POST', '/v1/chats', {
+    agentKind: 'claude',
+    cwd: dir,
+    title: 'Working thread with terminals',
+    approval: 'auto',
+  });
+  await daemonRequest(
+    daemonUrl,
+    token,
+    'POST',
+    `/v1/chats/${run.id}/messages`,
+    {
+      text: STAND_TERMINALS_PROMPT,
+    },
+  );
+  await waitFor(
+    'the terminals thread to start its background commands',
+    deadline,
+    async () => {
+      const { items } = await daemonRequest(
+        daemonUrl,
+        token,
+        'GET',
+        `/v1/chats/${run.id}/items`,
+      );
+      const error = items.find((item) => item.kind === 'error');
+      if (error) {
+        fail(`terminals thread ${run.id} failed: ${error.payload?.message}`);
+      }
+      return items.filter((item) => item.kind === 'shell_open').length >= 3
+        ? true
+        : null;
+    },
+    parentPid,
+    log,
+  );
+  return { runId: run.id, stopFile: join(dir, 'release') };
+}
+
 const ONBOARDED = `(async () => {
   if (!window.geniro?.getSettings) return 'not-ready';
   const settings = await window.geniro.getSettings();
@@ -510,6 +583,16 @@ async function main() {
           log,
         )
       : null;
+    const terminalsThread = seed.terminals
+      ? await startTerminalsThread(
+          daemonUrl,
+          daemon.token,
+          profile,
+          deadline,
+          parentPid,
+          log,
+        )
+      : null;
 
     const stand = {
       slot,
@@ -530,6 +613,7 @@ async function main() {
       daemonJson: pidfile,
       seeded: values.seed ?? null,
       workingThreads,
+      terminalsThread,
       startedAt: new Date().toISOString(),
     };
     mkdirSync(STANDS_ROOT, { recursive: true });

@@ -1,9 +1,11 @@
 import { SquareTerminal } from 'lucide-react';
 
 import { ConfirmActionButton } from '../components/confirm-action-button';
+import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
+import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
-import { BlockStateMark, type BlockStatus, WorkRow } from './block-shell';
+import { BlockStateMark, type BlockStatus } from './block-shell';
 import { formatElapsed, useSecondsTick } from './live-row';
 import type { ShellRun, ShellStatus } from './shell-activity';
 
@@ -19,14 +21,12 @@ import type { ShellRun, ShellStatus } from './shell-activity';
  */
 
 /**
- * How tall the list may get before it scrolls itself.
- *
- * The same bound, and the same reason, as the task list beside it: the panel
+ * How many commands show before the rest fold behind Show N more. The panel
  * has ONE scroller over every agent card, so a fan-out running eight commands
- * at once would not overflow anything — it would make its own card that tall
- * and push the next agent a screen down. 12rem is about six rows.
+ * would otherwise make its card that tall; a box scrolling inside the card cut
+ * its last row in half instead.
  */
-const PANEL_LIST_MAX_HEIGHT = 'max-h-48';
+const SHELL_ROWS_SHOWN = 3;
 
 /** The glyph that marks a shell, wherever one is summarized. */
 export function ShellIcon({
@@ -43,8 +43,9 @@ export function ShellIcon({
 }
 
 /**
- * One running command, on ONE LINE: what it is, whether it outlives the turn,
- * and how long it has been going.
+ * One running command: the command and its clock on the first line, so the
+ * command keeps the row's width; what it is for and its Output and Stop on a
+ * second line under it.
  *
  * The row carries the TERMINAL GLYPH rather than a spinner, and that is what
  * pays for the heading this list no longer has (see {@link ShellRows}): a
@@ -108,26 +109,75 @@ function ShellRow({
   const note = [leftRunning, shell.description]
     .filter((part): part is string => part !== null)
     .join(' · ');
+  const actions =
+    onOpen === undefined &&
+    (onKill === undefined || shell.status !== 'running') ? null : (
+      <Row gap={1} className="shrink-0">
+        {onOpen === undefined ? null : (
+          <Button
+            type="button"
+            data-slot="shell-output"
+            variant="ghost"
+            size="sm"
+            className="h-[24px] shrink-0 px-[6px] text-[12px] max-sm:h-control text-muted-foreground"
+            title={`Show what this command has printed — ${shell.command}`}
+            onClick={() => onOpen(shell)}>
+            Output
+          </Button>
+        )}
+        {onKill === undefined || shell.status !== 'running' ? null : (
+          <ConfirmActionButton
+            data-slot="shell-kill"
+            variant="ghost"
+            size="sm"
+            className="h-[24px] shrink-0 px-[6px] text-[12px] max-sm:h-control text-destructive hover:bg-destructive-soft hover:text-destructive"
+            title={`Stop this command (${shell.command})`}
+            aria-label={`Stop ${shell.command}`}
+            question="Stop this command?"
+            description={
+              <span className="flex flex-col gap-2">
+                <code className="font-mono text-xs break-all text-foreground">
+                  {shell.command}
+                </code>
+                It is killed with everything it started. This cannot be undone.
+              </span>
+            }
+            confirmLabel="Stop"
+            busyLabel="Stopping…"
+            onConfirm={() => onKill(shell)}>
+            Stop
+          </ConfirmActionButton>
+        )}
+      </Row>
+    );
+  const hasDetail = agentName !== null || note !== '';
   return (
-    <WorkRow
+    <li
       data-slot="shell-row"
       data-shell-background={shell.background}
       data-shell-left-running={leftRunning !== null}
-      leading={<ShellIcon className="-translate-y-px text-muted-foreground" />}
-      title={
-        <span
-          className="font-mono text-[12px]"
+      className="flex min-w-0 flex-col gap-[2px] rounded-lg px-[8px] py-[6px] text-[12px]">
+      <Row gap={2}>
+        <ShellIcon className="size-[12px] -translate-y-px text-muted-foreground" />
+        <RowText
+          data-slot="shell-command"
+          className="flex-1 font-mono text-[12px] text-foreground"
           title={
             shell.description === null
               ? shell.command
               : `${shell.command}\n\n${shell.description}`
           }>
           {shell.command}
-        </span>
-      }
-      detail={
-        agentName === null && note === '' ? undefined : (
-          <span className="flex min-w-0 items-center gap-[6px]">
+        </RowText>
+        <BlockStateMark
+          status={BLOCK_STATUS_OF_SHELL[shell.status]}
+          time={time === '' ? null : <span>{time}</span>}
+          className="shrink-0"
+        />
+      </Row>
+      {hasDetail || actions !== null ? (
+        <Row gap={2} className="min-h-[24px] pl-[20px]">
+          <Row gap={1.5} className="flex-1 text-muted-foreground">
             {agentName === null ? null : (
               <span
                 data-slot="shell-agent"
@@ -137,60 +187,15 @@ function ShellRow({
               </span>
             )}
             {note === '' ? null : (
-              <span className="min-w-0 truncate" title={note}>
+              <RowText data-slot="shell-note" title={note}>
                 {note}
-              </span>
+              </RowText>
             )}
-          </span>
-        )
-      }
-      state={
-        <BlockStateMark
-          status={BLOCK_STATUS_OF_SHELL[shell.status]}
-          time={time === '' ? null : <span>{time}</span>}
-        />
-      }
-      actions={
-        <>
-          {onOpen === undefined ? null : (
-            <Button
-              type="button"
-              data-slot="shell-output"
-              variant="ghost"
-              size="sm"
-              className="shrink-0 text-muted-foreground"
-              title={`Show what this command has printed — ${shell.command}`}
-              onClick={() => onOpen(shell)}>
-              Output
-            </Button>
-          )}
-          {onKill === undefined || shell.status !== 'running' ? null : (
-            <ConfirmActionButton
-              data-slot="shell-kill"
-              variant="ghost"
-              size="sm"
-              className="shrink-0 text-destructive hover:bg-destructive-soft hover:text-destructive"
-              title={`Stop this command (${shell.command})`}
-              aria-label={`Stop ${shell.command}`}
-              question="Stop this command?"
-              description={
-                <span className="flex flex-col gap-2">
-                  <code className="font-mono text-xs break-all text-foreground">
-                    {shell.command}
-                  </code>
-                  It is killed with everything it started. This cannot be
-                  undone.
-                </span>
-              }
-              confirmLabel="Stop"
-              busyLabel="Stopping…"
-              onConfirm={() => onKill(shell)}>
-              Stop
-            </ConfirmActionButton>
-          )}
-        </>
-      }
-    />
+          </Row>
+          {actions}
+        </Row>
+      ) : null}
+    </li>
   );
 }
 
@@ -247,6 +252,7 @@ export function ShellRows({
    */
   onKill?: (shell: ShellRun) => void | Promise<void>;
 }): React.JSX.Element {
+  const { shown, expanded, setExpanded } = useShowAll(shells, SHELL_ROWS_SHOWN);
   if (shells.length === 0) {
     return (
       <p className="text-[11px] text-muted-foreground">
@@ -255,14 +261,10 @@ export function ShellRows({
     );
   }
   return (
-    <div
-      data-slot="shell-rows"
-      className={cn(
-        'overflow-y-auto overscroll-contain',
-        PANEL_LIST_MAX_HEIGHT,
-      )}>
-      <ul className={cn('m-0 flex list-none flex-col gap-1 p-0', className)}>
-        {shells.map((shell) => (
+    <div data-slot="shell-rows" className="flex flex-col gap-[2px]">
+      <ul
+        className={cn('m-0 flex list-none flex-col gap-[2px] p-0', className)}>
+        {shown.map((shell) => (
           <ShellRow
             key={shell.id}
             shell={shell}
@@ -273,6 +275,19 @@ export function ShellRows({
           />
         ))}
       </ul>
+      <ShowAllButton
+        total={shells.length}
+        limit={SHELL_ROWS_SHOWN}
+        expanded={expanded}
+        onToggle={() => setExpanded(!expanded)}
+        noun="commands"
+        label={
+          expanded
+            ? 'Show fewer'
+            : `Show ${shells.length - SHELL_ROWS_SHOWN} more`
+        }
+        className="h-[22px] px-[8px] text-[12px]"
+      />
     </div>
   );
 }

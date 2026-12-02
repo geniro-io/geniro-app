@@ -16459,10 +16459,12 @@ describe('Chats — signing a server in', () => {
     container: HTMLElement,
   ): Promise<HTMLButtonElement> {
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          'aside[aria-label="Thread inspector"] button[aria-label="MCP servers"]',
-        )!
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"] button',
+        ),
+      ]
+        .find((button) => button.textContent === 'Manage')!
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     // The signed-out rows are folded under their own disclosure.
@@ -16598,10 +16600,12 @@ describe('Chats — signing a server in', () => {
     const container = await mount(client);
     await clickRun(container, 'First chat');
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>(
-          'aside[aria-label="Thread inspector"] button[aria-label="MCP servers"]',
-        )!
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"] button',
+        ),
+      ]
+        .find((button) => button.textContent === 'Manage')!
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
@@ -16973,10 +16977,14 @@ describe('Chats — the MCP read waits to be asked, on every chat', () => {
     });
   }
 
-  /** The Agents panel's MCP disclosure trigger. */
+  /** A solo chat's MCP trigger: its MCP servers section's Manage. */
   function mcpTrigger(container: HTMLElement): HTMLButtonElement | null {
-    return container.querySelector<HTMLButtonElement>(
-      'aside[aria-label="Thread inspector"] button[aria-label="MCP servers"]',
+    return (
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          'aside[aria-label="Thread inspector"] section[aria-label="MCP servers"] button',
+        ),
+      ].find((button) => button.textContent === 'Manage') ?? null
     );
   }
 
@@ -17012,7 +17020,11 @@ describe('Chats — the MCP read waits to be asked, on every chat', () => {
     agentsApi.listAgentMcpServers.mockClear();
     await clickRun(container, 'Second chat');
 
-    expect(mcpTrigger(container)?.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      [...document.querySelectorAll('[role="dialog"]')].some((dialog) =>
+        dialog.textContent?.includes('MCP servers'),
+      ),
+    ).toBe(false);
     expect(agentsApi.listAgentMcpServers).not.toHaveBeenCalled();
   });
 });

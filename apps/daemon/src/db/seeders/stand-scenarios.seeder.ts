@@ -73,8 +73,8 @@ import {
   FIXTURE_ID_PREFIX,
   fixtureId,
   gallery,
-  REPO_ROOT,
   reply,
+  REPO_ROOT,
   say,
   seedCwd,
   type SeedItem,
@@ -2734,7 +2734,7 @@ const RICH_REPORT = [
   '',
   '### What changed',
   '',
-  '1. \`chargeWithRetry\` wraps the gateway call and stops after **5** attempts.',
+  '1. `chargeWithRetry` wraps the gateway call and stops after **5** attempts.',
   "2. Each attempt reuses the order's idempotency key, so a retry never charges twice.",
   '3. A parked order shows its last error on the dashboard.',
   '',
@@ -2746,7 +2746,7 @@ const RICH_REPORT = [
   '| 4 | 8 s | 14 s |',
   '| 5 | 16 s | 30 s |',
   '',
-  '\`\`\`ts',
+  '```ts',
   'export async function chargeWithRetry(order: Order): Promise<Charge> {',
   '  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {',
   '    const result = await gateway.charge(order, { key: order.idempotencyKey });',
@@ -2757,7 +2757,7 @@ const RICH_REPORT = [
   '  }',
   '  throw new ChargeParkedError(order.id);',
   '}',
-  '\`\`\`',
+  '```',
   '',
   '> The smoke test passed on staging; the pull request is a draft until you have looked at it.',
   '',
@@ -3562,7 +3562,7 @@ function richReviewerCalls(): SeedItem[] {
   ];
 }
 
-/** Dates the rows evenly over the last \`minutes\`, oldest first, so the clocks read as a working session. */
+/** Dates the rows evenly over the last `minutes`, oldest first, so the clocks read as a working session. */
 function spreadOverMinutes(rows: SeedItem[], minutes: number): SeedItem[] {
   const step = (minutes * 60) / rows.length;
   return rows.map((row, index) => ({

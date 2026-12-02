@@ -42,6 +42,18 @@ function processGroupOf(pid: number): string {
     .trim();
 }
 
+function waitUntilZombie(pid: number): void {
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const state = execFileSync('ps', ['-o', 'stat=', '-p', String(pid)])
+      .toString()
+      .trim();
+    if (state.startsWith('Z')) {
+      return;
+    }
+  }
+  throw new Error(`process ${pid} never became a zombie`);
+}
+
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -222,6 +234,28 @@ describe('EmbeddingProcessService', () => {
       'the embedding process exited with SIGKILL',
     );
     expect(events).toContainEqual(expect.objectContaining({ kind: 'crashed' }));
+  });
+
+  it('reports a SIGKILL as the exit when the send to the dead child fails before the exit is seen', async () => {
+    const service = start();
+    const pid = Number(
+      await service.request({ op: 'getMeta', key: 'pid' }, ANSWER_MS),
+    );
+
+    process.kill(pid, 'SIGKILL');
+    waitUntilZombie(pid);
+    const pending = service.request({ op: 'getMeta', key: 'slow' }, 60_000);
+
+    await expect(pending).rejects.toThrow(
+      'the embedding process exited with SIGKILL',
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: 'crashed',
+        reason: 'the embedding process exited with SIGKILL',
+      }),
+    );
+    expect(service.failure).toBe('the embedding process exited with SIGKILL');
   });
 
   it('stops the child once it has been idle for idleUnloadMs', async () => {

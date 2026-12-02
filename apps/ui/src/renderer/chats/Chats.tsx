@@ -289,7 +289,6 @@ import {
   PinnedRequests,
   waitingNoteOf,
 } from './pinned-requests';
-import { PluginBlocks } from './plugin-blocks';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
   type ArtifactAnswersStore,
@@ -12483,6 +12482,14 @@ export function Chats({
                         placement={inspectorPlacement}
                         title={runLabel(activeRun, teamNames)}
                         onClose={() => toggleInspector(false)}
+                        plugins={{
+                          blocks: pluginBlocks,
+                          api: apis.plugins,
+                          runId: activeRun.id,
+                          onOpenSettings: onOpenSettings
+                            ? () => onOpenSettings('plugins')
+                            : undefined,
+                        }}
                         agents={{
                           agents,
                           departedMembers: activeRun.departedMembers,
@@ -12499,23 +12506,6 @@ export function Chats({
                           onOpenShell: setOpenShell,
                           onKillShell: handleKillShell,
                           leftRunningOf: sidePanelLive.shellsLeftRunning,
-                          pluginBlocks: (
-                            <PluginBlocks
-                              blocks={pluginBlocks}
-                              api={apis.plugins}
-                              runId={activeRun.id}
-                              onAsk={(text) =>
-                                setInput((current) =>
-                                  appendDraft(current, text),
-                                )
-                              }
-                              onOpenSettings={
-                                onOpenSettings
-                                  ? () => onOpenSettings('plugins')
-                                  : undefined
-                              }
-                            />
-                          ),
                           terminalReasons,
                           metricsRunId: activeRun.id,
                           metricsByNode: Boolean(activeRun.teamId),

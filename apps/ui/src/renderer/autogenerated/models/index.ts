@@ -13712,6 +13712,25 @@ export type PluginDetailDtoStateEnum = typeof PluginDetailDtoStateEnum[keyof typ
 /**
  * 
  * @export
+ * @interface PluginFileSaveRequestDto
+ */
+export interface PluginFileSaveRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileSaveRequestDto
+     */
+    text: string;
+    /**
+     * The hash of the file the user opened in the editor
+     * @type {string}
+     * @memberof PluginFileSaveRequestDto
+     */
+    baseHash: string;
+}
+/**
+ * 
+ * @export
  * @interface PluginListDto
  */
 export interface PluginListDto {

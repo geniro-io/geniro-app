@@ -487,6 +487,56 @@ describe('a CLI that counts per request (codex)', () => {
   });
 });
 
+describe('the full layout’s window readout', () => {
+  it('states the window, a legend per category and the free room', () => {
+    const base = metrics();
+    render(
+      <ContextPanel
+        metrics={{
+          ...base,
+          context: {
+            ...base.context!,
+            categories: [
+              {
+                name: 'Instructions',
+                tokens: 18_000,
+                deferred: false,
+                reserve: false,
+              },
+              {
+                name: 'Messages',
+                tokens: 105_000,
+                deferred: false,
+                reserve: false,
+              },
+            ],
+            totalTokens: 156_000,
+            maxTokens: 1_000_000,
+          },
+        }}
+        loading={false}
+        error={null}
+        layout="full"
+      />,
+    );
+    const panel = container.querySelector('[data-slot="context-panel"]')!;
+    expect(panel.getAttribute('data-layout')).toBe('full');
+    expect(panel.textContent).toContain('156k');
+    expect(panel.textContent).toContain('of 1M · 16%');
+    const legend = [...panel.querySelectorAll('li')].map(
+      (row) => row.textContent,
+    );
+    expect(legend.slice(0, 3)).toEqual([
+      'Instructions18k',
+      'Messages105k',
+      'Free844k',
+    ]);
+    expect(
+      panel.querySelectorAll('[data-slot="segment-bar"] span'),
+    ).toHaveLength(2);
+  });
+});
+
 describe('the compaction block', () => {
   const last = {
     at: new Date(2026, 10, 30, 14, 20).toISOString(),

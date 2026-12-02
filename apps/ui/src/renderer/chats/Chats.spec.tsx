@@ -381,6 +381,49 @@ function terminal(seq: number): ChatItem {
   };
 }
 
+/** A context reading for the metrics read the composer ring's popover draws. */
+function contextMetricsReading() {
+  return {
+    context: {
+      categories: [],
+      totalTokens: 120_000,
+      maxTokens: 200_000,
+      model: null,
+      autoCompactAtTokens: null,
+      autoCompactEnabled: true,
+      memoryFiles: [],
+      servers: [],
+    },
+    breakdownReason: null,
+    totals: {
+      turns: 1,
+      costUsd: null,
+      inputTokens: null,
+      outputTokens: null,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+      ownerKey: null,
+      thinkingTokens: null,
+      workedMs: null,
+    },
+  };
+}
+
+/** Pins the composer ring's popover by a click on the ring. */
+async function openContextRing(container: HTMLElement): Promise<void> {
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label^="Context "]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+}
+
+function popoverButton(label: string): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (button) => button.textContent === label,
+  );
+}
+
 function approval(runId: string, seq: number, requestId: string): ChatItem {
   return {
     id: `${runId}-approval-${seq}`,
@@ -1953,6 +1996,29 @@ describe('Chats — searching one conversation', () => {
     });
     expect(document.querySelector('[data-slot="thread-inspector"]')).toBe(null);
   });
+
+  it.each(['changes', 'context'])(
+    'a thread saved on the removed %s tab opens the inspector on Agents',
+    async (removedTab) => {
+      api.listRunItems.mockResolvedValue([msg(900, 'user', 'the first ask')]);
+      writeThreadFlag('r1', `inspector:tab:${removedTab}`, true);
+      setInspectorOpen('r1', true);
+      try {
+        const { client } = makeClient();
+        const container = await mount(client);
+        await clickRun(container, 'My chat');
+
+        expect(
+          document.body.querySelector('[data-slot="agents-tab"]'),
+        ).not.toBeNull();
+        expect(
+          document.body.querySelector('[data-slot="thread-inspector-tab"]'),
+        ).toBeNull();
+      } finally {
+        forgetThread('r1');
+      }
+    },
+  );
 
   it('keeps the seq anchor a FLEX parent, so a bubble stays where it belongs', async () => {
     // `align-self` resolves only against a flex parent, and a bare
@@ -5519,6 +5585,42 @@ describe('Chats team runs', () => {
       createdAt: 'now',
     };
   }
+
+  it('a team run’s ring offers no Compact now', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        mode: 'lead',
+        members: [
+          { id: 'a1', name: 'Reviewer', agent: 'claude', approval: 'auto' },
+        ],
+        triggers: [{ kind: 'first-message', member: 'a1' }],
+        instructionBlocks: [],
+      },
+    });
+    api.readChatMetrics.mockResolvedValue(contextMetricsReading());
+    const { client, emitLiveText } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    await act(async () => {
+      emitLiveText({
+        runId: 'w1',
+        memberId: 'a1',
+        text: 'working',
+        ownerKey: null,
+        thinkingTokens: null,
+        ...LIVE_DELTA_REST,
+        contextTokens: 120_000,
+        contextWindowTokens: 200_000,
+      });
+    });
+
+    await openContextRing(container);
+    expect(document.body.textContent).toContain('Auto-compact');
+    expect(popoverButton('Compact now')).toBeUndefined();
+  });
 
   it('reads the outcome history of a team run only, again when an announce carries a newer outcome', async () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
@@ -11009,6 +11111,95 @@ describe('Chats queued messages', () => {
     expect(container.querySelector('textarea')!.placeholder).toBe(
       'Agent is working — your message will queue…',
     );
+  });
+
+  it('Compact now on an idle chat sends /compact to that chat and keeps the draft', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        contextTokens: 120_000,
+        contextWindowTokens: 200_000,
+      },
+    ]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    api.readChatMetrics.mockResolvedValue(contextMetricsReading());
+    api.sendChatMessage.mockResolvedValue(msg(2, 'user', '/compact'));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await type(container, 'half-written thought');
+
+    await openContextRing(container);
+    expect(popoverButton('Compact now')).toBeDefined();
+    await act(async () => {
+      popoverButton('Compact now')!.click();
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: 'r1',
+        sendMessageDto: expect.objectContaining({ text: '/compact' }),
+      }),
+    );
+    expect(container.querySelector('textarea')!.value).toBe(
+      'half-written thought',
+    );
+  });
+
+  it('Compact now while the agent works keeps the draft and queues /compact', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, contextTokens: 120_000, contextWindowTokens: 200_000 },
+    ]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    api.readChatMetrics.mockResolvedValue(contextMetricsReading());
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(composerButton(container, 'Stop')).not.toBeNull();
+    await type(container, 'half-written thought');
+
+    await openContextRing(container);
+    expect(popoverButton('Compact now')).toBeDefined();
+    await act(async () => {
+      popoverButton('Compact now')!.click();
+    });
+
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[aria-label="Queued messages"]')?.textContent,
+    ).toContain('/compact');
+    expect(container.querySelector('textarea')!.value).toBe(
+      'half-written thought',
+    );
+  });
+
+  it('an archived chat’s ring offers no Compact now', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        archivedAt: 'then',
+        contextTokens: 120_000,
+        contextWindowTokens: 200_000,
+      },
+    ]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    api.readChatMetrics.mockResolvedValue(contextMetricsReading());
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(container.querySelector('textarea')).toBeNull();
+    expect(document.body.textContent).toContain('This chat is archived');
+    for (const ring of container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label^="Context "]',
+    )) {
+      await act(async () => {
+        ring.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(popoverButton('Compact now')).toBeUndefined();
+    }
   });
 
   it('QUEUES a geniro command instead of refusing it mid-turn', async () => {
@@ -21550,6 +21741,23 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     await pressBack(container);
     expect(listHidden(container)).toBe(false);
     expect(detail.at(-1)).toBe(false);
+  });
+
+  it('the phone actions sheet’s Changes row opens the review screen', async () => {
+    stubNarrowMatchMedia(true);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
+    const changes = [
+      ...document.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent?.startsWith('Changes'));
+    expect(changes).toBeDefined();
+    await clickEl(changes!);
+
+    expect(document.body.textContent).toContain('Review changes');
   });
 
   it('opens a tapped thread as its own page, and back CLOSES it to the list', async () => {

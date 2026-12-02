@@ -436,6 +436,73 @@ describe('WhoChip', () => {
     expect(el.textContent).not.toContain('Approval');
   });
 
+  it('closing the menu ends the team preview it was showing', async () => {
+    const el = render({
+      target: 'claude',
+      loadTeam: loadTeamStub,
+    });
+    await settle();
+    act(() => {
+      row(el, 'team:figures').dispatchEvent(
+        new Event('pointerover', { bubbles: true }),
+      );
+    });
+    await settle();
+    expect(teamPane(el).textContent).toContain('Ada');
+
+    act(() => chip(el).click());
+    await settle();
+    act(() => chip(el).click());
+    await settle();
+
+    expect(el.querySelector('[data-slot="team-preview"]')).toBeNull();
+    expect(el.querySelector('[data-slot="team-preview-loading"]')).toBeNull();
+  });
+
+  it('a late answer for a team the pointer has left does not replace the pane', async () => {
+    const answers = new Map<string, (team: Team) => void>();
+    const loadTeam = vi.fn(
+      (slug: string) =>
+        new Promise<Team>((resolve) => {
+          answers.set(slug, resolve);
+        }),
+    );
+    const el = render({ target: 'claude', loadTeam });
+    act(() => {
+      row(el, 'team:dev-team').dispatchEvent(
+        new Event('pointerover', { bubbles: true }),
+      );
+    });
+    act(() => {
+      row(el, 'team:dev-team').dispatchEvent(
+        new Event('pointerout', { bubbles: true }),
+      );
+    });
+    act(() => {
+      row(el, 'team:figures').dispatchEvent(
+        new Event('pointerover', { bubbles: true }),
+      );
+    });
+    await settle();
+    expect(loadTeam.mock.calls.map(([slug]) => slug)).toEqual([
+      'dev-team',
+      'figures',
+    ]);
+
+    await act(async () => {
+      answers.get('figures')!(FIGURES_TEAM);
+    });
+    await settle();
+    expect(teamPane(el).textContent).toContain('Ada');
+
+    await act(async () => {
+      answers.get('dev-team')!(DEV_TEAM);
+    });
+    await settle();
+    expect(teamPane(el).textContent).toContain('Ada');
+    expect(teamPane(el).textContent).not.toContain('Mira');
+  });
+
   it('a team is not read while the menu is closed', () => {
     const loadTeam = vi.fn(loadTeamStub);
     render({ target: 'team:dev-team', loadTeam, defaultOpen: false });

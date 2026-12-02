@@ -238,7 +238,7 @@ import {
 import { standsAcrossTurns } from './geniro-tool';
 import { GitNoticeOffers } from './git-notice-offers';
 import { GlobalChatSearchDialog } from './global-chat-search-dialog';
-import type { GoalsActions } from './goals-list';
+import { goalCounts, type GoalsActions } from './goals-list';
 import type { RunGoals } from './goals-section';
 import { type GroupCommand, GroupHeader } from './group-header';
 import { isCallRow, mergeAnchorRows, withAnchors } from './history-anchors';
@@ -615,10 +615,10 @@ function progressSummaryOf(goals: RunGoals | undefined): string | null {
   if (goals === undefined || goals.goals.length === 0) {
     return null;
   }
-  const achieved = goals.goals.filter(
-    (goal) => goal.status === 'achieved',
-  ).length;
-  return `${achieved} of ${goals.goals.length} goals`;
+  const { achieved, counted } = goalCounts(goals.goals);
+  return counted === 0
+    ? 'Every goal dropped'
+    : `${achieved} of ${counted} goals`;
 }
 
 function terminalColorOf(tone: string | null): ProfileColor | null {
@@ -7806,7 +7806,7 @@ export function Chats({
   /**
    * Every user message and key event in the thread, whatever the loaded window
    * holds — the daemon's own fold (see `use-chat-timeline.ts`), read only while
-   * the inspector shows its Progress tab, and re-read when a turn's end,
+   * the inspector shows its Timeline tab, and re-read when a turn's end,
    * a user message, an agent's paragraph or an event row arrives.
    */
   const timeline = useChatTimeline(
@@ -12348,6 +12348,7 @@ export function Chats({
                                         )}
                                         runningCost={liveRunCost(liveText)}
                                         side="top"
+                                        layout="full"
                                         compaction={{
                                           onCompactNow:
                                             activeRun.archivedAt === null
@@ -12393,6 +12394,7 @@ export function Chats({
                                             : liveNodeCost(liveText, runLead)
                                         }
                                         side="top"
+                                        layout="full"
                                         compaction={{ last: lastCompaction }}
                                       />
                                     )}

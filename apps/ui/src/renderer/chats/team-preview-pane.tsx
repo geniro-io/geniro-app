@@ -17,6 +17,7 @@ export type TeamLoad =
   | { status: 'ready'; team: Team };
 
 const INSET = 'px-[9px]';
+const MEMBERS_SHOWN = 6;
 
 /**
  * The body of a team's section in the composer's right pane: its description,
@@ -68,9 +69,12 @@ function TeamDetails({ team }: { team: Team }): React.JSX.Element {
       {team.members.length === 0 ? null : (
         <div className="flex flex-col">
           <div className={PANEL_HEADING_CLASS}>Members</div>
-          {team.members.map((member) => (
+          {team.members.slice(0, MEMBERS_SHOWN).map((member) => (
             <MemberLine key={member.id} member={member} />
           ))}
+          {team.members.length > MEMBERS_SHOWN ? (
+            <MoreMembersLine count={team.members.length - MEMBERS_SHOWN} />
+          ) : null}
         </div>
       )}
       {firstName === null ? null : (
@@ -112,9 +116,7 @@ function MemberLine({ member }: { member: TeamMember }): React.JSX.Element {
         size={24}
       />
       <span className="flex min-w-0 flex-1 flex-col">
-        <RowText className="text-[13px]/[18px] font-medium">
-          {member.name}
-        </RowText>
+        <RowText className="type-body font-medium">{member.name}</RowText>
         {member.role === undefined || member.role === '' ? null : (
           <RowText className="type-description text-muted-foreground">
             {member.role}
@@ -128,13 +130,25 @@ function MemberLine({ member }: { member: TeamMember }): React.JSX.Element {
   );
 }
 
+function MoreMembersLine({ count }: { count: number }): React.JSX.Element {
+  return (
+    <Row gap={2} className={cn(INSET, 'py-[4px]')}>
+      <RowText
+        data-slot="team-preview-more-members"
+        className="type-meta text-muted-foreground">
+        {`+${count} more`}
+      </RowText>
+    </Row>
+  );
+}
+
 function TeamPreviewSkeleton({
-  memberCount,
+  memberCount = 2,
 }: {
   memberCount?: number;
 }): React.JSX.Element {
   const rows = Array.from(
-    { length: Math.min(memberCount ?? 2, 6) },
+    { length: Math.min(memberCount, MEMBERS_SHOWN) },
     (_, index) => index,
   );
   return (
@@ -148,11 +162,26 @@ function TeamPreviewSkeleton({
       <div className="flex flex-col">
         <div className={PANEL_HEADING_CLASS}>Members</div>
         {rows.map((index) => (
-          <Row key={index} gap={2} className={cn(INSET, 'py-[4px]')}>
+          <Row
+            key={index}
+            gap={2}
+            data-slot="team-preview-member-skeleton"
+            className={cn(INSET, 'py-[4px]')}>
             <Skeleton variant="block" className="size-[24px] rounded-full" />
-            <Skeleton className="h-[12px] flex-1" />
+            <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
+              <Skeleton className="h-[12px] w-[55%]" />
+              <Skeleton className="h-[10px] w-[75%]" />
+            </span>
           </Row>
         ))}
+        {memberCount > MEMBERS_SHOWN ? (
+          <div className={cn(INSET, 'py-[4px]')}>
+            <Skeleton className="h-[12px] w-[30%]" />
+          </div>
+        ) : null}
+      </div>
+      <div className={INSET}>
+        <Skeleton className="h-[12px] w-[45%]" />
       </div>
     </div>
   );

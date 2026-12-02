@@ -107,7 +107,7 @@ export function ContextPanel({
    */
   onRefresh?: () => void;
   /** `full`: the window as a stacked bar by category with its legend and the compaction block — the composer ring's readout. */
-  layout?: 'popover' | 'full';
+  layout?: ContextPanelLayout;
   /** What the Compaction block offers; absent draws only the auto-compact line. */
   compaction?: ContextCompaction;
 }): React.JSX.Element {
@@ -1066,6 +1066,8 @@ function sumMeasured(values: readonly (number | null)[]): number | null {
 function formatMeasured(tokens: number | null): string {
   return tokens === null ? '—' : formatTokens(tokens);
 }
+
+export type ContextPanelLayout = 'popover' | 'full';
 
 export interface ContextCompaction {
   /** Compact the open window now; absent draws no button. */

@@ -1,15 +1,5 @@
 import { cva } from 'class-variance-authority';
-import {
-  Check,
-  Circle,
-  CircleCheck,
-  CircleSlash,
-  CircleX,
-  Pencil,
-  Plus,
-  RotateCcw,
-  X,
-} from 'lucide-react';
+import { Check, CircleSlash, Pencil, Plus, RotateCcw, X } from 'lucide-react';
 import { useState } from 'react';
 
 import type {
@@ -20,7 +10,6 @@ import type {
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
-import { ProgressRing } from '../components/ui/progress-ring';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Textarea } from '../components/ui/textarea';
 import { cn } from '../components/ui/utils';
@@ -88,15 +77,6 @@ const goalRow = cva(
 const GOAL_EVIDENCE =
   'mt-0.5 type-description break-words text-muted-foreground';
 
-const INSPECTOR_GOAL_ICON = {
-  open: { Icon: Circle, tone: 'text-hint' },
-  achieved: { Icon: CircleCheck, tone: 'text-success' },
-  not_achieved: { Icon: CircleX, tone: 'text-destructive' },
-  dropped: { Icon: CircleSlash, tone: 'text-hint' },
-} as const;
-
-const INSPECTOR_GOALS_SHOWN = 3;
-
 const STATUS_ICON = {
   open: null,
   achieved: Check,
@@ -112,14 +92,22 @@ const CLOSING_OPTIONS: { id: GoalClosingStatus; label: string }[] = [
   { id: 'dropped', label: 'Dropped' },
 ];
 
+/** The goals not dropped, and how many of those were achieved. */
+export function goalCounts(goals: readonly RunGoal[]): {
+  achieved: number;
+  counted: number;
+} {
+  const counted = goals.filter((goal) => goal.status !== 'dropped');
+  return {
+    achieved: counted.filter((goal) => goal.status === 'achieved').length,
+    counted: counted.length,
+  };
+}
+
 /** How many of the goals not dropped were achieved, as `2/3`; null with none counted. */
 export function goalsFigure(goals: readonly RunGoal[]): string | null {
-  const counted = goals.filter((goal) => goal.status !== 'dropped');
-  if (counted.length === 0) {
-    return null;
-  }
-  const achieved = counted.filter((goal) => goal.status === 'achieved').length;
-  return `${achieved}/${counted.length}`;
+  const { achieved, counted } = goalCounts(goals);
+  return counted === 0 ? null : `${achieved}/${counted}`;
 }
 
 const SUMMARY_ORDER: readonly RunGoal['status'][] = [
@@ -151,10 +139,7 @@ export function GoalsList({
   goals,
   actions,
   nameOf,
-  variant = 'default',
 }: {
-  /** The thread inspector draws a ring, three compact rows and a link to add. */
-  variant?: 'default' | 'inspector';
   goals: readonly RunGoal[];
   /** Absent on an archived run, which is read only. */
   actions?: GoalsActions;
@@ -168,15 +153,6 @@ export function GoalsList({
     null,
   );
   const [closing, setClosing] = useState<RunGoal | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [showAll, setShowAll] = useState(false);
-  const inspector = variant === 'inspector';
-  const counted = goals.filter((goal) => goal.status !== 'dropped');
-  const achievedCount = counted.filter(
-    (goal) => goal.status === 'achieved',
-  ).length;
-  const listed =
-    inspector && !showAll ? goals.slice(0, INSPECTOR_GOALS_SHOWN) : goals;
 
   const run = async (work: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
@@ -193,80 +169,25 @@ export function GoalsList({
   };
 
   return (
-    <div
-      data-slot="goals-list"
-      data-variant={variant}
-      className={cn('flex flex-col', inspector ? 'gap-1' : 'gap-2')}>
-      {inspector ? (
-        <div className="mx-[2px] mb-[6px] flex items-center gap-[6px] text-[11.5px] font-medium text-hint">
-          <h3 className="m-0 text-[11.5px] font-medium">Goals</h3>
-          {counted.length === 0 ? null : (
-            <span data-slot="goals-count" className="font-normal tabular-nums">
-              {achievedCount} of {counted.length}
-            </span>
-          )}
-          {actions === undefined || goals.length === 0 ? null : (
-            <button
-              type="button"
-              aria-expanded={adding}
-              onClick={() => setAdding((open) => !open)}
-              className="ml-auto rounded-md text-[11.5px] font-normal text-muted-foreground transition-colors is-hover:text-foreground focus-outline">
-              Add a goal
-            </button>
-          )}
-        </div>
-      ) : null}
+    <div data-slot="goals-list" className="flex flex-col gap-2">
       {goals.length === 0 ? null : (
-        <div className={cn(inspector && 'flex items-start gap-3')}>
-          {inspector && counted.length > 0 ? (
-            <ProgressRing
-              fraction={achievedCount / counted.length}
-              size={44}
-              strokeWidth={7}
-              label={`${achievedCount} of ${counted.length} goals achieved`}
-              className="text-success"
-            />
-          ) : null}
-          <ul
-            className={cn(
-              'm-0 flex list-none flex-col p-0',
-              inspector ? 'min-w-0 flex-1' : 'gap-1.5',
-            )}>
-            {listed.map((goal) => {
+        <div>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {goals.map((goal) => {
               const Icon = STATUS_ICON[goal.status];
-              const mark = INSPECTOR_GOAL_ICON[goal.status];
               return (
                 <li
                   key={goal.id}
                   data-goal-id={goal.id}
                   data-status={goal.status}
-                  className={
-                    inspector
-                      ? 'group relative flex min-h-[28px] items-start gap-2 py-[5px] text-[13px]'
-                      : goalRow({ status: goal.status })
-                  }>
-                  {inspector ? (
-                    <mark.Icon
-                      role="img"
-                      aria-label={GOAL_STATUS_LABEL[goal.status]}
-                      className={cn('mt-[1px] size-4 shrink-0', mark.tone)}
-                    />
-                  ) : (
-                    <span
-                      role="img"
-                      aria-label={GOAL_STATUS_LABEL[goal.status]}
-                      className={statusChip({ status: goal.status })}>
-                      {Icon === null ? null : <Icon aria-hidden="true" />}
-                    </span>
-                  )}
-                  <div
-                    className={cn(
-                      'flex min-w-0 flex-1 flex-col',
-                      inspector &&
-                        actions !== undefined &&
-                        editing?.id !== goal.id &&
-                        'pointer-coarse:pr-[60px] max-sm:pr-[60px]',
-                    )}>
+                  className={goalRow({ status: goal.status })}>
+                  <span
+                    role="img"
+                    aria-label={GOAL_STATUS_LABEL[goal.status]}
+                    className={statusChip({ status: goal.status })}>
+                    {Icon === null ? null : <Icon aria-hidden="true" />}
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col">
                     {editing?.id === goal.id ? (
                       <form
                         className="flex gap-1.5"
@@ -310,11 +231,7 @@ export function GoalsList({
                       <span
                         data-slot="goal-text"
                         className={cn(
-                          'leading-snug break-words text-foreground',
-                          inspector ? 'text-[13px]' : 'text-sm',
-                          inspector &&
-                            goal.status === 'achieved' &&
-                            'text-muted-foreground line-through',
+                          'text-sm leading-snug break-words text-foreground',
                           goal.status === 'dropped' &&
                             'text-muted-foreground line-through',
                         )}>
@@ -323,10 +240,7 @@ export function GoalsList({
                     )}
                     <span
                       data-slot="goal-meta"
-                      className={cn(
-                        'mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground',
-                        inspector && 'sr-only',
-                      )}>
+                      className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
                       <span>{GOAL_STATUS_LABEL[goal.status]}</span>
                       <span aria-hidden="true">·</span>
                       <span
@@ -354,13 +268,7 @@ export function GoalsList({
                     )}
                   </div>
                   {actions === undefined || editing?.id === goal.id ? null : (
-                    <span
-                      className={cn(
-                        'flex shrink-0 gap-0.5 transition-opacity group-hover:opacity-100 focus-within:opacity-100',
-                        inspector
-                          ? 'absolute top-0 right-0 rounded-md bg-sidebar opacity-0 pointer-coarse:opacity-100 max-sm:opacity-100'
-                          : '-mt-0.5 -mr-1 opacity-50',
-                      )}>
+                    <span className="-mt-0.5 -mr-1 flex shrink-0 gap-0.5 opacity-50 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                       <Button
                         type="button"
                         variant="ghost"
@@ -406,20 +314,7 @@ export function GoalsList({
           </ul>
         </div>
       )}
-      {inspector && goals.length > INSPECTOR_GOALS_SHOWN ? (
-        <button
-          type="button"
-          aria-expanded={showAll}
-          onClick={() => setShowAll((all) => !all)}
-          className={cn(
-            'w-fit rounded-md text-left text-[12.5px] text-muted-foreground transition-colors is-hover:text-foreground focus-outline',
-            counted.length > 0 && 'ml-[56px]',
-          )}>
-          {showAll ? 'Show fewer' : `Show all ${goals.length}`}
-        </button>
-      ) : null}
-      {actions === undefined ||
-      (inspector && !adding && goals.length > 0) ? null : (
+      {actions === undefined ? null : (
         <form
           data-slot="goal-add"
           className="flex items-center gap-2 rounded-lg border border-dashed border-border-strong py-1 pr-1 pl-3 transition-[color,box-shadow,border-color] focus-within:border-solid focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
@@ -432,7 +327,6 @@ export function GoalsList({
             void run(() => actions.add(text)).then((saved) => {
               if (saved) {
                 setDraft('');
-                setAdding(false);
               }
             });
           }}>
@@ -444,7 +338,6 @@ export function GoalsList({
             aria-label="New goal"
             placeholder="Add a goal — one outcome you can check"
             value={draft}
-            autoFocus={inspector && adding}
             className="border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
             onChange={(event) => setDraft(event.target.value)}
           />

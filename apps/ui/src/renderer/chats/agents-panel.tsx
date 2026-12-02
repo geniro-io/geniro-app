@@ -2356,7 +2356,7 @@ export function AgentsTab({
    * `ExportChatButton` beside it are given a callback and draw themselves.
    */
   timeline?: {
-    /** Open the inspector's Progress tab, where the Timeline is. */
+    /** Open the inspector's Timeline tab. */
     onOpen: () => void;
     /** Take the reader to a transcript row — the waterfall's Open in chat. */
     onJump: (seq: number) => void;

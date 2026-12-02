@@ -35,8 +35,7 @@ export function tabId(idPrefix: string, tab: string): string {
  * the hint colour; a hairline under the row. On a phone 32px at 14px. Arrow keys move between tabs
  * and Home/End jump to the ends, selecting as they go; the row scrolls
  * sideways when it is wider than its column. Given `onClose`, every tab draws
- * a × beside it and Delete closes the focused tab. `dense` tightens each tab's
- * padding to 6px for a narrow column. A tab's `icon` stands before its label.
+ * a × beside it and Delete closes the focused tab. A tab's `icon` stands before its label.
  */
 export function TabStrip<T extends string>({
   tabs,
@@ -47,7 +46,6 @@ export function TabStrip<T extends string>({
   className,
   onClose,
   onDoubleClick,
-  dense = false,
 }: {
   tabs: readonly TabStripTab<T>[];
   value: T;
@@ -57,7 +55,6 @@ export function TabStrip<T extends string>({
   className?: string;
   onClose?: (id: T) => void;
   onDoubleClick?: (id: T) => void;
-  dense?: boolean;
 }): React.JSX.Element {
   const refs = useRef(new Map<T, HTMLButtonElement>());
   const stripRef = useRef<HTMLDivElement | null>(null);
@@ -138,7 +135,6 @@ export function TabStrip<T extends string>({
               title={tab.title}
               className={cn(
                 'flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-control px-[9px] text-[12.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[32px] max-sm:text-[14px]',
-                dense && 'px-[6px]',
                 selected && 'bg-accent text-foreground',
               )}
               onClick={() => onSelect(tab.id)}

@@ -12,7 +12,7 @@ import {
   ChatMetricsLoaderContext,
 } from './chat-metrics';
 import { AutoCompactHint, ContextMeter } from './context-meter';
-import type { ContextCompaction } from './context-panel';
+import type { ContextCompaction, ContextPanelLayout } from './context-panel';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1750,7 +1750,10 @@ describe('the readout’s layout', () => {
     },
   };
 
-  async function openReadout(compaction?: ContextCompaction): Promise<void> {
+  async function openReadout(
+    compaction?: ContextCompaction,
+    layout: ContextPanelLayout | 'unset' = 'full',
+  ): Promise<void> {
     render(
       <ChatMetricsLoaderContext.Provider
         value={() => Promise.resolve(LAYOUT_METRICS)}>
@@ -1759,6 +1762,7 @@ describe('the readout’s layout', () => {
           contextWindowTokens={1_000_000}
           runId="run-1"
           compaction={compaction}
+          layout={layout === 'unset' ? undefined : layout}
         />
       </ChatMetricsLoaderContext.Provider>,
     );
@@ -1766,19 +1770,19 @@ describe('the readout’s layout', () => {
     await act(async () => {});
   }
 
-  const layout = (): string | null =>
+  const drawnLayout = (): string | null =>
     container
       .querySelector('[data-slot="context-panel"]')
       ?.getAttribute('data-layout') ?? null;
 
-  it('reads the window in the full layout once the meter is given a compaction', async () => {
-    await openReadout({});
-    expect(layout()).toBe('full');
+  it('reads the window in the full layout when the meter asks for it', async () => {
+    await openReadout(undefined, 'full');
+    expect(drawnLayout()).toBe('full');
   });
 
-  it('keeps the popover layout for a meter given no compaction', async () => {
-    await openReadout(undefined);
-    expect(layout()).toBe('popover');
+  it('keeps the popover layout by default, a compaction given or not', async () => {
+    await openReadout({}, 'unset');
+    expect(drawnLayout()).toBe('popover');
   });
 
   it('offers Compact now in the full layout and runs it on a press', async () => {

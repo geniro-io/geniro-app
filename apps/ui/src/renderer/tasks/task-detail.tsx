@@ -22,13 +22,17 @@ import type {
 import { formatExactUsd } from '../chats/agent-activity';
 import { LocalImageLoaderContext } from '../chats/local-image-loader';
 import { MarkdownContent } from '../chats/markdown-content';
-import { formatRelativeTime } from '../chats/relative-time';
 import type { TargetTeam } from '../chats/target-select';
 import { useChatTotals } from '../chats/use-chat-totals';
 import { ErrorBanner } from '../components/error-banner';
 import { ExpandableTextarea } from '../components/expandable-textarea';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { SideSheet } from '../components/side-sheet';
+import {
+  type MarkState,
+  STATE_GLYPH,
+  StateGlyph,
+} from '../components/state-mark';
 import { TabStrip } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
@@ -46,6 +50,7 @@ import { usePersistedFlag } from '../components/use-persisted-flag';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { formatDuration } from '../stats/stats-format';
+import { ageWords } from './due-date';
 import { TaskAttachments } from './task-attachments';
 import { TaskBlockersEditor } from './task-blockers';
 import { TaskDeleteConfirm } from './task-delete-button';
@@ -58,12 +63,7 @@ import {
   VALUE_INSET,
 } from './task-fields';
 import { taskIdentifier } from './task-identifier';
-import {
-  PanelSection,
-  TaskFollowUp,
-  TaskPullRequests,
-  TaskReport,
-} from './task-report';
+import { PanelSection, TaskPullRequests, TaskReport } from './task-report';
 import { taskStatusMeta } from './task-status';
 import { inheritsProjectRunConfig, targetOf } from './task-target';
 import { useDescriptionPaste } from './use-description-paste';
@@ -107,15 +107,6 @@ const MAX_WIDTH = 760;
 /** A tablet is an overlay: the board keeps its columns, the panel covers them. */
 const TABLET_WIDTH = 404;
 
-const DELETE_WHILE_WORKING =
-  'An agent is working this task. The card can be deleted once it has stopped.';
-
-/** A card's age in words: "5h ago", or "just now" within the minute. */
-function ageWords(iso: string): string {
-  const words = formatRelativeTime(iso);
-  return words === '' || words === 'just now' ? words : `${words} ago`;
-}
-
 type PanelTab = 'task' | 'result';
 
 /**
@@ -123,7 +114,7 @@ type PanelTab = 'task' | 'result';
  * beside the board: the head (identifier, status, the main action, ⋯, ×), the
  * title and a facts line, then two tabs — Task (description, properties, how it
  * runs) and Result (pull requests, the report or a failure, the work in
- * progress). The follow-up box is docked at the foot of Result.
+ * progress). It opens on Task; Result's tab carries the work's state mark.
  *
  * Narrow screens get the same content in two other shapes: a tablet an overlay
  * over the board, a phone a full-screen page with Run docked at its foot. The
@@ -136,7 +127,6 @@ export function TaskDetail({
   onMove,
   onRun,
   onDelete,
-  onFollowUp,
   onOpenThread,
   onAttachFiles,
   onUploadFiles,
@@ -164,14 +154,11 @@ export function TaskDetail({
   onMove?: (to: string) => void;
   /** Start an agent on this card — opens the run dialog, which asks first. */
   onRun?: () => void;
-  /** Delete this card, once its confirmation is answered. */
-  onDelete?: () => void | Promise<void>;
   /**
-   * Say the next thing to this card's agent: a RUN with words rather than a
-   * chat message, which continues the thread the card already has and moves the
-   * card back into In progress. Absent where there is no daemon to run through.
+   * Delete this card, once its confirmation is answered — stopping the agent
+   * working it first when `stopAgent` is set. Throws when the stop is refused.
    */
-  onFollowUp?: (text: string) => boolean | void | Promise<boolean | void>;
+  onDelete?: (options: { stopAgent: boolean }) => void | Promise<void>;
   /** Follow this card's own conversation — the run its agent is working in. */
   onOpenThread?: (runId: string) => void;
   /** Bind files to this card, by absolute path — geniro copies nothing. */
@@ -265,11 +252,7 @@ export function TaskDetail({
   // did the work and must still be startable again.
   const running = task.runId !== null && task.status === 'in_progress';
   const hasThread = task.runId !== null;
-  const [tab, setTab] = useState<PanelTab>(() =>
-    task.report !== null || running || task.status === 'failed'
-      ? 'result'
-      : 'task',
-  );
+  const [tab, setTab] = useState<PanelTab>('task');
   const totals = useChatTotals(chatsApi, task.runId, 0, runClient);
   const identifier = taskIdentifier(projectTaskKey, task.number);
   const paste = useDescriptionPaste({ taskId: task.id, tasksApi });
@@ -306,7 +289,7 @@ export function TaskDetail({
     onRun === undefined
       ? 'Open a project to run this task.'
       : running
-        ? DELETE_WHILE_WORKING
+        ? 'An agent is working this task.'
         : null;
   const inheritsRun = inheritsProjectRunConfig(targetOf(task), projectTarget);
   const pullRequestCount = task.pullRequests.length;
@@ -425,8 +408,6 @@ export function TaskDetail({
                 value: 'delete',
                 label: 'Delete task',
                 tone: 'destructive' as const,
-                disabled: running || starting,
-                subLabel: running ? DELETE_WHILE_WORKING : undefined,
               },
             ]),
       ],
@@ -667,7 +648,7 @@ export function TaskDetail({
     </>
   );
 
-  const runFooter =
+  const footer =
     phone && tab === 'task' && !hasThread && onRun !== undefined ? (
       <Button
         size="touch"
@@ -678,11 +659,20 @@ export function TaskDetail({
         {starting ? 'Starting…' : 'Run task'}
       </Button>
     ) : null;
-  const followFooter =
-    tab === 'result' && hasThread && onFollowUp !== undefined ? (
-      <TaskFollowUp running={running} starting={starting} onSend={onFollowUp} />
-    ) : null;
-  const footer = followFooter ?? runFooter;
+  const resultState: MarkState | null = running
+    ? 'working'
+    : task.status === 'done'
+      ? 'completed'
+      : task.status === 'failed'
+        ? 'failed'
+        : null;
+  const resultMark =
+    resultState === null ? null : (
+      <span data-slot="result-mark" data-state={resultState} className="flex">
+        <StateGlyph state={resultState} />
+        <span className="sr-only">{STATE_GLYPH[resultState].word}</span>
+      </span>
+    );
 
   const tabs = (
     <TabStrip<PanelTab>
@@ -694,6 +684,7 @@ export function TaskDetail({
           id: 'result',
           label: 'Result',
           count: pullRequestCount === 0 ? null : pullRequestCount,
+          ...(resultMark === null ? {} : { mark: resultMark }),
         },
       ]}
       value={tab}
@@ -711,11 +702,12 @@ export function TaskDetail({
     onDelete === undefined ? null : (
       <TaskDeleteConfirm
         open={confirmingDelete}
+        working={running}
         onCancel={() => {
           setConfirmingDelete(false);
         }}
         onConfirm={async () => {
-          await onDelete();
+          await onDelete({ stopAgent: running });
           setConfirmingDelete(false);
         }}
       />

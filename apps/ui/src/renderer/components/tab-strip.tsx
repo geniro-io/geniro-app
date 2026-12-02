@@ -14,6 +14,8 @@ export interface TabStripTab<T extends string> {
   editor?: React.ReactNode;
   /** The tab's tooltip. */
   title?: string;
+  /** A state glyph drawn inside the tab after its label (a working spinner, a done check). */
+  mark?: React.ReactNode;
 }
 
 /** The DOM id of a tab's panel, for `aria-controls` / `aria-labelledby`. */
@@ -150,6 +152,7 @@ export function TabStrip<T extends string>({
                   {tab.count}
                 </span>
               )}
+              {tab.mark}
             </button>
           );
           return onClose ||

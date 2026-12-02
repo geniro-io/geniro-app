@@ -38,7 +38,7 @@ const task = (over: Partial<TaskDto> = {}): TaskDto =>
 function detail(
   over: Partial<TaskDto> & {
     onRun?: () => void;
-    onDelete?: () => void;
+    onDelete?: (options: { stopAgent: boolean }) => void | Promise<void>;
     onOpenThread?: (runId: string) => void;
     task?: TaskDto;
     projectTaskKey?: string | null;
@@ -122,9 +122,6 @@ const menuRow = (name: string): HTMLElement | null =>
   [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (node) => (node.textContent ?? '').includes(name),
   ) ?? null;
-const isDisabled = (node: HTMLElement): boolean =>
-  node.getAttribute('aria-disabled') === 'true' ||
-  (node as HTMLButtonElement).disabled === true;
 /** Opens the ⋯ menu and presses one of its rows. */
 function pickFromMore(name: string): void {
   act(() => {
@@ -300,23 +297,51 @@ describe('TaskDetail', () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
-  it('refuses to delete a card an agent is working, and says why beside it', () => {
-    // The card's worktree is collected with it — the directory the agent is
-    // writing in — so the row is disabled, with the reason as visible text:
-    // a disabled row receives no hover, so a tooltip could never be read.
-    detail({
+  it('offers Delete on a card an agent is working, and its confirm stops the agent first', async () => {
+    const onDelete = vi.fn();
+    const el = detail({
       onRun: vi.fn(),
-      onDelete: vi.fn(),
+      onDelete,
       task: aTask({ status: TaskStatus.InProgress, runId: 'run-1' }),
     });
 
-    act(() => {
-      moreButton().click();
+    pickFromMore('Delete task');
+    const popup = deletePopup(el) as HTMLElement;
+    expect(popup.textContent).toContain('stops the agent first');
+
+    await act(async () => {
+      buttonNamed(popup, 'Stop the agent and delete').click();
     });
-    expect(isDisabled(menuRow('Delete task') as HTMLElement)).toBe(true);
-    expect(menuRow('Delete task')?.textContent).toContain(
-      'can be deleted once it has stopped',
-    );
+    expect(onDelete).toHaveBeenCalledWith({ stopAgent: true });
+  });
+
+  it('deletes a card nobody works without stopping anything', async () => {
+    const onDelete = vi.fn();
+    const el = detail({ onDelete });
+
+    pickFromMore('Delete task');
+    await act(async () => {
+      buttonNamed(deletePopup(el) as HTMLElement, 'Delete task').click();
+    });
+    expect(onDelete).toHaveBeenCalledWith({ stopAgent: false });
+  });
+
+  it('keeps the confirm open with the reason when the stop is refused', async () => {
+    const onDelete = vi.fn(() => Promise.reject(new Error('cannot stop')));
+    const el = detail({
+      onRun: vi.fn(),
+      onDelete,
+      task: aTask({ status: TaskStatus.InProgress, runId: 'run-1' }),
+    });
+
+    pickFromMore('Delete task');
+    await act(async () => {
+      buttonNamed(
+        deletePopup(el) as HTMLElement,
+        'Stop the agent and delete',
+      ).click();
+    });
+    expect(deletePopup(el)?.textContent).toContain('cannot stop');
   });
 
   it('offers no delete where nothing can delete', () => {
@@ -517,6 +542,7 @@ describe('priority and due date', () => {
       report: 'Fixed the *cap*.',
       reportedAt: '2026-01-01T00:00:00.000Z',
     });
+    openTab(el, 'Result');
 
     expect(el.textContent).toContain('Report');
     // The app must never grow a second markdown renderer: emphasis keeps its
@@ -527,120 +553,55 @@ describe('priority and due date', () => {
     );
   });
 
-  /** Mount with a follow-up handler, which neither helper above offers. */
-  function withFollowUp(
-    over: Partial<TaskDto> = {},
-    // Supplied by the refusal case, which needs a send that reports a REFUSAL:
-    // whether the box empties is decided by the start's outcome.
-    handler?: (text: string) => boolean | void | Promise<boolean | void>,
-  ): {
-    el: HTMLDivElement;
-    onFollowUp: ReturnType<
-      typeof vi.fn<(text: string) => boolean | void | Promise<boolean | void>>
-    >;
-  } {
-    const onFollowUp =
-      vi.fn<(text: string) => boolean | void | Promise<boolean | void>>(
-        handler,
-      );
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
-    act(() => {
-      root!.render(
-        <TaskDetail
-          task={task({ runId: 'run-1', status: 'in_review', ...over })}
-          onClose={vi.fn()}
-          onSave={vi.fn()}
-          onFollowUp={onFollowUp}
-        />,
-      );
-    });
-    return { el: container, onFollowUp };
-  }
-
-  it('offers a follow-up on a card whose thread already exists', () => {
-    // ASKED FOR as "we should have ability there to add follow up message
-    // right from task": reading the report and having something to say about
-    // it is one gesture, and it used to be four.
-    const { el } = withFollowUp();
-    openTab(el, 'Result');
-
-    expect(el.querySelector('#task-follow-up')).not.toBeNull();
+  it('opens on Task even when the card has a report, is worked or failed', () => {
+    for (const over of [
+      { report: 'Done.', reportedAt: '2026-01-01T00:00:00.000Z' },
+      { status: TaskStatus.InProgress, runId: 'run-1' },
+      { status: TaskStatus.Failed, runId: 'run-1' },
+    ] satisfies Partial<TaskDto>[]) {
+      const el = detail(over);
+      expect(
+        el.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
+      ).toBe('Task');
+      act(() => {
+        root?.unmount();
+      });
+      el.remove();
+    }
   });
 
-  it('offers NO follow-up on a card that has never run', () => {
-    // Nothing to follow up: Run is the control for that card, and it asks for
-    // the same words in its own dialog.
-    const { el } = withFollowUp({ runId: null, status: 'todo' });
-
-    expect(el.querySelector('#task-follow-up')).toBeNull();
-  });
-
-  it('sends what was typed, trimmed, and empties the box once the run is confirmed', async () => {
-    const { el, onFollowUp } = withFollowUp();
-    openTab(el, 'Result');
-    const box = el.querySelector('#task-follow-up') as HTMLTextAreaElement;
-    const setValue = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      'value',
-    )?.set;
-    act(() => {
-      setValue?.call(box, '  Now do the other half.  ');
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-
-    await act(async () => {
-      sendButton(el).click();
-    });
-
-    expect(onFollowUp).toHaveBeenCalledWith('Now do the other half.');
-    expect(
-      (el.querySelector('#task-follow-up') as HTMLTextAreaElement).value,
-    ).toBe('');
-  });
-
-  it('KEEPS what was typed when the run is refused', async () => {
-    // The box has no queue and nothing to recover from — a refused start that
-    // also emptied it would lose the user's words outright, which the
-    // composer's own send path does not do.
-    //
-    // FALSE is what a refusal actually looks like: `useBoard.runTask` resolves
-    // false when the worktree could not be made or the daemon declined, and
-    // surfaces the reason through the board's own error strip. A rejecting
-    // handler would be a shape no call site can produce.
-    const { el, onFollowUp } = withFollowUp({}, () => Promise.resolve(false));
-    openTab(el, 'Result');
-    const box = el.querySelector('#task-follow-up') as HTMLTextAreaElement;
-    const setValue = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      'value',
-    )?.set;
-    act(() => {
-      setValue?.call(box, 'Now do the other half.');
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-
-    await act(async () => {
-      sendButton(el).click();
-    });
-
-    expect(onFollowUp).toHaveBeenCalledWith('Now do the other half.');
-    expect(
-      (el.querySelector('#task-follow-up') as HTMLTextAreaElement).value,
-    ).toBe('Now do the other half.');
-  });
-
-  it('holds the box while an agent is working the card, and says when it opens', () => {
-    // Rather than queueing: this box has no queue and no strip to show one, so
-    // an accepted message would vanish into a run the card cannot display. The
-    // box is disabled and says when it will take words.
-    const { el } = withFollowUp({ status: 'in_progress' });
+  it('has no follow-up box on the Result tab: the thread is where to write', () => {
+    const el = detail({ runId: 'run-1', report: 'Done.' });
     openTab(el, 'Result');
 
-    const box = el.querySelector('#task-follow-up') as HTMLTextAreaElement;
-    expect(box.closest('fieldset')?.disabled).toBe(true);
-    expect(box.placeholder).toBe('You can follow up when the agent stops');
+    expect(el.querySelector('textarea')).toBeNull();
+    expect(sendButton(el)).toBeNull();
+  });
+
+  it('marks the Result tab working, done or failed by the card', () => {
+    const markOf = (over: Partial<TaskDto>): string | null => {
+      const el = detail(over);
+      const state =
+        el
+          .querySelector('[role="tab"] [data-slot="result-mark"]')
+          ?.getAttribute('data-state') ?? null;
+      act(() => {
+        root?.unmount();
+      });
+      el.remove();
+      return state;
+    };
+
+    expect(markOf({ status: TaskStatus.InProgress, runId: 'run-1' })).toBe(
+      'working',
+    );
+    expect(markOf({ status: TaskStatus.Done, runId: 'run-1' })).toBe(
+      'completed',
+    );
+    expect(markOf({ status: TaskStatus.Failed, runId: 'run-1' })).toBe(
+      'failed',
+    );
+    expect(markOf({ status: TaskStatus.InReview, runId: 'run-1' })).toBeNull();
   });
 
   it('frames the report of a FAILED card as a failure', () => {
@@ -651,6 +612,7 @@ describe('priority and due date', () => {
       status: 'failed',
       report: 'Could not reproduce the crash on this branch.',
     });
+    openTab(el, 'Result');
 
     expect(
       el.querySelector('[data-slot="task-failed"]')?.textContent,
@@ -662,6 +624,7 @@ describe('priority and due date', () => {
     // The commonest failure: the agent died before it could call the tool.
     // With the notice withheld the status chip was the only word on it.
     const el = detail({ status: 'failed', report: null, runId: 'run-1' });
+    openTab(el, 'Result');
 
     expect(
       el.querySelector('[data-slot="task-failed"]')?.textContent,
@@ -670,6 +633,7 @@ describe('priority and due date', () => {
 
   it('says the run never started when a failed card has no thread', () => {
     const el = detail({ status: 'failed', report: null, runId: null });
+    openTab(el, 'Result');
 
     expect(
       el.querySelector('[data-slot="task-failed"]')?.textContent,
@@ -717,6 +681,15 @@ describe('the card’s pull requests', () => {
     // renderer draws it as `#110`, and a hash followed by three hex digits is
     // a colour literal to this package's own eslint rule.
     expect(link?.textContent).toContain(String(opened.number));
+  });
+
+  it('draws each row as the one surface, on no filled block of its own', () => {
+    const el = detail({ pullRequests: [opened] });
+    openTab(el, 'Result');
+
+    const list = el.querySelector('[data-slot="task-pull-requests"]');
+    expect(list).not.toBeNull();
+    expect(list?.className).not.toContain('bg-card');
   });
 
   it('draws no section for a card whose run opened none', () => {

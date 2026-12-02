@@ -68,6 +68,31 @@ describe('TabStrip', () => {
     expect(strip.scrollLeft).toBe(0);
   });
 
+  it('draws a tab’s mark inside the tab, after its label and count', () => {
+    act(() => {
+      root.render(
+        <TabStrip<Id>
+          label="Sections"
+          idPrefix="sections"
+          tabs={[
+            { id: 'first', label: 'First' },
+            {
+              id: 'second',
+              label: 'Second',
+              count: 2,
+              mark: <i data-testid="mark" />,
+            },
+          ]}
+          value="first"
+          onSelect={() => undefined}
+        />,
+      );
+    });
+
+    const tab = container.querySelector('#sections-tab-second')!;
+    expect(tab.lastElementChild?.getAttribute('data-testid')).toBe('mark');
+  });
+
   it('draws a count given as text after the label', () => {
     draw('first');
 

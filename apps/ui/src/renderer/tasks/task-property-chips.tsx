@@ -22,6 +22,7 @@ export function TaskPropertyChips({
   knownLabels,
   attachedCount,
   attachments,
+  leading = null,
 }: {
   value: TaskFieldsValue;
   onChange: (patch: TaskFieldsPatch) => void;
@@ -30,6 +31,8 @@ export function TaskPropertyChips({
   attachedCount: number;
   /** The Files control, drawn inside the Attach chip's panel. */
   attachments: ReactNode;
+  /** A chip drawn first in the row: the project a new card lands in, where the board shows several. */
+  leading?: ReactNode;
 }): React.JSX.Element {
   const status = taskStatusMeta(value.status);
   const priority = priorityMeta(value.priority);
@@ -38,6 +41,7 @@ export function TaskPropertyChips({
     <div
       data-slot="task-property-chips"
       className="flex flex-wrap items-center gap-1.5">
+      {leading}
       <Select
         aria-label="Status"
         variant="ghost"

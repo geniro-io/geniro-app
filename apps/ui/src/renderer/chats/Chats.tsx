@@ -182,6 +182,7 @@ import {
 import { type CallDetailHost, CallDetailHostContext } from './call-expanded';
 import type { CallMessageChannel } from './call-message-box';
 import { memberCallWaits } from './call-waits';
+import { cancelRun } from './cancel-run';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import {
   chatContextFigures,
@@ -5273,9 +5274,11 @@ export function Chats({
     try {
       const activeTeamId = runsRef.current.find((r) => r.id === runId)?.teamId;
       const activeIsTeam = activeTeamId !== undefined && activeTeamId !== null;
-      const { cancelled } = activeIsTeam
-        ? await teamApi.cancelTeamRun({ runId })
-        : await chatApi.cancelChat({ runId });
+      const { cancelled } = await cancelRun(
+        { chats: chatApi, teams: teamApi },
+        runId,
+        activeIsTeam,
+      );
       // A live/claimed turn was cancelled → its terminal item arrives over WS and
       // clears the working state. `cancelled: false` means nothing was in flight
       // (the turn already finished), so clear it here rather than stay on Stop.

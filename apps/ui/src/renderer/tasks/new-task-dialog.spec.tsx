@@ -146,6 +146,158 @@ describe('the properties a draft carries', () => {
     ).not.toBeNull();
   });
 
+  it('offers the projects a card can land in, first in the row, where the board shows several', () => {
+    const onChange = vi.fn();
+    open({
+      projectName: 'Atlas',
+      projectChoice: {
+        projects: [
+          { id: 'p1', name: 'Atlas' },
+          { id: 'p2', name: 'Borealis' },
+        ],
+        projectId: 'p1',
+        onChange,
+      },
+    });
+
+    const chips = document.body.querySelector(
+      '[data-slot="task-property-chips"]',
+    ) as HTMLElement;
+    const project = chips.querySelector(
+      '[data-menu-trigger][aria-label="Project"]',
+    ) as HTMLButtonElement;
+    expect(chips.querySelector('[data-menu-trigger]')).toBe(project);
+    expect(project.textContent).toContain('Atlas');
+
+    act(() => {
+      project.click();
+    });
+    const borealis = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((node) => node.textContent?.includes('Borealis'));
+    act(() => {
+      borealis?.click();
+    });
+    expect(onChange).toHaveBeenCalledWith('p2');
+  });
+
+  it('drops a profile picked under one project when the card moves to another', async () => {
+    const capabilitiesApi = {
+      getCapabilities: vi.fn(async () => ({
+        configDirs: [{ agent: 'claude', unavailableReason: null }],
+        interactiveTerminals: [],
+        approvals: [],
+        followUps: [],
+      })),
+    } as unknown as TaskFieldsContext['capabilitiesApi'];
+    const onCreate = vi.fn<CreateHandler>();
+    const draw = (projectId: string): void => {
+      act(() => {
+        root!.render(
+          <NewTaskDialog
+            open
+            onClose={vi.fn()}
+            onCreate={onCreate}
+            context={context({
+              capabilitiesApi,
+              configProfiles: [
+                {
+                  id: 'p1',
+                  name: 'Claude work',
+                  dir: '/profiles/claude-work',
+                  color: 'blue',
+                  agent: 'claude',
+                },
+              ],
+            })}
+            projectName={projectId === 'a' ? 'Atlas' : 'Borealis'}
+            projectChoice={{
+              projects: [
+                { id: 'a', name: 'Atlas' },
+                { id: 'b', name: 'Borealis' },
+              ],
+              projectId,
+              onChange: draw,
+            }}
+          />,
+        );
+      });
+    };
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    draw('a');
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    openChip('Runs as');
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    act(() => {
+      (
+        document.body.querySelector(
+          '[aria-label="Config directory for this task"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    act(() => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.includes('Claude work'))
+        ?.click();
+    });
+    act(() => {
+      (
+        document.body.querySelector(
+          '[data-menu-trigger][aria-label="Project"]',
+        ) as HTMLButtonElement
+      ).click();
+    });
+    act(() => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.includes('Borealis'))
+        ?.click();
+    });
+
+    typeTitle('Lands in Borealis');
+    submit();
+
+    const sent = onCreate.mock.calls[0]?.[0] as NewTaskInput;
+    expect(sent.title).toBe('Lands in Borealis');
+    expect(sent.configDir).toBeUndefined();
+  });
+
+  it('names the project once: in the chip where it can be picked, else in the footer', () => {
+    open({
+      projectName: 'Atlas',
+      projectChoice: {
+        projects: [{ id: 'p1', name: 'Atlas' }],
+        projectId: 'p1',
+        onChange: vi.fn(),
+      },
+    });
+    expect(
+      document.body.querySelector('[data-slot="new-task-project"]'),
+    ).toBeNull();
+
+    act(() => root?.unmount());
+    container?.remove();
+    open({ projectName: 'Atlas' });
+    expect(
+      document.body.querySelector('[data-slot="new-task-project"]')
+        ?.textContent,
+    ).toBe('Atlas');
+  });
+
+  it('offers no project chip on one project’s board', () => {
+    open({ projectName: 'Atlas' });
+
+    expect(document.body.querySelector('[aria-label="Project"]')).toBeNull();
+  });
+
   it('starts in the column whose + was pressed', () => {
     open({ status: 'in_review' });
 

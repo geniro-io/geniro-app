@@ -61,7 +61,7 @@ const NAME_MAX = 120;
 export const PROJECT_PAGE_COLUMN =
   'mx-auto w-full max-w-[1120px] px-[16px] sm:px-[24px]';
 
-type ProjectTab = 'instructions' | 'settings';
+export type ProjectTab = 'instructions' | 'settings';
 
 const TABS = [
   { id: 'instructions', label: 'Instructions' },
@@ -116,6 +116,7 @@ export function ProjectDetail({
   onOpenThread,
   onBack,
   startRenaming = false,
+  startTab = 'instructions',
   onRequestDelete,
 }: {
   project: ProjectDto;
@@ -147,9 +148,11 @@ export function ProjectDetail({
   onRequestDelete: (project: ProjectDto) => void;
   /** Open with the name field already in place, from a gallery card's Rename. */
   startRenaming?: boolean;
+  /** The tab the page opens on — Settings when another screen links to who runs the project. */
+  startTab?: ProjectTab;
 }): React.JSX.Element {
   const appLessonsMode = useAppLessonsMode();
-  const [tab, setTab] = useState<ProjectTab>('instructions');
+  const [tab, setTab] = useState<ProjectTab>(startTab);
   const projectColor =
     projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
     null;

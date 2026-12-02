@@ -1103,8 +1103,12 @@ export function App(): React.JSX.Element {
                               onProjectRequestHandled={() =>
                                 setBoardProjectRequest(null)
                               }
-                              onOpenProjectPage={(projectId) => {
-                                setProjectRequest({ projectId });
+                              onOpenProjectPage={(projectId, tab) => {
+                                setProjectRequest(
+                                  tab === undefined
+                                    ? { projectId }
+                                    : { projectId, tab },
+                                );
                                 setView('projects');
                               }}
                             />

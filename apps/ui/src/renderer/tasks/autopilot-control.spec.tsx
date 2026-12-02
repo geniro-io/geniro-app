@@ -60,6 +60,8 @@ function control(
     named?: boolean;
     onOpenTask?: (taskId: string) => void;
     onFixBlocked?: () => void;
+    teams?: { slug: string; name: string }[];
+    onOpenProjectSettings?: () => void;
   } = {},
 ): HTMLDivElement {
   container = document.createElement('div');
@@ -78,6 +80,10 @@ function control(
         {...(handlers.onFixBlocked === undefined
           ? {}
           : { onFixBlocked: handlers.onFixBlocked })}
+        {...(handlers.onOpenProjectSettings === undefined
+          ? {}
+          : { onOpenProjectSettings: handlers.onOpenProjectSettings })}
+        teams={handlers.teams ?? []}
         onUpdate={handlers.onUpdate ?? vi.fn()}
         onRearm={handlers.onRearm ?? vi.fn()}
       />,
@@ -140,6 +146,49 @@ describe('AutopilotControl', () => {
         control({ autopilotEnabled: true, autopilotLimitUntil: until }),
       ).classList.contains('text-attention'),
     ).toBe(false);
+  });
+
+  it('says who runs the project’s cards, a team by its name', () => {
+    openPanel(control({ agentKind: 'claude', model: 'opus' }));
+    expect(
+      document.body.querySelector('[data-slot="autopilot-runs-as"]')
+        ?.textContent,
+    ).toContain('claude · opus');
+
+    act(() => root?.unmount());
+    container?.remove();
+    openPanel(
+      control(
+        { teamSlug: 'crew' },
+        { teams: [{ slug: 'crew', name: 'Release crew' }] },
+      ),
+    );
+    expect(
+      document.body.querySelector('[data-slot="autopilot-runs-as"]')
+        ?.textContent,
+    ).toContain('Release crew');
+  });
+
+  it('links to the project’s settings to change who runs its cards, and closes', () => {
+    const onOpenProjectSettings = vi.fn();
+    const el = control({}, { onOpenProjectSettings });
+    openPanel(el);
+
+    const link = [...document.body.querySelectorAll('button')].find(
+      (node) => node.textContent === 'Change in project settings',
+    ) as HTMLButtonElement;
+    act(() => {
+      link.click();
+    });
+
+    expect(onOpenProjectSettings).toHaveBeenCalledTimes(1);
+    expect(trigger(el).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('offers no settings link where nothing can open the project', () => {
+    openPanel(control());
+
+    expect(panelText()).not.toContain('Change in project settings');
   });
 
   it('arms the project from the switch inside the panel', () => {

@@ -1336,6 +1336,20 @@ describe('Projects page', () => {
     ).not.toBeNull();
   });
 
+  it('opens on Settings when the request names that tab', async () => {
+    const el = await mount({ request: { projectId: 'p1', tab: 'settings' } });
+
+    const selected = el.querySelector('[role="tab"][aria-selected="true"]');
+    expect(selected?.textContent?.trim()).toBe('Settings');
+  });
+
+  it('opens on Instructions when the request names no tab', async () => {
+    const el = await mountOpen();
+
+    const selected = el.querySelector('[role="tab"][aria-selected="true"]');
+    expect(selected?.textContent?.trim()).toBe('Instructions');
+  });
+
   it('offers a one-agent project a team: picking one points it at the team and clears the agent’s own settings', async () => {
     teamsApi.listTeams.mockResolvedValue([
       { slug: 'crew', name: 'Crew', memberCount: 3 },

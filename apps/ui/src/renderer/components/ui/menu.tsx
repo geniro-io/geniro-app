@@ -148,14 +148,6 @@ const VIEWPORT_MARGIN = 8;
 /** Gap between a viewport-anchored panel and the trigger it hangs off. */
 const TRIGGER_GAP = 6;
 
-/**
- * The shortest a panel is shortened to, however little room there is.
- *
- * Roughly three rows: below that the menu stops being usable as a list, and an
- * overhanging panel whose rows scroll is the better failure of the two.
- */
-const MIN_MENU_HEIGHT = 120;
-
 export const MENU_PANEL_SELECTOR = '[data-slot="menu-panel"]';
 
 /**
@@ -274,6 +266,11 @@ export function Menu({
    * about, so the common case keeps its natural size.
    */
   const [maxHeight, setMaxHeight] = React.useState<number | null>(null);
+  /** Set when the requested vertical side has no room and the other has more. */
+  const [flippedVertically, setFlippedVertically] = React.useState(false);
+  const opposite = side === 'top' ? 'bottom' : 'top';
+  const effectiveSide =
+    side === 'right' ? side : flippedVertically ? opposite : side;
   /**
    * The value of the row whose second level is open, or null.
    *
@@ -331,7 +328,7 @@ export function Menu({
             }
           : {
               position: 'fixed',
-              ...(side === 'top'
+              ...(effectiveSide === 'top'
                 ? { bottom: window.innerHeight - rect.top + TRIGGER_GAP }
                 : { top: rect.bottom + TRIGGER_GAP }),
               ...(align === 'end'
@@ -348,36 +345,32 @@ export function Menu({
       window.removeEventListener('resize', measure);
       document.removeEventListener('scroll', measure, true);
     };
-  }, [open, floating, side, align, triggerRef]);
+  }, [open, floating, side, effectiveSide, align, triggerRef]);
 
   React.useLayoutEffect(() => {
     if (!open) {
       setFlipped(false);
       setMaxHeight(null);
+      setFlippedVertically(false);
       return;
     }
     const panel = panelRef.current;
     if (!panel) {
       return;
     }
-    // A floating panel is placed in TWO commits — the effect above reads the
-    // trigger and sets `box`, and only the render after that moves the panel —
-    // so before `box` lands there is nothing here worth measuring: the panel is
-    // still sitting where the ancestor classes put it. The horizontal
-    // correction below survives that (it re-runs on `box` and settles), but the
-    // HEIGHT clamp does not, because nothing ever lowers `maxHeight` again
-    // until the menu closes. A first-pass measurement therefore froze a cap
-    // taken at the wrong position, for good.
-    //
-    // That is what "popover is cut" turned out to be, measured in the running
-    // app on the composer's Profile submenu: an eight-row panel came out
-    // `maxHeight: 120px` — the FLOOR — while sitting at `top: 715` in a 900px
-    // window, where it had over 170px of room and needed no cap at all. The
-    // clamp had fired against the unplaced first commit and stuck.
+    // A floating panel is placed in TWO commits, and in the first it still sits
+    // where the ancestor classes put it. The horizontal correction re-runs on
+    // `box` and settles; the height cap does not, so a measurement taken before
+    // placement would stay until close.
     if (floating && box === null) {
       return;
     }
+    // The panel's NATURAL size is what every decision below is made on: a cap
+    // left in place would make a panel that now fits look as short as it was.
+    const appliedMaxHeight = panel.style.maxHeight;
+    panel.style.maxHeight = '';
     const rect = panel.getBoundingClientRect();
+    panel.style.maxHeight = appliedMaxHeight;
     if (rect.right > window.innerWidth) {
       // A floating panel is placed by an inline offset, so it is corrected by
       // one — pulled back by exactly its overflow. The class-based flip below
@@ -391,11 +384,8 @@ export function Menu({
             VIEWPORT_MARGIN,
             rect.left - (rect.right - window.innerWidth) - VIEWPORT_MARGIN,
           );
-          // The SAME object when nothing moves, which is what bounds this now
-          // that the effect re-runs on `box`: React bails out of an identical
-          // reference, so a panel that cannot be pulled back any further (a
-          // measurement that does not change with the offset) settles instead
-          // of correcting itself for ever.
+          // The SAME object when nothing moves, so a panel that cannot be
+          // pulled back any further settles instead of correcting for ever.
           return corrected === current.left
             ? current
             : { ...current, left: corrected };
@@ -404,66 +394,42 @@ export function Menu({
         setFlipped(true);
       }
     }
-    // A SUBMENU is the one placement that could only ever be SHORTENED, and
-    // shortening is the wrong first answer for it. `side='right'` pins the
-    // panel's top to the row that opened it and grows down, so a row low in the
-    // window put the panel's tail off the bottom — REPORTED as "popover is
-    // cut", on the composer's Profile submenu, whose parent opens upward from a
-    // control that sits at the foot of the screen. The height clamp below did
-    // fire, but it is FLOORED at `MIN_MENU_HEIGHT` on purpose, so once the room
-    // under the row falls below that floor the panel overhangs anyway — and the
-    // rows past the edge are unreachable, since what scrolls is the list inside
-    // a panel whose own box is off-screen.
-    //
-    // Moving it UP is the answer every other placement already has in some
-    // form: the horizontal correction right above pulls a panel back from the
-    // right edge, and `side='top'`/`'bottom'` flip. A submenu shifted up still
-    // sits beside its row — which is all its placement ever promised — where a
-    // shortened one silently drops choices.
-    //
-    // It RETURNS rather than falling through to the clamp, and that is not
-    // tidiness: the clamp would otherwise read the un-shifted rect, set a
-    // `maxHeight` for an overflow this shift is about to remove, and nothing
-    // lowers `maxHeight` again until the menu closes. The effect re-runs on
-    // `box`, so the moved panel is measured afresh on the next pass and the
-    // clamp still catches whatever is left — which is the genuinely
-    // taller-than-the-window case, and only that.
-    if (side === 'right' && floating && typeof box?.top === 'number') {
-      const overhang = rect.bottom - (window.innerHeight - VIEWPORT_MARGIN);
-      const corrected = Math.max(VIEWPORT_MARGIN, box.top - overhang);
-      if (overhang > 0 && corrected !== box.top) {
-        setBox({ ...box, top: corrected });
-        return;
+    if (side === 'right') {
+      // A submenu pins its top to the row that opened it, so it moves up
+      // before it shrinks: a shifted panel still sits beside its row, a
+      // shortened one drops choices. It returns so the cap below is taken on
+      // the shifted panel, which the re-run on `box` measures.
+      if (floating && typeof box?.top === 'number') {
+        const overhang = rect.bottom - (window.innerHeight - VIEWPORT_MARGIN);
+        const corrected = Math.max(VIEWPORT_MARGIN, box.top - overhang);
+        if (overhang > 0 && corrected !== box.top) {
+          setBox({ ...box, top: corrected });
+          return;
+        }
       }
+      const room = window.innerHeight - VIEWPORT_MARGIN - rect.top;
+      setMaxHeight(rect.height > room ? Math.max(0, room) : null);
+      return;
     }
-    // The panel grows AWAY from the trigger — upward from a fixed bottom edge
-    // for `side='top'`, downward for `bottom` and `right` — so the edge it can
-    // run past is decided by `side`, and shortening it always pulls the
-    // offending end back.
-    const overflow =
-      side === 'top' ? -rect.top : rect.bottom - window.innerHeight;
-    if (overflow > 0) {
-      // Floored rather than allowed to collapse: a menu shortened to the two
-      // rows that happen to fit is a worse answer than one that overhangs
-      // slightly and scrolls, and the list inside already scrolls. Measured
-      // against the app's own minimum window (640px tall), the floor is only
-      // ever reached by a trigger sitting near the top of the window.
-      setMaxHeight(
-        Math.max(MIN_MENU_HEIGHT, rect.height - overflow - VIEWPORT_MARGIN),
-      );
+    // Above or below, decided on the room around the TRIGGER: keep the
+    // requested side if the panel fits there, flip only to a side with more
+    // room, and cap what fits on neither.
+    const anchorRect = (
+      triggerRef?.current ?? panel.parentElement
+    )?.getBoundingClientRect();
+    if (!anchorRect) {
+      return;
     }
-    // `box` is in here, and without it this whole effect measured the wrong
-    // panel. A floating menu is placed in TWO commits — the effect above reads
-    // the trigger and sets `box`, and only the render after that moves the
-    // panel — so on the first pass this measured it where the ancestor
-    // placement had put it, found no overflow, and never looked again.
-    // Measured at 1000×640 on the landing card's branch picker, which is what
-    // sent it off the right edge (`right: 1036` in a 1000px window) the moment
-    // that card started anchoring to the viewport. Re-running on `box` also
-    // keeps the correction true through the scroll and resize re-measurements,
-    // which reset the offset this may have pulled back; it settles because a
-    // corrected panel overflows nothing, so the next pass changes nothing.
-  }, [open, side, floating, box]);
+    const roomAbove = anchorRect.top - TRIGGER_GAP - VIEWPORT_MARGIN;
+    const roomBelow =
+      window.innerHeight - anchorRect.bottom - TRIGGER_GAP - VIEWPORT_MARGIN;
+    const requestedRoom = side === 'top' ? roomAbove : roomBelow;
+    const otherRoom = side === 'top' ? roomBelow : roomAbove;
+    const flip = rect.height > requestedRoom && otherRoom > requestedRoom;
+    const room = flip ? otherRoom : requestedRoom;
+    setFlippedVertically(flip);
+    setMaxHeight(rect.height > room ? Math.max(0, room) : null);
+  }, [open, side, floating, box, triggerRef]);
 
   // A fresh open is a fresh search — a stale filter would hide the very rows
   // the user just reopened the menu to see. Focus moves into the menu either
@@ -720,7 +686,9 @@ export function Menu({
         // The placement utilities are `absolute` offsets and belong to the
         // ancestor mode alone; the floating box above carries its own.
         box === null &&
-          (side === 'top' ? 'bottom-full mb-[6px]' : 'top-full mt-[6px]'),
+          (effectiveSide === 'top'
+            ? 'bottom-full mb-[6px]'
+            : 'top-full mt-[6px]'),
         box === null && (align === 'start' && !flipped ? 'left-0' : 'right-0'),
         className,
       )}>

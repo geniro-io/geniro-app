@@ -106,16 +106,16 @@ describe('TerminalPanel', () => {
     ).toEqual(['true', 'false']);
   });
 
-  it('keeps the tabs and shells in a bordered card, with the resize grip outside it', async () => {
+  it('keeps the tabs and shells in one body, with the resize grip outside it', async () => {
     const { container } = await mount((tabs) => {
       tabs.openTab('/work/app');
     });
 
-    const card = container.querySelector('[data-slot="terminal-card"]');
-    expect(card?.querySelector('[aria-label="Terminals"]')).not.toBeNull();
-    expect(card?.querySelector('[data-testid="view"]')).not.toBeNull();
+    const body = container.querySelector('[data-slot="terminal-body"]');
+    expect(body?.querySelector('[aria-label="Terminals"]')).not.toBeNull();
+    expect(body?.querySelector('[data-testid="view"]')).not.toBeNull();
     expect(
-      card?.querySelector('[aria-label="Resize terminal panel"]'),
+      body?.querySelector('[aria-label="Resize terminal panel"]'),
     ).toBeNull();
     expect(
       container.querySelector('[aria-label="Resize terminal panel"]'),

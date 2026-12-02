@@ -12,6 +12,7 @@ paths:
 
 - `menu` keeps its panel inside the window the way `popover` does: for top/bottom it measures the room around the trigger (`triggerRef`, else the panel's wrapper), keeps the requested side if the natural height fits, flips only to a side with more room, and caps what fits on neither to that room with no floor (rows scroll inside); the flip drives the viewport offset and the ancestor classes alike, and the natural height is measured with any cap lifted.
 - `menu` submenus shift up before they shrink: clamp only what is left after the shift, and bound it by the window.
+- `menu` submenus (`side="right"`, floating only) open right of the panel that holds their row when that is inside the window and clear of every panel above it; else left of it under the same test; else the roomier side, pulled into the window. A submenu never lands over a panel it came from.
 - A floating panel is placed in two commits, and the first is unplaced. Any new correction in the placement effect must skip that commit, or it freezes a measurement of a panel that was never there (`maxHeight` is never lowered again until close).
 - `popover` keeps its panel inside the window: keep the requested side if it fits, flip only to a side with more room, scroll a panel too tall for either, clamp the cross-axis offset. An unmeasured height means "not known yet", not "fits nowhere".
 - `menu` and `popover` also close through `closeOnFrameFocus` (`frame-focus.ts`): a press inside a frame never reaches this document, so a panel with its own outside-press listener calls it too.

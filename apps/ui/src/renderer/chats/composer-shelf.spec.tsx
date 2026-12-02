@@ -16,7 +16,6 @@ import {
   ComposerShelf,
   FolderChangesChip,
   formatContinueTime,
-  LeadChip,
   ResetWakeChip,
   RunningMonitorChips,
   RunningShellChips,
@@ -823,13 +822,24 @@ describe('the shelf — separate chips, one per kind', () => {
     );
     const shelf = el.querySelector('[data-slot="composer-shelf"]')!;
     expect(shelf.className).toContain('gap-1.5');
-    // Clipped on a desktop; on a phone a real scroller, whose chips keep their
-    // width so the ones past the edge are reached by a swipe.
+    // A scroller at every width: when the chips do not fit they scroll
+    // sideways, and nothing shrinks, so a squeezed chip never runs under its
+    // neighbour. Matched as whole classes, so `max-sm:overflow-x-auto` fails.
     const classes = shelf.className.split(' ');
-    expect(classes).toContain('overflow-clip');
-    expect(classes).not.toContain('overflow-hidden');
-    expect(classes).toContain('max-sm:overflow-x-auto');
-    expect(classes).toContain('max-sm:*:shrink-0');
+    expect(classes).not.toContain('overflow-clip');
+    expect(classes).toContain('overflow-x-auto');
+    expect(classes).toContain('overflow-y-hidden');
+    expect(classes).toContain('[scrollbar-width:none]');
+    expect(classes).toContain('*:shrink-0');
+    // A focus ring stays inside its chip: the shelf is one line high, so a
+    // ring drawn outside the chip is cut at the top and the bottom. A chip's
+    // open panel is a DOM child of the shelf and keeps its own rings.
+    expect(classes).toContain(
+      '[&_:focus-visible:not([data-slot=popover-panel]_*)]:ring-inset',
+    );
+    expect(classes).toContain(
+      '[&_:focus-visible:not([data-slot=popover-panel]_*)]:outline-offset-[-2px]',
+    );
     // The row itself wears NO card — that belongs to each chip.
     expect(shelf.className).not.toContain('divide-x');
     expect(shelf.className).not.toContain('shadow-panel-sm');
@@ -1284,27 +1294,44 @@ describe('WaitingMessagesChip', () => {
   });
 });
 
-describe('LeadChip', () => {
-  function mount(name: string | null): void {
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
-    act(() => root.render(<LeadChip name={name} />));
+describe('ComposerShelf keyboard reveal', () => {
+  function shelfWith(children: React.ReactNode): HTMLElement {
+    return mount(<ComposerShelf>{children}</ComposerShelf>);
   }
 
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
+  function keyboardFocus(target: HTMLElement): ReturnType<typeof vi.fn> {
+    const scrollIntoView = vi.fn();
+    target.scrollIntoView = scrollIntoView;
+    vi.spyOn(target, 'matches').mockImplementation(
+      (selector: string) => selector === ':focus-visible',
+    );
+    act(() => target.focus());
+    return scrollIntoView;
+  }
+
+  it('scrolls a chip the keyboard reaches whole into view', () => {
+    const el = shelfWith(
+      <FolderChangesChip
+        summary={{ files: 2, added: 3, removed: 1 }}
+        onOpen={() => {}}
+      />,
+    );
+    const chip = el.querySelector<HTMLElement>(
+      '[data-slot="folder-changes-chip"]',
+    )!;
+    expect(keyboardFocus(chip)).toHaveBeenCalledWith({
+      block: 'nearest',
+      inline: 'nearest',
+    });
   });
 
-  it('says who leads the relay run now, and draws nothing without a lead', () => {
-    mount('Ada');
-    const chip = container.querySelector('[data-slot="lead-chip"]');
-    expect(chip?.textContent).toBe('Now leading:Ada');
-    expect(chip?.getAttribute('title')).toBe(
-      'Your messages go to Ada, who leads the current stage',
+  it("leaves the shelf alone for a control inside a chip's open panel", () => {
+    const el = shelfWith(
+      <div data-slot="popover-panel">
+        <button type="button">Stop</button>
+      </div>,
     );
-    act(() => root.render(<LeadChip name={null} />));
-    expect(container.querySelector('[data-slot="lead-chip"]')).toBeNull();
+    const button = el.querySelector<HTMLElement>('button')!;
+    expect(keyboardFocus(button)).not.toHaveBeenCalled();
   });
 });

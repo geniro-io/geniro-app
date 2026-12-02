@@ -5330,6 +5330,7 @@ describe('Chats — an answered question keeps the answer on screen', () => {
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
+    await openReceipts(container);
 
     expect(container.textContent).toContain('You answered');
     expect(container.textContent).toContain('and move MAN-4177 with it');
@@ -16086,7 +16087,7 @@ describe('Chats skill autocomplete', () => {
     );
   });
 
-  it('shows who leads an open relay run, follows a hand-off, and asks the lead’s CLI for skills', async () => {
+  it('asks the lead’s CLI for skills in an open relay run, and shows no lead chip after a hand-off', async () => {
     agentsApi.listAgentSkills.mockResolvedValue(SKILLS);
     teamApi.listTeamRuns.mockResolvedValue([
       {
@@ -16124,9 +16125,6 @@ describe('Chats skill autocomplete', () => {
     const container = await mount(client);
     await clickRun(container, 'Relay run');
 
-    const chip = () =>
-      container.querySelector('[data-slot="lead-chip"]')?.textContent ?? null;
-    expect(chip()).toBe('Now leading:QA');
     expect(agentsApi.listAgentSkills).toHaveBeenCalledWith({
       agent: 'cursor-agent',
       cwd: '/proj',
@@ -16135,46 +16133,6 @@ describe('Chats skill autocomplete', () => {
     await act(async () => {
       emitRunStatus({ runId: 'w1', status: null, currentLead: 'manager' });
     });
-    expect(chip()).toBe('Now leading:Manager');
-  });
-
-  it('shows no lead chip on a one-lead team run', async () => {
-    teamApi.listTeamRuns.mockResolvedValue([
-      {
-        id: 'w1',
-        status: 'completed',
-        awaiting: null,
-        holdingFor: 0,
-        awaitingCalls: 0,
-        shellsOpen: 0,
-        subagentsOut: 0,
-        title: 'Lead run',
-        agentKind: null,
-        teamId: 'lead-team',
-        cwd: '/proj',
-        model: null,
-        createdAt: 'later',
-        updatedAt: 'later',
-        lastMessage: null,
-        currentLead: 'manager',
-      },
-    ]);
-    teamApi.getTeamRunSnapshot.mockResolvedValue({
-      team: {
-        name: 'Lead team',
-        mode: 'lead',
-        members: [
-          { id: 'manager', name: 'Manager', agent: 'claude', approval: 'auto' },
-        ],
-        triggers: [{ kind: 'first-message', member: 'manager' }],
-        instructionBlocks: [],
-      },
-    });
-    const { client } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'Lead run');
-
-    expect(container.querySelector('[data-slot="agent-cards"]')).not.toBeNull();
     expect(container.querySelector('[data-slot="lead-chip"]')).toBeNull();
   });
 });
@@ -21862,6 +21820,42 @@ describe('Chats — a fast action writes into the composer', () => {
     const field = composer(container);
     expect(document.activeElement).toBe(field);
     expect(field.selectionStart).toBe(field.value.length);
+  });
+
+  it('keeps the fast-actions button while the thread works, and a press fills the thread’s message', async () => {
+    withActions([action]);
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: 'running',
+        activity: 'running Bash',
+      });
+    });
+
+    const button = container.querySelector<HTMLButtonElement>(
+      '[data-slot="fast-actions-button"]',
+    );
+    expect(button).not.toBeNull();
+    await act(async () => {
+      button?.click();
+    });
+    const pick = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [role="option"]',
+      ),
+    ].find((el) => el.textContent?.includes('Review'));
+    await act(async () => {
+      pick?.click();
+    });
+
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Message the agent"]',
+    );
+    expect(field?.value).toBe('Review what changed and report findings.');
+    expect(document.activeElement).toBe(field);
   });
 });
 

@@ -78,12 +78,14 @@ const saveSpy = (): ReturnType<typeof vi.fn<SaveHandler>> =>
 
 function detailWith({
   onSave = saveSpy(),
+  onClose = vi.fn(),
   task: over = {},
   projectFolder = null,
   projectTarget = null,
   teams = [],
 }: {
   onSave?: ReturnType<typeof saveSpy>;
+  onClose?: () => void;
   task?: Partial<TaskDto>;
   projectFolder?: string | null;
   projectTarget?: string | null;
@@ -96,7 +98,7 @@ function detailWith({
     root!.render(
       <TaskDetail
         task={task(over)}
-        onClose={vi.fn()}
+        onClose={onClose}
         onSave={onSave}
         projectFolder={projectFolder}
         projectTarget={projectTarget}
@@ -1291,6 +1293,274 @@ describe('TaskDetail — the panel’s remaining corrections', () => {
 
     expect(editor).not.toBeNull();
     expect(editor?.querySelector('svg')).toBeNull();
+  });
+});
+
+/**
+ * Editing a description in place: a press on its prose opens the field with the
+ * caret where the press landed; leaving the field saves what changed; Escape
+ * abandons the edit without closing the panel.
+ */
+describe('TaskDetail — editing the description in place', () => {
+  const SOURCE = 'a **bold** word';
+  const editor = (el: HTMLElement): HTMLTextAreaElement | null =>
+    el.querySelector<HTMLTextAreaElement>('#task-description');
+  const prose = (el: HTMLElement): HTMLElement =>
+    el.querySelector<HTMLElement>('[data-slot="task-description"]')!;
+
+  let outside: HTMLButtonElement | null = null;
+  /** A button outside the panel, to take the focus away from the field. */
+  const outsideButton = (): HTMLButtonElement => {
+    outside = document.createElement('button');
+    document.body.appendChild(outside);
+    return outside;
+  };
+  afterEach(() => {
+    outside?.remove();
+    outside = null;
+  });
+
+  /** A keystroke: the value is written natively, then the input event reaches React. */
+  function typeInto(field: HTMLTextAreaElement, text: string): void {
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  /** Moves focus to `target` and lets the deferred leave run. */
+  async function focusMovesTo(target: HTMLElement): Promise<void> {
+    await act(async () => {
+      target.focus();
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  }
+
+  /** The browser's point-to-caret lookup, which jsdom does not provide. */
+  function stubCaretAt(range: Range): void {
+    Object.defineProperty(document, 'caretRangeFromPoint', {
+      configurable: true,
+      value: () => range,
+    });
+  }
+  function unstubCaretAt(): void {
+    delete (document as { caretRangeFromPoint?: unknown }).caretRangeFromPoint;
+  }
+
+  it('puts the caret in the field on a press on the prose', () => {
+    const el = detailWith({ task: { description: SOURCE } });
+
+    act(() => {
+      el.querySelector<HTMLElement>('strong')!.click();
+    });
+
+    expect(document.activeElement).toBe(editor(el));
+    // jsdom has no point lookup, so the caret falls back to the end.
+    expect(editor(el)!.selectionStart).toBe(SOURCE.length);
+  });
+
+  it('places the caret where the press landed, in the markdown source', () => {
+    const el = detailWith({ task: { description: SOURCE } });
+    const at = document.createRange();
+    at.setStart(el.querySelector('strong')!.firstChild!, 2);
+    at.collapse(true);
+    stubCaretAt(at);
+
+    try {
+      act(() => {
+        el.querySelector<HTMLElement>('strong')!.click();
+      });
+    } finally {
+      unstubCaretAt();
+    }
+
+    expect(editor(el)!.selectionStart).toBe('a **bo'.length);
+    expect(editor(el)!.selectionEnd).toBe('a **bo'.length);
+  });
+
+  it('opens on the Edit control with the caret at the end', () => {
+    const el = detailWith({ task: { description: SOURCE } });
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="Edit description"]',
+      )!.click();
+    });
+
+    expect(document.activeElement).toBe(editor(el));
+    expect(editor(el)!.selectionStart).toBe(SOURCE.length);
+  });
+
+  it('saves a changed text once, when focus leaves the field', async () => {
+    const onSave = saveSpy();
+    const el = detailWith({ onSave, task: { description: 'Old text' } });
+    act(() => {
+      prose(el).click();
+    });
+    typeInto(editor(el)!, 'New text');
+
+    await focusMovesTo(outsideButton());
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith({ description: 'New text' });
+    expect(editor(el)).toBeNull();
+  });
+
+  it('writes nothing when focus leaves an unchanged text', async () => {
+    const onSave = saveSpy();
+    const el = detailWith({ onSave, task: { description: 'Old text' } });
+    act(() => {
+      prose(el).click();
+    });
+
+    await focusMovesTo(outsideButton());
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(editor(el)).toBeNull();
+  });
+
+  it('stays open when the window loses focus, which leaves focus on the field', async () => {
+    const onSave = saveSpy();
+    const el = detailWith({ onSave, task: { description: 'Old text' } });
+    act(() => {
+      prose(el).click();
+    });
+    const field = editor(el)!;
+    typeInto(field, 'New text');
+
+    await act(async () => {
+      field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(document.activeElement).toBe(field);
+    expect(editor(el)).toBe(field);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('cancels on Escape: the saved text returns, nothing is saved, and the panel stays open', () => {
+    const onSave = saveSpy();
+    const onClose = vi.fn();
+    const el = detailWith({
+      onSave,
+      onClose,
+      task: { description: 'Old text' },
+    });
+    act(() => {
+      prose(el).click();
+    });
+    typeInto(editor(el)!, 'New text');
+
+    act(() => {
+      editor(el)!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    expect(editor(el)).toBeNull();
+    expect(prose(el).textContent).toContain('Old text');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps the field focused when Cancel is pressed, so the leave does not save first', () => {
+    const onSave = saveSpy();
+    const el = detailWith({ onSave, task: { description: 'Old text' } });
+    act(() => {
+      prose(el).click();
+    });
+    typeInto(editor(el)!, 'New text');
+    const cancel = buttonNamed(el, 'Cancel');
+    const press = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+    });
+
+    act(() => {
+      cancel.dispatchEvent(press);
+    });
+    expect(press.defaultPrevented).toBe(true);
+    act(() => {
+      cancel.click();
+    });
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(editor(el)).toBeNull();
+    expect(prose(el).textContent).toContain('Old text');
+  });
+
+  it('keeps the field focused when Save is pressed', () => {
+    const el = detailWith({ task: { description: 'Old text' } });
+    act(() => {
+      prose(el).click();
+    });
+    const save = buttonNamed(el, 'Save');
+    const press = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+    });
+
+    act(() => {
+      save.dispatchEvent(press);
+    });
+
+    expect(press.defaultPrevented).toBe(true);
+  });
+
+  it('does not open the editor on a task checkbox in it', () => {
+    const el = detailWith({ task: { description: '- [ ] ship it' } });
+
+    act(() => {
+      el.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    });
+
+    expect(editor(el)).toBeNull();
+  });
+
+  it('keeps the field open while the ⤢ window is up, and saves once focus leaves it afterwards', async () => {
+    const onSave = saveSpy();
+    const el = detailWith({ onSave, task: { description: 'Old text' } });
+    act(() => {
+      prose(el).click();
+    });
+    typeInto(editor(el)!, 'Drafted here');
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="Expand Description"]',
+      )!.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(editor(el)).not.toBeNull();
+
+    act(() => {
+      buttonNamed(
+        document.body.querySelector<HTMLElement>('[role="dialog"]')!,
+        'Cancel',
+      ).click();
+    });
+    expect(editor(el)?.value).toBe('Drafted here');
+    expect(onSave).not.toHaveBeenCalled();
+
+    await focusMovesTo(outsideButton());
+
+    expect(onSave).toHaveBeenCalledWith({ description: 'Drafted here' });
   });
 });
 

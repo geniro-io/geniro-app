@@ -22,6 +22,7 @@ function makeApi() {
     deletePlugin: vi.fn(),
     readPlugin: vi.fn(),
     approvePlugin: vi.fn(),
+    savePluginFile: vi.fn(),
   };
 }
 
@@ -242,6 +243,23 @@ describe('PluginsSettings', () => {
       'Changed since you approved it',
     );
     expect(row('fine').querySelector('[data-slot="attention-bar"]')).toBeNull();
+  });
+
+  it('says a never-approved plugin is not approved yet, never changed, and offers Review', async () => {
+    api.listPlugins.mockResolvedValue({
+      plugins: [aPlugin({ slug: 'fresh', name: 'Fresh', state: 'unapproved' })],
+    });
+    await mount();
+
+    expect(row('fresh').textContent).toContain('Not approved yet');
+    expect(row('fresh').textContent).not.toContain(
+      'Changed since you approved it',
+    );
+    expect(
+      [...row('fresh').querySelectorAll('button')].some(
+        (button) => button.textContent === 'Review…',
+      ),
+    ).toBe(true);
   });
 
   it('lists what runs first, then what is off, then what waits for approval, then an unreadable file', async () => {
@@ -483,7 +501,7 @@ describe('PluginsSettings', () => {
 
     await openMenu('Prod deploys');
 
-    expect(optionLabels()).toEqual(['Edit folders', 'Delete']);
+    expect(optionLabels()).toEqual(['Edit file', 'Edit folders', 'Delete']);
   });
 
   it('offers Show file in Finder on the Mac', async () => {
@@ -508,6 +526,7 @@ describe('PluginsSettings', () => {
     expect(optionLabels()).toEqual([
       'Review…',
       'Show file in Finder',
+      'Edit file',
       'Edit folders',
       'Delete',
     ]);
@@ -515,9 +534,55 @@ describe('PluginsSettings', () => {
     await openMenu('Fine');
     expect(optionLabels()).toEqual([
       'Show file in Finder',
+      'Edit file',
       'Edit folders',
       'Delete',
     ]);
+  });
+
+  it('edits the file from Edit file, never approves it, and opens the review once it is saved changed', async () => {
+    api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
+    api.readPlugin.mockResolvedValue({
+      slug: 'deploys',
+      text: 'name: Prod deploys',
+      approvedText: 'name: Prod deploys',
+      hash: 'h1',
+      state: 'approved',
+      error: null,
+      path: '/Users/me/plugins/deploys.plugin.yaml',
+    });
+    api.savePluginFile.mockResolvedValue(
+      aPlugin({ state: 'changed', hash: 'h2' }),
+    );
+    await mount();
+
+    await openMenu('Prod deploys');
+    await pressOption('Edit file');
+    await settle();
+    const field = document.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Plugin file deploys.plugin.yaml"]',
+    )!;
+    expect(field.value).toBe('name: Prod deploys');
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )?.set;
+    await act(async () => {
+      setter?.call(field, 'name: Prod deploys v2');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await pressDialogButton('Save');
+    await settle();
+
+    expect(api.savePluginFile).toHaveBeenCalledWith({
+      slug: 'deploys',
+      pluginFileSaveRequestDto: {
+        text: 'name: Prod deploys v2',
+        baseHash: 'h1',
+      },
+    });
+    expect(api.approvePlugin).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('Review plugin Prod deploys');
   });
 
   it('shows a Review… button only on a plugin that waits for approval, with the plain wording', async () => {

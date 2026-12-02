@@ -118,7 +118,12 @@ export interface Plugin extends PluginFile {
   resolvedFolders: string[];
 }
 
-export const PLUGIN_STATES = ['approved', 'changed', 'invalid'] as const;
+export const PLUGIN_STATES = [
+  'approved',
+  'unapproved',
+  'changed',
+  'invalid',
+] as const;
 export type PluginState = (typeof PLUGIN_STATES)[number];
 
 /** One plugin file as the store reads it. */
@@ -239,6 +244,17 @@ export type PluginPressResult = z.infer<typeof PluginPressResultSchema>;
 
 export const PluginApproveRequestSchema = z.object({
   hash: z.string().min(1),
+});
+
+/** The most characters the file editor may save as a plugin's file. */
+export const PLUGIN_FILE_TEXT_MAX = 256 * 1024;
+
+export const PluginFileSaveRequestSchema = z.object({
+  text: z.string().min(1).max(PLUGIN_FILE_TEXT_MAX),
+  baseHash: z
+    .string()
+    .min(1)
+    .describe('The hash of the file the user opened in the editor'),
 });
 
 export const PluginPatchRequestSchema = z.object({

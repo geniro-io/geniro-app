@@ -46,6 +46,8 @@ export function PanelSection({
   );
   const captionClass =
     'flex items-baseline gap-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase';
+  // A mouse press keeps focus where it was, so a key pressed afterwards (a
+  // screenshot shortcut's modifiers) cannot light a focus ring on the caption.
   const heading =
     onToggle === undefined ? (
       <span className={captionClass}>{caption}</span>
@@ -54,7 +56,8 @@ export function PanelSection({
         type="button"
         data-slot="panel-section-toggle"
         aria-expanded={open ?? false}
-        className={`${captionClass} min-w-0 rounded-control text-left hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`}
+        className={`${captionClass} min-w-0 rounded-control text-left focus-outline hover:text-foreground`}
+        onMouseDown={(event) => event.preventDefault()}
         onClick={onToggle}>
         {open ? (
           <ChevronDown aria-hidden className="size-3 shrink-0 self-center" />

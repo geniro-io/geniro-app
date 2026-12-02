@@ -16,6 +16,8 @@ export interface TabStripTab<T extends string> {
   title?: string;
   /** A 14px glyph drawn before the label. */
   icon?: LucideIcon;
+  /** Draws the glyph alone, the label kept for the tooltip and screen readers; needs `icon`. */
+  iconOnly?: boolean;
   /** A state glyph drawn inside the tab after its label (a working spinner, a done check). */
   mark?: React.ReactNode;
 }
@@ -132,7 +134,7 @@ export function TabStrip<T extends string>({
               aria-selected={selected}
               aria-controls={tabPanelId(idPrefix, tab.id)}
               tabIndex={selected ? 0 : -1}
-              title={tab.title}
+              title={tab.title ?? (tab.iconOnly ? tab.label : undefined)}
               className={cn(
                 'flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-control px-[9px] text-[12.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[32px] max-sm:text-[14px]',
                 selected && 'bg-accent text-foreground',
@@ -151,7 +153,13 @@ export function TabStrip<T extends string>({
                   className="size-[14px] shrink-0"
                 />
               )}
-              <span className="max-w-[240px] truncate">{tab.label}</span>
+              <span
+                className={cn(
+                  'max-w-[240px] truncate',
+                  tab.iconOnly && tab.icon !== undefined && 'sr-only',
+                )}>
+                {tab.label}
+              </span>
               {tab.count === undefined || tab.count === null ? null : (
                 <span className="font-normal text-hint tabular-nums">
                   {tab.count}

@@ -7,7 +7,7 @@ alwaysApply: false
 
 # Plugins
 
-A Geniro Plugin is a block in the chat's right panel, under the agent cards: one shell command and a view of its JSON result. `v1/plugins` owns the files, approvals, runs and routes; `save_plugin` is how an agent proposes one. No plugin code runs in the renderer.
+A Geniro Plugin is a block in the chat's right panel, in its Plugins tab: one shell command and a view of its JSON result. `v1/plugins` owns the files, approvals, runs and routes; `save_plugin` is how an agent proposes one. No plugin code runs in the renderer.
 
 ## The file
 
@@ -18,9 +18,10 @@ A Geniro Plugin is a block in the chat's right panel, under the agent cards: one
 
 ## Approval
 
-- A plugin is `approved` only when its text equals `<userData>/plugins/.approved/<slug>.plugin.yaml`; otherwise `changed` (a hand edit, or a file never approved), and nothing of it runs.
-- A write the user makes by a press (Approve, the Settings switch, folders) goes file first, approved copy last, each atomically (temp file + rename). A crash between them leaves the plugin `changed`, never approved by accident.
+- A plugin is `approved` only when its text equals `<userData>/plugins/.approved/<slug>.plugin.yaml`; `unapproved` when there is no approved copy (a file never approved), `changed` when the approved copy differs (a hand edit). Nothing of an unapproved or changed plugin runs.
+- A write the user makes by a press (Approve, the Settings switch, folders) goes file first, approved copy last, each atomically (temp file + rename). A crash between them leaves the plugin `unapproved` or `changed`, never approved by accident.
 - A run reads the file once, compares that text with the approved copy and runs the command parsed from the same text.
+- The user's own edit (`PUT /v1/plugins/:slug/file`, `{text, baseHash}`, the file editor) writes the file only, through the store's one write path: `PLUGIN_NOT_FOUND` for a plugin with no file (it never creates one), `PLUGIN_CHANGED` (409) once the file moved on from the hash the editor opened, `PLUGIN_INVALID` (400, pointer and reason) for text that does not read as a plugin, and nothing written in any of them. It never writes the approved copy (user decision): a saved text that differs from it leaves the plugin `changed` until it is reviewed. Open to a paired device, as approving is.
 - No file watcher. Hand edits are found by comparing on every read (list, for-run, run, press).
 - Approve answers `PLUGIN_CHANGED` (409) when the text has moved on from the hash the user read.
 
@@ -67,12 +68,12 @@ A Geniro Plugin is a block in the chat's right panel, under the agent cards: one
 
 ## Renderer
 
-- `chats/plugin-blocks.tsx`, `chats/use-plugin-blocks.ts`, `chats/plugin-surface.ts`. `Chats.tsx` reads for-run on open, on `plugins_changed` and after a reconnect; `AgentsPanel` shows one section per plugin under the agent cards, folded per thread.
+- `chats/plugin-blocks.tsx`, `chats/use-plugin-blocks.ts`, `chats/plugin-surface.ts`, `chats/plugin-file-dialog.tsx`. `Chats.tsx` reads for-run on open, on `plugins_changed` and after a reconnect; the thread inspector's Plugins tab shows one section per plugin, folded per thread (user decision 2026-12-02: the blocks left the Agents tab). With no block the tab is left out; a thread remembered on it then shows Agents. The tab carries how many blocks there are and, while one waits for review or failed (`pluginNeedOf`: an invalid file, a failed request or an errored result is failed; any other unapproved state waits for review), the state glyph with the reason in its title.
 - A block draws only through `SurfaceBody`, over a `SurfaceDto` that `plugin-surface.ts` fills in full; its press maps a Button event to the plugin's button. A link opens only when its resolved URL is http(s).
-- The timer runs only while the section is open and the document visible, every `refresh_minutes`. The data and its time come from the daemon's result, so a remount loses nothing.
-- Header: fold chevron, name and row count, Ask, ↻ (forced), ⋯ with Open settings (Settings → Plugins). The folder chip names the run's repository for a worktree cut from one (`folderName`), the full path on its tooltip.
-- Ask appends the block's name, folder, time and data (JSON, ≤ 8 KB) to the composer through `appendDraft`. Nothing is sent by Ask.
+- The timer runs only while the section is open, the inspector open (on any tab: the Plugins tab stays mounted, hidden, behind the others) and the document visible, every `refresh_minutes`. The data and its time come from the daemon's result, so a remount loses nothing.
+- Header: fold chevron, name and row count, ↻ (forced), ⋯ with Edit file and Open settings (Settings → Plugins); no Ask (user decision 2026-12-02). The folder chip names the run's repository for a worktree cut from one (`folderName`), the full path on its tooltip.
+- Edit file opens `PluginFileDialog`: the file as read from `readPlugin`, edited in a monospace field, Save only once it differs, a discard question before closing with unsaved edits, the daemon's refusal shown under the field with the text kept, a moved file offered Reload. A save that leaves the plugin not approved opens `PluginReviewDialog` next.
 - A button with `confirm: true` opens the confirm dialog with its command line, folder and plugin; the others run at once.
-- States: loading, error (with Try again), empty, file changed (last data dimmed, "Plugin file changed · not run since", Review).
+- States: loading, error (with Try again), empty, not approved yet ("Plugin not approved yet · not run", Review), file changed (last data dimmed, "Plugin file changed · not run since", Review).
 - Review shows the approved text against the current one as a diff; Approve posts `{hash}`.
-- Settings → Plugins (`settings/plugins-settings.tsx`): one row per plugin with its folders, last run (a failed one with its error, in the error colour), its buttons with the ones that ask first marked, its switch, Edit folders, Show file in Finder (desktop only) and Delete. Edit folders suggests the recent chat folders (`Settings.recentFolders`). A `changed` plugin shows Review… in its row and its menu: the block's own `PluginReviewDialog` and approve, so the same gate holds wherever it is approved.
+- Settings → Plugins (`settings/plugins-settings.tsx`): one row per plugin with its folders, last run (a failed one with its error, in the error colour), its buttons with the ones that ask first marked, its switch, Edit file, Edit folders, Show file in Finder (desktop only) and Delete. Edit folders suggests the recent chat folders (`Settings.recentFolders`). An `unapproved` ("Not approved yet") or `changed` ("Changed since you approved it") plugin shows Review… in its row and its menu: the block's own `PluginReviewDialog` and approve, so the same gate holds wherever it is approved.

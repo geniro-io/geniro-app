@@ -42,7 +42,9 @@ description: "Chats page — agent-drawn cards and their parsers, buttons, appro
 
 A `save_plugin` card (kind `plugin`, `SAVE_PLUGIN` in `geniro-tool.ts`) draws `PluginProposalCard` (`chats/plugin-proposal-card.tsx`): what it runs, where it shows, each button's asks-first, a preview from the sample, the change for an update. `pluginCardOf` is the twin of the daemon's `pluginCardInput`.
 
-`VerdictFooter` (`chats/verdict-footer.tsx`) is the one Approve/Deny footer of the approval card and the plugin card: the hazard gate and the verdict line live there.
+`VerdictFooter` (`chats/verdict-footer.tsx`) is the one Approve/Deny footer of the approval card and the plugin card: the hazard gate lives there.
+
+An answered card stays drawn whole, never collapsed to a line (user decision 2026-12-02): every approval card — a question, a resource card, a proposed change, `propose_team`, `run_team`, a plan, a plugin, a message to a thread, a browser host — ends in `CardVerdict` (`chats/verdict-footer.tsx`), the one verdict section: the outcome glyph, who did what (`You approved` / `declined` / `denied` / `kept` / `answered`), what came of it (saved, not saved and why, the option picked), the verdict row's time, the note the user typed, and the card's own follow-ups under it (Open team, Applied by this window). Only a plain permission for a non-geniro tool keeps `AnsweredReceipt`, a one-line receipt closed until pressed, because the tool row under it shows the same call. A pressed one-shot agent button stays whole with its status line. A settled question card in an ordinary thread folds like a relayed one (header, first question, answer), never into a receipt.
 
 **Artifacts** (`published-artifact.ts`, `artifact-frame.tsx`):
 

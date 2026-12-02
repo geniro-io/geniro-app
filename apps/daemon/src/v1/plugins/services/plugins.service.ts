@@ -94,6 +94,24 @@ export class PluginsService implements OnModuleInit {
     return this.summaryOf(approved);
   }
 
+  /**
+   * The user's own edit of the file. Never approves: an edit that differs from
+   * the approved text leaves the plugin changed until it is reviewed.
+   */
+  async saveFile(
+    slug: string,
+    text: string,
+    baseHash: string,
+  ): Promise<PluginSummary> {
+    await this.store.getOrThrow(slug);
+    const saved = await this.store.write(slug, text, {
+      baseHash,
+      approve: false,
+    });
+    this.runner.forget(slug);
+    return this.summaryOf(saved);
+  }
+
   async patch(
     slug: string,
     change: { enabled?: boolean; folders?: string[]; baseHash: string },

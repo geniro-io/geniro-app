@@ -67,6 +67,10 @@ import {
   teamSnapshotOf,
 } from '../../v1/teams/utils/team-snapshot';
 import {
+  ANSWERED_CARDS_RUN_ID,
+  writeAnsweredCards,
+} from './stand-answered-cards';
+import {
   clearFixtureRuns,
   delegate,
   detached,
@@ -101,6 +105,7 @@ const STAND_RUN_ROWS = {
   $or: [
     { runId: { $like: `${STAND_PREFIX}%` } },
     { runId: RICH_THREAD_RUN_ID },
+    { runId: ANSWERED_CARDS_RUN_ID },
   ],
 };
 
@@ -169,7 +174,10 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     em: EntityManager,
     context: StandScenariosContext,
   ): Promise<void> {
-    await clearFixtureRuns(em, STAND_PREFIX, [RICH_THREAD_RUN_ID]);
+    await clearFixtureRuns(em, STAND_PREFIX, [
+      RICH_THREAD_RUN_ID,
+      ANSWERED_CARDS_RUN_ID,
+    ]);
     await em.nativeDelete(UsageEvent, STAND_RUN_ROWS);
     await em.nativeDelete(Task, { id: { $like: `${STAND_PREFIX}%` } });
     await em.nativeDelete(Project, { id: { $like: `${STAND_PREFIX}%` } });
@@ -220,7 +228,10 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
  */
 async function replayLiveFigures(em: EntityManager): Promise<void> {
   const runs = await em.find(Run, {
-    $or: [{ id: { $like: `${STAND_PREFIX}%` } }, { id: RICH_THREAD_RUN_ID }],
+    $or: [
+      { id: { $like: `${STAND_PREFIX}%` } },
+      { id: { $in: [RICH_THREAD_RUN_ID, ANSWERED_CARDS_RUN_ID] } },
+    ],
   });
   const runDao = new RunDao(em);
   const nodeStateDao = new NodeStateDao(em);
@@ -3231,6 +3242,7 @@ function writeRichThread(
     items,
   });
   writeReleaseSurface(em, runId, 'lead', items);
+  writeAnsweredCards(em);
 }
 
 /** A page as the artifact store keeps it: its first version and the key that opens it. */

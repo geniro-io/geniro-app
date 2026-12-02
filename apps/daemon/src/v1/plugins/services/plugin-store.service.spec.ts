@@ -54,12 +54,12 @@ describe('PluginStoreService', () => {
     expect(await readFile(approvedFileOf('deploys'), 'utf8')).toBe(text);
   });
 
-  it('writes a plugin the user has not approved as changed', async () => {
+  it('writes a plugin the user has never approved as unapproved', async () => {
     const saved = await store.write('deploys', pluginText(), {
       approve: false,
     });
 
-    expect(saved.state).toBe('changed');
+    expect(saved.state).toBe('unapproved');
     expect(saved.approvedText).toBeNull();
     await expect(
       readFile(approvedFileOf('deploys'), 'utf8'),
@@ -183,7 +183,7 @@ describe('PluginStoreService', () => {
       text.replace('Deploys', 'Other'),
     );
 
-    expect(stillChanged.state).toBe('changed');
+    expect(stillChanged.state).toBe('unapproved');
     expect(stillChanged.approvedText).toBeNull();
   });
 
@@ -284,7 +284,7 @@ describe('PluginStoreService', () => {
     const listed = await store.list();
 
     expect(listed.map((plugin) => [plugin.slug, plugin.state])).toEqual([
-      ['alpha', 'changed'],
+      ['alpha', 'unapproved'],
       ['beta', 'approved'],
     ]);
   });

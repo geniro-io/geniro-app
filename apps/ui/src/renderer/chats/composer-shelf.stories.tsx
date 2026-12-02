@@ -14,7 +14,6 @@ import type { AgentThread } from './agent-activity';
 import {
   ComposerShelf,
   FolderChangesChip,
-  LeadChip,
   RunningMonitorChips,
   RunningShellChips,
   RunningSubagentChips,
@@ -309,7 +308,29 @@ export const RelayLeadOnTheShelf: Story = {
             <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
           </>
         }>
-        <LeadChip name="Backend Engineer" />
+        <ThreadPullRequestChips results={[pullRequest]} />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
+/** A shelf narrowed to an iPad column with the browser open: its chips do not fit, so it scrolls sideways. */
+export const ChipsScrollOnANarrowShelf: Story = {
+  render: (args) => (
+    <div className="w-[320px] bg-background p-5">
+      <ComposerShelf
+        status={
+          <>
+            <TeamNotesChip {...args} />
+            <TaskListChip done={2} total={6} tasks={tasks} live={false} />
+            <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
+          </>
+        }>
+        <ThreadProjectChip project={{ id: 'p-billing', name: 'Billing' }} />
+        <FolderChangesChip
+          summary={{ files: 3, added: 26, removed: 1 }}
+          onOpen={() => {}}
+        />
         <ThreadPullRequestChips results={[pullRequest]} />
       </ComposerShelf>
     </div>
@@ -437,7 +458,6 @@ export const ReferenceTeam: Story = {
             <TeamNotesChip {...args} />
           </>
         }>
-        <LeadChip name="Mira" />
         <ThreadPullRequestChips
           results={[
             referencePr(482, 'Fix the idempotency key', 'open', 'passing'),

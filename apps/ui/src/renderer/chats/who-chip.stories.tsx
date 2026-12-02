@@ -115,7 +115,7 @@ function settingsFor(
     model,
     onModelChange: onModel,
     efforts: EFFORTS,
-    effort: null,
+    effort: 'high',
     onEffortChange: () => undefined,
     approvalCapability: APPROVAL,
     approval: 'ask',

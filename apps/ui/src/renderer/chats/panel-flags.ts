@@ -24,6 +24,7 @@ export const INSPECTOR_TABS: readonly InspectorTab[] = [
   'agents',
   'timeline',
   'notes',
+  'plugins',
 ];
 
 /** The "Merged & closed" fold under the thread's own pull requests. */

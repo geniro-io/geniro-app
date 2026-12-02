@@ -125,6 +125,14 @@ const PENDING_AXES: MenuItem = {
   disabled: true,
 };
 
+/** The label of the option `id` names, or the id itself when the list does not hold it. */
+export function optionLabel(
+  options: readonly { id: string; label: string }[],
+  id: string,
+): string {
+  return options.find((option) => option.id === id)?.label ?? id;
+}
+
 export interface ModelSettingsSelectProps {
   /** Which CLI is being asked — named in the loading chip and nowhere else. */
   agentKind: CliKind;
@@ -311,7 +319,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
       hint:
         chosen === null || refused
           ? effectiveLabel
-          : (options.find((option) => option.id === chosen)?.label ?? chosen),
+          : optionLabel(options, chosen),
       // The default row gets a GROUP of its own, which is what draws the
       // hairline above it — the three single-axis chips each separate it that
       // way, and pushed into the values array it reads as one more value here
@@ -496,10 +504,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
     value: 'axis:model:',
     icon: <Sparkles />,
     label: 'Model',
-    hint:
-      model === null
-        ? 'default'
-        : (models.find((entry) => entry.id === model)?.label ?? model),
+    hint: model === null ? 'default' : optionLabel(models, model),
     submenuSearchPlaceholder: 'Search models…',
     submenu: [
       {
@@ -847,9 +852,7 @@ export function ModelSettingsSelect(
       // press away and would not fit here — the row this control replaced was
       // reported for being too wide.
       triggerLabel={
-        model === null
-          ? 'default model'
-          : (models.find((entry) => entry.id === model)?.label ?? model)
+        model === null ? 'default model' : optionLabel(models, model)
       }
       value={null}
       groups={[{ items: rows }]}

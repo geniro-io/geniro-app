@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { openReceipt } from '../__tests__/receipt';
+import { verdictOf } from '../__tests__/receipt';
 import { SAVE_PLUGIN } from './geniro-tool';
 import {
   type PluginCard,
@@ -214,21 +214,29 @@ describe('PluginProposalCard', () => {
     expect(onRespond).toHaveBeenCalledWith(true);
   });
 
+  it('keeps a settled save drawn whole, its command on screen, with no receipt to open', () => {
+    const el = renderCard(CARD, { verdict: true, outcome: 'saved' });
+    expect(el.textContent).toContain('node weather.js');
+    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
+  });
+
   it('shows the verdict "Not saved" with the answer when the save did not land', () => {
     const el = renderCard(CARD, {
       verdict: true,
       outcome: 'not-saved',
       answer: 'the folder is gone',
     });
-    openReceipt(el);
 
-    expect(el.textContent).toContain('✗ Not saved — the folder is gone');
+    expect(verdictOf(el).dataset.outcome).toBe('no');
+    expect(verdictOf(el).textContent).toContain(
+      'Not saved — the folder is gone',
+    );
   });
 
   it('shows "Saved" once a save lands', () => {
     const el = renderCard(CARD, { verdict: true, outcome: 'saved' });
-    openReceipt(el);
 
-    expect(el.textContent).toContain('✓ Saved');
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
+    expect(verdictOf(el).textContent).toContain('Saved');
   });
 });

@@ -11,6 +11,8 @@ import {
   type ChatTimelineMarker,
   GoalSource,
   GoalStatus,
+  type PluginBlock,
+  type PluginRunResult,
   type RunGoal,
   type RunProcessesDto,
   RunProcessLinkEnum,
@@ -22,6 +24,7 @@ import type { AgentDisplay } from './agent-activity';
 import { AgentsTab } from './agents-panel';
 import type { RunGoals } from './goals-section';
 import { NotesBody } from './notes-dialog';
+import type { PluginBlocksApi } from './plugin-blocks';
 import { ThreadInspector } from './thread-inspector';
 import { TimelineTab } from './timeline-tab';
 import type { TranscriptNodeMeta } from './transcript-payload';
@@ -589,10 +592,73 @@ export const TimelineNothingLight: Story = {
   render: TimelineNothingDark.render,
 };
 
+const PLUGIN_VIEW = [
+  { id: 'root', component: 'Column', children: ['title'] },
+  { id: 'title', component: 'Text', text: { '@path': '/title' } },
+];
+
+function pluginBlock(
+  slug: string,
+  name: string,
+  over: Partial<PluginBlock> = {},
+): PluginBlock {
+  return {
+    slug,
+    name,
+    state: 'approved',
+    folder: '/Users/me/checkout',
+    folderName: 'checkout',
+    view: PLUGIN_VIEW,
+    refreshMinutes: 5,
+    buttons: [],
+    result: null,
+    ...over,
+  };
+}
+
+const PLUGIN_BLOCKS: PluginBlock[] = [
+  pluginBlock('service-health', 'Service health'),
+  pluginBlock('nightly-backup-check', 'Nightly backup check'),
+  pluginBlock('recent-deploys', 'Recent deploys', { state: 'changed' }),
+];
+
+const pluginResult = (slug: string): PluginRunResult =>
+  slug === 'nightly-backup-check'
+    ? {
+        at: minutesAgo(1),
+        data: null,
+        error: 'exit 3',
+        exitCode: 3,
+        stderrTail: 'backup-check: manifest not found for 2026-12-01',
+      }
+    : {
+        at: minutesAgo(1),
+        data: { title: 'All 3 services answer' },
+        error: null,
+        exitCode: 0,
+        stderrTail: '',
+      };
+
+const PLUGIN_API = {
+  runPlugin: async ({ slug }: { slug: string }) => pluginResult(slug),
+  pressPluginButton: async () => ({ exitCode: 0, outputTail: '', error: null }),
+  readPlugin: async () => {
+    throw new Error('Not read in the catalog');
+  },
+  approvePlugin: async () => {
+    throw new Error('Not approved in the catalog');
+  },
+  savePluginFile: async () => {
+    throw new Error('Not saved in the catalog');
+  },
+} as unknown as PluginBlocksApi;
+
 function DeskInspector({
   tab,
+  withPlugins = false,
 }: {
   tab: ComponentProps<typeof ThreadInspector>['tab'];
+  withPlugins?: boolean;
 }): React.JSX.Element {
   return (
     <div className="fixed inset-0 flex justify-end bg-background">
@@ -630,6 +696,12 @@ function DeskInspector({
           teamNotes: TEAM_NOTES,
           agentName: (memberId) => NAMES[memberId] ?? memberId,
         }}
+        plugins={{
+          blocks: withPlugins ? PLUGIN_BLOCKS : [],
+          api: PLUGIN_API,
+          runId: 'run-plugins',
+          onOpenSettings: () => {},
+        }}
       />
     </div>
   );
@@ -653,6 +725,17 @@ export const DeskInspectorDark: Story = {
 export const DeskInspectorLight: Story = {
   globals: { theme: 'light' },
   render: () => <DeskInspector tab="agents" />,
+};
+
+/** Four tabs: the tabs not shown draw their glyph alone; Plugins carries its count and a mark while a block waits on the user. */
+export const DeskInspectorPluginsDark: Story = {
+  globals: { theme: 'dark' },
+  render: () => <DeskInspector tab="plugins" withPlugins />,
+};
+
+export const DeskInspectorPluginsLight: Story = {
+  globals: { theme: 'light' },
+  render: () => <DeskInspector tab="plugins" withPlugins />,
 };
 
 export const DeskInspectorTimelineDark: Story = {

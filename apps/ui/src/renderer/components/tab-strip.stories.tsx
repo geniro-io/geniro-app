@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { History, NotebookPen, UsersRound } from 'lucide-react';
+import { History, NotebookPen, Puzzle, UsersRound } from 'lucide-react';
 import { useState } from 'react';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
@@ -119,6 +119,39 @@ export const WithIcons: Story = {
         label="Thread inspector"
         idPrefix="icons"
       />
+    </ThemePair>
+  ),
+};
+
+/** Glyph alone on every tab but the shown one, the label kept for the tooltip: the thread inspector once its Plugins tab joins. */
+export const IconOnly: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="w-[315px]">
+        <TabStrip
+          tabs={[
+            { id: 'agents', label: 'Agents', icon: UsersRound, iconOnly: true },
+            {
+              id: 'timeline',
+              label: 'Timeline',
+              icon: History,
+              iconOnly: true,
+            },
+            { id: 'notes', label: 'Notes', icon: NotebookPen, iconOnly: true },
+            {
+              id: 'plugins',
+              label: 'Plugins',
+              icon: Puzzle,
+              count: 4,
+              mark: <StateGlyph state="failed" />,
+            },
+          ]}
+          value="plugins"
+          onSelect={() => {}}
+          label="Thread inspector"
+          idPrefix="icon-only"
+        />
+      </div>
     </ThemePair>
   ),
 };

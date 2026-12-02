@@ -18,6 +18,7 @@ import type {
   PluginApproveRequestDto,
   PluginBlockListDto,
   PluginDetailDto,
+  PluginFileSaveRequestDto,
   PluginListDto,
   PluginPatchRequestDto,
   PluginPressRequestDto,
@@ -54,6 +55,11 @@ export interface PluginsApiReadPluginRequest {
 export interface PluginsApiRunPluginRequest {
     slug: string;
     pluginRunRequestDto: PluginRunRequestDto;
+}
+
+export interface PluginsApiSavePluginFileRequest {
+    slug: string;
+    pluginFileSaveRequestDto: PluginFileSaveRequestDto;
 }
 
 export interface PluginsApiUpdatePluginRequest {
@@ -408,6 +414,61 @@ export class PluginsApi extends runtime.BaseAPI {
      */
     async runPlugin(requestParameters: PluginsApiRunPluginRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginRunResult> {
         const response = await this.runPluginRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async savePluginFileRaw(requestParameters: PluginsApiSavePluginFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PluginSummary>> {
+        if (requestParameters['slug'] == null) {
+            throw new runtime.RequiredError(
+                'slug',
+                'Required parameter "slug" was null or undefined when calling savePluginFile().'
+            );
+        }
+
+        if (requestParameters['pluginFileSaveRequestDto'] == null) {
+            throw new runtime.RequiredError(
+                'pluginFileSaveRequestDto',
+                'Required parameter "pluginFileSaveRequestDto" was null or undefined when calling savePluginFile().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/plugins/{slug}/file`;
+        urlPath = urlPath.replace(`{${"slug"}}`, encodeURIComponent(String(requestParameters['slug'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['pluginFileSaveRequestDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async savePluginFile(requestParameters: PluginsApiSavePluginFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PluginSummary> {
+        const response = await this.savePluginFileRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

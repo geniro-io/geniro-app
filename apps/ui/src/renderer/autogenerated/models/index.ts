@@ -13626,6 +13626,7 @@ export interface PluginBlock {
  */
 export const PluginBlockStateEnum = {
     Approved: 'approved',
+    Unapproved: 'unapproved',
     Changed: 'changed',
     Invalid: 'invalid'
 } as const;
@@ -13725,11 +13726,31 @@ export interface PluginDetailDto {
  */
 export const PluginDetailDtoStateEnum = {
     Approved: 'approved',
+    Unapproved: 'unapproved',
     Changed: 'changed',
     Invalid: 'invalid'
 } as const;
 export type PluginDetailDtoStateEnum = typeof PluginDetailDtoStateEnum[keyof typeof PluginDetailDtoStateEnum];
 
+/**
+ * 
+ * @export
+ * @interface PluginFileSaveRequestDto
+ */
+export interface PluginFileSaveRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof PluginFileSaveRequestDto
+     */
+    text: string;
+    /**
+     * The hash of the file the user opened in the editor
+     * @type {string}
+     * @memberof PluginFileSaveRequestDto
+     */
+    baseHash: string;
+}
 /**
  * 
  * @export
@@ -13973,6 +13994,7 @@ export interface PluginSummary {
  */
 export const PluginSummaryStateEnum = {
     Approved: 'approved',
+    Unapproved: 'unapproved',
     Changed: 'changed',
     Invalid: 'invalid'
 } as const;

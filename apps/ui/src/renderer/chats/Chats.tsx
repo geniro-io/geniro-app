@@ -205,7 +205,6 @@ import {
   ActiveWorkflowChips,
   ComposerShelf,
   FolderChangesChip,
-  LeadChip,
   ResetWakeChip,
   RunningMonitorChips,
   RunningShellChips,
@@ -293,7 +292,6 @@ import {
   PinnedRequests,
   waitingNoteOf,
 } from './pinned-requests';
-import { PluginBlocks } from './plugin-blocks';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
   type ArtifactAnswersStore,
@@ -1446,7 +1444,7 @@ export function Chats({
    */
   const [fastActionPresses, setFastActionPresses] = useState(0);
   /** The new-chat textarea, so a pressed action can put the cursor back in it. */
-  const newChatInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   /**
    * Is the reader above the tail? The one piece of scroll position that is
@@ -6501,7 +6499,7 @@ export function Chats({
     if (fastActionPresses === 0) {
       return;
     }
-    const field = newChatInputRef.current;
+    const field = composerFieldRef.current;
     if (field === null) {
       return;
     }
@@ -10566,7 +10564,6 @@ export function Chats({
             commit for (a plain folder, a checkout with no
             commits, a chat that predates the stamp), have no
             "since" to answer about. */}
-      <LeadChip name={relayLeadName} />
       {activeRun?.cwd !== null && activeRun?.startSha !== null ? (
         <FolderChangesChip
           summary={chatChanges.summary}
@@ -11337,7 +11334,7 @@ export function Chats({
                                   onPasteImages={attachments.addFromClipboard}
                                   text={composerText}
                                   textareaProps={{
-                                    ref: newChatInputRef,
+                                    ref: composerFieldRef,
                                     rows: 2,
                                     'aria-label': 'Task for the new run',
                                     placeholder: teamSlug
@@ -12298,7 +12295,7 @@ export function Chats({
                                 }
 
                                 fastActions={
-                                  hosted === null && !streaming ? (
+                                  hosted === null ? (
                                     <FastActionsButton
                                       actions={fastActions}
                                       onPress={insertFastAction}
@@ -12312,6 +12309,7 @@ export function Chats({
                                 }
                                 text={composerText}
                                 textareaProps={{
+                                  ref: composerFieldRef,
                                   rows: docked || compactComposer ? 1 : 2,
                                   'aria-label':
                                     hosted?.composerLabel ??
@@ -12579,6 +12577,14 @@ export function Chats({
                         placement={inspectorPlacement}
                         title={runLabel(activeRun, teamNames)}
                         onClose={() => toggleInspector(false)}
+                        plugins={{
+                          blocks: pluginBlocks,
+                          api: apis.plugins,
+                          runId: activeRun.id,
+                          onOpenSettings: onOpenSettings
+                            ? () => onOpenSettings('plugins')
+                            : undefined,
+                        }}
                         agents={{
                           agents,
                           departedMembers: activeRun.departedMembers,
@@ -12595,23 +12601,6 @@ export function Chats({
                           onOpenShell: setOpenShell,
                           onKillShell: handleKillShell,
                           leftRunningOf: sidePanelLive.shellsLeftRunning,
-                          pluginBlocks: (
-                            <PluginBlocks
-                              blocks={pluginBlocks}
-                              api={apis.plugins}
-                              runId={activeRun.id}
-                              onAsk={(text) =>
-                                setInput((current) =>
-                                  appendDraft(current, text),
-                                )
-                              }
-                              onOpenSettings={
-                                onOpenSettings
-                                  ? () => onOpenSettings('plugins')
-                                  : undefined
-                              }
-                            />
-                          ),
                           terminalReasons,
                           metricsRunId: activeRun.id,
                           metricsByNode: Boolean(activeRun.teamId),

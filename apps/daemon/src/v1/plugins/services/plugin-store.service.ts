@@ -280,7 +280,7 @@ export class PluginStoreService {
   }
 }
 
-/** A plugin's text read into its state: invalid, approved (text equals the approved copy) or changed. */
+/** A plugin's text read into its state: invalid, unapproved (no approved copy), approved (text equals the approved copy) or changed. */
 export function storedOf(
   slug: string,
   text: string,
@@ -304,7 +304,12 @@ export function storedOf(
     text,
     hash,
     approvedText,
-    state: approvedText === text ? 'approved' : 'changed',
+    state:
+      approvedText === null
+        ? 'unapproved'
+        : approvedText === text
+          ? 'approved'
+          : 'changed',
     plugin: read.plugin,
     error: null,
   };

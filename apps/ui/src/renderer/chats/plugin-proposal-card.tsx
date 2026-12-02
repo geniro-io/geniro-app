@@ -19,7 +19,7 @@ import {
 } from './plugin-surface';
 import { HazardWarning, useHazardGate } from './text-hazard-gate';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import { AnsweredReceipt, VerdictFooter } from './verdict-footer';
+import { CardVerdict, VerdictFooter } from './verdict-footer';
 
 export interface PluginCard {
   summary: string;
@@ -127,7 +127,7 @@ export function PluginProposalCard({
 }: {
   card: PluginCard;
   verdict: boolean | null;
-  /** The verdict row's time, drawn on the receipt. */
+  /** The verdict row's time, drawn on its verdict. */
   verdictTime?: string | null;
   answer: string | null;
   outcome: unknown;
@@ -146,20 +146,21 @@ export function PluginProposalCard({
     [card.slug, card.view, card.sample],
   );
   const long = card.command.length > COMMAND_PREVIEW_CHARS;
-  const verdictLine =
-    verdict && outcome === 'not-saved' ? (
-      <p className="text-xs text-destructive">
-        ✗ Not saved{answer === null ? null : ` — ${answer}`}
-      </p>
-    ) : (
-      <p
-        className={cn(
-          'text-xs',
-          verdict ? 'text-success' : 'text-destructive',
-        )}>
-        {verdict ? '✓ Saved' : '✗ Rejected'}
-      </p>
-    );
+  const notSaved = verdict === true && outcome === 'not-saved';
+  const verdictLine = (
+    <CardVerdict
+      outcome={verdict === true && !notSaved}
+      verb={verdict ? 'You approved' : 'You declined'}
+      detail={
+        notSaved
+          ? ['Not saved', answer].filter((part) => part !== null).join(' — ')
+          : verdict
+            ? 'Saved'
+            : null
+      }
+      time={verdictTime}
+    />
+  );
   const frame = (
     <TranscriptCard
       data-slot="plugin-proposal-card"
@@ -280,16 +281,5 @@ export function PluginProposalCard({
       />
     </TranscriptCard>
   );
-  if (verdict === null) {
-    return frame;
-  }
-  return (
-    <AnsweredReceipt
-      outcome={verdict}
-      verb={verdict ? 'You approved' : 'You denied'}
-      time={verdictTime}
-      detail={card.name}>
-      {frame}
-    </AnsweredReceipt>
-  );
+  return frame;
 }

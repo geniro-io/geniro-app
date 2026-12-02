@@ -14,7 +14,7 @@ import { cn } from '../components/ui/utils';
 import { HazardAck, HazardWarning, useHazardGate } from './text-hazard-gate';
 import { recordOf } from './tool-result-text';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import { AnsweredReceipt, PHONE_BUTTON_CLASS } from './verdict-footer';
+import { CardVerdict, PHONE_BUTTON_CLASS } from './verdict-footer';
 
 /** The `optionId` the middle button sends: every host for this chat until Geniro quits. */
 const SESSION_OPTION_ID = 'session';
@@ -66,7 +66,7 @@ export function BrowserHostCard({
   onRespond,
 }: {
   request: BrowserHostRequest;
-  /** The verdict row's time, drawn on the receipt. */
+  /** The verdict row's time, drawn on its verdict. */
   verdictTime?: string | null;
   /** null while pending; the user's answer once the verdict item arrived. */
   verdict: boolean | null;
@@ -86,7 +86,7 @@ export function BrowserHostCard({
     `${request.memberName} ${request.host} ${request.url}`,
   );
   const gallery = useCardLayout() === 'gallery';
-  const card = (
+  return (
     <TranscriptCard
       data-slot="browser-host-card"
       needsYou={verdict === null && !expired}>
@@ -160,29 +160,15 @@ export function BrowserHostCard({
           </div>
         </TranscriptCardFooter>
       ) : (
-        <TranscriptCardFooter>
-          <p
-            className={cn(
-              'm-0 text-[12px]',
-              verdict ? 'text-success' : 'text-destructive',
-            )}>
-            {verdict ? '✓ approved' : '✗ denied'}
-            {verdictOption === null ? null : ` — ${verdictOption}`}
-          </p>
+        <TranscriptCardFooter className="flex-col items-stretch">
+          <CardVerdict
+            outcome={verdict}
+            verb={verdict ? 'You approved' : 'You denied'}
+            detail={verdictOption}
+            time={verdictTime}
+          />
         </TranscriptCardFooter>
       )}
     </TranscriptCard>
-  );
-  if (verdict === null) {
-    return card;
-  }
-  return (
-    <AnsweredReceipt
-      outcome={verdict}
-      verb={verdict ? 'You approved' : 'You denied'}
-      time={verdictTime}
-      detail={request.host}>
-      {card}
-    </AnsweredReceipt>
   );
 }

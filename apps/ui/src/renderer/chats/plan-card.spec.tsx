@@ -126,7 +126,9 @@ describe('PlanCard in the gallery layout', () => {
       'Decline',
     ]);
     expect(buttons[1]!.className).toContain('ml-auto');
-    expect(buttons[1]!.parentElement!.className).not.toContain('justify-center');
+    expect(buttons[1]!.parentElement!.className).not.toContain(
+      'justify-center',
+    );
   });
 });
 

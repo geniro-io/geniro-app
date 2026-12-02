@@ -23903,10 +23903,13 @@ describe('Chats — one hosted conversation', () => {
         .click();
     });
 
-    expect(container.ownerDocument.querySelector('[data-slot="side-sheet"]'))
-      .not.toBeNull();
     expect(
-      container.querySelector('[data-placement="column"][data-slot="thread-inspector"]'),
+      container.ownerDocument.querySelector('[data-slot="side-sheet"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(
+        '[data-placement="column"][data-slot="thread-inspector"]',
+      ),
     ).toBeNull();
   });
 
@@ -23916,8 +23919,9 @@ describe('Chats — one hosted conversation', () => {
       hosted: hostedThread({ compact: true, hideHeader: true }),
     });
 
-    expect(container.ownerDocument.querySelector('[data-slot="side-sheet"]'))
-      .toBeNull();
+    expect(
+      container.ownerDocument.querySelector('[data-slot="side-sheet"]'),
+    ).toBeNull();
     expect(
       container.querySelector('[data-slot="thread-inspector"]'),
     ).toBeNull();

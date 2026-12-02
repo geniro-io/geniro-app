@@ -175,8 +175,7 @@ export const ATTENTION_TEXT: Record<ThreadAttention, string> = {
   done: 'Done',
 };
 
-/** A card's ground by where its thread stands: a blocked thread tints red, the rest sit on the card ground with nothing on their edges. */
-/** The card's ground is always opaque: the failed tint lies over the card colour, so nothing behind it shows through. */
+/** A card's ground by where its thread stands, always opaque: a blocked thread's red tint lies over the card colour, and nothing sits on any edge. */
 export const attentionGroundVariants = cva('bg-card', {
   variants: {
     attention: {

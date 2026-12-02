@@ -589,8 +589,8 @@ export interface GraphBlock extends LayoutBlock {
  * for the threads of no project last; inside each, its `shown` threads, working
  * first and the rest by attention, and a footer for those of `all` left
  * without a node (Show N more), or for a block in `showingAll` that shows
- * them only because the user asked (Show fewer). A thread whose card is open stands where it stood when
- * the card opened, as big as its card.
+ * them only because the user asked (Show fewer). A thread whose card is open
+ * stands where it stood when the card opened, as big as its card.
  */
 export function graphBlocks(
   shown: readonly GraphThread[],
@@ -1140,8 +1140,7 @@ function GraphCanvas({
     focus === null || focusSlot !== undefined
       ? undefined
       : threads.find((thread) => thread.id === focus.runId);
-  const focusBlock =
-    focusHidden === undefined ? null : blockIdOf(focusHidden);
+  const focusBlock = focusHidden === undefined ? null : blockIdOf(focusHidden);
   useEffect(() => {
     if (focusBlock !== null) {
       setExpanded((known) =>

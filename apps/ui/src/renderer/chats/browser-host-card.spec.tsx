@@ -69,7 +69,9 @@ describe('the new-host card in the gallery layout', () => {
       'Deny',
     ]);
     expect(buttons[2]!.className).toContain('ml-auto');
-    expect(buttons[2]!.parentElement!.className).not.toContain('justify-center');
+    expect(buttons[2]!.parentElement!.className).not.toContain(
+      'justify-center',
+    );
   });
 });
 

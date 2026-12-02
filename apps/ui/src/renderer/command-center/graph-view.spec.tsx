@@ -494,7 +494,7 @@ describe('GraphView', () => {
     await draw({ threads, projects: FIXTURE_PROJECTS });
     const press = all('graph-more')[0]!;
     const blockId = nodesOfType('more').find(
-      (node) => node.data.hidden === Number(/\d+/.exec(press.textContent!)![0]),
+      (node) => node.data.hidden === Number(/\d+/.exec(press.textContent)![0]),
     )!.data.blockId as string;
     const members = threads.filter((thread) => blockIdOf(thread) === blockId);
     const drawnIn = (): number =>
@@ -558,7 +558,9 @@ describe('GraphView', () => {
       }
     }
     expect(
-      nodesOfType('thread').every((node) => (node.zIndex ?? 0) > edges[0]!.zIndex!),
+      nodesOfType('thread').every(
+        (node) => (node.zIndex ?? 0) > edges[0]!.zIndex!,
+      ),
     ).toBe(true);
   });
 

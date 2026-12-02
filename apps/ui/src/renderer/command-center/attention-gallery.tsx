@@ -158,9 +158,10 @@ function SideArrow({
 }
 
 /**
- * Everything that waits on the user, one large card at a time in a horizontal
- * track: ← / →, the arrow keys, a mouse drag and a finger swipe each move one
- * card, and moving never changes a card. A card that arrives keeps the card in
+ * Everything that waits on the user, one card at a time in the middle of a
+ * horizontal track with its neighbours peeking in at the sides: the side
+ * arrows, a press on a neighbour, the arrow keys, a mouse drag and a finger
+ * swipe each move one card, and moving never changes a card. A card that arrives keeps the card in
  * view where it is; a card whose thing is done leaves, and the next takes its
  * place. Every open starts on the first card; the card in view is held only
  * while it is open.

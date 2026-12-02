@@ -113,11 +113,12 @@ describe('ThreadActionButton', () => {
     return container.querySelector<HTMLButtonElement>('[data-slot="press"]')!;
   }
 
-  it('stands as a large filled press with no icon in a gallery footer when given an emphasis', () => {
+  it("stands as the sheet's filled press with no icon in a gallery footer when given an emphasis, the touch height on a phone", () => {
     const primary = pressOf('gallery', 'primary');
     expect(primary.dataset.emphasis).toBe('primary');
     expect(primary.className).toContain('bg-primary');
-    expect(primary.className).toContain('h-field');
+    expect(primary.className).toContain('h-control');
+    expect(primary.className).toContain('max-sm:h-touch');
     expect(primary.querySelector('[data-slot="press-icon"]')).toBeNull();
 
     expect(pressOf('gallery', 'secondary').className).toContain('bg-accent');
@@ -128,7 +129,7 @@ describe('ThreadActionButton', () => {
     for (const press of [pressOf('chat', 'primary'), pressOf('gallery')]) {
       expect(press.dataset.emphasis).toBeUndefined();
       expect(press.className).not.toContain('bg-primary');
-      expect(press.className).not.toContain('h-field');
+      expect(press.className).not.toContain('max-sm:h-touch');
       expect(press.querySelector('[data-slot="press-icon"]')).not.toBeNull();
     }
   });

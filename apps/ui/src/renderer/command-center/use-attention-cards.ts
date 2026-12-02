@@ -198,7 +198,6 @@ export function attentionCountsOf(
   return counts;
 }
 
-/** The split in words: "2 questions · 1 finished · 3 other", only the kinds that wait. */
 export type AttentionGroup = Exclude<keyof AttentionCounts, 'total'>;
 
 export interface AttentionSplitPart {
@@ -227,6 +226,7 @@ export function attentionSplitParts(
   });
 }
 
+/** The split in words: "2 questions · 1 finished · 3 other", only the kinds that wait. */
 export function attentionSplitText(counts: AttentionCounts): string {
   return attentionSplitParts(counts)
     .map((part) => part.text)

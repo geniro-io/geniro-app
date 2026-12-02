@@ -160,9 +160,9 @@ const MIN_BLOCK_WIDTH = 220;
  * box would touch moves along its line to the next free place past it — so a
  * pin moves only what it overlaps. A block an open card grows is never moved
  * for that: judged by its size with every card closed, it keeps its place, and
- * a pinned box or placed block it now overlaps moves along instead. The root is centred on `frame`'s width when
- * given, so neither a pin nor a card grown in place moves the root and with it
- * every pinned box.
+ * a pinned box or placed block it now overlaps moves along instead. The root
+ * is centred on `frame`'s width when given, so neither a pin nor a card grown
+ * in place moves the root and with it every pinned box.
  *
  * One wire runs from the root to each block's top and to each pinned box; a
  * wire to a lower line passes each line above it through the nearest gap.
@@ -423,7 +423,8 @@ function makeRoomFor(
         }
         box = {
           ...box,
-          x: Math.max(...hit.map((other) => other.x + other.width)) + COLUMN_GAP,
+          x:
+            Math.max(...hit.map((other) => other.x + other.width)) + COLUMN_GAP,
         };
       }
       list[index] = box;

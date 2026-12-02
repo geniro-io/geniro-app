@@ -5,7 +5,13 @@ import {
   Play,
   Workflow,
 } from 'lucide-react';
-import { useContext, useRef, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import type {
   CliDetection,
@@ -50,6 +56,7 @@ import { usePersistedFlag } from '../components/use-persisted-flag';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { formatDuration } from '../stats/stats-format';
+import { sourceOffsetAtPoint } from './description-caret';
 import { ageWords } from './due-date';
 import { TaskAttachments } from './task-attachments';
 import { TaskBlockersEditor } from './task-blockers';
@@ -96,6 +103,11 @@ function pressOpensEditor(event: React.MouseEvent<HTMLElement>): boolean {
     return false;
   }
   return (window.getSelection()?.toString() ?? '') === '';
+}
+
+/** A press on a control inside the editor must not take the focus off its field first. */
+function keepFieldFocus(event: React.MouseEvent<HTMLButtonElement>): void {
+  event.preventDefault();
 }
 
 /** Where the panel's own width is remembered, and the bounds it may take. */
@@ -225,6 +237,10 @@ export function TaskDetail({
   const [title, setTitle] = useState(task.title);
   const [editingBody, setEditingBody] = useState(false);
   const [body, setBody] = useState(task.description ?? '');
+  const bodyFieldRef = useRef<HTMLTextAreaElement | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  /** Where the caret lands once the editor opens: a source offset, or null for its end. */
+  const caretRef = useRef<number | null>(null);
   /**
    * Panel or popup — the user's own choice, remembered across cards. Keyed by
    * task id upstream, so the choice lives in storage rather than component state.
@@ -474,11 +490,82 @@ export function TaskDetail({
     </>
   );
 
+  /** Opens the editor on the saved text, its caret at `caret` (null: the end). */
+  const startEditing = (caret: number | null): void => {
+    caretRef.current = caret;
+    setBody(task.description ?? '');
+    setEditingBody(true);
+  };
+  const cancelEditing = (): void => {
+    setBody(task.description ?? '');
+    setEditingBody(false);
+  };
+  /**
+   * Leaving the field saves what changed. No deps: the focus timer and the
+   * unmount cleanup below always run the newest render's view of the editor.
+   */
+  const leaveEditor = useLatestCallback((): void => {
+    if (!editingBody || paste.uploading) {
+      return;
+    }
+    setEditingBody(false);
+    if (body !== (task.description ?? '')) {
+      onSave({ description: body });
+    }
+  }, []);
+  useLayoutEffect(() => {
+    const field = bodyFieldRef.current;
+    if (!editingBody || field === null) {
+      return;
+    }
+    const at = caretRef.current ?? field.value.length;
+    caretRef.current = null;
+    field.focus();
+    field.setSelectionRange(at, at);
+  }, [editingBody]);
+  useEffect(
+    () => () => {
+      leaveEditor();
+    },
+    [leaveEditor],
+  );
+  /**
+   * Focus left the editor. The check waits a tick, so `document.activeElement`
+   * is where focus went: a window blur leaves it on the field, and a press in
+   * the ⤢ window (a dialog the editor does not hold) keeps the editor open.
+   */
+  const onEditorFocusOut = (event: React.FocusEvent<HTMLDivElement>): void => {
+    const editor = editorRef.current;
+    if (
+      editor === null ||
+      !(event.target instanceof Node) ||
+      !editor.contains(event.target)
+    ) {
+      return;
+    }
+    window.setTimeout(() => {
+      const active = document.activeElement;
+      if (active instanceof Node && editor.contains(active)) {
+        return;
+      }
+      const dialog =
+        active instanceof Element ? active.closest('[role="dialog"]') : null;
+      if (dialog !== null && !dialog.contains(editor)) {
+        return;
+      }
+      leaveEditor();
+    }, 0);
+  };
+
   const description = editingBody ? (
-    <div className="flex flex-col gap-[8px]">
+    <div
+      ref={editorRef}
+      onBlur={onEditorFocusOut}
+      className="flex flex-col gap-[8px]">
       {/* ExpandableTextarea opens the same markdown editor in a wide dialog. */}
       <ExpandableTextarea
         id="task-description"
+        fieldRef={bodyFieldRef}
         value={body}
         title="Description"
         rows={6}
@@ -486,6 +573,13 @@ export function TaskDetail({
         placeholder="What should the agent do? Paste a screenshot or a file."
         onPaste={paste.onPaste}
         onChange={setBody}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            cancelEditing();
+          }
+        }}
       />
       {paste.uploading ? (
         <span className="flex items-center gap-[6px] text-[12px] text-muted-foreground">
@@ -500,14 +594,13 @@ export function TaskDetail({
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => {
-            setBody(task.description ?? '');
-            setEditingBody(false);
-          }}>
+          onMouseDown={keepFieldFocus}
+          onClick={cancelEditing}>
           Cancel
         </Button>
         <Button
           size="sm"
+          onMouseDown={keepFieldFocus}
           onClick={() => {
             setEditingBody(false);
             onSave({ description: body });
@@ -525,7 +618,14 @@ export function TaskDetail({
       className="rounded-card bg-card px-[12px] py-[10px] text-[13px] transition-colors is-hover:bg-accent/40"
       onClick={(event) => {
         if (pressOpensEditor(event)) {
-          setEditingBody(true);
+          startEditing(
+            sourceOffsetAtPoint(
+              event.currentTarget,
+              task.description ?? '',
+              event.clientX,
+              event.clientY,
+            ),
+          );
         }
       }}>
       <MarkdownContent content={task.description} />
@@ -536,7 +636,7 @@ export function TaskDetail({
       aria-label="Edit description"
       className="rounded-card bg-card px-[12px] py-[10px] text-left text-[13px] text-hint transition-colors is-hover:bg-accent/40 focus-outline"
       onClick={() => {
-        setEditingBody(true);
+        startEditing(null);
       }}>
       Add a description…
     </button>
@@ -557,7 +657,7 @@ export function TaskDetail({
                 aria-label="Edit description"
                 className="shrink-0 px-[6px] text-[12px] text-hint"
                 onClick={() => {
-                  setEditingBody(true);
+                  startEditing(null);
                 }}>
                 <Pencil className="size-[14px]" aria-hidden />
                 Edit

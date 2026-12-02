@@ -51,6 +51,7 @@ import { Run } from '../../v1/runs/entity/run.entity';
 import { ThreadMessage } from '../../v1/runs/entity/thread-message.entity';
 import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
 import { WallTurn } from '../../v1/runs/entity/wall-turn.entity';
+import { ItemKindSchema } from '../../v1/runs/runs.types';
 import { LineBaselineDao } from '../../v1/stats/dao/line-baseline.dao';
 import { MemberAssessmentDao } from '../../v1/stats/dao/member-assessment.dao';
 import { MetricLedgerDao } from '../../v1/stats/dao/metric-ledger.dao';
@@ -81,6 +82,7 @@ import {
 import mikroOrmConfig from '../mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../sqlite.driver';
 import {
+  RICH_THREAD_RUN_ID,
   type StandScenarioName,
   standScenariosFrom,
   StandScenariosSeeder,
@@ -173,6 +175,7 @@ describe('standScenariosFrom', () => {
       'board-states',
       'chat-cards',
       'command-center',
+      'rich-thread',
     ]);
   });
 
@@ -735,6 +738,134 @@ describe('StandScenariosSeeder', () => {
           row.payload.includes('Saved screenshot'),
       );
       expect(result?.payload).toContain(`Saved screenshot: ${shot}`);
+    });
+  });
+
+  describe('rich-thread', () => {
+    const payloadsOf = (rows: Item[], kind: string) =>
+      rows
+        .filter((row) => row.kind === kind)
+        .map((row) => JSON.parse(row.payload) as Record<string, unknown>);
+
+    it('writes one settled team thread holding every item kind the transcript draws', async () => {
+      await seed(['rich-thread']);
+      const run = await db.em.fork().findOneOrFail(Run, RICH_THREAD_RUN_ID);
+      expect(run.status).toBe('completed');
+      const kinds = new Set(
+        (await itemsOf(RICH_THREAD_RUN_ID)).map((row) => row.kind),
+      );
+      const undrawn = ['report_findings'];
+      expect(
+        ItemKindSchema.options.filter(
+          (kind) => !kinds.has(kind) && !undrawn.includes(kind),
+        ),
+      ).toEqual([]);
+    });
+
+    it('draws the question cards answered and declined, and the page card with the key that opens it', async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(RICH_THREAD_RUN_ID);
+      const questions = payloadsOf(rows, 'approval_request').filter((request) =>
+        Array.isArray(request.questions),
+      );
+      expect(questions.map((request) => request.id)).toEqual([
+        'rich-question',
+        'rich-question-declined',
+      ]);
+      const verdicts = new Map(
+        payloadsOf(rows, 'approval_verdict').map((verdict) => [
+          verdict.id,
+          verdict.allow,
+        ]),
+      );
+      expect(verdicts.get('rich-question')).toBe(true);
+      expect(verdicts.get('rich-question-declined')).toBe(false);
+
+      const page = payloadsOf(rows, 'show_artifact')[0];
+      const meta = JSON.parse(
+        readFileSync(
+          join(
+            userDataRoot,
+            'artifacts',
+            RICH_THREAD_RUN_ID,
+            'rich-release-plan',
+            'meta.json',
+          ),
+          'utf8',
+        ),
+      ) as { key: string };
+      expect(page?.key).toBe(meta.key);
+    });
+
+    it('draws each card in its settled states: allowed, denied and unanswerable approvals, a failed tool, a failed and a finished call', async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(RICH_THREAD_RUN_ID);
+      expect(
+        payloadsOf(rows, 'approval_verdict').map((verdict) => verdict.allow),
+      ).toEqual(expect.arrayContaining([true, false]));
+      expect(payloadsOf(rows, 'unanswerable')).toHaveLength(1);
+      expect(
+        payloadsOf(rows, 'tool_result').some(
+          (result) => result.isError === true,
+        ),
+      ).toBe(true);
+      expect(
+        payloadsOf(rows, 'call_result')
+          .map((result) => result.status)
+          .sort(),
+      ).toEqual(['error', 'ok', 'ok']);
+      expect(
+        payloadsOf(rows, 'status')
+          .filter((status) => status.nodeId === 'lead')
+          .map((status) => status.status),
+      ).toEqual(expect.arrayContaining(['failed', 'cancelled', 'completed']));
+      expect(
+        payloadsOf(rows, 'system').map((system) => system.severity ?? null),
+      ).toEqual(expect.arrayContaining(['info', 'warning']));
+      expect(rows.at(-1)?.kind).toBe('status');
+    });
+
+    it('stores the pasted picture and the published page under the run, so both open', async () => {
+      await seed(['rich-thread']);
+      const user = payloadsOf(
+        await itemsOf(RICH_THREAD_RUN_ID),
+        'message',
+      )[0] as {
+        images: { id: string }[];
+      };
+      const attachments = join(userDataRoot, 'attachments', RICH_THREAD_RUN_ID);
+      expect(existsSync(join(attachments, user.images[0]?.id ?? ''))).toBe(
+        true,
+      );
+      const page = join(
+        userDataRoot,
+        'artifacts',
+        RICH_THREAD_RUN_ID,
+        'rich-release-plan',
+      );
+      expect(existsSync(join(page, 'v1.html'))).toBe(true);
+      expect(
+        (
+          JSON.parse(readFileSync(join(page, 'meta.json'), 'utf8')) as {
+            version: number;
+          }
+        ).version,
+      ).toBe(1);
+    });
+
+    it('replaces the thread on a second seed, and a seed without it removes its rows and its files', async () => {
+      await seed(['rich-thread']);
+      const first = (await itemsOf(RICH_THREAD_RUN_ID)).length;
+      await seed(['rich-thread']);
+      expect(await itemsOf(RICH_THREAD_RUN_ID)).toHaveLength(first);
+      await seed(['long-transcript']);
+      expect(await db.em.fork().count(Run, { id: RICH_THREAD_RUN_ID })).toBe(0);
+      expect(await itemsOf(RICH_THREAD_RUN_ID)).toHaveLength(0);
+      for (const store of ['attachments', 'artifacts']) {
+        expect(existsSync(join(userDataRoot, store, RICH_THREAD_RUN_ID))).toBe(
+          false,
+        );
+      }
     });
   });
 

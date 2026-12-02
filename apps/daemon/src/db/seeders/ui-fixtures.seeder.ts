@@ -331,7 +331,7 @@ const MERGED: PullRequestRef[] = [
  * repo root. Dev-only code, run through `@swc-node/register` on the source, so
  * `__dirname` is this directory.
  */
-const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
+export const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
 
 export const say = (text: string): SeedItem => ({
   kind: 'message',
@@ -362,7 +362,7 @@ export const turnComplete = (): SeedItem => ({
  * through the image route. Two of the entries are deliberately broken — see the
  * fixture that uses this.
  */
-const gallery = (
+export const gallery = (
   title: string,
   images: {
     path: string;
@@ -388,7 +388,7 @@ const gallery = (
  * fixture exists to exercise. Give every row the full announcement and the
  * fixture passes whether or not that row is read at all.
  */
-function detached(
+export function detached(
   callId: string,
   command: string,
   secondsAgo: number,
@@ -435,7 +435,7 @@ function detached(
  * frame carries no usable name takes). `report` is what ENDS it — pass none and
  * the delegate is still out, which is the state the shelf's count is about.
  */
-function delegate(
+export function delegate(
   callId: string,
   label: string,
   prompt: string,
@@ -471,7 +471,7 @@ function delegate(
 }
 
 /** The agent's own checklist, as one SNAPSHOT announcement. */
-const taskList = (
+export const taskList = (
   tasks: { id: string; title: string; status: string; activeForm?: string }[],
 ): SeedItem => ({
   kind: 'task_list',
@@ -522,10 +522,11 @@ export const fixtureId = (name: string): string =>
 export async function clearFixtureRuns(
   em: EntityManager,
   prefix: string,
+  runIds: readonly string[] = [],
 ): Promise<void> {
   const runs = await em.find(
     Run,
-    { id: { $like: `${prefix}%` } },
+    { $or: [{ id: { $like: `${prefix}%` } }, { id: { $in: [...runIds] } }] },
     { fields: ['id'] },
   );
   if (runs.length === 0) {
@@ -563,6 +564,8 @@ export function writeChat(
   spec: {
     /** Stable across runs — see {@link clearFixtureRuns}. */
     id: string;
+    /** The run's own id in place of the fixture id, for a run a store holds files for only under a UUID. */
+    runId?: string;
     title: string;
     minutesAgo: number;
     cwd: string;
@@ -591,7 +594,7 @@ export function writeChat(
   const now = Date.now();
   const at = new Date(now - spec.minutesAgo * 60_000);
   const run = em.create(Run, {
-    id: fixtureId(spec.id),
+    id: spec.runId ?? fixtureId(spec.id),
     status: spec.status ?? 'completed',
     title: spec.title,
     cwd: spec.cwd,

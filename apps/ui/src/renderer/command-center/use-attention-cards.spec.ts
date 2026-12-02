@@ -232,7 +232,7 @@ describe('attentionCardsOf', () => {
 });
 
 describe('attentionCountsOf', () => {
-  it('splits the total into questions, finished, approvals and other', () => {
+  it('splits the total into questions, approvals, failed, finished, reviews and other, failed apart from other and reviews apart from approvals', () => {
     const counts = attentionCountsOf(
       attentionCardsOf(
         sources({
@@ -251,11 +251,13 @@ describe('attentionCountsOf', () => {
       total: 6,
       questions: 1,
       finished: 1,
-      approvals: 2,
-      other: 2,
+      approvals: 1,
+      failed: 1,
+      reviews: 1,
+      other: 1,
     });
     expect(attentionSplitText(counts)).toBe(
-      '1 question · 1 finished · 2 approvals · 2 other',
+      '1 question · 1 approval · 1 failed · 1 finished · 1 review · 1 other',
     );
   });
 

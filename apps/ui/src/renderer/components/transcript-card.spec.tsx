@@ -41,7 +41,7 @@ describe('TranscriptCardFooter', () => {
     expect(footer.className).not.toContain('justify-center');
   });
 
-  it('centres its actions in the gallery layout, reaching into none of them', () => {
+  it('draws the gallery footer as a bar under a hairline, its actions from the left, reaching into none of them', () => {
     const footer = footerOf(
       <CardLayoutProvider value="gallery">
         <TranscriptCardFooter>
@@ -50,11 +50,12 @@ describe('TranscriptCardFooter', () => {
       </CardLayoutProvider>,
     );
     expect(footer.getAttribute('data-layout')).toBe('gallery');
-    expect(footer.className).toContain('justify-center');
+    expect(footer.className).toContain('border-t');
+    expect(footer.className).not.toContain('justify-center');
     expect(footer.className).not.toContain('[&');
   });
 
-  it('draws the age as a centred line only in the gallery', () => {
+  it("draws the age as the footer bar's last item only in the gallery", () => {
     const chat = footerOf(
       <TranscriptCardFooter>
         <CardAge>4h</CardAge>
@@ -68,9 +69,9 @@ describe('TranscriptCardFooter', () => {
         </TranscriptCardFooter>
       </CardLayoutProvider>,
     );
-    expect(
-      gallery.querySelector('[data-slot="transcript-card-age"]')?.textContent,
-    ).toBe('4h');
+    const age = gallery.querySelector('[data-slot="transcript-card-age"]')!;
+    expect(age.textContent).toBe('4h');
+    expect(age.className).not.toContain('text-center');
   });
 });
 
@@ -101,6 +102,23 @@ describe('TranscriptCardHeader', () => {
     expect(
       header.querySelector('[data-slot="test-chip"]')!.parentElement!.className,
     ).not.toContain('max-sm:basis-full');
+    expect(
+      header.querySelector('[data-slot="row-text"]')!.className,
+    ).not.toContain('sm:shrink-0');
+  });
+
+  it('keeps the gallery title whole up to half the row, so the labels give way before it', () => {
+    const header = headerOf(
+      <CardLayoutProvider value="gallery">
+        <TranscriptCardHeader title="Title" chips={chips} />
+      </CardLayoutProvider>,
+    );
+    const title = header.querySelector('[data-slot="row-text"]')!;
+    expect(title.className).toContain('sm:shrink-0');
+    expect(title.className).toContain('sm:max-w-1/2');
+    expect(
+      header.querySelector('[data-slot="transcript-card-chips"]')!.className,
+    ).toContain('min-w-0');
   });
 
   it('lets the gallery title row wrap on a phone, the title on line one and the chips under it', () => {

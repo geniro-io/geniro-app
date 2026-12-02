@@ -1623,7 +1623,26 @@ describe('CommandCenter — the working tile on the canvas', () => {
     ).toBeNull();
   });
 
-  it('opens a working thread from the tile as its card on the canvas', async () => {
+  it('points the canvas at a working thread from the tile, opening no card and no chat', async () => {
+    workingBoard();
+    await renderPage();
+
+    clickOn(
+      container.querySelector('[data-slot="working-threads-toggle"] button'),
+    );
+    clickOn(
+      container.querySelector(
+        '[data-slot="working-thread-row"][data-run="run-w"]',
+      ),
+    );
+
+    expect(probes.graph!.focus?.runId).toBe('run-w');
+    expect(probes.graph!.openCards).toEqual([]);
+    expect(onOpenThread).not.toHaveBeenCalled();
+  });
+
+  it('opens a working thread as its card from the tile on a phone, where there is no canvas to pan', async () => {
+    stubMatchMedia(true);
     workingBoard();
     await renderPage();
 
@@ -1639,7 +1658,6 @@ describe('CommandCenter — the working tile on the canvas', () => {
     expect(probes.graph!.openCards.map((card) => card.runId)).toEqual([
       'run-w',
     ]);
-    expect(onOpenThread).not.toHaveBeenCalled();
   });
 
   it("names each working thread's held turn, sub-agents, commands and monitors from its run", async () => {

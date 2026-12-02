@@ -33,9 +33,12 @@ export interface AttentionCounts {
   total: number;
   questions: number;
   finished: number;
-  /** Tool approvals and memory, lesson and knowledge reviews. */
+  /** Tool approvals. */
   approvals: number;
-  /** Failed threads and Settings notices. */
+  failed: number;
+  /** Memory, lesson and knowledge reviews. */
+  reviews: number;
+  /** Settings notices. */
   other: number;
 }
 
@@ -175,6 +178,8 @@ export function attentionCountsOf(
     questions: 0,
     finished: 0,
     approvals: 0,
+    failed: 0,
+    reviews: 0,
     other: 0,
   };
   for (const card of cards) {
@@ -186,10 +191,14 @@ export function attentionCountsOf(
         counts.finished += 1;
         break;
       case 'approval':
-      case 'review':
         counts.approvals += 1;
         break;
+      case 'review':
+        counts.reviews += 1;
+        break;
       case 'failed':
+        counts.failed += 1;
+        break;
       case 'notice':
         counts.other += 1;
         break;
@@ -198,19 +207,41 @@ export function attentionCountsOf(
   return counts;
 }
 
-/** The split in words: "2 questions · 1 finished · 3 other", only the kinds that wait. */
+export type AttentionGroup = Exclude<keyof AttentionCounts, 'total'>;
+
+export interface AttentionSplitPart {
+  group: AttentionGroup;
+  count: number;
+  /** "3 questions", "1 finished". */
+  text: string;
+}
+
+const GROUP_WORDS: readonly [AttentionGroup, string, string][] = [
+  ['questions', 'question', 'questions'],
+  ['approvals', 'approval', 'approvals'],
+  ['failed', 'failed', 'failed'],
+  ['finished', 'finished', 'finished'],
+  ['reviews', 'review', 'reviews'],
+  ['other', 'other', 'other'],
+];
+
+/** Each group that holds a card, in the gallery's order, with its count in words. */
+export function attentionSplitParts(
+  counts: AttentionCounts,
+): AttentionSplitPart[] {
+  return GROUP_WORDS.flatMap(([group, one, many]) => {
+    const count = counts[group];
+    return count > 0
+      ? [{ group, count, text: `${count} ${count === 1 ? one : many}` }]
+      : [];
+  });
+}
+
+/** The split in words: "2 questions · 1 failed · 3 other", only the kinds that wait. */
 export function attentionSplitText(counts: AttentionCounts): string {
-  const parts: string[] = [];
-  const add = (count: number, one: string, many: string): void => {
-    if (count > 0) {
-      parts.push(`${count} ${count === 1 ? one : many}`);
-    }
-  };
-  add(counts.questions, 'question', 'questions');
-  add(counts.finished, 'finished', 'finished');
-  add(counts.approvals, 'approval', 'approvals');
-  add(counts.other, 'other', 'other');
-  return parts.join(' · ');
+  return attentionSplitParts(counts)
+    .map((part) => part.text)
+    .join(' · ');
 }
 
 export function useAttentionCards(sources: AttentionSources): {

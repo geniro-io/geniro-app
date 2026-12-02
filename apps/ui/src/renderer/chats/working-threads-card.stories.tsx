@@ -57,7 +57,6 @@ const meta = {
   ],
   args: {
     onOpenThread: () => {},
-    onOpenHere: () => {},
     threads: [
       thread({
         runId: 'run-1',

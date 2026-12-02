@@ -15,6 +15,8 @@ import {
   useStore,
 } from '@xyflow/react';
 import {
+  ChevronDown,
+  ChevronUp,
   LayoutGrid,
   Maximize,
   Minus,
@@ -41,7 +43,7 @@ import { useElementSize } from '../components/use-element-size';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { formatUpdated } from '../teams/format-updated';
 import type { BlockOrders } from './block-orders';
-import type { BlockPlaces } from './block-places';
+import { blockIdOf, type BlockPlaces } from './block-places';
 import {
   isWorkingThread,
   MANAGER_TITLE,
@@ -227,6 +229,9 @@ const EDGE_PAINT_ORDER: Record<EdgeState, number> = {
   awaiting: 2,
 };
 
+/** Wires lie under every block and card (blocks stand at -1), so one never crosses a card or a label. */
+const WIRE_LAYER = -2;
+
 const NODE_CLASS =
   'transition-transform duration-300 ease-out motion-reduce:transition-none';
 
@@ -249,7 +254,9 @@ interface ThreadNodeData extends Record<string, unknown> {
 }
 
 interface MoreNodeData extends Record<string, unknown> {
-  count: number;
+  blockId: string;
+  /** How many of the block's threads have no node; 0 once the block shows them all. */
+  hidden: number;
 }
 
 interface BlockNodeData extends Record<string, unknown> {
@@ -281,6 +288,8 @@ interface GraphActions {
   answer: (threadId: string, anchor: HTMLElement) => void;
   /** A node's card was drawn this tall, which the layout gives it from then on. */
   measured: (threadId: string, height: number) => void;
+  /** Show every thread of a block past the node cap, or only the capped ones again. */
+  toggleMore: (blockId: string) => void;
 }
 
 const GraphActionsContext = createContext<GraphActions>({
@@ -288,6 +297,7 @@ const GraphActionsContext = createContext<GraphActions>({
   toggleCard: () => undefined,
   answer: () => undefined,
   measured: () => undefined,
+  toggleMore: () => undefined,
 });
 
 /** Tell the layout how tall `element` is drawn, now and whenever it changes. */
@@ -456,14 +466,33 @@ function SlotNode({ data }: NodeProps<SlotFlowNode>): React.JSX.Element {
   );
 }
 
-/** The last line of a block whose threads passed the node cap: how many of them have no node. */
+/** The last line of a block whose threads passed the node cap: shows the ones with no node, or hides them again. */
 function MoreNode({ data }: NodeProps<MoreFlowNode>): React.JSX.Element {
+  const { toggleMore } = useContext(GraphActionsContext);
+  const shown = data.hidden === 0;
   return (
-    <span
-      data-slot="graph-more"
-      className="flex size-full items-center px-[4px] text-[12px] text-hint">
-      + {data.count} more
-    </span>
+    <div className="flex size-full items-center">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        data-slot="graph-more"
+        aria-expanded={shown}
+        title={
+          shown
+            ? 'Show only the threads that need you most'
+            : `Show the ${data.hidden} other ${data.hidden === 1 ? 'thread' : 'threads'} of this project`
+        }
+        className="nodrag nopan text-[12.5px]"
+        onClick={() => toggleMore(data.blockId)}>
+        {shown ? (
+          <ChevronUp aria-hidden="true" />
+        ) : (
+          <ChevronDown aria-hidden="true" />
+        )}
+        {shown ? 'Show fewer' : `Show ${data.hidden} more`}
+      </Button>
+    </div>
   );
 }
 
@@ -558,9 +587,10 @@ export interface GraphBlock extends LayoutBlock {
 /**
  * One block per project of `all`, in the order `projects` gives them, and one
  * for the threads of no project last; inside each, its `shown` threads, working
- * first and the rest by attention, and a "+N more" footer for those of `all`
- * left without a node. A thread whose card is open stands where it stood when
- * the card opened, as big as its card.
+ * first and the rest by attention, and a footer for those of `all` left
+ * without a node (Show N more), or for a block in `showingAll` that shows
+ * them only because the user asked (Show fewer). A thread whose card is open
+ * stands where it stood when the card opened, as big as its card.
  */
 export function graphBlocks(
   shown: readonly GraphThread[],
@@ -569,6 +599,7 @@ export function graphBlocks(
   heights: ReadonlyMap<string, number> = new Map(),
   all: readonly GraphThread[] = shown,
   orders: BlockOrders = {},
+  showingAll: ReadonlySet<string> = new Set(),
 ): GraphBlock[] {
   const boxOf = (thread: GraphThread): GraphBox => {
     const card = open.get(thread.id);
@@ -597,7 +628,7 @@ export function graphBlocks(
         threads,
         total,
         items: threads.map(boxOf),
-        ...(total > threads.length
+        ...(total > threads.length || showingAll.has(id)
           ? {
               footer: {
                 id: moreIdOf(id),
@@ -613,15 +644,41 @@ export function graphBlocks(
 
 /**
  * Which threads get a node: the first {@link MAX_THREAD_NODES} by attention,
- * and every thread open as a card wherever it falls. An open card's thread
- * keeps the band and the order it had when it opened.
+ * every thread open as a card wherever it falls, and every thread of a block
+ * in `expanded`. An open card's thread keeps the band and the order it had
+ * when it opened.
  */
 export function shownThreads(
   threads: readonly GraphThread[],
   open: ReadonlyMap<string, Pick<GraphOpenCard, 'band'>> = new Map(),
+  expanded: ReadonlySet<string> = new Set(),
 ): GraphThread[] {
   return threadsByAttention(threads, open).filter(
-    (thread, index) => index < MAX_THREAD_NODES || open.has(thread.id),
+    (thread, index) =>
+      index < MAX_THREAD_NODES ||
+      open.has(thread.id) ||
+      expanded.has(blockIdOf(thread)),
+  );
+}
+
+/** The blocks of `expanded` that would hide a thread without it, so their Show fewer does something. */
+function collapsibleBlocks(
+  threads: readonly GraphThread[],
+  capped: readonly GraphThread[],
+  expanded: ReadonlySet<string>,
+): Set<string> {
+  const counts = (list: readonly GraphThread[]): Map<string, number> => {
+    const byBlock = new Map<string, number>();
+    for (const thread of list) {
+      const id = blockIdOf(thread);
+      byBlock.set(id, (byBlock.get(id) ?? 0) + 1);
+    }
+    return byBlock;
+  };
+  const all = counts(threads);
+  const kept = counts(capped);
+  return new Set(
+    [...expanded].filter((id) => (all.get(id) ?? 0) > (kept.get(id) ?? 0)),
   );
 }
 
@@ -830,6 +887,18 @@ function GraphCanvas({
   const focused = useRef<number | null>(null);
   const [flashing, setFlashing] = useState<GraphFocus | null>(null);
   const [drag, setDrag] = useState<GraphDrag | null>(null);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const toggleMore = useLatestCallback((blockId: string) => {
+    setExpanded((known) => {
+      const next = new Set(known);
+      if (!next.delete(blockId)) {
+        next.add(blockId);
+      }
+      return next;
+    });
+  }, []);
   const panZoomReady = useStore((state) => state.panZoom !== null);
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(
     () => new Map(),
@@ -854,7 +923,9 @@ function GraphCanvas({
   const onCanvas: ReadonlyMap<string, GraphOpenCard> = narrow
     ? new Map()
     : open;
-  const shown = shownThreads(threads, open);
+  const capped = shownThreads(threads, open);
+  const shown = shownThreads(threads, open, expanded);
+  const showingAll = collapsibleBlocks(threads, capped, expanded);
   const canvasWidth = narrow ? 0 : size.width;
   const blocks = graphBlocks(
     shown,
@@ -863,6 +934,7 @@ function GraphCanvas({
     heights,
     threads,
     blockOrders,
+    showingAll,
   );
   const perLine = perLineFor(shown.length, canvasWidth, THREAD_CARD_WIDTH);
   const columns = Math.max(1, perLine);
@@ -890,11 +962,14 @@ function GraphCanvas({
     }
   }
   const unopened =
-    onCanvas.size === 0 && pinned.size === 0 && placedBlocks.size === 0
+    onCanvas.size === 0 &&
+    pinned.size === 0 &&
+    placedBlocks.size === 0 &&
+    showingAll.size === 0
       ? null
       : layoutBlocks(
           root,
-          graphBlocks(shown, projects, new Map(), heights, threads),
+          graphBlocks(capped, projects, new Map(), heights, threads),
           perLine,
         );
   const laidOut: GraphGeometry = narrow
@@ -1056,6 +1131,18 @@ function GraphCanvas({
 
   const focusSlot =
     focus === null ? undefined : drawn.boxes.get(`thread:${focus.runId}`);
+  const focusHidden =
+    focus === null || focusSlot !== undefined
+      ? undefined
+      : threads.find((thread) => thread.id === focus.runId);
+  const focusBlock = focusHidden === undefined ? null : blockIdOf(focusHidden);
+  useEffect(() => {
+    if (focusBlock !== null) {
+      setExpanded((known) =>
+        known.has(focusBlock) ? known : new Set(known).add(focusBlock),
+      );
+    }
+  }, [focusBlock]);
   useEffect(() => {
     if (focus === null || focused.current === focus.seq) {
       return;
@@ -1097,8 +1184,14 @@ function GraphCanvas({
   const toggleCard = useLatestCallback(onToggleCard, []);
   const answer = useLatestCallback(onAnswer, []);
   const actions = useMemo(
-    () => ({ openInChats, toggleCard, answer, measured: nodeMeasured }),
-    [openInChats, toggleCard, answer, nodeMeasured],
+    () => ({
+      openInChats,
+      toggleCard,
+      answer,
+      measured: nodeMeasured,
+      toggleMore,
+    }),
+    [openInChats, toggleCard, answer, nodeMeasured, toggleMore],
   );
   const viewportMoved = useLatestCallback(() => {
     if (performance.now() < quietUntil.current) {
@@ -1292,6 +1385,7 @@ function GraphCanvas({
       sourceHandle: 'out',
       target: id,
       targetHandle: 'in',
+      zIndex: WIRE_LAYER,
       focusable: false,
       selectable: false,
       data: {
@@ -1341,6 +1435,7 @@ function GraphCanvas({
         sourceHandle: 'out',
         target: id,
         targetHandle: 'in',
+        zIndex: WIRE_LAYER,
         focusable: false,
         selectable: false,
         data: {
@@ -1367,7 +1462,7 @@ function GraphCanvas({
       nodes.push({
         ...base(block.footer.id),
         type: 'more',
-        data: { count: block.total - block.threads.length },
+        data: { blockId: block.id, hidden: block.total - block.threads.length },
       });
     }
   }

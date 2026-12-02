@@ -89,7 +89,7 @@ export interface LayoutBlock {
   id: string;
   /** The block's threads in the order they stand, reading order. */
   items: readonly GraphBox[];
-  /** A box on a line of its own under the items (the "+N more" of threads left off the graph); it is never pinned and has no wire. */
+  /** A box on a line of its own under the items (the Show N more of threads left off the graph); it is never pinned and has no wire. */
   footer?: GraphBox;
 }
 
@@ -158,9 +158,11 @@ const MIN_BLOCK_WIDTH = 220;
  * out of its block, which shrinks around the rest from its own top-left; every
  * block keeps the place it has with nothing pinned, and only a block a pinned
  * box would touch moves along its line to the next free place past it — so a
- * pin moves only what it overlaps. The root is centred on `frame`'s width when
- * given, so neither a pin nor a card grown in place moves the root and with it
- * every pinned box.
+ * pin moves only what it overlaps. A block an open card grows is never moved
+ * for that: judged by its size with every card closed, it keeps its place, and
+ * a pinned box or placed block it now overlaps moves along instead. The root
+ * is centred on `frame`'s width when given, so neither a pin nor a card grown
+ * in place moves the root and with it every pinned box.
  *
  * One wire runs from the root to each block's top and to each pinned box; a
  * wire to a lower line passes each line above it through the nearest gap.
@@ -273,24 +275,34 @@ export function layoutBlocks(
     let left = centre - spanOf(line) / 2;
     const slots = line.flatMap((slot) => {
       const shape = shapes.get(slot.id);
-      const x = Math.max(left, frame?.boxes.get(slot.id)?.x ?? left);
+      const framed = frame?.boxes.get(slot.id);
+      const x = Math.max(left, framed?.x ?? left);
       left = x + slot.width + COLUMN_GAP;
-      return shape === undefined ||
+      if (
+        shape === undefined ||
         shape.items.length === 0 ||
         placed.has(shape.id)
-        ? []
-        : [
-            {
-              shape,
-              box: {
-                id: shape.id,
-                width: shape.width,
-                height: shape.height,
-                x,
-                y: top,
-              },
-            },
-          ];
+      ) {
+        return [];
+      }
+      const box = {
+        id: shape.id,
+        width: shape.width,
+        height: shape.height,
+        x,
+        y: top,
+      };
+      return [
+        {
+          shape,
+          box,
+          closed: {
+            ...box,
+            width: Math.min(box.width, framed?.width ?? box.width),
+            height: Math.min(box.height, framed?.height ?? box.height),
+          },
+        },
+      ];
     });
     const held = line.flatMap((slot) => {
       const shape = shapes.get(slot.id);
@@ -309,8 +321,8 @@ export function layoutBlocks(
     const fixed = [...obstacles, ...placedBlocks];
     const inLine: PlacedBox[] = [];
     const displaced: PlacedBox[] = [];
-    for (const { box } of slots) {
-      (fixed.some((obstacle) => overlaps(box, obstacle))
+    for (const { box, closed } of slots) {
+      (fixed.some((obstacle) => overlaps(closed, obstacle))
         ? displaced
         : inLine
       ).push(box);
@@ -332,6 +344,7 @@ export function layoutBlocks(
       }
       inLine.push(box);
     }
+    makeRoomFor(inLine, placedLines.flat(), obstacles, placedBlocks, boxes);
     inLine.forEach(setBlock);
     inLine.sort((a, b) => a.x - b.x);
     placedLines.push(inLine);
@@ -380,6 +393,51 @@ export function layoutBlocks(
     boxes,
     routes,
   };
+}
+
+/**
+ * Moves each pinned box or placed block that `grown` (a line's blocks, grown
+ * by an open card) now overlaps along to the right, past whatever it lands on,
+ * the blocks of the lines above included:
+ * the block an open card grows stays where it stood, and what was put beside
+ * it makes room. A stored offset is left as it is, so the box goes back once
+ * the card closes.
+ */
+function makeRoomFor(
+  grown: readonly PlacedBox[],
+  settled: readonly PlacedBox[],
+  obstacles: PlacedBox[],
+  placedBlocks: PlacedBox[],
+  boxes: Map<string, PlacedBox>,
+): void {
+  for (const list of [obstacles, placedBlocks]) {
+    list.forEach((start, index) => {
+      if (!grown.some((box) => overlaps(box, start))) {
+        return;
+      }
+      let box = start;
+      for (;;) {
+        const hit = [
+          ...grown,
+          ...settled,
+          ...obstacles,
+          ...placedBlocks,
+        ].filter((other) => other.id !== start.id && overlaps(box, other));
+        if (hit.length === 0) {
+          break;
+        }
+        box = {
+          ...box,
+          x:
+            Math.max(...hit.map((other) => other.x + other.width)) + COLUMN_GAP,
+        };
+      }
+      list[index] = box;
+      if (list === obstacles) {
+        boxes.set(box.id, box);
+      }
+    });
+  }
 }
 
 /** A pinned box's own wire: down from the root's bottom centre, along the bus under it, into the box's nearer edge. */
@@ -549,7 +607,7 @@ function retargeted(
  * The same tree as one column, for a narrow screen: the root on top, every
  * item below it in order, indented, and a wire running down the root's left
  * edge and turning into each box. A box in `unwired` (a project's name over
- * its threads, its "+N more") stands in the column with no wire. Each of
+ * its threads, its Show N more) stands in the column with no wire. Each of
  * `frames` is drawn as a box around its members, from the top of its first,
  * with a gap before it so no two frames touch.
  */

@@ -301,7 +301,7 @@ export function ThreadActionButton({
       title={title}
       className={
         large
-          ? cn(GALLERY_ACTION_CLASS, 'shrink-0 px-[14px] text-[13px]')
+          ? cn(GALLERY_ACTION_CLASS, 'shrink-0')
           : 'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5'
       }
       onClick={(event) => onClick(event.currentTarget)}>

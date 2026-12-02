@@ -15,7 +15,7 @@ import {
 } from 'vitest';
 
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
-import { NO_PROJECT_BLOCK } from './block-places';
+import { blockIdOf, NO_PROJECT_BLOCK } from './block-places';
 import { BLOCK_ATTENTION_ORDER } from './card-view';
 import type { ContactPulse, ContactState } from './contact-edge';
 import {
@@ -453,7 +453,7 @@ describe('GraphView', () => {
     expect(manager.querySelector('button')).toBeNull();
   });
 
-  it('draws at most 24 thread cards, the rest as a "+N more" line inside their own project’s block, with one wire per block and none to a "+N more"', async () => {
+  it('draws at most 24 thread cards, the rest behind a Show N more press inside their own project’s block, with one wire per block and none to the press', async () => {
     const threads = graphThreadsOf(30);
     await draw({ threads, projects: FIXTURE_PROJECTS });
 
@@ -478,12 +478,135 @@ describe('GraphView', () => {
       expect(more.position.y + (more.height ?? 0)).toBeLessThan(
         frame.position.y + (frame.height ?? 0),
       );
-      expect(more.data).toEqual({ count: block.total - block.threads.length });
+      expect(more.data).toEqual({
+        blockId: block.id,
+        hidden: block.total - block.threads.length,
+      });
     }
     const edges = seams.flow?.edges ?? [];
     expect(edges.map((edge) => edge.target).sort()).toEqual(
       blocks.map((block) => block.id).sort(),
     );
+  });
+
+  it('shows every thread of a block on Show N more, and only the capped ones again on Show fewer', async () => {
+    const threads = graphThreadsOf(30);
+    await draw({ threads, projects: FIXTURE_PROJECTS });
+    const press = all('graph-more')[0]!;
+    const blockId = nodesOfType('more').find(
+      (node) => node.data.hidden === Number(/\d+/.exec(press.textContent)![0]),
+    )!.data.blockId as string;
+    const members = threads.filter((thread) => blockIdOf(thread) === blockId);
+    const drawnIn = (): number =>
+      members.filter(
+        (thread) =>
+          container.querySelector(
+            `[data-slot="graph-thread"][data-thread-id="${thread.id}"]`,
+          ) !== null,
+      ).length;
+    const before = drawnIn();
+    expect(before).toBeLessThan(members.length);
+    expect(press.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => press.click());
+    await settle();
+
+    expect(drawnIn()).toBe(members.length);
+    const fewer = all('graph-more').find(
+      (button) => button.textContent === 'Show fewer',
+    )!;
+    expect(fewer.getAttribute('aria-expanded')).toBe('true');
+
+    act(() => fewer.click());
+    await settle();
+
+    expect(drawnIn()).toBe(before);
+  });
+
+  it('keeps a block where it stands when Show N more grows it, and moves a block placed beside it out of its way', async () => {
+    const base = graphThreadsOf(30);
+    const capped = shownThreads(base);
+    const hidden = base.filter((thread) => !capped.includes(thread));
+    const tiny = new Set([
+      capped.at(-1)!.id,
+      ...hidden.slice(0, 3).map((t) => t.id),
+    ]);
+    const threads = base.map((thread) =>
+      tiny.has(thread.id) ? { ...thread, projectId: 'project-tiny' } : thread,
+    );
+    await draw({ threads, projects: FIXTURE_PROJECTS });
+    const grownId = blockIdOf({ projectId: 'project-tiny' });
+    const more = nodesOfType('more').find(
+      (node) => node.data.blockId === grownId,
+    )!;
+    expect(more.data.hidden).toBe(3);
+    const neighbour = nodesOfType('block').find((node) => node.id !== grownId)!;
+    const manager = nodesOfType('manager')[0]!;
+    const grown = flowNode(grownId);
+    const beside = {
+      x: grown.position.x + (grown.width ?? 0) + 40 - manager.position.x,
+      y: grown.position.y - manager.position.y,
+    };
+    await draw({
+      threads,
+      projects: FIXTURE_PROJECTS,
+      blockPlaces: { [neighbour.id]: beside },
+    });
+    const before = flowNode(grownId).position;
+
+    const press = container.querySelector<HTMLElement>(
+      `.react-flow__node[data-id="${more.id}"] [data-slot="graph-more"]`,
+    )!;
+    act(() => press.click());
+    await settle();
+
+    const after = flowNode(grownId);
+    expect(after.width!).toBeGreaterThan(grown.width!);
+    expect(after.position).toEqual(before);
+    expect(flowNode(neighbour.id).position.x).toBeGreaterThanOrEqual(
+      after.position.x + (after.width ?? 0),
+    );
+  });
+
+  it('reveals the block of a thread past the cap when the view is asked to focus it', async () => {
+    const threads = graphThreadsOf(30);
+    await draw({ threads, projects: FIXTURE_PROJECTS });
+    const hidden = threads.find(
+      (thread) =>
+        container.querySelector(
+          `[data-slot="graph-thread"][data-thread-id="${thread.id}"]`,
+        ) === null,
+    )!;
+
+    await draw({
+      threads,
+      projects: FIXTURE_PROJECTS,
+      focus: { runId: hidden.id, seq: 1 },
+    });
+
+    expect(
+      container.querySelector(
+        `[data-slot="graph-thread"][data-thread-id="${hidden.id}"]`,
+      ),
+    ).not.toBeNull();
+  });
+
+  it('lays every wire under the blocks and the cards, so none is drawn over a card or a label', async () => {
+    await draw({ threads: graphThreadsOf(6), projects: FIXTURE_PROJECTS });
+    const blocks = nodesOfType('block');
+    const edges = seams.flow?.edges ?? [];
+
+    expect(edges.length).toBeGreaterThan(0);
+    for (const edge of edges) {
+      for (const block of blocks) {
+        expect(edge.zIndex!).toBeLessThan(block.zIndex!);
+      }
+    }
+    expect(
+      nodesOfType('thread').every(
+        (node) => (node.zIndex ?? 0) > edges[0]!.zIndex!,
+      ),
+    ).toBe(true);
   });
 
   it('counts every thread of a project in its block’s header, those past the cap included', async () => {
@@ -513,7 +636,7 @@ describe('GraphView', () => {
     );
   });
 
-  it('draws the 24 that need the user most, the still ones left to "+N more"', () => {
+  it('draws the 24 that need the user most, the still ones left to Show N more', () => {
     const shown = shownThreads(graphThreadsOf(30));
     const rank = (thread: GraphThread): number =>
       ['blocked', 'question', 'working', 'quiet', 'inactive'].indexOf(

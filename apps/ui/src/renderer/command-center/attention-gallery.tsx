@@ -6,11 +6,13 @@ import { ErrorText } from '../components/error-text';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { ATTENTION_GROUP_LOOK } from './attention-kinds';
 import {
   type AttentionCard,
   type AttentionCounts,
-  attentionSplitText,
+  attentionSplitParts,
 } from './use-attention-cards';
 
 /** How far a mouse drag must travel before it moves to the next card. */
@@ -90,18 +92,59 @@ export interface AttentionGalleryProps {
   renderCard: (card: AttentionCard) => React.ReactNode;
 }
 
-/** A card is never shrunk to the slide: its body scrolls, and its actions stick to the slide's bottom edge. */
+/**
+ * A card is as tall as what it holds, its actions right under it; one taller
+ * than the slide scrolls inside, its actions held at the slide's bottom edge.
+ */
 const CARD_BODY = cn(
-  'flex min-h-0 flex-1 flex-col overflow-y-auto rounded-card',
-  '[&>*]:flex [&>*]:min-h-full [&>*]:shrink-0 [&>*]:flex-col [&>*]:overflow-clip',
-  '[&>*>:has([data-slot=transcript-card-footer])]:flex [&>*>:has([data-slot=transcript-card-footer])]:flex-1 [&>*>:has([data-slot=transcript-card-footer])]:flex-col',
-  '[&_[data-slot=transcript-card-footer]]:sticky [&_[data-slot=transcript-card-footer]]:bottom-0 [&_[data-slot=transcript-card-footer]]:z-10 [&_[data-slot=transcript-card-footer]]:mt-auto [&_[data-slot=transcript-card-footer]]:bg-card',
+  'flex max-h-full min-h-0 flex-col overflow-y-auto rounded-card shadow-[0_0_0_1px_var(--border)]',
+  '[&>*]:shrink-0 [&>*]:overflow-clip',
+  '[&_[data-slot=transcript-card-footer]]:sticky [&_[data-slot=transcript-card-footer]]:bottom-0 [&_[data-slot=transcript-card-footer]]:z-10 [&_[data-slot=transcript-card-footer]]:bg-card',
 );
 
+/** The slide's width: the card's own, leaving room for a neighbour at each side; nearly the whole width on a phone. */
+const SLIDE_WIDTH =
+  '[--slide:min(620px,calc(100cqw-200px))] max-sm:[--slide:calc(100cqw-40px)]';
+
+/** Arrows at the gallery's sides, over the neighbouring cards. */
+function SideArrow({
+  side,
+  disabled,
+  onPress,
+}: {
+  side: 'prev' | 'next';
+  disabled: boolean;
+  onPress: () => void;
+}): React.JSX.Element {
+  const prev = side === 'prev';
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size="icon"
+      data-slot={`attention-gallery-${side}`}
+      aria-label={prev ? 'Previous card' : 'Next card'}
+      title={prev ? 'Previous card (←)' : 'Next card (→)'}
+      disabled={disabled}
+      onClick={onPress}
+      className={cn(
+        'absolute top-1/2 z-20 size-[36px] -translate-y-1/2 rounded-full bg-card text-foreground shadow-panel-md max-sm:hidden',
+        prev ? 'left-[16px]' : 'right-[16px]',
+      )}>
+      {prev ? (
+        <ChevronLeft aria-hidden="true" className="size-[18px]" />
+      ) : (
+        <ChevronRight aria-hidden="true" className="size-[18px]" />
+      )}
+    </Button>
+  );
+}
+
 /**
- * Everything that waits on the user, one large card at a time in a horizontal
- * track: ← / →, the arrow keys, a mouse drag and a finger swipe each move one
- * card, and moving never changes a card. A card that arrives keeps the card in
+ * Everything that waits on the user, one card at a time in the middle of a
+ * horizontal track with its neighbours peeking in at the sides: the side
+ * arrows, a press on a neighbour, the arrow keys, a mouse drag and a finger
+ * swipe each move one card, and moving never changes a card. A card that arrives keeps the card in
  * view where it is; a card whose thing is done leaves, and the next takes its
  * place. Every open starts on the first card; the card in view is held only
  * while it is open.
@@ -347,7 +390,7 @@ export function AttentionGallery({
     go(event.key === 'ArrowRight' ? 1 : -1);
   };
 
-  const split = attentionSplitText(counts);
+  const split = attentionSplitParts(counts);
   const position =
     cards.length === 0 ? 'Nothing waiting' : `${index + 1} of ${cards.length}`;
   return (
@@ -360,20 +403,33 @@ export function AttentionGallery({
         'flex flex-col',
         phone
           ? 'h-full'
-          : 'h-[min(760px,calc(100vh-4rem))] w-[min(920px,calc(100vw-4rem))] max-w-none',
+          : 'max-h-[min(760px,calc(100vh-4rem))] w-[min(1120px,calc(100vw-4rem))] max-w-none',
       )}
       title={
         <span
           data-slot="attention-gallery-title"
-          className="flex min-w-0 items-baseline gap-2">
+          className="flex min-w-0 items-center gap-[10px]">
           <span className="shrink-0 text-[14px] font-semibold whitespace-nowrap">
             Needs you
           </span>
-          {split === '' ? null : (
+          {split.length === 0 ? null : (
             <span
               data-slot="attention-gallery-split"
-              className="min-w-0 truncate text-[13px] font-normal text-muted-foreground before:mr-2 before:content-['·']">
-              {split}
+              className="flex min-w-0 items-center gap-[6px] overflow-hidden font-normal">
+              {split.map((part) => {
+                const { hue, icon: Icon } = ATTENTION_GROUP_LOOK[part.group];
+                return (
+                  <Tag
+                    key={part.group}
+                    variant="kind"
+                    hue={hue}
+                    icon={<Icon />}
+                    data-group={part.group}
+                    className="font-medium">
+                    {part.text}
+                  </Tag>
+                );
+              })}
             </span>
           )}
         </span>
@@ -386,7 +442,7 @@ export function AttentionGallery({
         aria-roledescription="carousel"
         aria-label="Cards waiting on you"
         onKeyDown={onKeyDown}
-        className="flex h-full min-h-0 flex-col gap-3 pb-4 outline-none">
+        className="flex h-full min-h-0 flex-col gap-[10px] pb-[14px] outline-none">
         {error === null ? null : (
           <ErrorText className="mx-5 rounded-md bg-destructive/10 px-3 py-2 text-sm">
             {error}
@@ -400,74 +456,100 @@ export function AttentionGallery({
             All caught up
           </EmptyState>
         ) : (
-          <div
-            data-slot="attention-gallery-column"
-            className="mx-auto flex min-h-0 w-full max-w-[640px] flex-1 flex-col gap-3 px-4">
-            <CardLayoutProvider value="gallery">
-              <div
-                ref={trackRef}
-                data-slot="attention-gallery-track"
-                onScroll={onScroll}
-                onPointerDown={onPointerDown}
-                onPointerMove={onPointerMove}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-                onClickCapture={onClickCapture}
-                onDragStart={onDragStart}
-                className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
-                {cards.map((card, at) => (
-                  <div
-                    key={card.key}
-                    data-slot="attention-card"
-                    data-kind={card.kind}
-                    data-card-key={card.key}
-                    aria-roledescription="slide"
-                    aria-label={`${at + 1} of ${cards.length}`}
-                    aria-current={at === index ? 'true' : undefined}
-                    inert={at !== index}
-                    className={cn(
-                      'flex w-full min-w-0 shrink-0 snap-center snap-always flex-col pt-2 pb-1 transition-opacity motion-reduce:transition-none',
-                      at === index ? 'opacity-100' : 'opacity-50',
-                    )}>
-                    <div data-slot="attention-card-body" className={CARD_BODY}>
-                      {renderCard(card)}
+          <>
+            <div
+              data-slot="attention-gallery-column"
+              className={cn('@container relative min-h-0 flex-1', SLIDE_WIDTH)}>
+              <CardLayoutProvider value="gallery">
+                <div
+                  ref={trackRef}
+                  data-slot="attention-gallery-track"
+                  onScroll={onScroll}
+                  onPointerDown={onPointerDown}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  onClickCapture={onClickCapture}
+                  onDragStart={onDragStart}
+                  className="relative flex h-full snap-x snap-mandatory gap-[20px] overflow-x-auto overflow-y-hidden px-[calc((100cqw-var(--slide))/2)] pt-[12px] pb-[4px] [scrollbar-width:none] max-sm:gap-[12px]">
+                  {cards.map((card, at) => (
+                    <div
+                      key={card.key}
+                      data-slot="attention-card"
+                      data-kind={card.kind}
+                      data-card-key={card.key}
+                      aria-roledescription="slide"
+                      aria-label={`${at + 1} of ${cards.length}`}
+                      aria-current={at === index ? 'true' : undefined}
+                      className={cn(
+                        'relative flex w-[var(--slide)] min-w-0 shrink-0 snap-center snap-always flex-col justify-center transition-[opacity,scale] duration-panel ease-standard motion-reduce:transition-opacity',
+                        at === index
+                          ? 'opacity-100'
+                          : 'scale-[.96] opacity-40 motion-reduce:scale-100',
+                      )}>
+                      <div
+                        data-slot="attention-card-body"
+                        inert={at !== index}
+                        className={CARD_BODY}>
+                        {renderCard(card)}
+                      </div>
+                      {at === index ? null : (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          data-slot="attention-card-peek"
+                          aria-label={`Show card ${at + 1} of ${cards.length}`}
+                          className="absolute inset-0 cursor-pointer rounded-card"
+                          onClick={() => go(at - index)}
+                        />
+                      )}
                     </div>
-                  </div>
-                ))}
-              </div>
-            </CardLayoutProvider>
+                  ))}
+                </div>
+              </CardLayoutProvider>
+              <SideArrow
+                side="prev"
+                disabled={index <= 0}
+                onPress={() => go(-1)}
+              />
+              <SideArrow
+                side="next"
+                disabled={index >= cards.length - 1}
+                onPress={() => go(1)}
+              />
+            </div>
             <div
               data-slot="attention-gallery-pager"
-              className="flex shrink-0 items-center justify-center gap-3">
+              className="flex shrink-0 items-center justify-center gap-[4px]">
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="icon"
-                data-slot="attention-gallery-prev"
+                data-slot="attention-gallery-step-prev"
                 aria-label="Previous card"
-                title="Previous card (←)"
+                className="sm:hidden"
                 disabled={index <= 0}
                 onClick={() => go(-1)}>
-                <ChevronLeft aria-hidden="true" className="size-4" />
+                <ChevronLeft aria-hidden="true" />
               </Button>
               <span
                 data-slot="attention-gallery-position"
-                className="min-w-[4.5rem] text-center text-[13px] text-muted-foreground tabular-nums">
+                className="min-w-[64px] text-center text-[12px] text-hint tabular-nums">
                 {position}
               </span>
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="icon"
-                data-slot="attention-gallery-next"
+                data-slot="attention-gallery-step-next"
                 aria-label="Next card"
-                title="Next card (→)"
+                className="sm:hidden"
                 disabled={index >= cards.length - 1}
                 onClick={() => go(1)}>
-                <ChevronRight aria-hidden="true" className="size-4" />
+                <ChevronRight aria-hidden="true" />
               </Button>
             </div>
-          </div>
+          </>
         )}
       </div>
     </Dialog>

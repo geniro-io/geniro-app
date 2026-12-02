@@ -51,7 +51,11 @@ export function TranscriptCardHeader({
 }: {
   icon?: React.ReactNode;
   title: React.ReactNode;
-  /** Labels drawn after the title on the same line (a thread's pull request, board card and project). */
+  /**
+   * Labels drawn after the title on the same line (a thread's pull request,
+   * board card and project). In the gallery the title keeps its width up to
+   * half the row and the labels give way, so the thread stays readable.
+   */
   chips?: React.ReactNode;
   meta?: React.ReactNode;
   aside?: React.ReactNode;
@@ -78,12 +82,13 @@ export function TranscriptCardHeader({
       <RowText
         className={cn(
           'font-medium',
-          gallery && 'max-sm:flex-1 max-sm:basis-0',
+          gallery && 'max-sm:flex-1 max-sm:basis-0 sm:max-w-1/2 sm:shrink-0',
         )}>
         {title}
       </RowText>
       {chips === undefined || chips === null ? null : (
         <span
+          data-slot="transcript-card-chips"
           className={cn(
             'flex min-w-0 shrink items-center gap-1.5',
             gallery && 'max-sm:basis-full',
@@ -125,20 +130,21 @@ export type CardLayout = 'chat' | 'gallery';
 
 const CardLayoutContext = createContext<CardLayout>('chat');
 
-/** The layout the cards below it take: the Needs you gallery draws its own title row, centred actions and age; the manager chat keeps its look. */
+/** The layout the cards below it take: the Needs you gallery draws its own title row and a footer bar with the age; the manager chat keeps its look. */
 export const CardLayoutProvider = CardLayoutContext.Provider;
 
 export function useCardLayout(): CardLayout {
   return useContext(CardLayoutContext);
 }
 
-/** A plain action button in a gallery card's row: the field height on a desk, the touch height on a phone. */
-export const GALLERY_ACTION_CLASS = 'h-field max-sm:h-touch';
+/** A plain action button in a gallery card's row: the sheet's button on a desk, the touch height on a phone. */
+export const GALLERY_ACTION_CLASS = 'max-sm:h-touch';
 
 /**
- * A card's action row: buttons 8px apart. In the chat a refusal is pushed to
- * the right; in the gallery the row is centred, and each card sets its own
- * refusal alignment and button height (`GALLERY_ACTION_CLASS`).
+ * A card's action row: buttons 8px apart, the primary first and a refusal
+ * pushed to the right. In the gallery it is a bar under a hairline across the
+ * card, ending in its age (`CardAge`), and each button takes the phone's
+ * touch height (`GALLERY_ACTION_CLASS`).
  */
 export function TranscriptCardFooter({
   className,
@@ -151,7 +157,8 @@ export function TranscriptCardFooter({
       data-layout={layout}
       className={cn(
         'flex flex-wrap items-center gap-[8px] px-[12px] pb-[12px]',
-        layout === 'gallery' && 'justify-center',
+        layout === 'gallery' &&
+          'mt-[4px] border-t border-border/60 pt-[12px] max-sm:gap-y-[10px]',
         className,
       )}
       {...props}
@@ -159,7 +166,7 @@ export function TranscriptCardFooter({
   );
 }
 
-/** The age of a gallery card, drawn as a centred hint line above its actions; nothing in the chat. */
+/** The age of a gallery card, the last item of its footer bar; nothing in the chat. */
 export function CardAge({
   children,
 }: {
@@ -178,7 +185,7 @@ export function CardAge({
   return (
     <span
       data-slot="transcript-card-age"
-      className="w-full text-center text-[12px] whitespace-nowrap text-hint tabular-nums">
+      className="text-[12px] whitespace-nowrap text-hint tabular-nums">
       {children}
     </span>
   );

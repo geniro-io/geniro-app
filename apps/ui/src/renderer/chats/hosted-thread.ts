@@ -27,8 +27,9 @@ export interface HostedThread {
   /** Draw no header at all: the surface heads the conversation itself. */
   hideHeader?: boolean;
   /**
-   * A small surface with one conversation in it: no agents panel, open or
-   * folded, and no composer shelf, so the composer is one line.
+   * A small surface with one conversation in it: no composer shelf, so the
+   * composer is one line, and the side panel only when its header opens it,
+   * over the conversation.
    */
   compact?: boolean;
   /**

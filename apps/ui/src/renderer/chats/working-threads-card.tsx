@@ -1,9 +1,7 @@
-import { PictureInPicture2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { HoverPopover } from '../components/hover-popover';
 import { ThreadHead, type ThreadIdentity } from '../components/thread-head';
-import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { plainMarkdownText } from './brief-text';
@@ -168,13 +166,11 @@ function ThreadRow({
   rail,
   now,
   onOpenThread,
-  onOpenHere,
 }: {
   thread: WorkingThread;
   rail: string;
   now: number;
   onOpenThread?: (runId: string) => void;
-  onOpenHere?: (runId: string) => void;
 }): React.JSX.Element {
   const open =
     onOpenThread === undefined ? undefined : () => onOpenThread(thread.runId);
@@ -203,27 +199,12 @@ function ThreadRow({
         onOpen={open}
         ringClassName="ring-popover"
         aside={
-          <>
-            <span
-              data-slot="working-thread-time"
-              title={formatDateTime(thread.lastAt)}
-              className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
-              {formatRelativeTime(thread.lastAt, now)}
-            </span>
-            {onOpenHere === undefined ? null : (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                data-slot="working-thread-open-here"
-                className="text-muted-foreground hover:text-foreground"
-                aria-label={`Open ${thread.identity.title} here`}
-                title="Open in a window over the graph"
-                onClick={() => onOpenHere(thread.runId)}>
-                <PictureInPicture2 aria-hidden="true" className="size-3.5" />
-              </Button>
-            )}
-          </>
+          <span
+            data-slot="working-thread-time"
+            title={formatDateTime(thread.lastAt)}
+            className="text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+            {formatRelativeTime(thread.lastAt, now)}
+          </span>
         }
       />
       <ThreadBackground background={thread.background} />
@@ -247,12 +228,9 @@ function listRoom(section: HTMLElement | null): number {
 export function WorkingThreadsCard({
   threads,
   onOpenThread,
-  onOpenHere,
 }: {
   threads: readonly WorkingThread[];
   onOpenThread?: (runId: string) => void;
-  /** Open a thread in a window over the command center's graph. */
-  onOpenHere?: (runId: string) => void;
 }): React.JSX.Element | null {
   const sectionRef = useRef<HTMLElement | null>(null);
   const [opened, setOpened] = useState({ room: LIST_MAX_PX, now: 0 });
@@ -345,7 +323,6 @@ export function WorkingThreadsCard({
                           : opened.now
                       }
                       onOpenThread={onOpenThread}
-                      onOpenHere={onOpenHere}
                     />
                   ))}
                 </section>

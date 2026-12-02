@@ -569,7 +569,7 @@ function QuestionCard({
   questions: ParsedQuestion[];
   /** The gallery's title row, drawn in place of the card's own header. */
   headline?: React.ReactNode;
-  /** The gallery's age line, drawn above the actions. */
+  /** The gallery's age, drawn at the end of the footer bar. */
   age?: string | null;
   /** Who asks, as the card names it; absent, "Agent". */
   requester: string | null;
@@ -1212,11 +1212,6 @@ function QuestionCard({
                 ) : null}
                 {/* Decline is the way out, not one of the choices: a quiet action at the far end of the row. */}
                 <TranscriptCardFooter className="px-0 pb-0">
-                  {gallery ? (
-                    <CardAge>
-                      {[footerNote, age].filter(Boolean).join(' · ')}
-                    </CardAge>
-                  ) : null}
                   {showTabs && nextTab !== null ? (
                     <Button
                       type="button"
@@ -1236,16 +1231,17 @@ function QuestionCard({
                       {staged ? 'Submit answers' : 'Send answer'}
                     </Button>
                   )}
-                  {gallery || footerNote === null ? null : (
+                  {footerNote === null ? null : (
                     <span className="text-[12px] text-hint">{footerNote}</span>
                   )}
                   <Button
                     type="button"
                     variant="ghost"
-                    className={gallery ? GALLERY_ACTION_CLASS : 'ml-auto'}
+                    className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
                     onClick={() => respond(false)}>
                     Decline
                   </Button>
+                  <CardAge>{age}</CardAge>
                 </TranscriptCardFooter>
               </>
             ) : (
@@ -1480,7 +1476,7 @@ function PermissionCard({
   requestId: string | null;
   /** The gallery's title row, drawn in place of the card's own header. */
   headline?: React.ReactNode;
-  /** The gallery's age line, drawn at the foot of the body. */
+  /** The gallery's age, drawn at the end of the footer bar. */
   age?: string | null;
   /** The folder the run works in, drawn under a command. */
   folder: string | null;
@@ -1706,13 +1702,13 @@ function PermissionCard({
             showRaw={showRaw}
           />
         ) : null}
-        <CardAge>{age}</CardAge>
       </TranscriptCardBody>
       <VerdictFooter
         verdict={verdict}
         expired={expired}
         sending={sending}
         gate={gate}
+        age={age}
         respond={(allow) =>
           respond(
             allow,
@@ -1850,13 +1846,13 @@ function ThreadMessageApproval({
         <p className="m-0 min-w-0 text-[13px] break-words whitespace-pre-wrap">
           {text}
         </p>
-        <CardAge>{age}</CardAge>
       </TranscriptCardBody>
       <VerdictFooter
         verdict={verdict}
         expired={expired}
         sending={sending}
         gate={gate}
+        age={age}
         respond={respond}
         verdictLine={
           <p

@@ -649,8 +649,8 @@ function BrowserAwareHeader({
 /**
  * Keeps the thread at least `THREAD_MIN_PX` wide: the chat list collapses
  * first, then the older of the inspector and the browser pane gives way to the
- * newer one, and a lone inspector with no room for its column lies over the
- * thread instead. Draws nothing.
+ * newer one. A lone inspector always keeps its column; with no room left the
+ * thread gives up width. Draws nothing.
  */
 function PaneRoom({
   runId,
@@ -7721,9 +7721,7 @@ export function Chats({
         ) ?? 'agents');
   const inspectorPlacement: InspectorPlacement = narrowViewport
     ? 'page'
-    : tabletViewport || !inspectorFits || hosted?.compact === true
-      ? 'overlay'
-      : 'column';
+    : 'column';
   const inspectorShut =
     activeRunId === null
       ? null
@@ -7732,7 +7730,10 @@ export function Chats({
     activeRunId !== null &&
     hosted?.hideHeader !== true &&
     (inspectorShut === false ||
-      (inspectorShut === null && inspectorPlacement === 'column'));
+      (inspectorShut === null &&
+        inspectorPlacement === 'column' &&
+        !compactComposer &&
+        inspectorFits));
   const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
   const listCollapsed =
     activeRunId !== null &&
@@ -10635,7 +10636,7 @@ export function Chats({
                     {activeRunId !== null && !isHosted && !narrowViewport ? (
                       <PaneRoom
                         runId={activeRunId}
-                        inspectorOpen={inspectorOpen && !tabletViewport}
+                        inspectorOpen={inspectorOpen}
                         listWidth={listWidth}
                         listCollapsed={listCollapsed}
                         listPinned={listPinned}
@@ -12427,7 +12428,7 @@ export function Chats({
 
                     {browserEnabled ? (
                       <BrowserColumn
-                        key={activeRunId}
+                        key={`browser:${activeRunId}`}
                         narrow={narrowViewport}
                         chatTitle={
                           activeRun ? runLabel(activeRun, teamNames) : 'Chat'
@@ -12437,7 +12438,7 @@ export function Chats({
 
                     {inspectorOpen && activeRun && runGoals !== undefined ? (
                       <ThreadInspector
-                        key={activeRun.id}
+                        key={`inspector:${activeRun.id}`}
                         tab={inspectorTab}
                         onTabChange={openInspector}
                         placement={inspectorPlacement}

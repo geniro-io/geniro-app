@@ -1552,6 +1552,31 @@ describe('Chats — the chat browser column', () => {
     expect(panel.contains(toggle)).toBe(false);
   });
 
+  it('keeps one browser column and the inspector in its own track across chat switches', async () => {
+    runtimeOverride.remote = false;
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    Object.assign(client, {
+      onUsageRecorded: () => () => undefined,
+      onSharesChanged: () => () => undefined,
+    });
+    const container = await mount(client);
+
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+    await clickRun(container, 'My chat');
+
+    const columns = container.querySelectorAll('[data-slot="browser-column"]');
+    const panel = container.querySelector(
+      'aside[aria-label="Thread inspector"]',
+    )!;
+    expect(columns).toHaveLength(1);
+    expect(panel.previousElementSibling).toBe(columns[0]);
+    expect(panel.parentElement!.lastElementChild).toBe(panel);
+  });
+
   it('draws no browser column or globe on a paired device', async () => {
     runtimeOverride.remote = true;
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
@@ -1616,7 +1641,7 @@ describe('Chats — room for the inspector', () => {
     expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
   });
 
-  it('lays a lone inspector over the thread when its column does not fit, without shutting it', async () => {
+  it('opens a lone inspector that does not fit as a column beside the thread, never over it', async () => {
     stubGridWidth(700);
     const container = await opened();
 
@@ -1629,13 +1654,11 @@ describe('Chats — room for the inspector', () => {
       container.querySelector<HTMLElement>('[data-slot="timeline-chip"]')!,
     );
     expect(
-      document.querySelector(
-        '[data-slot="side-sheet"] [data-slot="thread-inspector-tab"]',
+      container.querySelector(
+        '[data-slot="thread-inspector"][data-placement="column"] [data-slot="thread-inspector-tab"]',
       ),
     ).not.toBeNull();
-    expect(
-      container.querySelector('[data-slot="thread-inspector"][data-placement]'),
-    ).toBeNull();
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
     expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
   });
 
@@ -24062,12 +24085,14 @@ describe('Chats — one hosted conversation', () => {
     expect(container.querySelector('textarea')!.rows).toBe(1);
   });
 
-  it('opens the side panel of a compact chat over its conversation when its header asks, and only then', async () => {
+  it('opens the side panel of a compact chat beside its conversation when its header asks, and only then', async () => {
     const { client } = makeClient();
     const container = await mount(client, undefined, {
       hosted: hostedThread({ compact: true }),
     });
-    expect(container.querySelector('[data-slot="side-sheet"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
 
     await act(async () => {
       container
@@ -24078,12 +24103,12 @@ describe('Chats — one hosted conversation', () => {
     });
 
     expect(
-      container.ownerDocument.querySelector('[data-slot="side-sheet"]'),
-    ).not.toBeNull();
-    expect(
       container.querySelector(
         '[data-placement="column"][data-slot="thread-inspector"]',
       ),
+    ).not.toBeNull();
+    expect(
+      container.ownerDocument.querySelector('[data-slot="side-sheet"]'),
     ).toBeNull();
   });
 

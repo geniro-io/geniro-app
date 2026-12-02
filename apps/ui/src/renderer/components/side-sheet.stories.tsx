@@ -116,32 +116,6 @@ export const Sheet: Story = {
   ),
 };
 
-/** The inspector's sheet: its tabs say what it is, so the header draws no title. */
-export const TitleHidden: Story = {
-  render: () => (
-    <ThemePair>
-      <div className="relative h-[340px] w-[360px] overflow-hidden">
-        <SideSheet
-          open
-          onClose={() => {}}
-          title="Thread"
-          hideTitle
-          tabs={
-            <TabStrip
-              tabs={PLANNER_TABS}
-              value="role"
-              onSelect={() => {}}
-              label="Planner sections"
-              idPrefix="planner-hidden"
-            />
-          }>
-          <p className="text-[13px]">The tabs name the panel.</p>
-        </SideSheet>
-      </div>
-    </ThemePair>
-  ),
-};
-
 /** The same panel with the scrim that dims the page beside it. */
 export const WithScrim: Story = {
   render: () => (

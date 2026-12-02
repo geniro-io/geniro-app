@@ -1,7 +1,6 @@
 import { ChevronLeft, History, NotebookPen, UsersRound, X } from 'lucide-react';
 import type { ComponentProps } from 'react';
 
-import { SideSheet } from '../components/side-sheet';
 import { TabStrip, type TabStripTab } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
@@ -12,10 +11,10 @@ import { TimelineTab } from './timeline-tab';
 export type InspectorTab = 'agents' | 'timeline' | 'notes';
 
 /**
- * Where the inspector stands: beside the thread as a third column (desktop),
- * over it with a scrim (tablet), or as one full-screen page (phone).
+ * Where the inspector stands: beside the thread as a column of its own, or as
+ * one full-screen page on a phone. It never lies over the thread.
  */
-export type InspectorPlacement = 'column' | 'overlay' | 'page';
+export type InspectorPlacement = 'column' | 'page';
 
 const TABS: readonly TabStripTab<InspectorTab>[] = [
   { id: 'agents', label: 'Agents', icon: UsersRound },
@@ -29,7 +28,7 @@ export interface ThreadInspectorProps {
   placement: InspectorPlacement;
   /** The thread's title, drawn beside the page's back control on a phone. */
   title: string;
-  /** The column's ×, the overlay's ×, the page's back. */
+  /** The column's ×, the page's back. */
   onClose: () => void;
   agents: ComponentProps<typeof AgentsTab>;
   timeline: ComponentProps<typeof TimelineTab>;
@@ -116,20 +115,6 @@ export function ThreadInspector({
       notes={notes}
     />
   );
-
-  if (placement === 'overlay') {
-    return (
-      <SideSheet
-        open
-        onClose={onClose}
-        title="Thread"
-        scrim
-        hideTitle
-        tabs={strip}>
-        {body}
-      </SideSheet>
-    );
-  }
 
   if (placement === 'page') {
     return (

@@ -149,7 +149,7 @@ const message = (seq: number, text: string): ItemDto => ({
 });
 
 describe('WorkingAgentsChip', () => {
-it('opens its list on hover, as the corner card did, and a press keeps it open', async () => {
+  it('opens its list on hover, as the corner card did, and a press keeps it open', async () => {
     vi.useFakeTimers();
     try {
       const { el } = renderChip([named('call-1', 'Engineer', 'working')]);
@@ -173,10 +173,23 @@ it('opens its list on hover, as the corner card did, and a press keeps it open',
     await settle();
 
     const panel = panelOf()!;
-    expect(
-      slot(panel, 'working-agents-panel-summary')?.textContent,
-    ).toBe('No current runs');
+    expect(slot(panel, 'working-agents-panel-summary')?.textContent).toBe(
+      'No current runs',
+    );
     expect(panel.querySelectorAll('.border-t, .border-b')).toHaveLength(1);
+  });
+
+  it('wears the tile it had before the redesign: a card with the face, how many more and the working count', () => {
+    const { el } = renderChip([
+      named('call-1', 'Engineer', 'working'),
+      named('call-2', 'Researcher', 'working'),
+    ]);
+
+    const toggle = toggleOf(el);
+    expect(toggle.className).toContain('bg-card');
+    expect(toggle.className).toContain('shadow-panel-lg');
+    expect(slot(toggle, 'working-agents-tile-more')?.textContent).toBe('+1');
+    expect(slot(toggle, 'working-agents-count')?.textContent).toBe('2');
   });
 
   it('draws nothing with no agent started', () => {
@@ -203,7 +216,7 @@ it('opens its list on hover, as the corner card did, and a press keeps it open',
       named('call-1', 'Engineer', 'working'),
       named('call-2', 'QA', 'finished'),
     ]);
-    const face = slot(el, 'working-agents-tile-face')!;
+    const face = slot(el, 'working-agents-tile')!;
 
     expect(face.dataset.activity).toBe('working');
     expect(
@@ -217,7 +230,7 @@ it('opens its list on hover, as the corner card did, and a press keeps it open',
   it('draws no ring and dims the square once everyone has finished', () => {
     const { el } = renderChip([named('call-1', 'QA', 'finished')]);
 
-    expect(slot(el, 'working-agents-tile-face')?.dataset.activity).toBe('idle');
+    expect(slot(el, 'working-agents-tile')?.dataset.activity).toBe('idle');
     expect(slot(el, 'working-agents-tile-ring')).toBeNull();
     expect(toggleOf(el).className).toContain('opacity-60');
   });
@@ -307,7 +320,7 @@ it('opens its list on hover, as the corner card did, and a press keeps it open',
     ]);
 
     expect(
-      slot(el, 'working-agents-tile-face')
+      slot(el, 'working-agents-tile')
         ?.querySelector('[data-slot="avatar"]')
         ?.getAttribute('title'),
     ).toBe('QA');

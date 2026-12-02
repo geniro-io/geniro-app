@@ -17,10 +17,7 @@ import {
   type ConversationWorkSource,
 } from './conversation-work-chips';
 import { formatClockTime } from './relative-time';
-import {
-  SHELF_CHIP_WRAPPER_CLASS,
-  SHELF_STATUS_TRIGGER_CLASS,
-} from './shelf-chip';
+import { SHELF_CHIP_WRAPPER_CLASS } from './shelf-chip';
 import { CallGlyph } from './shelf-glyphs';
 import { useThreadFlag, useThreadFlags } from './thread-ui-memory';
 import { payloadString } from './transcript-payload';
@@ -40,7 +37,7 @@ import {
   workingAgentsSummary,
 } from './working-agents';
 import {
-  AgentsTileFace,
+  AgentsTile,
   CONTROL_HOVER,
   type TileActivity,
 } from './working-card-parts';
@@ -248,50 +245,58 @@ function AgentsPanel({
       </div>
       {current.length === 0 ? null : (
         <div className="flex flex-col gap-1.5 border-t border-border/60 p-1.5">
-      {current.map((run) => (
-        <div
-          key={run.conversationId}
-          data-slot="working-agents-current-run"
-          data-conversation={run.conversationId}
-          onClick={(event) => {
-            if (!pressedOwnControl(event)) {
-              onOpen(run);
-            }
-          }}
-          className={cn(
-            'flex min-w-0 cursor-pointer flex-col gap-2 rounded-lg bg-accent/40 p-2.5',
-            CONTROL_HOVER,
-          )}>
-          <div className="flex min-w-0 items-center gap-2">
-            <button
-              type="button"
-              data-slot="working-agents-open-run"
-              title={`Open ${run.callee}’s conversation`}
-              onClick={() => onOpen(run)}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <MemberAvatar
-                size={24}
-                name={run.callee}
-                colorKey={run.calleeKey}
-                avatar={run.calleeAvatar}
-              />
-              <span
-                data-slot="working-agents-current-run-callee"
-                className="min-w-0 truncate text-[13px] font-semibold text-foreground">
-                {run.callee}
-              </span>
-            </button>
-            {work === undefined ? null : (
-              <ConversationWorkChips row={run} source={work} />
-            )}
-          </div>
-          <WorkingAgentRunFacts row={run} />
-          <div
-            className={cn('border-l-2 pl-3', workingAgentRailClass(run.state))}>
-            <RecentMessages row={run} runId={runId} api={api} client={client} />
-          </div>
-        </div>
-      ))}
+          {current.map((run) => (
+            <div
+              key={run.conversationId}
+              data-slot="working-agents-current-run"
+              data-conversation={run.conversationId}
+              onClick={(event) => {
+                if (!pressedOwnControl(event)) {
+                  onOpen(run);
+                }
+              }}
+              className={cn(
+                'flex min-w-0 cursor-pointer flex-col gap-2 rounded-lg bg-accent/40 p-2.5',
+                CONTROL_HOVER,
+              )}>
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  data-slot="working-agents-open-run"
+                  title={`Open ${run.callee}’s conversation`}
+                  onClick={() => onOpen(run)}
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <MemberAvatar
+                    size={24}
+                    name={run.callee}
+                    colorKey={run.calleeKey}
+                    avatar={run.calleeAvatar}
+                  />
+                  <span
+                    data-slot="working-agents-current-run-callee"
+                    className="min-w-0 truncate text-[13px] font-semibold text-foreground">
+                    {run.callee}
+                  </span>
+                </button>
+                {work === undefined ? null : (
+                  <ConversationWorkChips row={run} source={work} />
+                )}
+              </div>
+              <WorkingAgentRunFacts row={run} />
+              <div
+                className={cn(
+                  'border-l-2 pl-3',
+                  workingAgentRailClass(run.state),
+                )}>
+                <RecentMessages
+                  row={run}
+                  runId={runId}
+                  api={api}
+                  client={client}
+                />
+              </div>
+            </div>
+          ))}
         </div>
       )}
       {settled.length === 0 ? null : (
@@ -385,20 +390,22 @@ export function WorkingAgentsChip({
       onOpenChange={setPanelOpen}
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={cn(
-        SHELF_STATUS_TRIGGER_CLASS,
-        'relative h-[28px] rounded-full pr-[8px] pl-0',
+        'relative h-[32px] gap-[2px] rounded-[10px] border border-border bg-card text-[12px] shadow-panel-lg',
+        live.length > 0 && 'pr-[8px]',
+        CONTROL_HOVER,
         dimmed && 'opacity-60 hover:opacity-100 focus-visible:opacity-100',
       )}
-      panelClassName="w-[320px] max-h-[390px] overflow-y-auto p-0"
+      panelClassName="w-[300px] max-h-[390px] overflow-y-auto p-0"
       trigger={
         <>
           {tile === null ? null : (
-            <AgentsTileFace
+            <AgentsTile
               face={{
                 name: tile.lead.callee,
                 colorKey: tile.lead.calleeKey,
                 avatar: tile.lead.calleeAvatar,
               }}
+              others={tile.others}
               activity={activity}
             />
           )}

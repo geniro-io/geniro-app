@@ -1748,7 +1748,7 @@ describe('StandScenariosSeeder', () => {
       expect(stream.lines[endedAt + 1]?.subtype).toBe('init');
     }, 20_000);
 
-it('leads a team run: calls the builder and the reviewer through the geniro endpoint, then ends its turn', async () => {
+    it('leads a team run: calls the builder and the reviewer through the geniro endpoint, then ends its turn', async () => {
       await seed(['command-center']);
       const stub = join(userDataRoot, 'stand-cli', 'claude');
       const calls: { method: string; params: unknown; auth?: string }[] = [];

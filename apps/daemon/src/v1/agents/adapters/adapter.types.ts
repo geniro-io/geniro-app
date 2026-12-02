@@ -4726,6 +4726,9 @@ export interface AdapterConfig {
      * names of every CLI a team mixed, and another CLI's command row that
      * happens to be titled `task` is not a delegation.
      *
+     * The chat's activity phrase reads a turn whose open main-thread calls are
+     * all launches as waiting on its sub-agents (`waiting on N sub-agents`).
+     *
      * TWIN PARSER: `isAgentToolName` in apps/ui/src/renderer/chats/tool-kind.ts
      * is the client's own list of the same names, matched exactly too.
      */

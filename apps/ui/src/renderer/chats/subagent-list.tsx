@@ -121,13 +121,14 @@ export function SubagentFacts({
     !running && block.durationMs !== null && block.durationMs > 0
       ? formatElapsed(block.durationMs)
       : null;
-  const parts: { slot: string; text: React.ReactNode }[] = [];
+  const identity: { slot: string; text: React.ReactNode }[] = [];
   if (block.kind !== null) {
-    parts.push({ slot: 'subagent-row-kind', text: block.kind });
+    identity.push({ slot: 'subagent-row-kind', text: block.kind });
   }
   if (block.model !== null) {
-    parts.push({ slot: 'subagent-row-model', text: block.model });
+    identity.push({ slot: 'subagent-row-model', text: block.model });
   }
+  const parts: { slot: string; text: React.ReactNode }[] = [];
   if (running && Number.isFinite(launchedAt)) {
     parts.push({
       slot: 'subagent-row-elapsed',
@@ -154,30 +155,33 @@ export function SubagentFacts({
       text: `≈${formatExactUsd(view.costUsd)}`,
     });
   }
-  if (parts.length === 0) {
+  if (identity.length === 0 && parts.length === 0) {
     return null;
   }
   return (
-    <p
+    <div
       data-slot="subagent-row-facts"
       className={cn(
-        'm-0 flex min-w-0 flex-wrap items-center gap-x-[6px] text-[11px] text-muted-foreground tabular-nums',
+        'flex min-w-0 flex-col text-[11px] text-muted-foreground tabular-nums',
         className,
       )}>
-      {parts.map((part, index) => (
-        <span
-          key={part.slot}
-          data-slot={part.slot}
-          className="flex min-w-0 items-center gap-x-[6px]">
-          {index === 0 ? null : (
-            <span aria-hidden="true" className="text-hint">
-              ·
-            </span>
-          )}
-          <span className="min-w-0 break-words">{part.text}</span>
-        </span>
-      ))}
-    </p>
+      {[identity, parts]
+        .filter((line) => line.length > 0)
+        .map((line) => (
+          <p key={line[0]!.slot} className="m-0 min-w-0 truncate">
+            {line.map((part, index) => (
+              <span key={part.slot}>
+                {index === 0 ? null : (
+                  <span aria-hidden="true" className="text-hint">
+                    {' · '}
+                  </span>
+                )}
+                <span data-slot={part.slot}>{part.text}</span>
+              </span>
+            ))}
+          </p>
+        ))}
+    </div>
   );
 }
 

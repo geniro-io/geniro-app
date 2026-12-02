@@ -10542,23 +10542,34 @@ export function Chats({
       });
     }
   }, [deliverFollowUp]);
+  // A chat's one agent also says what the run's own announces say it is doing
+  // ("waiting on 2 sub-agents"), as the thread's working line and its row do.
+  const chatRunActivity =
+    activeRun === null || activeRun.teamId
+      ? null
+      : (activities.get(activeRun.id) ??
+        (activeRun.holdingFor > 0
+          ? heldActivityOf(activeRun.holdingUnit)
+          : null));
   const activityByAgent = useMemo(() => {
     const words = new Map<string, string | null>();
     for (const agent of agents) {
       const live = liveText.get(agent.id);
       words.set(
         agent.id,
-        agent.status !== 'running' || live === undefined
+        agent.status !== 'running'
           ? null
-          : live.composingTool !== null
+          : live !== undefined && live.composingTool !== null
             ? `Using ${live.composingTool}`
-            : live.thinkingSince !== null
+            : live !== undefined && live.thinkingSince !== null
               ? 'Thinking'
-              : null,
+              : agent.id === CHAT_AGENT_KEY
+                ? chatRunActivity
+                : null,
       );
     }
     return words;
-  }, [agents, liveText]);
+  }, [agents, liveText, chatRunActivity]);
   /**
    * The composer sends to the run's own agents and cannot address one member,
    * so a member is written to through its running call's message box: its card

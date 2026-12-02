@@ -168,7 +168,7 @@ Page `redesign-step-2` (file `step-2-chats-thread.html`, screenshots `shots/step
 - Shelf: links and agent buttons at the left (lead, PRs, changes), counters at the right (tasks, stage, goals, notes); an empty shelf is one line with "Set goals"; the PR chip opens a list with state and checks; a message waiting from another thread is a one-line strip.
 - Queue strip between the shelf and the composer; every row says when it will go ("sends when the turn ends", "after the first", "kept — a question card is waiting for you"), Send now, edit, delete, drag handle.
 - Composer: one chip "who answers · model" (the same chip as the new-chat screen in variant `where-above`), the context ring with its figures (amber near the limit, with the auto-compact hint), and one right-hand button that names what will happen: Send, Queue (menu: Send now) beside Stop, or Stop alone. States: waiting on a question card, drag-and-drop, archived.
-- The floating working-agents card is replaced by the header avatars.
+- The floating working-agents card is replaced by the header avatars. In a team run the shelf's status counters also carry a round Agents chip (the lead working face and the live count) whose panel lists the current runs over a fold of the finished, each opening its conversation — the old card's content, brought back by the user's decision of 2026-12-02 (see `working-agents`).
 - Phone: one header with a sub-line (status · worked · cost), no bottom tab bar in a thread, shelf as scrolling pills, a compact queue row, the composer docked; all thread actions in a sheet from the menu button.
 - Tablet: with a thread open the chat list collapses into a button at the left of the header.
 
@@ -177,7 +177,7 @@ Page `redesign-step-2` (file `step-2-chats-thread.html`, screenshots `shots/step
 | Key | Question | Options | Recommended | Decided |
 | --- | --- | --- | --- | --- |
 | `thread-header` | Thread actions | header (4 buttons + menu) / strip (the 11-icon strip) | header | **header** |
-| `working-agents` | Who is working now | header (avatars with a ring) / card (floating card) | header | **header** |
+| `working-agents` | Who is working now | header (avatars with a ring) / card (floating card) | header | **header**; plus the shelf's Agents chip in a team run (user, 2026-12-02: «Раньше у нас была иконка работающих агентов в команде в чате справа снизу… его нужно вернуть») |
 | `tablet-list` | Chat list on a tablet with a thread open | collapse / keep | collapse | **collapse** |
 | `notes` | Free text | | | — |
 | `palette`, `list-order`, `composer-setup`, `start-surface`, `screens-meaning` | The open step-1 questions, asked again here | see step 1 | ink, stable, where-above, both, — | **ink, stable, where-above, both, pages** |

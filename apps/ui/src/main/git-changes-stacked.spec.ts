@@ -152,6 +152,31 @@ describe('readChangesSince', () => {
       }
     });
 
+    it.each([
+      'https://gitlab.example.com/Group/Sub/Web.git',
+      'git@gitlab.example.com:group/sub/web.git',
+      'ssh://git@gitlab.example.com:2222/group/sub/web',
+    ])(
+      'matches a merge request to a folder whose origin is %s',
+      async (origin) => {
+        const { started, remote, pullRequest } = stacked();
+        try {
+          run(['remote', 'set-url', 'origin', origin]);
+
+          const result = await readChangesSince(dir, started, true, [
+            { ...pullRequest, repository: 'group/sub/web' },
+          ]);
+
+          expect(result.upstreamBase?.ref).toBe('origin/feature/stack');
+          expect(result.changes.map((change) => change.path)).toEqual([
+            'mine.txt',
+          ]);
+        } finally {
+          rmSync(remote, { recursive: true, force: true });
+        }
+      },
+    );
+
     it('takes no pull request of another repository for a same-named branch', async () => {
       const { started, remote, pullRequest } = stacked();
       try {

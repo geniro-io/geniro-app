@@ -691,6 +691,7 @@ describe('StandScenariosSeeder', () => {
         [7, 'backlog', false],
         [8, 'done', false],
         [9, 'done', false],
+        [10, 'in_review', true],
       ]);
       for (const card of cards.filter((each) => each.runId !== null)) {
         const run = await em.findOneOrFail(Run, card.runId ?? '');
@@ -726,6 +727,33 @@ describe('StandScenariosSeeder', () => {
       ).toMatchObject({ acceptance: 'not_yet', draft: false, reviewRounds: 1 });
       expect(await em.count(Item, { runId: run.id, kind: 'run_outcome' })).toBe(
         1,
+      );
+    });
+
+    it('the GitLab card names its self-hosted merge request, reported by the glab result', async () => {
+      await seed(['board-states']);
+      const em = db.em.fork();
+      const run = await em.findOneOrFail(Run, `${BOARD}gitlab`);
+      const pullRequests = JSON.parse(run.pullRequests ?? 'null') as {
+        seq: number;
+      }[];
+      expect(pullRequests).toEqual([
+        expect.objectContaining({
+          owner: 'acme/platform',
+          repo: 'web',
+          number: 42,
+          kind: 'gitlab',
+          host: 'git.acme.dev',
+          path: 'acme/platform/web',
+        }),
+      ]);
+      const reporter = await em.findOneOrFail(Item, {
+        runId: run.id,
+        seq: pullRequests[0]?.seq,
+      });
+      expect(reporter.kind).toBe('tool_result');
+      expect(JSON.stringify(reporter.payload)).toContain(
+        '/-/merge_requests/42',
       );
     });
 

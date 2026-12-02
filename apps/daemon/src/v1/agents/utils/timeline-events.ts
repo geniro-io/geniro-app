@@ -12,6 +12,12 @@ import {
   asString,
   parseJsonColumn,
 } from './json-util';
+import {
+  type PullRequestIdentity,
+  pullRequestKey,
+  pullRequestLabel,
+  pullRequestRefOf,
+} from './pull-request-ref';
 
 /** A stage move the user would call a step; a nudge or a stall is the daemon talking to itself. */
 const SHOWN_STAGE_ACTIONS = ['complete', 'skip', 'reopen', 'handoff'];
@@ -73,10 +79,7 @@ export interface TimelineEventRow {
   createdAt: Date;
 }
 
-export interface TimelinePullRequest {
-  owner: string;
-  repo: string;
-  number: number;
+export interface TimelinePullRequest extends PullRequestIdentity {
   url: string;
   seq: number;
   openedAt: Date;
@@ -254,13 +257,13 @@ export function eventOfRow(
 
 function pullRequestEvent(pullRequest: TimelinePullRequest): ChatTimelineEvent {
   return {
-    id: `pull_request:${pullRequest.owner}/${pullRequest.repo}#${pullRequest.number}`,
+    id: `pull_request:${pullRequestKey(pullRequest)}`,
     kind: 'pull_request',
     seq: pullRequest.seq,
     at: pullRequest.openedAt.toISOString(),
     memberId: null,
-    text: `#${pullRequest.number}`,
-    detail: `${pullRequest.owner}/${pullRequest.repo}`,
+    text: pullRequestLabel(pullRequest),
+    detail: pullRequestRefOf(pullRequest).path,
     url: pullRequest.url,
     open: null,
   };

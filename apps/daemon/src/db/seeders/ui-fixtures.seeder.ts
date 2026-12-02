@@ -12,6 +12,11 @@ import {
   callMembershipOf,
 } from '../../v1/agents/utils/call-membership';
 import { PULL_REQUEST_SCAN_VERSION } from '../../v1/agents/utils/pull-request-capture';
+import {
+  parsePullRequestUrl,
+  type PullRequestHostKind,
+  storedRefFields,
+} from '../../v1/agents/utils/pull-request-ref';
 import { searchIndexText } from '../../v1/agents/utils/searchable-text';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
 import { Goal } from '../../v1/runs/entity/goal.entity';
@@ -34,7 +39,7 @@ import { releaseTeamRun } from './fixture-release-run';
  * screenshot and not repeatable.
  *
  * **The pull requests are REAL and public.** The renderer resolves each ref
- * through the user's own `gh` (`main/github-prs.ts`), so a fabricated URL comes
+ * through the user's own `gh` or `glab` (`main/pull-requests.ts`), so a fabricated URL comes
  * back unresolved and draws the row's fallback — which is a different branch
  * from the one being looked at, and passes for it. Three open ones come from
  * `cli/cli` because this repo rarely has three at once; the merged ones are
@@ -124,6 +129,21 @@ export class UiFixturesSeeder extends Seeder<UiFixturesContext> {
       cwd,
       pullRequests: [...OPEN, ...MERGED],
       items: [say('open a few reviews'), reply('Done.'), turnComplete()],
+    });
+
+    writeChat(em, {
+      id: 'shelf-gitlab-merge-request',
+      extra: { groupId: atlas },
+      title: 'Shelf — a merge request on a self-hosted GitLab',
+      minutesAgo: 6,
+      cwd,
+      pullRequests: [gitlabMergeRequestRef(3)],
+      items: [
+        say('open a merge request for the retry change'),
+        ...glabMrCreate('toolu_seed_glab_mr'),
+        reply('The merge request is up for review.'),
+        turnComplete(),
+      ],
     });
 
     // The gallery card, with EVERY tile state on screen at once — two that
@@ -364,6 +384,9 @@ export interface PullRequestRef {
   number: number;
   url: string;
   seq?: number;
+  kind?: PullRequestHostKind;
+  host?: string;
+  path?: string;
 }
 
 export interface SeedItem {
@@ -400,6 +423,56 @@ const ref = (owner: string, repo: string, number: number): PullRequestRef => ({
   number,
   url: `https://github.com/${owner}/${repo}/pull/${number}`,
 });
+
+const GITLAB_MERGE_REQUEST_URL =
+  'https://git.acme.dev/acme/platform/web/-/merge_requests/42';
+
+/** A merge request on a self-hosted GitLab, stored the way the capture pass stores one. */
+export function gitlabMergeRequestRef(seq?: number): PullRequestRef {
+  const parsed = parsePullRequestUrl(GITLAB_MERGE_REQUEST_URL);
+  if (parsed === null) {
+    throw new Error(`not a merge request URL: ${GITLAB_MERGE_REQUEST_URL}`);
+  }
+  return {
+    owner: parsed.owner,
+    repo: parsed.repo,
+    number: parsed.number,
+    url: parsed.url,
+    ...storedRefFields(parsed),
+    ...(seq === undefined ? {} : { seq }),
+  };
+}
+
+/** A `glab mr create` call and the result that prints the merge request's URL, as a rescan reads them. */
+export function glabMrCreate(callId: string): SeedItem[] {
+  return [
+    {
+      kind: 'tool_call',
+      payload: {
+        id: callId,
+        name: 'Bash',
+        input: {
+          command:
+            'glab mr create --fill --yes --target-branch main --source-branch feat/web-retry',
+        },
+      },
+    },
+    {
+      kind: 'tool_result',
+      payload: {
+        id: callId,
+        name: 'Bash',
+        result: [
+          'Creating merge request for feat/web-retry into main in acme/platform/web',
+          '',
+          '!42 Retry the web client on 429',
+          ` ${GITLAB_MERGE_REQUEST_URL}`,
+        ].join('\n'),
+        isError: false,
+      },
+    },
+  ];
+}
 
 /** Open, on a repository that reliably has several at once. */
 const OPEN: PullRequestRef[] = [

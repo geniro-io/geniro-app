@@ -575,6 +575,38 @@ describe('parseRunStatus — the run_status twin', () => {
     ]);
   });
 
+  it('keeps the host and path of an announced merge request, and none on a GitHub row', () => {
+    const merge = {
+      owner: 'group/sub',
+      repo: 'web',
+      number: 42,
+      url: 'https://gitlab.example.com/group/sub/web/-/merge_requests/42',
+      seq: 1,
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/sub/web',
+    };
+    const github = {
+      owner: 'o',
+      repo: 'r',
+      number: 5,
+      url: 'https://github.com/o/r/pull/5',
+      seq: 2,
+    };
+    const [first, second] =
+      parseRunStatus({
+        runId: 'r1',
+        status: null,
+        pullRequests: [merge, github],
+      })?.pullRequests ?? [];
+    expect(first).toMatchObject({
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/sub/web',
+    });
+    expect(second).not.toHaveProperty('kind');
+  });
+
   it("carries each pull request's recorded outcome, and none for a missing or partial one", () => {
     const ref = (number: number) => ({
       owner: 'o',

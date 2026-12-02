@@ -14,7 +14,10 @@ import {
 } from '../chat.types';
 import { RunDao } from '../dao/run.dao';
 import { KeyedChain } from '../utils/keyed-chain';
-import { pullRequestOutcomeKey } from '../utils/pull-request-capture';
+import {
+  pullRequestLabel,
+  pullRequestOutcomeKey,
+} from '../utils/pull-request-ref';
 import {
   readRunGoals,
   readThreadOutcome,
@@ -202,13 +205,14 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     if (pullRequest === null) {
       return {
         status: 'refused',
-        reason: `pr_url is not a github.com pull request URL (https://github.com/<owner>/<repo>/pull/<number>)`,
+        reason:
+          'pr_url is not a GitHub pull request or GitLab merge request URL (https://github.com/<owner>/<repo>/pull/<number> or https://<host>/<path>/-/merge_requests/<number>)',
       };
     }
     if (pullRequest.number !== input.prNumber) {
       return {
         status: 'refused',
-        reason: `pr_number ${input.prNumber} does not match pr_url, which names #${pullRequest.number}`,
+        reason: `pr_number ${input.prNumber} does not match pr_url, which names ${pullRequestLabel(pullRequest)}`,
       };
     }
     const em = this.em.fork();
@@ -248,7 +252,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       prOwner: pullRequest.owner,
       prRepo: pullRequest.repo,
       prNumber: pullRequest.number,
-      prUrl: input.prUrl,
+      prUrl: pullRequest.url ?? input.prUrl,
       draft: input.draft,
       reviewRounds: input.reviewRounds,
       acceptance: input.acceptance,

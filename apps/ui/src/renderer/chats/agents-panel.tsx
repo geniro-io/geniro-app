@@ -29,6 +29,7 @@ import {
 } from 'react';
 
 import type { CliKind, PullRequestRefResult } from '../../shared/contracts';
+import { pullRequestRepositoryKey } from '../../shared/pull-request-ref';
 import {
   agentIconName,
   AgentIdentityContext,
@@ -98,6 +99,7 @@ import { THREAD_PULL_REQUESTS_SETTLED_FLAG } from './panel-flags';
 import { PoolSlotControl } from './pool-slot-control';
 import { PromptCacheBadge } from './prompt-cache-badge';
 import type { PublishedArtifact } from './published-artifact';
+import { PullRequestAccessNote } from './pull-request-access';
 import { PullRequestOutcomeHistory } from './pull-request-outcome-history';
 import { PullRequestListRow } from './pull-request-row';
 import { pullRequestOutcomeKey } from './run-outcome';
@@ -1987,6 +1989,9 @@ function ThreadPullRequestList({
         return (
           <li key={result.ref.url} className="-mx-[6px] flex flex-col">
             <PullRequestListRow result={result} showRepo={showRepo} />
+            {result.access === undefined ? null : (
+              <PullRequestAccessNote access={result.access} />
+            )}
             {history === undefined ? null : (
               <PullRequestOutcomeHistory history={history} />
             )}
@@ -2024,7 +2029,7 @@ export function ThreadPullRequestsSection({
     outcomes.map((history) => [pullRequestOutcomeKey(history), history]),
   );
   const repos = new Set(
-    results.map((row) => `${row.ref.owner}/${row.ref.repo}`),
+    results.map((row) => pullRequestRepositoryKey(row.ref)),
   );
   const showRepo = repos.size > 1;
   // An UNRESOLVED row sits with the open ones: `gh` having nothing to say is

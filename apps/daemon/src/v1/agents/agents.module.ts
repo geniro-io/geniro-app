@@ -17,7 +17,12 @@ import type { AdapterDaemonDeps } from './adapters/adapter.types';
 import { ClaudeAdapter } from './adapters/claude/claude.adapter';
 import { CodexAdapter } from './adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from './adapters/cursor-acp/cursor-acp.adapter';
-import { GH_COMMAND_RUNNER, type GhCommandRunner } from './chat.types';
+import {
+  GH_COMMAND_RUNNER,
+  type GhCommandRunner,
+  GLAB_COMMAND_RUNNER,
+  type GlabCommandRunner,
+} from './chat.types';
 import { AgentActivityController } from './controllers/agent-activity.controller';
 import { AgentOptionsController } from './controllers/agent-options.controller';
 import { ArtifactsController } from './controllers/artifacts.controller';
@@ -361,6 +366,14 @@ import { defaultSpawn } from './utils/spawn-cli';
         (processes: ProcessRegistry): GhCommandRunner =>
         (command) =>
           runManagedCommand({ ...command, command: 'gh', processes }),
+      inject: [ProcessRegistry],
+    },
+    {
+      provide: GLAB_COMMAND_RUNNER,
+      useFactory:
+        (processes: ProcessRegistry): GlabCommandRunner =>
+        (command) =>
+          runManagedCommand({ ...command, command: 'glab', processes }),
       inject: [ProcessRegistry],
     },
     PullRequestLifecycleService,

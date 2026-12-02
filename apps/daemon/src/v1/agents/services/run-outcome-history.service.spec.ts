@@ -150,6 +150,28 @@ describe('RunOutcomeHistoryService', () => {
     });
   });
 
+  it('keeps a GitHub pull request and a GitLab merge request with the same path and number apart', async () => {
+    const onGitLab = {
+      ...outcome(87, { acceptance: 'accepted' }),
+      prOwner: 'Acme',
+      prUrl: 'https://gitlab.example.com/Acme/platform/-/merge_requests/87',
+    };
+    const { pullRequests } = await serviceOver([
+      {
+        seq: 10,
+        kind: 'run_outcome',
+        payload: outcome(87, { acceptance: 'not_yet' }),
+        minute: 1,
+      },
+      { seq: 11, kind: 'run_outcome', payload: onGitLab, minute: 2 },
+    ]).read('run-1');
+
+    expect(pullRequests.map((pr) => pr.url).sort()).toEqual([
+      'https://github.com/Acme/platform/pull/87',
+      'https://gitlab.example.com/Acme/platform/-/merge_requests/87',
+    ]);
+  });
+
   it('reads the outcomes and the questions only up to the seq it is given', async () => {
     const { pullRequests, questionsAsked } = await serviceOver(rows).read(
       'run-1',

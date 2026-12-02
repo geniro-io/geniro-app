@@ -364,7 +364,7 @@ describe('threadIdentitiesOf', () => {
       report: null,
     }) as unknown as Parameters<typeof threadCardViewOf>[0];
 
-  it("names the pull request the thread opened at its captured address while GitHub's answer is not in", () => {
+  it("names the pull request the thread opened at its captured address, state unknown, while the host's answer is not in", () => {
     const card = boardCard('run-web', {});
     const withPr = {
       ...card,
@@ -389,7 +389,7 @@ describe('threadIdentitiesOf', () => {
       threadCardViewOf(withPr, null, [], new Map(), NOW).pullRequest,
     ).toEqual({
       number: 9,
-      state: 'open',
+      state: null,
       url: 'https://github.com/acme/web/pull/9',
     });
   });

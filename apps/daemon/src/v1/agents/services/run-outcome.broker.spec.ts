@@ -408,6 +408,51 @@ describe('RunOutcomeBroker', () => {
     expect(harness.announced).toEqual([]);
   });
 
+  it('records a GitLab merge request under its host-qualified key, with its canonical URL on the row', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'manager', sinkFor(harness));
+    const url = 'https://gitlab.example.com/acme/team/web/-/merge_requests/42';
+
+    const first = await harness.broker.record('run-1', 'manager', 'manager', {
+      ...INPUT,
+      prNumber: 42,
+      prUrl: `${url}/diffs?w=1`,
+    });
+    const repeat = await harness.broker.record('run-1', 'manager', 'manager', {
+      ...INPUT,
+      prNumber: 42,
+      prUrl: url,
+    });
+
+    expect(first).toMatchObject({ status: 'recorded', seq: 101 });
+    expect(repeat).toEqual({ status: 'unchanged', seq: 101 });
+    expect(harness.rows[0]?.payload).toMatchObject({
+      prOwner: 'acme/team',
+      prRepo: 'web',
+      prNumber: 42,
+      prUrl: url,
+    });
+    expect([...readRunOutcomes(harness.run?.runOutcomes).keys()]).toEqual([
+      'gitlab.example.com/acme/team/web!42',
+    ]);
+  });
+
+  it('names a merge request with its own sign when the number disagrees with the URL', async () => {
+    const harness = setUp();
+    harness.broker.register('run-1', 'manager', sinkFor(harness));
+
+    const outcome = await harness.broker.record('run-1', 'manager', 'manager', {
+      ...INPUT,
+      prNumber: 7,
+      prUrl: 'https://gitlab.com/acme/web/-/merge_requests/42',
+    });
+
+    expect(outcome).toEqual({
+      status: 'refused',
+      reason: 'pr_number 7 does not match pr_url, which names !42',
+    });
+  });
+
   it('keeps the newest outcome per pull request on the run and announces it on the list', async () => {
     const harness = setUp();
     harness.broker.register('run-1', 'manager', sinkFor(harness));

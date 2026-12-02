@@ -506,7 +506,7 @@ export class PolledSpendService implements OnModuleInit {
         now,
       );
     } catch (error) {
-      // Swallowed on the `github-prs` rule: a thread missing its price is a
+      // Swallowed on the `pull-requests` rule: a thread missing its price is a
       // far smaller cost than a listing or a settle failing over a readout.
       this.logger.warn(
         `could not refresh ${kind} account usage: ${

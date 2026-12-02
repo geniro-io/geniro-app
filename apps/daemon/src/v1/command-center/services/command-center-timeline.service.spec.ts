@@ -262,6 +262,16 @@ describe('CommandCenterTimelineService', () => {
         prNumber: 532,
         prUrl: 'https://github.com/geniro-io/geniro-app/pull/532',
       }),
+      Object.assign(new UsageActivity(), {
+        kind: 'pull_request',
+        runId: 'thread-a',
+        occurredAt: at(7400),
+        dedupKey: 'pr:thread-a:git.acme.dev/acme/platform/web!42',
+        prOwner: 'acme/platform',
+        prRepo: 'web',
+        prNumber: 42,
+        prUrl: 'https://git.acme.dev/acme/platform/web/-/merge_requests/42',
+      }),
     );
   }
 
@@ -338,7 +348,12 @@ describe('CommandCenterTimelineService', () => {
         threadRunId: 'thread-a',
         threadTitle: 'Build A',
         text: 'geniro-io/geniro-app',
-        detail: '532',
+        detail: '#532',
+      }),
+      expect.objectContaining({
+        threadRunId: 'thread-a',
+        text: 'acme/platform/web',
+        detail: '!42',
       }),
     ]);
     expect(ofKind('question')).toEqual([

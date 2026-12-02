@@ -13,7 +13,7 @@ Where things live:
 - `src/main/` is the Electron main process, `src/preload/index.ts` exposes the typed `window.geniro`, and `src/shared/contracts.ts` holds the Electron-internal contracts (IPC, Settings, CLI detection, `DaemonHandle`). Never add a daemon wire type to `shared/contracts.ts`; those are generated. One deliberate exception: `ShareDestination` inside `Settings.sharing`, which main owns in settings.json and pushes to the daemon as a twin (`shareDestinationSchema` in `ipc-schemas.ts` ↔ the daemon's `ShareDestinationSchema`).
 - `main/agents/` holds one descriptor per CLI, collected as a total `Record<CliKind, …>`. No other main file names a CLI. The daemon's twin of each fact is that CLI's `AdapterConfig`.
 - `main/remote/` is the LAN gateway (below). `main/notifications/` is system notifications. `updater.ts`, `update-installer.ts` and `update-service.ts` are app updates.
-- Every git call this app makes belongs to main: `git-info.ts`, `git-changes.ts`, `worktree-service.ts`, `github-prs.ts`. The daemon runs no git; its one `gh` read is an analysis's, of the pull requests its runs named (`.claude/rules/network-constraints.md`, item 1).
+- Every git call this app makes belongs to main: `git-info.ts`, `git-changes.ts`, `worktree-service.ts`, `pull-requests.ts`. The daemon runs no git; its one `gh` / `glab` read is an analysis's, of the pull requests and merge requests its runs named (`.claude/rules/network-constraints.md`, item 1).
 
 IPC:
 
@@ -42,7 +42,7 @@ Git (the hardening is under _Security_):
 - `pullStashIsOurs` requires both that the stash ref moved and that the tip's subject ends `geniro: pull`.
 - Decide which branches are checked out in another worktree from `git worktree list --porcelain`. Never parse git's translated error prose.
 - Every `git worktree list` read goes through `worktree-list.ts` (`readWorktreeEntries`: `--porcelain -z`, newline framing only on git < 2.36); never hand-parse the listing. Path and branch are read off one record.
-- `github-prs.ts` fails closed. Every failure (no `gh`, signed out, not GitHub, query error) is the empty list, with no "did it work" flag on the wire.
+- `pull-requests.ts` (GitHub half `pull-requests-github.ts` through `gh`, GitLab half `pull-requests-gitlab.ts` through `glab`) fails closed: every ref comes back, with `pullRequest: null` when its state could not be read. A missing CLI, a missing login, a project the login cannot see or a `glab` too old to answer also sets `access` with the command that fixes it; a query error sets nothing. `glab api` runs only for hosts `glab auth status` reports signed in.
 
 Task worktrees (`worktree-service.ts`):
 

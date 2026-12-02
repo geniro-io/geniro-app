@@ -1,0 +1,81 @@
+import type { PullRequestAccess } from '../../shared/contracts';
+import { Button } from '../components/ui/button';
+import { isRemoteRuntime } from '../remote/remote-session';
+
+const ACTION_VERB: Record<
+  Exclude<PullRequestAccess['reason'], 'no-access'>,
+  string
+> = {
+  'cli-missing': 'Install',
+  'signed-out': 'Sign in',
+  'outdated-cli': 'Update',
+};
+
+/** What is missing, in one sentence, for a pull request or merge request whose state could not be read. */
+export function pullRequestAccessText(access: PullRequestAccess): string {
+  const { cli, host, path, reason } = access;
+  const what = cli === 'glab' ? 'GitLab' : 'GitHub';
+  const noun = cli === 'glab' ? 'merge requests' : 'pull requests';
+  switch (reason) {
+    case 'cli-missing':
+      return `${what} state is not shown: ${cli} is not installed.`;
+    case 'signed-out':
+      return cli === 'glab'
+        ? `Not signed in to ${host} in glab.`
+        : 'Not signed in to GitHub in gh.';
+    case 'no-access':
+      return `No access to ${path ?? 'this project'} on ${host}.`;
+    case 'outdated-cli':
+      return `Update ${cli} to read ${noun}.`;
+  }
+}
+
+function buttonLabel(access: PullRequestAccess): string | null {
+  if (access.reason === 'no-access') {
+    return null;
+  }
+  const verb = ACTION_VERB[access.reason];
+  return access.reason === 'signed-out'
+    ? `${verb} in Terminal`
+    : `${verb} ${access.cli} in Terminal`;
+}
+
+/**
+ * Says in place why a pull request has no state, as muted text: never a toast
+ * or a red mark, because a missing CLI is the user's setup, not a failure. The
+ * button hands the fixing command to the user's own terminal, so it is absent
+ * on a paired device, where that terminal is another computer.
+ */
+export function PullRequestAccessNote({
+  access,
+}: {
+  access: PullRequestAccess;
+}): React.JSX.Element {
+  const label = buttonLabel(access);
+  const command = access.command;
+  const [executable, ...args] = command ?? [];
+  const canRun =
+    label !== null && executable !== undefined && !isRemoteRuntime();
+  return (
+    <div
+      data-slot="pull-request-access"
+      className="flex flex-wrap items-center gap-x-2 px-2 py-1 text-[12px] text-muted-foreground">
+      <span>{pullRequestAccessText(access)}</span>
+      {canRun ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            void window.geniro.openInTerminal({
+              command: executable,
+              args,
+              cwd: '/',
+            });
+          }}>
+          {label}
+        </Button>
+      ) : null}
+    </div>
+  );
+}

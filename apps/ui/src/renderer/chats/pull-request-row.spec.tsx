@@ -145,6 +145,63 @@ describe('ThreadPullRequestRow — a resolved pull request', () => {
   });
 });
 
+describe('a GitLab merge request', () => {
+  const url = 'https://gitlab.com/group/web/-/merge_requests/42';
+  const ref = {
+    kind: 'gitlab' as const,
+    host: 'gitlab.com',
+    path: 'group/web',
+    owner: 'group',
+    repo: 'web',
+    number: 42,
+    url,
+  };
+
+  it('is named with a bang, with the repository when asked', async () => {
+    await mount(
+      <ThreadPullRequestRow
+        result={{ ref, pullRequest: { ...pr(), number: 42, url } }}
+        showRepo
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="panel-link-detail"]')?.textContent,
+    ).toBe('web!42');
+  });
+
+  it('draws the badge number with a bang', async () => {
+    await mount(
+      <PullRequestBadge pullRequest={{ ...pr(), number: 42, url }} />,
+    );
+    expect(container.textContent).toBe('open!42');
+  });
+
+  it('names an unresolved one by host, path and bang, and adds what is missing', async () => {
+    await mount(
+      <ThreadPullRequestChip
+        result={{
+          ref,
+          pullRequest: null,
+          access: {
+            reason: 'cli-missing',
+            cli: 'glab',
+            host: 'gitlab.com',
+            command: null,
+          },
+        }}
+        showRepo={false}
+      />,
+    );
+    expect(
+      container
+        .querySelector('[data-slot="pull-request-chip"]')
+        ?.getAttribute('title'),
+    ).toBe(
+      'gitlab.com/group/web!42\nGitLab state is not shown: glab is not installed.',
+    );
+  });
+});
+
 describe('PullRequestBadge', () => {
   it('says the number and NOT the title', async () => {
     // REPORTED as "make chip with current pr in threads list smaller - just

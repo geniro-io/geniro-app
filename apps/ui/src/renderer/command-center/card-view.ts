@@ -134,7 +134,7 @@ function pullRequestOf(
   }
   return opened === undefined
     ? null
-    : { number: opened.number, url: opened.url, state: 'open' };
+    : { number: opened.number, url: opened.url, state: null };
 }
 
 /** What the command center knows of a library team: its name and the faces of its members. */

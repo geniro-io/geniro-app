@@ -816,6 +816,7 @@ describe('AnalysisReportsService — a team card', () => {
       skippedWhileDraft: [],
       truncated: [],
       actionsRunsRead: true,
+      unread: [],
     };
     const { report, written } = teamReporter(undefined, undefined, () =>
       Promise.resolve(

@@ -100,12 +100,12 @@ export interface TeamPullRequestsAfterDoneView {
   current: boolean;
   pullRequests: number;
   measured: number;
-  /** Averages over {@link measured}; null when none was measured. */
+  /** Averages over {@link measured}; null when none was measured, a figure null when its host kept none of it. */
   perPullRequest: {
-    botThreads: number;
-    humanThreads: number;
-    pushes: number;
-    failedChecks: number;
+    botThreads: number | null;
+    humanThreads: number | null;
+    pushes: number | null;
+    failedChecks: number | null;
   } | null;
 }
 
@@ -513,6 +513,16 @@ function WhereTheTimeGoes({
 }
 
 const CELL = 'px-1.5 py-1 text-right tabular-nums whitespace-nowrap';
+
+function AverageCell({ value }: { value: number | null }): React.JSX.Element {
+  return value === null ? (
+    <td className={cn(CELL, 'text-muted-foreground')} title="not read">
+      —
+    </td>
+  ) : (
+    <td className={CELL}>{value.toFixed(1)}</td>
+  );
+}
 const HEAD =
   'px-1.5 pb-1 text-right font-medium whitespace-nowrap text-muted-foreground';
 
@@ -722,7 +732,7 @@ function PullRequestsTable({
             <th className={cn(HEAD, 'text-left')}>Version</th>
             <th
               className={HEAD}
-              title="Pull requests whose GitHub history was read, of all that the runs of this version recorded">
+              title="Pull requests whose GitHub or GitLab history was read, of all that the runs of this version recorded">
               PRs
             </th>
             <th className={HEAD} title="Per pull request, averaged">
@@ -766,18 +776,10 @@ function PullRequestsTable({
                 </td>
               ) : (
                 <>
-                  <td className={CELL}>
-                    {row.perPullRequest.botThreads.toFixed(1)}
-                  </td>
-                  <td className={CELL}>
-                    {row.perPullRequest.humanThreads.toFixed(1)}
-                  </td>
-                  <td className={CELL}>
-                    {row.perPullRequest.pushes.toFixed(1)}
-                  </td>
-                  <td className={CELL}>
-                    {row.perPullRequest.failedChecks.toFixed(1)}
-                  </td>
+                  <AverageCell value={row.perPullRequest.botThreads} />
+                  <AverageCell value={row.perPullRequest.humanThreads} />
+                  <AverageCell value={row.perPullRequest.pushes} />
+                  <AverageCell value={row.perPullRequest.failedChecks} />
                 </>
               )}
             </tr>

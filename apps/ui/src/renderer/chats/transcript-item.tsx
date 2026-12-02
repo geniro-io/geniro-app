@@ -938,6 +938,7 @@ export const TranscriptItem = memo(function TranscriptItem({
         owner: outcome.prOwner,
         repo: outcome.prRepo,
         number: outcome.prNumber,
+        url: outcome.prUrl,
       });
       const newest = runOutcomes.newest.get(key);
       return (

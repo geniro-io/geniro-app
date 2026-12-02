@@ -10,6 +10,7 @@ import {
   payloadString,
 } from '../../agents/utils/json-util';
 import { bareToolName } from '../../agents/utils/mcp-tool-name';
+import { pullRequestLabel } from '../../agents/utils/pull-request-ref';
 import type { Run } from '../../runs/entity/run.entity';
 import type { ThreadMessage } from '../../runs/entity/thread-message.entity';
 import type { UsageActivity } from '../../stats/entity/usage-activity.entity';
@@ -120,7 +121,7 @@ export function startRequestEvent(
 export function pullRequestEvent(
   row: Pick<
     UsageActivity,
-    'id' | 'runId' | 'occurredAt' | 'prOwner' | 'prRepo' | 'prNumber'
+    'id' | 'runId' | 'occurredAt' | 'prOwner' | 'prRepo' | 'prNumber' | 'prUrl'
   >,
 ): TimelineCandidate {
   return candidate('pull_request', row.id, row.occurredAt, {
@@ -129,7 +130,15 @@ export function pullRequestEvent(
       row.prOwner === null || row.prRepo === null
         ? null
         : `${row.prOwner}/${row.prRepo}`,
-    detail: row.prNumber === null ? null : String(row.prNumber),
+    detail:
+      row.prNumber === null
+        ? null
+        : pullRequestLabel({
+            owner: row.prOwner ?? '',
+            repo: row.prRepo ?? '',
+            number: row.prNumber,
+            url: row.prUrl ?? undefined,
+          }),
   });
 }
 

@@ -15,7 +15,7 @@ import type { DaemonApis } from '../daemon-api';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import type { AgentDisplay, AgentThread } from './agent-activity';
 import { AgentsApiContext } from './agents-api-context';
-import { AgentsTab } from './agents-panel';
+import { AgentsTab, ThreadPullRequestsSection } from './agents-panel';
 import { ArtifactShareContext } from './artifact-share';
 import type { PublishedArtifact } from './published-artifact';
 import type { WorkflowEntry } from './transcript-groups';
@@ -4287,5 +4287,42 @@ describe('AgentsTab — the inspector blocks', () => {
         'button[aria-label="MCP servers"]',
       ),
     ).not.toBeNull();
+  });
+});
+
+describe('ThreadPullRequestsSection — a merge request glab could not read', () => {
+  it('says what is missing under its row', () => {
+    const url = 'https://gitlab.com/group/web/-/merge_requests/42';
+    const el = render(
+      <ThreadPullRequestsSection
+        outcomes={[]}
+        results={[
+          {
+            ref: {
+              kind: 'gitlab',
+              host: 'gitlab.com',
+              path: 'group/web',
+              owner: 'group',
+              repo: 'web',
+              number: 42,
+              url,
+            },
+            pullRequest: null,
+            access: {
+              reason: 'signed-out',
+              cli: 'glab',
+              host: 'gitlab.com',
+              command: null,
+            },
+          },
+        ]}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="pull-request-access"]')?.textContent,
+    ).toBe('Not signed in to gitlab.com in glab.');
+    expect(
+      el.querySelector('[data-slot="pull-request-list-detail"]')?.textContent,
+    ).toBe('!42');
   });
 });

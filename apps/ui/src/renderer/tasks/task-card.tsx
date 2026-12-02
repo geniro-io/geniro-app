@@ -10,6 +10,10 @@ import {
 } from 'lucide-react';
 import { memo, useContext } from 'react';
 
+import {
+  pullRequestLabel,
+  pullRequestRefOf,
+} from '../../shared/pull-request-ref';
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import {
   type ActiveTask,
@@ -154,7 +158,7 @@ export const TaskCard = memo(function TaskCard({
         stageLabel(task.stage),
         pullRequest === null
           ? null
-          : `pull request ${pullRequest.owner}/${pullRequest.repo} number ${pullRequest.number}`,
+          : `pull request ${pullRequestRefOf(pullRequest).path} number ${pullRequest.number}`,
         'Move between columns with Alt and the left or right arrow, and within one with Alt and up or down.',
       ]
         .filter((part) => part !== null)
@@ -231,11 +235,11 @@ export const TaskCard = memo(function TaskCard({
             <TaskMetaItem
               title={
                 olderPullRequests === 0
-                  ? `${pullRequest.owner}/${pullRequest.repo}#${pullRequest.number}`
-                  : `${pullRequest.owner}/${pullRequest.repo}#${pullRequest.number} — and ${olderPullRequests} opened earlier`
+                  ? `${pullRequestRefOf(pullRequest).path}${pullRequestLabel(pullRequest)}`
+                  : `${pullRequestRefOf(pullRequest).path}${pullRequestLabel(pullRequest)} — and ${olderPullRequests} opened earlier`
               }>
               <GitPullRequest className="size-[12px] shrink-0" aria-hidden />
-              <span className="font-mono">{`#${pullRequest.number}`}</span>
+              <span className="font-mono">{pullRequestLabel(pullRequest)}</span>
               {olderPullRequests === 0 ? null : `+${olderPullRequests}`}
             </TaskMetaItem>
           )}

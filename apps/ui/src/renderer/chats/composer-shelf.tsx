@@ -12,6 +12,7 @@ import {
 import { useContext, useState } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
+import { pullRequestRepositoryKey } from '../../shared/pull-request-ref';
 import type {
   OpenMonitor,
   PullRequestOutcome,
@@ -353,7 +354,7 @@ export function ThreadPullRequestChips({
     );
   }
   const showRepo =
-    new Set(results.map((row) => `${row.ref.owner}/${row.ref.repo}`)).size > 1;
+    new Set(results.map((row) => pullRequestRepositoryKey(row.ref))).size > 1;
   const isOpen = (row: PullRequestRefResult): boolean =>
     row.pullRequest?.state === 'open';
   const open = results.filter(isOpen);

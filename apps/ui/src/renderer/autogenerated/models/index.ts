@@ -6492,13 +6492,13 @@ export interface DismissThreadDoneDto {
  */
 export interface DisplayedPullRequest {
     /**
-     * 
+     * GitLab: the namespace, the path minus its last segment
      * @type {string}
      * @memberof DisplayedPullRequest
      */
     owner: string;
     /**
-     * 
+     * GitLab: the project, the last segment of the path
      * @type {string}
      * @memberof DisplayedPullRequest
      */
@@ -6522,6 +6522,24 @@ export interface DisplayedPullRequest {
      */
     seq: number;
     /**
+     * Set on a GitLab merge request; absent means GitHub
+     * @type {string}
+     * @memberof DisplayedPullRequest
+     */
+    kind?: DisplayedPullRequestKindEnum;
+    /**
+     * The GitLab host, with its port
+     * @type {string}
+     * @memberof DisplayedPullRequest
+     */
+    host?: string;
+    /**
+     * The GitLab project path, every group included
+     * @type {string}
+     * @memberof DisplayedPullRequest
+     */
+    path?: string;
+    /**
      * The run opened it, rather than only touching it
      * @type {boolean}
      * @memberof DisplayedPullRequest
@@ -6534,6 +6552,17 @@ export interface DisplayedPullRequest {
      */
     outcome?: PullRequestOutcome | null;
 }
+
+
+/**
+ * @export
+ */
+export const DisplayedPullRequestKindEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type DisplayedPullRequestKindEnum = typeof DisplayedPullRequestKindEnum[keyof typeof DisplayedPullRequestKindEnum];
+
 /**
  * 
  * @export
@@ -16724,13 +16753,13 @@ export interface RunProjectRef {
  */
 export interface RunPullRequest {
     /**
-     * 
+     * GitLab: the namespace, the path minus its last segment
      * @type {string}
      * @memberof RunPullRequest
      */
     owner: string;
     /**
-     * 
+     * GitLab: the project, the last segment of the path
      * @type {string}
      * @memberof RunPullRequest
      */
@@ -16753,7 +16782,36 @@ export interface RunPullRequest {
      * @memberof RunPullRequest
      */
     seq: number;
+    /**
+     * Set on a GitLab merge request; absent means GitHub
+     * @type {string}
+     * @memberof RunPullRequest
+     */
+    kind?: RunPullRequestKindEnum;
+    /**
+     * The GitLab host, with its port
+     * @type {string}
+     * @memberof RunPullRequest
+     */
+    host?: string;
+    /**
+     * The GitLab project path, every group included
+     * @type {string}
+     * @memberof RunPullRequest
+     */
+    path?: string;
 }
+
+
+/**
+ * @export
+ */
+export const RunPullRequestKindEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type RunPullRequestKindEnum = typeof RunPullRequestKindEnum[keyof typeof RunPullRequestKindEnum];
+
 /**
  * 
  * @export

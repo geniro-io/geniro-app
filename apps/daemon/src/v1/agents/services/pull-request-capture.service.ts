@@ -16,11 +16,12 @@ import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { asRecord, asString } from '../utils/json-util';
 import {
-  isPullRequestCreateCall,
   mergePullRequests,
   PULL_REQUEST_SCAN_VERSION,
+  pullRequestCreateCall,
   pullRequestKey,
   pullRequestOutcomeKey,
+  readCreatedPullRequests,
   readDisplayedPullRequests,
   readPullRequestUrls,
   readRunPullRequests,
@@ -769,6 +770,13 @@ export class PullRequestCaptureService implements OnModuleInit {
         repo: pullRequest.repo,
         number: pullRequest.number,
         url: pullRequest.url,
+        ...(pullRequest.kind === undefined
+          ? {}
+          : {
+              kind: pullRequest.kind,
+              host: pullRequest.host,
+              path: pullRequest.path,
+            }),
         occurredAt: await this.openedAt(runId, pullRequest, capturedAt, em),
       });
     }
@@ -839,8 +847,9 @@ export class PullRequestCaptureService implements OnModuleInit {
       if (callId === null || text === null) {
         return [];
       }
-      const urls = readPullRequestUrls(text);
-      return urls.length === 0 ? [] : [{ seq: row.seq, callId, urls }];
+      return readPullRequestUrls(text).length === 0
+        ? []
+        : [{ seq: row.seq, callId, text }];
     });
     if (reported.length === 0) {
       return [];
@@ -859,10 +868,11 @@ export class PullRequestCaptureService implements OnModuleInit {
         calls.set(id, payload);
       }
     }
-    return reported.flatMap(({ seq, callId, urls }) =>
-      isPullRequestCreateCall(calls.get(callId)?.input)
-        ? urls.map((url) => ({ ...url, seq }))
-        : [],
-    );
+    return reported.flatMap(({ seq, callId, text }) => {
+      const call = pullRequestCreateCall(calls.get(callId)?.input);
+      return call === null
+        ? []
+        : readCreatedPullRequests(text, call).map((url) => ({ ...url, seq }));
+    });
   }
 }

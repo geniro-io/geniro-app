@@ -7,6 +7,7 @@ import {
   recordOutcomeResultText,
   threadOutcomeResultText,
 } from './record-outcome.reader';
+import { recordOutcomeSchema } from './record-outcome.schema';
 
 const ARGS = {
   pr_number: 87,
@@ -16,7 +17,32 @@ const ARGS = {
   acceptance: 'not_yet',
 };
 
+describe('recordOutcomeSchema', () => {
+  it('tells the agent pr_url may be a GitHub pull request or a GitLab merge request', () => {
+    const properties = recordOutcomeSchema().properties as Record<
+      string,
+      { description: string }
+    >;
+
+    expect(properties.pr_url?.description).toContain('github.com');
+    expect(properties.pr_url?.description).toContain('merge_requests');
+  });
+});
+
 describe('readRecordOutcome', () => {
+  it('reads a GitLab merge request URL into the broker’s input', () => {
+    expect(
+      readRecordOutcome({
+        ...ARGS,
+        pr_number: 42,
+        pr_url: 'https://gitlab.com/acme/web/-/merge_requests/42',
+      }),
+    ).toMatchObject({
+      prNumber: 42,
+      prUrl: 'https://gitlab.com/acme/web/-/merge_requests/42',
+    });
+  });
+
   it('reads every field into the broker’s input', () => {
     expect(
       readRecordOutcome({

@@ -352,6 +352,18 @@ describe('TaskFilesService (in-memory sqlite)', () => {
       expect(existsSync(stored!.path)).toBe(true);
     });
 
+    it('keeps a stored file the report shows percent-encoded', async () => {
+      const card = await withUploads.upload(taskId, 'shot one.png', bytes);
+      const [stored] = card.attachments;
+      await tasks.update(taskId, {
+        report: `![shot](${encodeURI(stored!.path)})`,
+      });
+
+      await withUploads.detach(taskId, stored!.id);
+
+      expect(existsSync(stored!.path)).toBe(true);
+    });
+
     it('leaves a user’s own file where it is', async () => {
       const path = write('bundle.zip');
       const card = await withUploads.attach(taskId, path);

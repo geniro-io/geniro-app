@@ -21,7 +21,7 @@ import {
   type TaskFileWire,
   type TaskWire,
 } from '../tasks.types';
-import { parseTaskFiles } from '../utils/task-files';
+import { cardTextShows, parseTaskFiles } from '../utils/task-files';
 import { TaskAttachmentService } from './task-attachment.service';
 import { TasksService } from './tasks.service';
 
@@ -228,9 +228,7 @@ export class TaskFilesService {
         held.filter((row) => row.id !== attachmentId),
       );
       await em.flush();
-      const shown = [task.description, task.report].some(
-        (text) => text?.includes(dropped.path) === true,
-      );
+      const shown = cardTextShows(task, dropped.path);
       if (!shown) {
         await this.uploads?.discard(taskId, dropped.path).catch(() => false);
       }

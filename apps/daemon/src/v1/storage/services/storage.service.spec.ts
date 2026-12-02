@@ -1,5 +1,12 @@
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  existsSync,
+  lutimesSync,
+  mkdirSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, join } from 'node:path';
 
 import {
   defineConfig,
@@ -524,6 +531,199 @@ describe('StorageService', () => {
     expect(existsSync(join(root, 'task-attachments', kept.id))).toBe(true);
     expect(existsSync(join(root, 'task-attachments', gone.id))).toBe(true);
     expect(service.job()).toMatchObject({ state: 'done', removed: 1 });
+  });
+
+  describe("a live card's own folder", () => {
+    let taskId: string;
+    let cardDir: string;
+
+    const at = (...parts: string[]): string => join(cardDir, ...parts);
+
+    async function newCard(deletedAt: Date | null = null): Promise<void> {
+      const task = await new TaskDao(orm.em).create({
+        projectId: 'p',
+        title: 'card',
+        deletedAt,
+      });
+      taskId = task.id;
+      cardDir = join(root, 'task-attachments', taskId);
+    }
+
+    async function nameOnCard(fields: {
+      listed?: string[];
+      description?: string;
+      report?: string;
+    }): Promise<void> {
+      await orm.em.fork().nativeUpdate(
+        Task,
+        { id: taskId },
+        {
+          attachments: JSON.stringify(
+            (fields.listed ?? []).map((path, index) => ({
+              id: `f${index}`,
+              name: basename(path),
+              path,
+              bytes: 10,
+            })),
+          ),
+          description: fields.description ?? null,
+          report: fields.report ?? null,
+        },
+        { filters: false },
+      );
+    }
+
+    function oldFile(path: string): void {
+      write(path);
+      age(path);
+      age(join(path, '..'));
+    }
+
+    async function offered() {
+      return group(await service.usage(), 'taskFiles')?.clean.find(
+        (option) => option.target === 'orphanTaskFiles',
+      );
+    }
+
+    it('offers and deletes an old file nothing on the card names, and the upload folder it sat in', async () => {
+      await newCard();
+      oldFile(at('copy.png'));
+      oldFile(at('upload', 'shot.png'));
+      age(cardDir);
+
+      expect(await offered()).toMatchObject({ count: 2 });
+      await service.start('orphanTaskFiles');
+      await settle();
+
+      expect(existsSync(at('copy.png'))).toBe(false);
+      expect(existsSync(at('upload'))).toBe(false);
+      expect(existsSync(cardDir)).toBe(true);
+      expect(service.job()).toMatchObject({ state: 'done', removed: 2 });
+    });
+
+    it("keeps a listed file, a picture pasted into the description and the report's pictures, bare, bracketed or encoded", async () => {
+      await newCard();
+      const listed = at('listed', 'brief.md');
+      const pasted = at('pasted.png');
+      const bracketed = at('report', 'shot one.png');
+      const encoded = at('encoded', 'shot two.png');
+      await nameOnCard({
+        listed: [listed],
+        description: `See ![Pasted image](${pasted})`,
+        report: `![one](<${bracketed}>)\n\n![two](${encodeURI(encoded)})`,
+      });
+      for (const path of [listed, pasted, bracketed, encoded]) {
+        oldFile(path);
+      }
+      oldFile(at('stray.png'));
+      age(cardDir);
+
+      expect(await offered()).toMatchObject({ count: 1 });
+      await service.start('orphanTaskFiles');
+      await settle();
+
+      expect(existsSync(at('stray.png'))).toBe(false);
+      for (const path of [listed, pasted, bracketed, encoded]) {
+        expect(existsSync(path)).toBe(true);
+      }
+    });
+
+    it("keeps what a deleted card's description names, its row counting as existing", async () => {
+      await newCard(new Date(NOW));
+      const pasted = at('pasted.png');
+      await nameOnCard({ description: `![Pasted image](${pasted})` });
+      oldFile(pasted);
+      oldFile(at('stray.png'));
+      age(cardDir);
+
+      expect(await offered()).toMatchObject({ count: 1 });
+      await service.start('orphanTaskFiles');
+      await settle();
+
+      expect(existsSync(pasted)).toBe(true);
+      expect(existsSync(at('stray.png'))).toBe(false);
+    });
+
+    it('leaves an unnamed file or upload folder that changed lately', async () => {
+      await newCard();
+      write(at('fresh.png'));
+      age(at('fresh.png'), new Date(NOW - 60_000));
+      oldFile(at('upload', 'shot.png'));
+      age(at('upload'), new Date(NOW - 60_000));
+      age(cardDir);
+
+      expect(await offered()).toBeUndefined();
+      await service.start('orphanTaskFiles');
+      await settle();
+
+      expect(existsSync(at('fresh.png'))).toBe(true);
+      expect(existsSync(at('upload', 'shot.png'))).toBe(true);
+    });
+
+    it('reads what the card names again at the press, keeping a file named since the page measured', async () => {
+      await newCard();
+      const pasted = at('pasted.png');
+      oldFile(pasted);
+      age(cardDir);
+      expect(await offered()).toMatchObject({ count: 1 });
+
+      await nameOnCard({ description: `![Pasted image](${pasted})` });
+      await service.start('orphanTaskFiles');
+      await settle();
+
+      expect(existsSync(pasted)).toBe(true);
+      expect(service.job()).toMatchObject({ state: 'done', removed: 0 });
+    });
+
+    it('removes an old link in the folder and never what it points at', async () => {
+      await newCard();
+      const outside = join(root, 'elsewhere');
+      write(join(outside, 'mine.txt'));
+      mkdirSync(cardDir, { recursive: true });
+      symlinkSync(join(outside, 'mine.txt'), at('to-file'));
+      symlinkSync(outside, at('to-folder'));
+      for (const link of [at('to-file'), at('to-folder')]) {
+        lutimesSync(link, OLD, OLD);
+      }
+      age(cardDir);
+
+      expect(await offered()).toMatchObject({ count: 2 });
+      await service.start('orphanTaskFiles');
+      await settle();
+
+      expect(existsSync(at('to-file'))).toBe(false);
+      expect(existsSync(at('to-folder'))).toBe(false);
+      expect(existsSync(join(outside, 'mine.txt'))).toBe(true);
+    });
+
+    it("never walks a card's folder that is a link to somewhere else", async () => {
+      await newCard();
+      const outside = join(root, 'elsewhere');
+      oldFile(join(outside, 'mine.png'));
+      mkdirSync(join(root, 'task-attachments'), { recursive: true });
+      symlinkSync(outside, cardDir);
+
+      expect(await offered()).toBeUndefined();
+      await service.start('orphanTaskFiles');
+      await settle();
+
+      expect(existsSync(join(outside, 'mine.png'))).toBe(true);
+    });
+
+    it('deletes only the unnamed file of an upload folder that also holds a named one', async () => {
+      await newCard();
+      const kept = at('upload', 'kept.png');
+      await nameOnCard({ report: `![kept](${kept})` });
+      oldFile(kept);
+      oldFile(at('upload', 'stray.png'));
+      age(cardDir);
+
+      await service.start('orphanTaskFiles');
+      await settle();
+
+      expect(existsSync(kept)).toBe(true);
+      expect(existsSync(at('upload', 'stray.png'))).toBe(false);
+    });
   });
 
   it('refuses a second clean-up while one runs', async () => {

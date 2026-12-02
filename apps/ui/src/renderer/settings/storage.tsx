@@ -131,8 +131,9 @@ function cleanLabel(option: StorageCleanOption): string {
     case StorageCleanTarget.CompactDatabase:
       return `Compact${size}`;
     case StorageCleanTarget.OrphanChatFiles:
-    case StorageCleanTarget.OrphanTaskFiles:
       return `Delete ${option.count} orphaned folder${option.count === 1 ? '' : 's'}${size}`;
+    case StorageCleanTarget.OrphanTaskFiles:
+      return `Delete ${option.count} orphaned item${option.count === 1 ? '' : 's'}${size}`;
     case StorageCleanTarget.TeamBackups:
       return `Delete ${option.count} backup${option.count === 1 ? '' : 's'}${size}`;
     case StorageCleanTarget.Logs:

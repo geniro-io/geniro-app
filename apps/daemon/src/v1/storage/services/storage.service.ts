@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readdir, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { lstat, readdir, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
@@ -19,6 +19,7 @@ import {
 } from '../../diagnostics/utils/debug-sink';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { TASK_ATTACHMENTS_DIR_NAME } from '../../tasks/utils/task-attachments';
+import { cardTextShows, parseTaskFiles } from '../../tasks/utils/task-files';
 import { TEAM_BACKUP_DIR } from '../../teams/utils/team-backup';
 import {
   type SeenInodes,
@@ -470,15 +471,70 @@ export class StorageService {
     return this.measured(paths);
   }
 
-  /** Folders of cards that no longer exist, deleted ones' rows included. */
+  /**
+   * Folders of cards that no longer exist, deleted ones' rows included, and
+   * what a card's own folder holds that the card no longer names.
+   */
   private async orphanTaskFiles(): Promise<Doomed[]> {
-    const tasks = await this.taskDao.allIdsIncludingDeleted(this.em.fork());
-    return this.measured(
-      await this.staleUnknown(
-        join(this.root, TASK_ATTACHMENTS_DIR_NAME),
-        tasks,
-      ),
+    const dir = join(this.root, TASK_ATTACHMENTS_DIR_NAME);
+    const em = this.em.fork();
+    const tasks = await this.taskDao.allIdsIncludingDeleted(em);
+    const paths = await this.staleUnknown(dir, tasks);
+    const folders = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    const cards = await this.taskDao.fileReferences(
+      folders
+        .filter((entry) => entry.isDirectory() && tasks.has(entry.name))
+        .map((entry) => entry.name),
+      em,
     );
+    for (const card of cards) {
+      const listed = new Set(
+        parseTaskFiles(card.attachments).map((row) => row.path),
+      );
+      const named = (path: string): boolean =>
+        listed.has(path) || cardTextShows(card, path);
+      paths.push(...(await this.unnamedIn(join(dir, card.id), named)).paths);
+    }
+    return this.measured(paths);
+  }
+
+  /**
+   * The old entries under a card's folder that the card does not name: a
+   * sub-folder whole when everything in it goes, else what goes one by one.
+   * A symlink is an entry of its own, never followed.
+   */
+  private async unnamedIn(
+    dir: string,
+    named: (path: string) => boolean,
+  ): Promise<{ paths: string[]; whole: boolean }> {
+    const paths: string[] = [];
+    let whole = true;
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      const folder = entry.isDirectory();
+      if ((!folder && named(path)) || !(await this.isOld(path))) {
+        whole = false;
+        continue;
+      }
+      if (!folder) {
+        paths.push(path);
+        continue;
+      }
+      const inner = await this.unnamedIn(path, named);
+      if (inner.whole) {
+        paths.push(path);
+      } else {
+        paths.push(...inner.paths);
+        whole = false;
+      }
+    }
+    return { paths, whole };
+  }
+
+  private async isOld(path: string): Promise<boolean> {
+    const info = await lstat(path).catch(() => null);
+    return info !== null && this.now() - info.mtimeMs >= ORPHAN_MIN_AGE_MS;
   }
 
   private async staleUnknown(

@@ -231,3 +231,43 @@ describe('TimelineEventRow — tone', () => {
     ).toBeTruthy();
   });
 });
+
+describe('TimelineEventRow — rail', () => {
+  it('draws the icon in a round dot before the text and the time after the sentence', () => {
+    const el = draw({ variant: 'rail', icon: ShieldAlert, tone: 'warning' });
+
+    const icon = el.querySelector('svg')!;
+    expect(icon.parentElement!.className).toContain('rounded-full');
+    expect(icon.parentElement!.className).toContain('text-warning');
+    const time = el.querySelector('time')!;
+    expect(
+      icon.compareDocumentPosition(time) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('keeps an action outside the row activator, so pressing it does not activate the row', () => {
+    const onActivate = vi.fn();
+    const onAction = vi.fn();
+    const el = draw({
+      variant: 'rail',
+      onActivate,
+      activateLabel: 'Go to it',
+      actions: (
+        <button type="button" onClick={onAction}>
+          Open
+        </button>
+      ),
+    });
+    const activator = buttonNamed(el, 'Go to it');
+    const open = [...el.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === 'Open',
+    )!;
+
+    expect(activator.contains(open)).toBe(false);
+    act(() => {
+      open.click();
+    });
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+});

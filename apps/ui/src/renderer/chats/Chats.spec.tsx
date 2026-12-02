@@ -381,6 +381,49 @@ function terminal(seq: number): ChatItem {
   };
 }
 
+/** A context reading for the metrics read the composer ring's popover draws. */
+function contextMetricsReading() {
+  return {
+    context: {
+      categories: [],
+      totalTokens: 120_000,
+      maxTokens: 200_000,
+      model: null,
+      autoCompactAtTokens: null,
+      autoCompactEnabled: true,
+      memoryFiles: [],
+      servers: [],
+    },
+    breakdownReason: null,
+    totals: {
+      turns: 1,
+      costUsd: null,
+      inputTokens: null,
+      outputTokens: null,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+      ownerKey: null,
+      thinkingTokens: null,
+      workedMs: null,
+    },
+  };
+}
+
+/** Pins the composer ring's popover by a click on the ring. */
+async function openContextRing(container: HTMLElement): Promise<void> {
+  await act(async () => {
+    container
+      .querySelector<HTMLButtonElement>('button[aria-label^="Context "]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+}
+
+function popoverButton(label: string): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (button) => button.textContent === label,
+  );
+}
+
 function approval(runId: string, seq: number, requestId: string): ChatItem {
   return {
     id: `${runId}-approval-${seq}`,
@@ -1509,6 +1552,31 @@ describe('Chats — the chat browser column', () => {
     expect(panel.contains(toggle)).toBe(false);
   });
 
+  it('keeps one browser column and the inspector in its own track across chat switches', async () => {
+    runtimeOverride.remote = false;
+    const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    Object.assign(client, {
+      onUsageRecorded: () => () => undefined,
+      onSharesChanged: () => () => undefined,
+    });
+    const container = await mount(client);
+
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+    await clickRun(container, 'My chat');
+
+    const columns = container.querySelectorAll('[data-slot="browser-column"]');
+    const panel = container.querySelector(
+      'aside[aria-label="Thread inspector"]',
+    )!;
+    expect(columns).toHaveLength(1);
+    expect(panel.previousElementSibling).toBe(columns[0]);
+    expect(panel.parentElement!.lastElementChild).toBe(panel);
+  });
+
   it('draws no browser column or globe on a paired device', async () => {
     runtimeOverride.remote = true;
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
@@ -1573,7 +1641,7 @@ describe('Chats — room for the inspector', () => {
     expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
   });
 
-  it('lays a lone inspector over the thread when its column does not fit, without shutting it', async () => {
+  it('opens a lone inspector that does not fit as a column beside the thread, never over it', async () => {
     stubGridWidth(700);
     const container = await opened();
 
@@ -1583,17 +1651,84 @@ describe('Chats — room for the inspector', () => {
     expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).not.toBe(true);
 
     await clickEl(
-      container.querySelector<HTMLElement>('[data-slot="progress-chip"]')!,
+      container.querySelector<HTMLElement>('[data-slot="timeline-chip"]')!,
     );
     expect(
-      document.querySelector(
-        '[data-slot="side-sheet"] [data-slot="thread-inspector-tab"]',
+      container.querySelector(
+        '[data-slot="thread-inspector"][data-placement="column"] [data-slot="thread-inspector-tab"]',
       ),
     ).not.toBeNull();
-    expect(
-      container.querySelector('[data-slot="thread-inspector"][data-placement]'),
-    ).toBeNull();
+    expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
     expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
+  });
+
+  it('gives the room to whichever of the chat list and the inspector was opened last', async () => {
+    stubGridWidth(1000);
+    const container = await opened();
+    const list = (): Element =>
+      container.querySelector('[data-slot="chat-list"]')!;
+    expect(classesOf(list())).toContain('hidden');
+
+    await clickEl(
+      container.querySelector<HTMLElement>(
+        '[data-slot="chat-header"] button[aria-label="Show chats"]',
+      )!,
+    );
+    expect(classesOf(list())).not.toContain('hidden');
+    expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(true);
+
+    await clickEl(
+      container.querySelector<HTMLElement>('[data-slot="timeline-chip"]')!,
+    );
+    expect(
+      container.querySelector(
+        '[data-slot="thread-inspector"][data-placement="column"]',
+      ),
+    ).not.toBeNull();
+    expect(classesOf(list())).toContain('hidden');
+    expect(
+      container.querySelector(
+        '[data-slot="chat-header"] button[aria-label="Show chats"]',
+      ),
+    ).not.toBeNull();
+  });
+
+  it('brings the chat list back once a widened window has room for it again', async () => {
+    const resized: ((entries: unknown[]) => void)[] = [];
+    globals.ResizeObserver = class {
+      constructor(callback: (entries: unknown[]) => void) {
+        resized.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+    stubGridWidth(1000);
+    const container = await opened();
+    const list = (): Element =>
+      container.querySelector('[data-slot="chat-list"]')!;
+    expect(classesOf(list())).toContain('hidden');
+
+    stubGridWidth(1050);
+    await act(async () => {
+      for (const callback of resized) {
+        callback([]);
+      }
+    });
+    expect(classesOf(list())).toContain('hidden');
+
+    stubGridWidth(3000);
+    await act(async () => {
+      for (const callback of resized) {
+        callback([]);
+      }
+    });
+    expect(classesOf(list())).not.toContain('hidden');
+    expect(
+      container.querySelector(
+        '[data-slot="thread-inspector"][data-placement="column"]',
+      ),
+    ).not.toBeNull();
   });
 
   it('shuts the older of the inspector and the browser pane when both cannot fit', async () => {
@@ -1603,61 +1738,6 @@ describe('Chats — room for the inspector', () => {
 
     expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).toBe(true);
     expect(readThreadFlag('r1', BROWSER_PANE_OPEN_KEY)).toBe(true);
-  });
-});
-
-describe('Chats — the inspector Changes tab counts unsent review comments', () => {
-  const comment = (id: string, status: 'draft' | 'sent') => ({
-    id,
-    number: 1,
-    folder: '/proj',
-    path: 'src/a.ts',
-    side: 'new' as const,
-    startLine: 1,
-    endLine: 1,
-    quote: 'const a = 1;',
-    body: 'Extract this.',
-    status,
-    sentSeq: status === 'sent' ? 7 : null,
-    sentAt: status === 'sent' ? '2026-11-24T10:01:00.000Z' : null,
-    agentStatus: null,
-    agentReply: null,
-    agentRepliedAt: null,
-    agentMemberId: null,
-    createdAt: '2026-11-24T10:00:00.000Z',
-    updatedAt: '2026-11-24T10:00:00.000Z',
-  });
-
-  const changesText = async (
-    comments: ReturnType<typeof comment>[],
-  ): Promise<string> => {
-    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
-    api.listReviewComments.mockResolvedValue({ comments });
-    const { client } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
-    const tab = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="thread-inspector"] button',
-      ),
-    ].find((button) => button.textContent?.startsWith('Changes'))!;
-    await clickEl(tab);
-    return (
-      document.querySelector('[data-slot="thread-inspector"]')?.textContent ??
-      ''
-    );
-  };
-
-  it('says one comment is not sent for one draft', async () => {
-    expect(await changesText([comment('c1', 'draft')])).toContain(
-      '1 comment not sent',
-    );
-  });
-
-  it('does not count a comment that was sent', async () => {
-    expect(await changesText([comment('c1', 'sent')])).not.toContain(
-      'not sent',
-    );
   });
 });
 
@@ -1914,7 +1994,7 @@ describe('Chats — searching one conversation', () => {
     expect(marked()).toHaveLength(0);
   });
 
-  it('reads the timeline only once the inspector Progress tab shows it, and jumps the transcript from a row', async () => {
+  it('reads the timeline only once the inspector Timeline tab shows it, and jumps the transcript from a row', async () => {
     // The timeline's drawing is pinned in `thread-timeline.spec.tsx`. What only
     // this spec reaches is the wiring: the read is gated on the window, the
     // panel's icon opens it on Timeline, and a row's press closes the window
@@ -1938,24 +2018,24 @@ describe('Chats — searching one conversation', () => {
     await clickRun(container, 'My chat');
     expect(api.readChatTimeline).not.toHaveBeenCalled();
 
-    const progressTab = [
+    const timelineTab = [
       ...document.querySelectorAll<HTMLButtonElement>(
         '[data-slot="thread-inspector"] button',
       ),
-    ].find((button) => button.textContent?.startsWith('Progress'));
-    expect(progressTab).not.toBe(undefined);
+    ].find((button) => button.textContent?.startsWith('Timeline'));
+    expect(timelineTab).not.toBe(undefined);
     await act(async () => {
-      progressTab!.click();
+      timelineTab!.click();
     });
     expect(api.readChatTimeline).toHaveBeenCalled();
     expect(
       document.querySelector<HTMLElement>('[data-slot="thread-inspector-tab"]')
         ?.dataset.tab,
-    ).toBe('progress');
+    ).toBe('timeline');
 
     const rows = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="timeline-row"][data-kind="message"] > button',
+        '[data-slot="timeline-row"][data-kind="message"] button',
       ),
     );
     expect(rows.map((b) => b.getAttribute('aria-label'))).toEqual([
@@ -1980,7 +2060,7 @@ describe('Chats — searching one conversation', () => {
     ).not.toContain('bg-accent/60');
   });
 
-  it('opens the inspector on its Progress tab from the shelf chip, and shuts it with its close button', async () => {
+  it('opens the inspector on its Timeline tab from the shelf chip, and shuts it with its close button', async () => {
     api.listRunItems.mockResolvedValue([msg(900, 'user', 'the first ask')]);
     const { client } = makeClient();
     const container = await mount(client);
@@ -1991,13 +2071,13 @@ describe('Chats — searching one conversation', () => {
       )?.dataset.tab;
 
     const chip = container.querySelector<HTMLButtonElement>(
-      '[data-slot="progress-chip"]',
+      '[data-slot="timeline-chip"]',
     );
     expect(chip).not.toBe(null);
     await act(async () => {
       chip!.click();
     });
-    expect(shownTab()).toBe('progress');
+    expect(shownTab()).toBe('timeline');
 
     await act(async () => {
       document.body
@@ -2008,6 +2088,29 @@ describe('Chats — searching one conversation', () => {
     });
     expect(document.querySelector('[data-slot="thread-inspector"]')).toBe(null);
   });
+
+  it.each(['changes', 'context'])(
+    'a thread saved on the removed %s tab opens the inspector on Agents',
+    async (removedTab) => {
+      api.listRunItems.mockResolvedValue([msg(900, 'user', 'the first ask')]);
+      writeThreadFlag('r1', `inspector:tab:${removedTab}`, true);
+      setInspectorOpen('r1', true);
+      try {
+        const { client } = makeClient();
+        const container = await mount(client);
+        await clickRun(container, 'My chat');
+
+        expect(
+          document.body.querySelector('[data-slot="agents-tab"]'),
+        ).not.toBeNull();
+        expect(
+          document.body.querySelector('[data-slot="thread-inspector-tab"]'),
+        ).toBeNull();
+      } finally {
+        forgetThread('r1');
+      }
+    },
+  );
 
   it('keeps the seq anchor a FLEX parent, so a bubble stays where it belongs', async () => {
     // `align-self` resolves only against a flex parent, and a bare
@@ -5575,6 +5678,42 @@ describe('Chats team runs', () => {
     };
   }
 
+  it('a team run’s ring offers no Compact now', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        mode: 'lead',
+        members: [
+          { id: 'a1', name: 'Reviewer', agent: 'claude', approval: 'auto' },
+        ],
+        triggers: [{ kind: 'first-message', member: 'a1' }],
+        instructionBlocks: [],
+      },
+    });
+    api.readChatMetrics.mockResolvedValue(contextMetricsReading());
+    const { client, emitLiveText } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    await act(async () => {
+      emitLiveText({
+        runId: 'w1',
+        memberId: 'a1',
+        text: 'working',
+        ownerKey: null,
+        thinkingTokens: null,
+        ...LIVE_DELTA_REST,
+        contextTokens: 120_000,
+        contextWindowTokens: 200_000,
+      });
+    });
+
+    await openContextRing(container);
+    expect(document.body.textContent).toContain('Auto-compact');
+    expect(popoverButton('Compact now')).toBeUndefined();
+  });
+
   it('reads the outcome history of a team run only, again when an announce carries a newer outcome', async () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitRunStatus } = makeClient();
@@ -7445,9 +7584,7 @@ describe('Chats team runs', () => {
     await pickMenuRow(container, targetTrigger(container), 'Review team');
 
     await clickEl(targetTrigger(container));
-    expect(container.textContent).toContain(
-      'The first message goes to Reviewer.',
-    );
+    expect(container.textContent).toContain('First message → Reviewer');
   });
 
   it('routes Stop on a team run to the team cancel endpoint', async () => {
@@ -7950,7 +8087,7 @@ describe('Chats — the whole-run reads a thread’s own rows move', () => {
     createdAt: 'now',
   };
 
-  /** Opens the inspector's Progress tab, from the agents panel's icon. */
+  /** Opens the inspector's Timeline tab, from the header's Thread timeline action. */
   async function openTimeline(container: HTMLElement): Promise<void> {
     await pickHeaderAction(container, 'Thread timeline');
     await flushChats();
@@ -10117,7 +10254,7 @@ describe('Chats queued messages', () => {
     expect(card.getAttribute('data-look')).toBe('start');
   });
 
-  it('puts the context ring and its figures beside the who chip, before Send', async () => {
+  it('puts the context ring beside the who chip, before Send, with its figures in the readout only', async () => {
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'hi'),
       {
@@ -10141,7 +10278,10 @@ describe('Chats queued messages', () => {
     const meter = container.querySelector('[data-slot="context-meter"]')!;
 
     expect(card.contains(meter)).toBe(true);
-    expect(meter.textContent).toContain('26k / 200k');
+    expect(meter.textContent).not.toContain('26k / 200k');
+    expect(
+      meter.querySelector('button[aria-expanded]')?.getAttribute('aria-label'),
+    ).toBe('Context 13% full — 26k of 200k');
     expect(
       modelTrigger(container).compareDocumentPosition(meter) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -11066,6 +11206,95 @@ describe('Chats queued messages', () => {
     expect(container.querySelector('textarea')!.placeholder).toBe(
       'Agent is working — your message will queue…',
     );
+  });
+
+  it('Compact now on an idle chat sends /compact to that chat and keeps the draft', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        contextTokens: 120_000,
+        contextWindowTokens: 200_000,
+      },
+    ]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    api.readChatMetrics.mockResolvedValue(contextMetricsReading());
+    api.sendChatMessage.mockResolvedValue(msg(2, 'user', '/compact'));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await type(container, 'half-written thought');
+
+    await openContextRing(container);
+    expect(popoverButton('Compact now')).toBeDefined();
+    await act(async () => {
+      popoverButton('Compact now')!.click();
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: 'r1',
+        sendMessageDto: expect.objectContaining({ text: '/compact' }),
+      }),
+    );
+    expect(container.querySelector('textarea')!.value).toBe(
+      'half-written thought',
+    );
+  });
+
+  it('Compact now while the agent works keeps the draft and queues /compact', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, contextTokens: 120_000, contextWindowTokens: 200_000 },
+    ]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    api.readChatMetrics.mockResolvedValue(contextMetricsReading());
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(composerButton(container, 'Stop')).not.toBeNull();
+    await type(container, 'half-written thought');
+
+    await openContextRing(container);
+    expect(popoverButton('Compact now')).toBeDefined();
+    await act(async () => {
+      popoverButton('Compact now')!.click();
+    });
+
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[aria-label="Queued messages"]')?.textContent,
+    ).toContain('/compact');
+    expect(container.querySelector('textarea')!.value).toBe(
+      'half-written thought',
+    );
+  });
+
+  it('an archived chat draws no composer, so no ring offers Compact now', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        archivedAt: 'then',
+        contextTokens: 120_000,
+        contextWindowTokens: 200_000,
+      },
+    ]);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    api.readChatMetrics.mockResolvedValue(contextMetricsReading());
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(container.querySelector('textarea')).toBeNull();
+    expect(document.body.textContent).toContain('This chat is archived');
+    for (const ring of container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label^="Context "]',
+    )) {
+      await act(async () => {
+        ring.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(popoverButton('Compact now')).toBeUndefined();
+    }
   });
 
   it('QUEUES a geniro command instead of refusing it mid-turn', async () => {
@@ -21609,6 +21838,23 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(detail.at(-1)).toBe(false);
   });
 
+  it('the phone actions sheet’s Changes row opens the review screen', async () => {
+    stubNarrowMatchMedia(true);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
+    const changes = [
+      ...document.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent?.startsWith('Changes'));
+    expect(changes).toBeDefined();
+    await clickEl(changes!);
+
+    expect(document.body.textContent).toContain('Review changes');
+  });
+
   it('opens a tapped thread as its own page, and back CLOSES it to the list', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     stubNarrowMatchMedia(true);
@@ -23911,12 +24157,14 @@ describe('Chats — one hosted conversation', () => {
     expect(container.querySelector('textarea')!.rows).toBe(1);
   });
 
-  it('opens the side panel of a compact chat over its conversation when its header asks, and only then', async () => {
+  it('opens the side panel of a compact chat beside its conversation when its header asks, and only then', async () => {
     const { client } = makeClient();
     const container = await mount(client, undefined, {
       hosted: hostedThread({ compact: true }),
     });
-    expect(container.querySelector('[data-slot="side-sheet"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
 
     await act(async () => {
       container
@@ -23927,12 +24175,12 @@ describe('Chats — one hosted conversation', () => {
     });
 
     expect(
-      container.ownerDocument.querySelector('[data-slot="side-sheet"]'),
-    ).not.toBeNull();
-    expect(
       container.querySelector(
         '[data-placement="column"][data-slot="thread-inspector"]',
       ),
+    ).not.toBeNull();
+    expect(
+      container.ownerDocument.querySelector('[data-slot="side-sheet"]'),
     ).toBeNull();
   });
 

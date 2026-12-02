@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Seeder } from '@mikro-orm/seeder';
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import { environment } from '../../environments';
 import {
   callMembershipLookupOf,
   callMembershipOf,
@@ -13,10 +14,14 @@ import {
 import { PULL_REQUEST_SCAN_VERSION } from '../../v1/agents/utils/pull-request-capture';
 import { searchIndexText } from '../../v1/agents/utils/searchable-text';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { Goal } from '../../v1/runs/entity/goal.entity';
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
+import { RunGroup } from '../../v1/runs/entity/run-group.entity';
 import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
+import { writeChangesRepo } from './fixture-changes-repo';
+import { releaseTeamRun } from './fixture-release-run';
 
 /**
  * Conversations that put the chat surface's harder states on screen, so they
@@ -40,10 +45,45 @@ import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
  * `payload` is another, so a hand-written INSERT is two chances to store a
  * shape the app cannot read, and it silently renders as an empty thread.
  */
-export class UiFixturesSeeder extends Seeder {
-  override async run(em: EntityManager): Promise<void> {
+export interface UiFixturesContext {
+  /** Where the git folders the chats open on are written; the stand profile's own `stand-folders` by default. */
+  foldersDir?: string;
+}
+
+export class UiFixturesSeeder extends Seeder<UiFixturesContext> {
+  override async run(
+    em: EntityManager,
+    context: UiFixturesContext = {},
+  ): Promise<void> {
     const cwd = seedCwd();
     await clearFixtureRuns(em, FIXTURE_ID_PREFIX);
+    await em.nativeDelete(RunGroup, { id: { $like: `${FIXTURE_ID_PREFIX}%` } });
+    const atlas = fixtureId('group-atlas');
+    const geniroApp = fixtureId('group-geniro-app');
+    const created = new Date();
+    em.create(RunGroup, {
+      id: atlas,
+      name: 'Atlas',
+      color: 'indigo',
+      position: 0,
+      collapsed: false,
+      createdAt: created,
+      updatedAt: created,
+    });
+    em.create(RunGroup, {
+      id: geniroApp,
+      name: 'Geniro app',
+      color: 'teal',
+      position: 1,
+      collapsed: false,
+      createdAt: created,
+      updatedAt: created,
+    });
+    const changesFolder = join(
+      context.foldersDir ?? join(environment.userDataDir, 'stand-folders'),
+      'atlas-changes',
+    );
+    const startSha = writeChangesRepo(changesFolder);
 
     writeChat(em, {
       id: 'untracked-subagents',
@@ -78,6 +118,7 @@ export class UiFixturesSeeder extends Seeder {
     // THREE chips, each narrower than a lone one, plus `All 6`.
     writeChat(em, {
       id: 'shelf-three-open',
+      extra: { groupId: atlas },
       title: 'Shelf — three open pull requests',
       minutesAgo: 4,
       cwd,
@@ -96,6 +137,7 @@ export class UiFixturesSeeder extends Seeder {
     // what makes the shared zoom viewer comparable between the two.
     writeChat(em, {
       id: 'gallery-card',
+      extra: { groupId: geniroApp },
       title: 'Gallery — a set of pictures, and the ways a tile can fail',
       minutesAgo: 2,
       // This fixture's own cwd, NOT the shared one: its tiles name real files
@@ -142,6 +184,12 @@ export class UiFixturesSeeder extends Seeder {
     // shown, kept here so the change is visibly scoped to the several case.
     writeChat(em, {
       id: 'shelf-one-open',
+      extra: {
+        groupId: atlas,
+        contextTokens: 118_000,
+        contextWindowTokens: 200_000,
+        contextEstimated: true,
+      },
       title: 'Shelf — one open, three merged',
       minutesAgo: 9,
       cwd,
@@ -153,6 +201,7 @@ export class UiFixturesSeeder extends Seeder {
     // thread produced this" is worth naming even when nothing is left to do.
     writeChat(em, {
       id: 'shelf-all-settled',
+      extra: { groupId: atlas },
       title: 'Shelf — all settled',
       minutesAgo: 26,
       cwd,
@@ -174,6 +223,7 @@ export class UiFixturesSeeder extends Seeder {
     const shells = writeShellLogs(em.config.get('dbName'));
     writeChat(em, {
       id: 'shells-detached',
+      extra: { groupId: geniroApp },
       title: 'Shells — four detached commands',
       minutesAgo: 2,
       cwd,
@@ -257,6 +307,7 @@ export class UiFixturesSeeder extends Seeder {
     // that holds the truncating title.
     writeChat(em, {
       id: 'header-long-title',
+      extra: { groupId: geniroApp },
       title:
         'Header — a deliberately very long conversation title that has to give way before the figures do',
       minutesAgo: 51,
@@ -264,14 +315,55 @@ export class UiFixturesSeeder extends Seeder {
       pullRequests: [OPEN[1]!],
       items: [say('hello'), reply('Hi.'), turnComplete()],
     });
+
+    writeChat(em, {
+      id: 'changes-since-start',
+      title: 'Changes — edits since the thread started',
+      minutesAgo: 14,
+      cwd: changesFolder,
+      items: [
+        say(
+          'Tighten the sidebar width clamp and leave the notes for the review.',
+        ),
+        reply(
+          'The clamp is committed. The README edit and the notes file are still in the working tree.',
+        ),
+        turnComplete(),
+      ],
+      extra: {
+        startSha,
+        startDirty: false,
+        contextTokens: 64_000,
+        contextWindowTokens: 200_000,
+        contextEstimated: false,
+      },
+    });
+
+    const release = releaseTeamRun(
+      em,
+      fixtureId('release-team-run'),
+      Date.now(),
+    );
+    writeChat(em, {
+      id: 'release-team-run',
+      title: 'Release 2.4.0 — the crew walks its stages',
+      minutesAgo: 30,
+      cwd,
+      team: release.team,
+      pullRequests: release.pullRequests,
+      items: release.items,
+      extra: release.extra,
+    });
   }
 }
 
-interface PullRequestRef {
+/** A pull request a chat opened. `seq` is the row that reported it, when that is not its place in the list. */
+export interface PullRequestRef {
   owner: string;
   repo: string;
   number: number;
   url: string;
+  seq?: number;
 }
 
 export interface SeedItem {
@@ -296,6 +388,8 @@ export interface TeamRunSpec {
 export interface TeamRunMemberSpec {
   id: string;
   agentKind: AgentKind;
+  status?: 'pending' | 'completed';
+  context?: { tokens: number; windowTokens: number; estimated: boolean };
   promptCacheWarmups?: number;
   promptCacheWarmupCostUsd?: number;
 }
@@ -515,7 +609,7 @@ export const fixtureId = (name: string): string =>
  * runtime state is not a seed's to touch. `usage_events` is an append-only
  * spend ledger the Stats page reads and is exempt even from run teardown;
  * `node_state` is the executor's, except the rows of a fixture team run: those
- * name the run they belong to and go with it. The command center's roster rows
+ * name the run they belong to and go with it, and so do a fixture run's goals, which are keyed by run and number. The command center's roster rows
  * that name a deleted run are the other exception: they would point at nothing,
  * and the next seed would collide with them on the unique thread key.
  */
@@ -535,6 +629,7 @@ export async function clearFixtureRuns(
   const ids = runs.map((run) => run.id);
   await em.nativeDelete(Item, { runId: { $in: ids } });
   await em.nativeDelete(NodeState, { runId: { $in: ids } });
+  await em.nativeDelete(Goal, { runId: { $in: ids } });
   await em.nativeDelete(CommandCenterRosterEntry, {
     $or: [{ managerRunId: { $in: ids } }, { threadRunId: { $in: ids } }],
   });
@@ -557,7 +652,7 @@ export const seedCwd = (): string =>
  * One chat's run row and its transcript, written through the entities.
  *
  * `extra` carries what a scenario sets beyond a finished chat: a standing
- * question or a command center's flag.
+ * question, a command center's flag, a group, a git work folder's start, a context reading or a team run's stages and goals.
  */
 export function writeChat(
   em: EntityManager,
@@ -588,7 +683,22 @@ export function writeChat(
     team?: TeamRunSpec;
     /** The CLI of a single-agent chat; Claude when none is named. */
     agentKind?: AgentKind;
-    extra?: Partial<Pick<Run, 'commandCenter' | 'pendingQuestion'>>;
+    extra?: Partial<
+      Pick<
+        Run,
+        | 'commandCenter'
+        | 'pendingQuestion'
+        | 'groupId'
+        | 'startSha'
+        | 'startDirty'
+        | 'contextTokens'
+        | 'contextWindowTokens'
+        | 'contextEstimated'
+        | 'stageProgress'
+        | 'currentLead'
+        | 'goals'
+      >
+    >;
   },
 ): void {
   const now = Date.now();
@@ -611,7 +721,7 @@ export function writeChat(
         : JSON.stringify(
             spec.pullRequests.map((ref, index) => ({
               ...ref,
-              seq: index + 1,
+              seq: ref.seq ?? index + 1,
             })),
           ),
     // PAST the transcript, under the current scan version, so the daemon's
@@ -627,8 +737,11 @@ export function writeChat(
       {
         runId: run.id,
         memberId: member.id,
-        status: 'completed',
+        status: member.status ?? 'completed',
         agentKind: member.agentKind,
+        contextTokens: member.context?.tokens ?? null,
+        contextWindowTokens: member.context?.windowTokens ?? null,
+        contextEstimated: member.context?.estimated ?? null,
         startedAt: at.getTime(),
         promptCacheWarmups: member.promptCacheWarmups ?? 0,
         promptCacheWarmupCostUsd: member.promptCacheWarmupCostUsd ?? 0,

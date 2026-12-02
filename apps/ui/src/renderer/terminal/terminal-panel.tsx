@@ -72,8 +72,8 @@ export function TerminalPanel({
         onResize={resizeTo}
       />
       <div
-        data-slot="terminal-card"
-        className="mx-[19px] mt-[19px] mb-[19px] flex min-h-0 flex-1 flex-col overflow-hidden rounded-card border border-border/60">
+        data-slot="terminal-body"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex h-[34px] shrink-0 items-center gap-[4px] px-[8px]">
           <div
             role="group"

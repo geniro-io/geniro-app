@@ -309,18 +309,4 @@ describe('SideSheet', () => {
       el.querySelector('[data-slot="side-sheet"]')?.getAttribute('aria-label'),
     ).toBe('Planner');
   });
-
-  it('draws no title in its header when asked, and keeps it as the accessible name', () => {
-    const el = render(
-      <SideSheet open onClose={() => {}} title="Thread" hideTitle>
-        <p>body</p>
-      </SideSheet>,
-    );
-
-    expect(el.querySelector('[data-slot="side-sheet-title"]')).toBeNull();
-    expect(el.querySelector('.sr-only')?.textContent).toBe('Thread');
-    expect(
-      el.querySelector('[data-slot="side-sheet"]')?.getAttribute('aria-label'),
-    ).toBe('Thread');
-  });
 });

@@ -16,7 +16,6 @@ import {
   FileWarning,
   FolderGit2,
   FolderOpen,
-  Gauge,
   GitBranch,
   Globe,
   History,
@@ -33,7 +32,6 @@ import {
   ScanSearch,
   Search,
   Square,
-  Target,
   Terminal,
   Timer,
   Undo2,
@@ -76,11 +74,14 @@ import {
   openTurnWorkedMs,
   type Span,
 } from './turn-duration';
+import { unsentCommentsPhrase } from './use-review-comments';
 import type { ThreadAnalysisMark } from './use-thread-analysis';
 import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 /** The header's own width under which where, worked and cost move into the menu. */
 const NARROW_HEADER_PX = 640;
+/** The header's own width at or under which the avatars, the status time and the Browser and Terminal buttons leave it for the Agents tab, the status tooltip and the menu. */
+const COMPACT_HEADER_PX = 480;
 
 /**
  * The "nothing is running" default, hoisted so it is one identity: a `[]`
@@ -383,14 +384,20 @@ function capitalised(text: string): string {
 function ThreadStatusPill({
   reading,
   lastActivityAt,
+  timeInTitle = false,
 }: {
   reading: PillReading;
   lastActivityAt: string;
+  timeInTitle?: boolean;
 }): React.JSX.Element {
   const Icon = reading.icon;
+  const time = reading.settled ? formatRelativeTime(lastActivityAt) : null;
   return (
     <span
       data-slot="thread-status"
+      title={
+        timeInTitle && time !== null ? `${reading.label} · ${time}` : undefined
+      }
       className={cn(
         'inline-flex h-[22px] shrink-0 items-center gap-[6px] whitespace-nowrap text-[12px] font-medium',
         reading.ground === 'none'
@@ -410,10 +417,8 @@ function ThreadStatusPill({
         )}
       />
       {reading.label}
-      {reading.settled ? (
-        <span className="text-muted-foreground">
-          · {formatRelativeTime(lastActivityAt)}
-        </span>
+      {time !== null && !timeInTitle ? (
+        <span className="text-muted-foreground">· {time}</span>
       ) : null}
     </span>
   );
@@ -709,6 +714,7 @@ interface HeaderAction {
   hint?: string;
   disabled?: boolean;
   title?: string;
+  checked?: boolean;
 }
 
 /** One row of the phone's actions sheet: a label, its value at the right, a chevron. */
@@ -749,6 +755,20 @@ function SheetRow({
   );
 }
 
+/** The phone sheet's Changes value: the changed files, then the comments not sent. */
+function changesValue(
+  changesCount: number | null,
+  unsentComments: number,
+): string | null {
+  const parts = [
+    changesCount === null
+      ? null
+      : `${changesCount} ${changesCount === 1 ? 'file' : 'files'}`,
+    unsentComments > 0 ? unsentCommentsPhrase(unsentComments) : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length === 0 ? null : parts.join(' · ');
+}
+
 /**
  * The open transcript's header — ONE 46px row. On the LEFT the thread's title
  * (the part that truncates first) and one status pill; on the RIGHT where the
@@ -785,6 +805,7 @@ export function ChatHeader({
   members = EMPTY_MEMBERS,
   onOpenAgents,
   changesCount = null,
+  unsentComments = 0,
   onOpenChanges,
   browserOpen = false,
   onToggleBrowser,
@@ -811,8 +832,6 @@ export function ChatHeader({
   onArchive,
   onOpenProgress,
   progressSummary = null,
-  onOpenContext,
-  contextSummary = null,
   onBack,
   onShowList,
 }: {
@@ -865,8 +884,11 @@ export function ChatHeader({
   members?: readonly HeaderMember[];
   /** Opens the inspector's Agents tab; absent leaves the faces unpressable. */
   onOpenAgents?: () => void;
-  /** The changed files count on the Changes button; null hides the button. */
+  /** The phone sheet's Changes value: the changed files; null shows none. */
   changesCount?: number | null;
+  /** Review comments not sent to the agent yet, added to the Changes value. */
+  unsentComments?: number;
+  /** The phone sheet's Changes row: the review screen. */
   onOpenChanges?: () => void;
   browserOpen?: boolean;
   onToggleBrowser?: () => void;
@@ -898,14 +920,10 @@ export function ChatHeader({
   lessonsMark?: ThreadLessonsMark;
   onRename?: () => void;
   onArchive?: () => void;
-  /** The phone sheet's Progress row. */
+  /** The phone sheet's Timeline row. */
   onOpenProgress?: () => void;
-  /** The phone sheet's Progress value, e.g. "5 of 8 goals". */
+  /** The phone sheet's Timeline value, e.g. "5 of 8 goals". */
   progressSummary?: string | null;
-  /** The phone sheet's Context row. */
-  onOpenContext?: () => void;
-  /** The phone sheet's Context value, e.g. "156k / 1M". */
-  contextSummary?: string | null;
   /** Phone: the back chevron at the left. */
   onBack?: () => void;
   /** Tablet: the chat list's toggle at the left, shown while the list is collapsed. */
@@ -914,6 +932,7 @@ export function ChatHeader({
   const phone = useNarrowViewport();
   const [measureHeader, headerSize] = useElementSize<HTMLElement>();
   const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
+  const compact = headerSize.width > 0 && headerSize.width <= COMPACT_HEADER_PX;
   useSecondTick(openTurns.length > 0);
   const reading = metricsReadingOf({
     settledMs: workedMs,
@@ -1008,8 +1027,28 @@ export function ChatHeader({
     { value: 'rename', label: 'Rename', icon: Pencil, run: onRename },
     { value: 'archive', label: 'Archive', icon: Archive, run: onArchive },
   ];
+  const panelActions: HeaderAction[] =
+    compact && panelShown
+      ? [
+          {
+            value: 'browser',
+            label: 'Browser',
+            icon: Globe,
+            run: onToggleBrowser,
+            checked: browserOpen,
+          },
+          {
+            value: 'terminal',
+            label: 'Terminal',
+            icon: Terminal,
+            run: onToggleTerminal,
+            checked: terminalOpen,
+          },
+        ]
+      : [];
   const actionGroups: MenuGroup[] = [];
   for (const group of [
+    panelActions,
     headerActions.slice(0, 5),
     headerActions.slice(5, 8),
     headerActions.slice(8),
@@ -1024,6 +1063,7 @@ export function ChatHeader({
         hint: action.hint,
         disabled: action.disabled,
         title: action.title,
+        checked: action.checked,
       }));
     if (items.length > 0) {
       actionGroups.push({ items });
@@ -1042,7 +1082,9 @@ export function ChatHeader({
           ...actionGroups.slice(1),
         ];
   const runMenuAction = (value: string): void => {
-    headerActions.find((action) => action.value === value)?.run?.();
+    [...panelActions, ...headerActions]
+      .find((action) => action.value === value)
+      ?.run?.();
     setMenuOpen(false);
   };
 
@@ -1054,25 +1096,16 @@ export function ChatHeader({
       run: onOpenAgents,
     },
     {
-      icon: Target,
-      label: 'Progress',
+      icon: History,
+      label: 'Timeline',
       value: progressSummary,
       run: onOpenProgress,
     },
     {
       icon: FileDiff,
       label: 'Changes',
-      value:
-        changesCount === null
-          ? null
-          : `${changesCount} ${changesCount === 1 ? 'file' : 'files'}`,
+      value: changesValue(changesCount, unsentComments),
       run: onOpenChanges,
-    },
-    {
-      icon: Gauge,
-      label: 'Context',
-      value: contextSummary,
-      run: onOpenContext,
     },
     {
       icon: NotebookPen,
@@ -1194,7 +1227,11 @@ export function ChatHeader({
           <h2 className="min-w-0 truncate text-[14px] font-semibold text-foreground">
             {label}
           </h2>
-          <ThreadStatusPill reading={pill} lastActivityAt={lastActivityAt} />
+          <ThreadStatusPill
+            reading={pill}
+            lastActivityAt={lastActivityAt}
+            timeInTitle={compact}
+          />
         </div>
       )}
 
@@ -1246,25 +1283,10 @@ export function ChatHeader({
             </>
           ) : null}
           {metricsShown ? <MetricsReadout reading={reading} /> : null}
-          {surface ? (
+          {surface && !compact ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />
           ) : null}
-          {panelShown &&
-          changesCount !== null &&
-          onOpenChanges !== undefined ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              title="Changes"
-              aria-label="Changes"
-              onClick={onOpenChanges}
-              className="h-[28px] w-auto gap-[5px] rounded-md px-[7px] text-[12px] tabular-nums">
-              <FileDiff aria-hidden="true" className="size-[16px]" />
-              Changes {changesCount}
-            </Button>
-          ) : null}
-          {panelShown && onToggleBrowser !== undefined ? (
+          {panelShown && !compact && onToggleBrowser !== undefined ? (
             <HeaderIconButton
               icon={Globe}
               label="Browser"
@@ -1272,7 +1294,7 @@ export function ChatHeader({
               onPress={onToggleBrowser}
             />
           ) : null}
-          {panelShown && onToggleTerminal !== undefined ? (
+          {panelShown && !compact && onToggleTerminal !== undefined ? (
             <HeaderIconButton
               icon={Terminal}
               label="Terminal"

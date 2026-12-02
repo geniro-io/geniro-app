@@ -10,17 +10,19 @@ import { writeThreadFlag } from './thread-ui-memory';
  */
 export const AGENTS_PANEL_COLLAPSED_FLAG = 'agents-panel:collapsed';
 
-/** The inspector's tab, one flag per tab: the one set `true` is the tab shown. */
+/**
+ * The inspector's tab, one flag per tab: the one set `true` is the tab shown.
+ * Timeline keeps the key of the Progress tab it replaced, so a thread left on
+ * Progress opens on Timeline.
+ */
 export function inspectorTabFlag(tab: InspectorTab): string {
-  return `inspector:tab:${tab}`;
+  return `inspector:tab:${tab === 'timeline' ? 'progress' : tab}`;
 }
 
 /** Every tab of the inspector, in its strip's order. */
 export const INSPECTOR_TABS: readonly InspectorTab[] = [
   'agents',
-  'progress',
-  'changes',
-  'context',
+  'timeline',
   'notes',
 ];
 
@@ -29,8 +31,8 @@ export const THREAD_PULL_REQUESTS_SETTLED_FLAG =
   'agents-panel:pull-requests-settled-open';
 
 /**
- * Show the whole list of this thread's pull requests — in the inspector's Agents
- * tab, which is the surface that can hold thirty-one of them.
+ * Show the whole list of this thread's pull requests — in the inspector's
+ * Timeline tab, which is the surface that can hold thirty-one of them.
  *
  * Called from the shelf above the composer, where only the current one is
  * drawn. It opens the inspector and its settled fold as well, on purpose: most
@@ -43,7 +45,7 @@ export function revealThreadPullRequests(runId: string | null): void {
   if (runId === null) {
     return;
   }
-  revealInspectorTab(runId, 'agents');
+  revealInspectorTab(runId, 'timeline');
   writeThreadFlag(runId, THREAD_PULL_REQUESTS_SETTLED_FLAG, true);
 }
 

@@ -32,6 +32,8 @@ export interface PanelItem {
   checked?: boolean;
   disabled?: boolean;
   title?: string;
+  /** `true` when the pointer or the keyboard focus enters the row, `false` when it leaves. */
+  onActiveChange?: (active: boolean) => void;
   onSelect?: () => void;
   submenu?: PanelSubmenu;
 }
@@ -52,6 +54,8 @@ export interface PanelSection {
   label?: string;
   /** A sentence about the section, muted, above its rows. */
   note?: string;
+  /** Static content under the label and note, above the rows: text, never a button. */
+  content?: React.ReactNode;
   /** A hairline above the section, separating it from the one before. */
   divider?: boolean;
   items: PanelItem[];
@@ -97,7 +101,7 @@ export function menuGroupsToSections(
   }));
 }
 
-const GROUP_HEADING_CLASS =
+export const PANEL_HEADING_CLASS =
   'px-[9px] pt-[6px] pb-[4px] text-[12px]/[16px] text-hint';
 
 const NOTE_CLASS = 'px-[9px] pb-[6px] text-[12px]/[16px] text-hint';
@@ -154,10 +158,14 @@ function PanelRowView({
           item.subLabel !== undefined && 'py-[5px]',
         )}
         onPointerEnter={(event) => {
+          item.onActiveChange?.(true);
           if (submenu !== undefined && event.pointerType === 'mouse') {
             onOpen();
           }
         }}
+        onPointerLeave={() => item.onActiveChange?.(false)}
+        onFocus={() => item.onActiveChange?.(true)}
+        onBlur={() => item.onActiveChange?.(false)}
         onKeyDown={(event) => {
           if (submenu !== undefined && event.key === 'ArrowRight') {
             event.preventDefault();
@@ -228,6 +236,31 @@ function PanelRowView({
   );
 }
 
+/** One section's heading, note, static content and rows, drawn the same on a phone and beside it. */
+function PanelSectionView({
+  section,
+  renderRow,
+}: {
+  section: PanelSection;
+  renderRow: (item: PanelItem) => React.JSX.Element;
+}): React.JSX.Element {
+  return (
+    <div className="flex flex-col">
+      {section.divider === true ? (
+        <div className="my-[4px] h-px bg-border" />
+      ) : null}
+      {section.label === undefined ? null : (
+        <div className={PANEL_HEADING_CLASS}>{section.label}</div>
+      )}
+      {section.note === undefined ? null : (
+        <div className={NOTE_CLASS}>{section.note}</div>
+      )}
+      {section.content}
+      {section.items.map(renderRow)}
+    </div>
+  );
+}
+
 /**
  * A composer's floating panel: one or more panes of rows side by side, each row
  * committing a value or opening its second level. On a phone the same panes open
@@ -263,12 +296,6 @@ export function ComposerPanel({
     if (!open) {
       setActiveKey(null);
       setDrill([]);
-    }
-  }, [open]);
-
-  React.useEffect(() => {
-    if (!open) {
-      return;
     }
   }, [open]);
 
@@ -346,23 +373,27 @@ export function ComposerPanel({
             </div>
           )}
           {sections.map((section, index) => (
-            <div key={index} className="flex flex-col">
-              {section.divider === true ? (
-                <div className="my-[4px] h-px bg-border" />
-              ) : null}
-              {section.label === undefined ? null : (
-                <div className={GROUP_HEADING_CLASS}>{section.label}</div>
-              )}
-              {section.note === undefined ? null : (
-                <div className={NOTE_CLASS}>{section.note}</div>
-              )}
-              {section.items.map(renderRow)}
-            </div>
+            <PanelSectionView
+              key={index}
+              section={section}
+              renderRow={renderRow}
+            />
           ))}
         </div>
       </BottomSheet>
     );
   }
+
+  const renderPaneRow = (item: PanelItem): React.JSX.Element => (
+    <PanelRowView
+      key={item.key}
+      item={item}
+      open={activeKey === item.key}
+      onOpen={() => setActiveKey(item.key)}
+      onCloseSubmenu={() => setActiveKey(null)}
+      onPicked={onClose}
+    />
+  );
 
   return (
     <Popover
@@ -381,7 +412,7 @@ export function ComposerPanel({
             data-slot="composer-panel-pane"
             style={{ width: pane.width }}
             className={cn(
-              'flex min-w-0 flex-none flex-col p-[4px]',
+              'flex min-h-0 min-w-0 flex-none flex-col overflow-y-auto p-[4px]',
               paneIndex < panes.length - 1 && 'border-r border-border',
             )}>
             {pane.search === undefined ? null : (
@@ -396,27 +427,11 @@ export function ComposerPanel({
               </div>
             )}
             {pane.sections.map((section, sectionIndex) => (
-              <div key={sectionIndex} className="flex flex-col">
-                {section.divider === true ? (
-                  <div className="my-[4px] h-px bg-border" />
-                ) : null}
-                {section.label === undefined ? null : (
-                  <div className={GROUP_HEADING_CLASS}>{section.label}</div>
-                )}
-                {section.note === undefined ? null : (
-                  <div className={NOTE_CLASS}>{section.note}</div>
-                )}
-                {section.items.map((item) => (
-                  <PanelRowView
-                    key={item.key}
-                    item={item}
-                    open={activeKey === item.key}
-                    onOpen={() => setActiveKey(item.key)}
-                    onCloseSubmenu={() => setActiveKey(null)}
-                    onPicked={onClose}
-                  />
-                ))}
-              </div>
+              <PanelSectionView
+                key={sectionIndex}
+                section={section}
+                renderRow={renderPaneRow}
+              />
             ))}
           </div>
         ))}

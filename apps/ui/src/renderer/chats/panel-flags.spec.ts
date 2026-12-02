@@ -26,13 +26,13 @@ beforeEach(() => {
 describe('revealInspectorTab', () => {
   it('sets exactly the asked tab true, the others false, and opens the inspector', () => {
     writeThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG, true);
-    revealInspectorTab(RUN, 'changes');
+    revealInspectorTab(RUN, 'notes');
 
     expect(
       INSPECTOR_TABS.filter(
         (tab) => readThreadFlag(RUN, inspectorTabFlag(tab)) === true,
       ),
-    ).toEqual(['changes']);
+    ).toEqual(['notes']);
     expect(tabFlags().filter((flag) => flag === false)).toHaveLength(
       INSPECTOR_TABS.length - 1,
     );
@@ -40,20 +40,34 @@ describe('revealInspectorTab', () => {
   });
 
   it('moves the one true flag when another tab is revealed after', () => {
-    revealInspectorTab(RUN, 'notes');
-    revealInspectorTab(RUN, 'progress');
+    revealInspectorTab(RUN, 'agents');
+    revealInspectorTab(RUN, 'timeline');
 
     expect(
       INSPECTOR_TABS.filter(
         (tab) => readThreadFlag(RUN, inspectorTabFlag(tab)) === true,
       ),
-    ).toEqual(['progress']);
+    ).toEqual(['timeline']);
+  });
+
+  it('keeps the flag of the Progress tab it replaced: Timeline reads and writes inspector:tab:progress', () => {
+    expect(inspectorTabFlag('timeline')).toBe('inspector:tab:progress');
+
+    revealInspectorTab(RUN, 'timeline');
+    expect(readThreadFlag(RUN, 'inspector:tab:progress')).toBe(true);
+
+    writeThreadFlag(RUN, 'inspector:tab:progress', true);
+    expect(
+      INSPECTOR_TABS.filter(
+        (tab) => readThreadFlag(RUN, inspectorTabFlag(tab)) === true,
+      ),
+    ).toEqual(['timeline']);
   });
 
   it('writes nothing for a null run', () => {
     const written = vi.spyOn(Storage.prototype, 'setItem');
     try {
-      revealInspectorTab(null, 'changes');
+      revealInspectorTab(null, 'notes');
       revealThreadPullRequests(null);
 
       expect(written).not.toHaveBeenCalled();
@@ -65,7 +79,7 @@ describe('revealInspectorTab', () => {
 
 describe('setInspectorOpen', () => {
   it('writes the shut flag and leaves the tab flags as they were', () => {
-    revealInspectorTab(RUN, 'context');
+    revealInspectorTab(RUN, 'notes');
     const before = tabFlags();
 
     setInspectorOpen(RUN, false);
@@ -79,13 +93,14 @@ describe('setInspectorOpen', () => {
 });
 
 describe('revealThreadPullRequests', () => {
-  it('opens the inspector on its Agents tab and opens the settled fold too', () => {
+  it('opens the inspector on its Timeline tab and opens the settled fold too', () => {
     writeThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG, true);
-    revealInspectorTab(RUN, 'notes');
+    revealInspectorTab(RUN, 'agents');
 
     revealThreadPullRequests(RUN);
 
-    expect(readThreadFlag(RUN, inspectorTabFlag('agents'))).toBe(true);
+    expect(readThreadFlag(RUN, inspectorTabFlag('timeline'))).toBe(true);
+    expect(readThreadFlag(RUN, inspectorTabFlag('agents'))).toBe(false);
     expect(readThreadFlag(RUN, inspectorTabFlag('notes'))).toBe(false);
     expect(readThreadFlag(RUN, AGENTS_PANEL_COLLAPSED_FLAG)).toBe(false);
     expect(readThreadFlag(RUN, THREAD_PULL_REQUESTS_SETTLED_FLAG)).toBe(true);

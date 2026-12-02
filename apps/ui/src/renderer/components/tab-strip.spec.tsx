@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { UsersRound } from 'lucide-react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -99,5 +100,32 @@ describe('TabStrip', () => {
     expect(container.querySelector('#sections-tab-second')?.textContent).toBe(
       'Second200+',
     );
+  });
+
+  it('draws a tab’s icon before its label', () => {
+    act(() => {
+      root.render(
+        <TabStrip<Id>
+          label="Sections"
+          idPrefix="sections"
+          tabs={[
+            { id: 'first', label: 'First', icon: UsersRound },
+            { id: 'second', label: 'Second' },
+          ]}
+          value="first"
+          onSelect={() => undefined}
+        />,
+      );
+    });
+    const first = container.querySelector<HTMLElement>(
+      '[role="tab"]#sections-tab-first',
+    )!;
+    const second = container.querySelector<HTMLElement>(
+      '[role="tab"]#sections-tab-second',
+    )!;
+
+    expect(first.querySelector('[data-slot="tab-icon"]')).not.toBeNull();
+    expect(first.firstElementChild?.getAttribute('data-slot')).toBe('tab-icon');
+    expect(second.querySelector('[data-slot="tab-icon"]')).toBeNull();
   });
 });

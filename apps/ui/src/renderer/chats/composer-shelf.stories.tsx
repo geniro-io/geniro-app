@@ -25,10 +25,10 @@ import {
   WaitingMessagesChip,
 } from './composer-shelf';
 import type { RunGoals } from './goals-section';
-import { ProgressChip } from './progress-dialog';
 import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
+import { TimelineChip } from './timeline-tab';
 
 function note(seq: number, over: Partial<TeamNote>): TeamNote {
   return {
@@ -246,7 +246,7 @@ export const OnAPhone: Story = {
             <>
               <TeamNotesChip {...args} notes={manyNotes} />
               <TaskListChip done={5} total={5} tasks={tasks} live={false} />
-              <ProgressChip goals={goals} stages={stages} onOpen={() => {}} />
+              <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
             </>
           }>
           <ThreadPullRequestChips results={[pullRequest]} />
@@ -272,7 +272,7 @@ export const OnTheShelf: Story = {
             <RunningSubagentChips running={1} threads={threads} />
             <TeamNotesChip {...args} />
             <TaskListChip done={1} total={3} tasks={tasks} live={true} />
-            <ProgressChip goals={goals} stages={stages} onOpen={() => {}} />
+            <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
           </>
         }>
         <FolderChangesChip
@@ -306,7 +306,7 @@ export const RelayLeadOnTheShelf: Story = {
         status={
           <>
             <TeamNotesChip {...args} />
-            <ProgressChip goals={goals} stages={stages} onOpen={() => {}} />
+            <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
           </>
         }>
         <LeadChip name="Backend Engineer" />
@@ -403,7 +403,7 @@ export const ReferenceSolo: Story = {
         status={
           <>
             <TaskListChip done={2} total={6} tasks={tasks} live={false} />
-            <ProgressChip
+            <TimelineChip
               goals={{ ...goals, goals: [] }}
               stages={null}
               onOpen={() => {}}
@@ -433,7 +433,7 @@ export const ReferenceTeam: Story = {
         status={
           <>
             <TaskListChip done={2} total={6} tasks={tasks} live={false} />
-            <ProgressChip goals={goals} stages={stages} onOpen={() => {}} />
+            <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
             <TeamNotesChip {...args} />
           </>
         }>
@@ -453,7 +453,7 @@ export const EmptyShelf: Story = {
     <div className="w-[760px] bg-background p-5">
       <ComposerShelf
         status={
-          <ProgressChip
+          <TimelineChip
             goals={{ ...goals, goals: [] }}
             stages={null}
             onOpen={() => {}}

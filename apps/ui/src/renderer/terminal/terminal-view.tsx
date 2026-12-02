@@ -237,14 +237,11 @@ export default function TerminalView({
     return () => cancelAnimationFrame(frame);
   }, [shown]);
 
-  // The padding lives on the SURFACE, never on the host: the fit addon sizes the
-  // grid to its host's full box, so padding there pushes the last row off the
-  // bottom of the panel.
   return (
     <div
       ref={surfaceRef}
       className={cn(
-        'flex min-h-0 flex-1 bg-card px-2 pt-1 text-foreground',
+        'flex min-h-0 flex-1 bg-card text-foreground',
         !shown && 'hidden',
       )}>
       <div ref={hostRef} className="min-h-0 min-w-0 flex-1" />

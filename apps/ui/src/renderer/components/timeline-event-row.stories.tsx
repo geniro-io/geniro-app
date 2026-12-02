@@ -119,6 +119,46 @@ export const WithMeta: Story = {
   },
 };
 
+/** A thread's timeline: each icon in a round dot on one line joining the rows, the time at the right. */
+export const Rail: Story = {
+  render: () => (
+    <>
+      <TimelineEventRow
+        variant="rail"
+        icon={MessageSquare}
+        sentence={<span className="font-medium">You wrote</span>}
+        detail="The sign-in page sends me back to itself after a successful login."
+        meta="8 messages · 33s"
+        at={AT}
+        onActivate={fn()}
+        activateLabel="Go to your message"
+      />
+      <TimelineEventRow
+        variant="rail"
+        icon={GitPullRequest}
+        tone="success"
+        sentence={<span className="font-medium">Pull request #482 opened</span>}
+        detail="atlas/web"
+        actions={
+          <Button type="button" variant="link" size="sm">
+            Open #482
+          </Button>
+        }
+        at={AT}
+        onActivate={fn()}
+        activateLabel="Go to: Pull request #482 opened"
+      />
+      <TimelineEventRow
+        variant="rail"
+        icon={Play}
+        sentence={<span className="font-medium">Work started</span>}
+        at={AT}
+        live
+      />
+    </>
+  ),
+};
+
 const TONES: readonly TimelineTone[] = [
   'primary',
   'success',

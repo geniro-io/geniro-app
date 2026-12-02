@@ -12,6 +12,7 @@ import {
   ChatMetricsLoaderContext,
 } from './chat-metrics';
 import { AutoCompactHint, ContextMeter } from './context-meter';
+import type { ContextCompaction, ContextPanelLayout } from './context-panel';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -345,8 +346,8 @@ describe('ContextMeter', () => {
   });
 });
 
-describe('the composer ring figures', () => {
-  it('keeps "used / window" on one line beside the ring, so a narrow composer wraps the field and not the figures', () => {
+describe('the figures beside the ring', () => {
+  it('keeps "used / window" on one line, so a narrow card wraps its name and not the figures', () => {
     render(
       <ContextMeter
         contextTokens={67_100}
@@ -358,6 +359,22 @@ describe('the composer ring figures', () => {
       ...container.querySelectorAll<HTMLElement>('span.tabular-nums'),
     ].find((el) => el.textContent === '67.1k / 1M');
     expect(figures?.classList.contains('whitespace-nowrap')).toBe(true);
+  });
+
+  it('stands the figures off the ring by a gap, so the ring never touches the first digit', () => {
+    render(
+      <ContextMeter
+        contextTokens={67_100}
+        contextWindowTokens={1_000_000}
+        withFigures
+      />,
+    );
+    const figures = [
+      ...container.querySelectorAll<HTMLElement>('span.tabular-nums'),
+    ].find((el) => el.textContent === '67.1k / 1M');
+    const row = figures?.parentElement;
+    expect(row?.contains(ring() ?? null)).toBe(true);
+    expect(row?.classList.contains('gap-[6px]')).toBe(true);
   });
 });
 
@@ -1708,5 +1725,118 @@ describe('the expanded readout the meter opens onto', () => {
 
     expect(container.textContent).toContain('62.4k / 1M');
     expect(container.textContent).not.toContain('This thread');
+  });
+});
+
+describe('the readout’s layout', () => {
+  const LAYOUT_METRICS: ChatMetricsDto = {
+    context: {
+      categories: [
+        {
+          name: 'System prompt',
+          tokens: 3386,
+          deferred: false,
+          reserve: false,
+        },
+      ],
+      totalTokens: 3386,
+      maxTokens: 1_000_000,
+      model: 'claude-opus-5',
+      autoCompactAtTokens: 967_000,
+      autoCompactEnabled: true,
+      memoryFiles: [],
+      servers: [],
+    },
+    breakdownReason: null,
+    plan: null,
+    planReason: null,
+    takenAt: null,
+    planTakenAt: null,
+    totals: {
+      turns: 1,
+      costedTurns: 1,
+      costUsd: 0.1,
+      estimatedCostUsd: null,
+      inputTokens: 24,
+      outputTokens: 120,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+      thinkingTokens: null,
+      workedMs: 60_000,
+    },
+  };
+
+  async function openReadout(
+    compaction?: ContextCompaction,
+    layout: ContextPanelLayout | 'unset' = 'full',
+  ): Promise<void> {
+    render(
+      <ChatMetricsLoaderContext.Provider
+        value={() => Promise.resolve(LAYOUT_METRICS)}>
+        <ContextMeter
+          contextTokens={3386}
+          contextWindowTokens={1_000_000}
+          runId="run-1"
+          compaction={compaction}
+          layout={layout === 'unset' ? undefined : layout}
+        />
+      </ChatMetricsLoaderContext.Provider>,
+    );
+    openMeter();
+    await act(async () => {});
+  }
+
+  const drawnLayout = (): string | null =>
+    container
+      .querySelector('[data-slot="context-panel"]')
+      ?.getAttribute('data-layout') ?? null;
+
+  it('reads the window in the full layout when the meter asks for it', async () => {
+    await openReadout(undefined, 'full');
+    expect(drawnLayout()).toBe('full');
+  });
+
+  it('keeps the popover layout by default, a compaction given or not', async () => {
+    await openReadout({}, 'unset');
+    expect(drawnLayout()).toBe('popover');
+  });
+
+  it('offers Compact now in the full layout and runs it on a press', async () => {
+    const onCompactNow = vi.fn();
+    await openReadout({ onCompactNow });
+    const button = [...container.querySelectorAll('button')].find(
+      (candidate) => candidate.textContent === 'Compact now',
+    );
+    act(() => button?.click());
+    expect(onCompactNow).toHaveBeenCalledOnce();
+  });
+
+  it('draws no Compact now without an onCompactNow to run', async () => {
+    await openReadout({
+      last: {
+        at: new Date(2026, 10, 30, 14, 20).toISOString(),
+        before: 412_000,
+        after: 38_000,
+      },
+    });
+    expect(
+      [...container.querySelectorAll('button')].some(
+        (candidate) => candidate.textContent === 'Compact now',
+      ),
+    ).toBe(false);
+  });
+
+  it('shows the last compaction as a row, with the window before and after', async () => {
+    await openReadout({
+      last: {
+        at: new Date(2026, 10, 30, 14, 20).toISOString(),
+        before: 412_000,
+        after: 38_000,
+      },
+    });
+    const row =
+      container.querySelector('[data-slot="context-panel"]')?.textContent ?? '';
+    expect(row).toContain('Last compacted');
+    expect(row).toContain('412k → 38k');
   });
 });

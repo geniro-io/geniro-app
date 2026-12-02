@@ -10,7 +10,7 @@ import { Kbd } from './kbd';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { PALETTE_BORDER_CLASS } from './palette';
-import { popoverSurface } from './popover';
+import { POPOVER_PANEL_SELECTOR, popoverSurface } from './popover';
 import { cn } from './utils';
 
 /** One selectable row. `value` is what `onSelect` reports back. */
@@ -150,6 +150,73 @@ const TRIGGER_GAP = 6;
 
 export const MENU_PANEL_SELECTOR = '[data-slot="menu-panel"]';
 
+/** A menu's own panel, or a popover's: the surface a row sits in. */
+const PANEL_SELECTOR = `${MENU_PANEL_SELECTOR}, ${POPOVER_PANEL_SELECTOR}`;
+
+/**
+ * The panel a submenu's row sits in (`holder`), and every panel above it, the
+ * holder first (`above`). With no panel around the row, the trigger stands in.
+ */
+function placeRects(trigger: HTMLElement): {
+  holder: DOMRect;
+  above: DOMRect[];
+} {
+  const panels: DOMRect[] = [];
+  let panel = trigger.closest<HTMLElement>(PANEL_SELECTOR);
+  while (panel) {
+    panels.push(panel.getBoundingClientRect());
+    panel = panel.parentElement?.closest<HTMLElement>(PANEL_SELECTOR) ?? null;
+  }
+  const holder = panels[0] ?? trigger.getBoundingClientRect();
+  return { holder, above: panels.length > 0 ? panels : [holder] };
+}
+
+/**
+ * The left edge of a submenu `width` wide that spans `top` to `bottom`: the
+ * first of four sides that is inside the window and clear of every panel above
+ * it — right of the panel that holds its row, left of it, then right of the
+ * whole stack, then left of the whole stack. Only when none fits does it take
+ * the roomier side of the holder, pulled into the window.
+ */
+function submenuLeft(
+  { holder, above }: { holder: DOMRect; above: DOMRect[] },
+  width: number,
+  top: number,
+  bottom: number,
+): number {
+  const rightOf = holder.right + TRIGGER_GAP;
+  const leftOf = holder.left - TRIGGER_GAP - width;
+  const clear = (left: number): boolean =>
+    left >= VIEWPORT_MARGIN &&
+    left + width <= window.innerWidth - VIEWPORT_MARGIN &&
+    above.every(
+      (panel) =>
+        left + width <= panel.left ||
+        left >= panel.right ||
+        bottom <= panel.top ||
+        top >= panel.bottom,
+    );
+  const stack = [holder, ...above];
+  const stackRight = Math.max(...stack.map((panel) => panel.right));
+  const stackLeft = Math.min(...stack.map((panel) => panel.left));
+  const fits = [
+    rightOf,
+    leftOf,
+    stackRight + TRIGGER_GAP,
+    stackLeft - TRIGGER_GAP - width,
+  ].find(clear);
+  if (fits !== undefined) {
+    return fits;
+  }
+  const roomRight = window.innerWidth - holder.right - TRIGGER_GAP;
+  const roomLeft = holder.left - TRIGGER_GAP;
+  const pulled =
+    roomLeft > roomRight
+      ? leftOf
+      : Math.min(rightOf, window.innerWidth - VIEWPORT_MARGIN - width);
+  return Math.max(VIEWPORT_MARGIN, pulled);
+}
+
 /**
  * The app's dropdown: a token-styled popover list, built from scratch because
  * the native `<select>` menu is drawn by the OS and can render none of what
@@ -190,7 +257,8 @@ export function Menu({
    * Where the panel sits relative to its trigger. `right` is the SUBMENU
    * placement — beside the row that opened it rather than above or below —
    * and is floating-only, since a second level inside a scrolling list has to
-   * escape it.
+   * escape it. It opens right of the panel that holds its row, or left of it
+   * when the right has no room clear of the panels above.
    */
   side?: 'top' | 'bottom' | 'right';
   /**
@@ -323,7 +391,9 @@ export function Menu({
               // Aligned with the row's own top edge, nudged by the panel's
               // padding so the first child row lines up with its parent.
               top: Math.max(VIEWPORT_MARGIN, rect.top - 5),
-              left: rect.right + TRIGGER_GAP,
+              // Right of the panel that holds the row; the placement pass
+              // moves it left when the right has no room clear of its panels.
+              left: placeRects(trigger).holder.right + TRIGGER_GAP,
               ...zoom,
             }
           : {
@@ -371,7 +441,8 @@ export function Menu({
     panel.style.maxHeight = '';
     const rect = panel.getBoundingClientRect();
     panel.style.maxHeight = appliedMaxHeight;
-    if (rect.right > window.innerWidth) {
+    const floatingSubmenu = side === 'right' && floating;
+    if (!floatingSubmenu && rect.right > window.innerWidth) {
       // A floating panel is placed by an inline offset, so it is corrected by
       // one — pulled back by exactly its overflow. The class-based flip below
       // only reaches the ancestor mode, where `right-0` is a real placement.
@@ -395,15 +466,27 @@ export function Menu({
       }
     }
     if (side === 'right') {
-      // A submenu pins its top to the row that opened it, so it moves up
-      // before it shrinks: a shifted panel still sits beside its row, a
-      // shortened one drops choices. It returns so the cap below is taken on
-      // the shifted panel, which the re-run on `box` measures.
-      if (floating && typeof box?.top === 'number') {
+      const trigger = triggerRef?.current;
+      if (floatingSubmenu && box !== null && trigger) {
+        // A submenu pins its top to the row that opened it, so it moves up
+        // before it shrinks: a shifted panel still sits beside its row, a
+        // shortened one drops choices. Its side is settled on the same pass,
+        // so it never lands over a panel it came from.
         const overhang = rect.bottom - (window.innerHeight - VIEWPORT_MARGIN);
-        const corrected = Math.max(VIEWPORT_MARGIN, box.top - overhang);
-        if (overhang > 0 && corrected !== box.top) {
-          setBox({ ...box, top: corrected });
+        const currentTop =
+          typeof box.top === 'number' ? box.top : VIEWPORT_MARGIN;
+        const top =
+          overhang > 0
+            ? Math.max(VIEWPORT_MARGIN, currentTop - overhang)
+            : currentTop;
+        const left = submenuLeft(
+          placeRects(trigger),
+          rect.width,
+          top,
+          top + rect.height,
+        );
+        if (top !== box.top || left !== box.left) {
+          setBox({ ...box, left, top });
           return;
         }
       }

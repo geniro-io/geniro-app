@@ -127,7 +127,6 @@ import {
   CHAT_AGENT_KEY,
   computeAgentActivity,
   displayStatus,
-  formatTokens,
   MAIN_THREAD_ID,
   subagentThreadsByAgent,
   threadsOf,
@@ -155,7 +154,6 @@ import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
 import { pairCallAnswers } from './call-answers';
 import { conversationRowOfBlock } from './call-block';
 import { continueCallClocks } from './call-clock';
-import type { LiveCost } from './call-context';
 import {
   type CalleeReading,
   type CallSpend,
@@ -225,8 +223,7 @@ import {
   targetAgentKind,
   teamSlugOf,
 } from './composer-values';
-import { AutoCompactHint, ContextMeter, useChatMetrics } from './context-meter';
-import type { ContextMembers, ContextPanel } from './context-panel';
+import { AutoCompactHint, ContextMeter } from './context-meter';
 import { useContextReadings } from './context-reading';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { FastActionBar } from './fast-action-bar';
@@ -241,7 +238,7 @@ import {
 import { standsAcrossTurns } from './geniro-tool';
 import { GitNoticeOffers } from './git-notice-offers';
 import { GlobalChatSearchDialog } from './global-chat-search-dialog';
-import type { GoalsActions } from './goals-list';
+import { goalCounts, type GoalsActions } from './goals-list';
 import type { RunGoals } from './goals-section';
 import { type GroupCommand, GroupHeader } from './group-header';
 import { isCallRow, mergeAnchorRows, withAnchors } from './history-anchors';
@@ -293,7 +290,6 @@ import {
   waitingNoteOf,
 } from './pinned-requests';
 import { PluginBlocks } from './plugin-blocks';
-import { ProgressChip } from './progress-dialog';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
   type ArtifactAnswersStore,
@@ -436,6 +432,7 @@ import {
   useThreadFlag,
   writeThreadFlag,
 } from './thread-ui-memory';
+import { TimelineChip } from './timeline-tab';
 import { CallActivityUnit, TranscriptEntryView } from './transcript-entry';
 import {
   type CallBlockEntry,
@@ -520,7 +517,7 @@ import type { TaskReader } from './use-live-task';
 import { type QueueSendTerms, useMessageQueue } from './use-message-queue';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
-import { useReviewComments } from './use-review-comments';
+import { unsentCommentCount, useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
 import { useRunOutcomes } from './use-run-outcomes';
 import { useRunProcesses } from './use-run-processes';
@@ -618,17 +615,10 @@ function progressSummaryOf(goals: RunGoals | undefined): string | null {
   if (goals === undefined || goals.goals.length === 0) {
     return null;
   }
-  const achieved = goals.goals.filter(
-    (goal) => goal.status === 'achieved',
-  ).length;
-  return `${achieved} of ${goals.goals.length} goals`;
-}
-
-function contextSummaryOf(figures: ContextFigures): string | null {
-  if (figures.tokens === null || figures.window === null) {
-    return null;
-  }
-  return `${formatTokens(figures.tokens)} / ${formatTokens(figures.window)}`;
+  const { achieved, counted } = goalCounts(goals.goals);
+  return counted === 0
+    ? 'Every goal dropped'
+    : `${achieved} of ${counted} goals`;
 }
 
 function terminalColorOf(tone: string | null): ProfileColor | null {
@@ -659,8 +649,10 @@ function BrowserAwareHeader({
 /**
  * Keeps the thread at least `THREAD_MIN_PX` wide: the chat list collapses
  * first, then the older of the inspector and the browser pane gives way to the
- * newer one, and a lone inspector with no room for its column lies over the
- * thread instead. Draws nothing.
+ * newer one, and a list shown again by hand and the inspector the same way. A
+ * list folded only for room comes back once the window has room for it again.
+ * A lone inspector always keeps its column; with no room left the thread gives
+ * up width. Draws nothing.
  */
 function PaneRoom({
   runId,
@@ -668,7 +660,10 @@ function PaneRoom({
   listWidth,
   listCollapsed,
   listPinned,
+  listFoldedForRoom,
   onCollapseList,
+  onRestoreList,
+  onShutInspector,
   onInspectorFits,
 }: {
   runId: string;
@@ -676,7 +671,11 @@ function PaneRoom({
   listWidth: number;
   listCollapsed: boolean;
   listPinned: boolean;
+  /** The list is folded by this component for room, not by the user or the tablet layout. */
+  listFoldedForRoom: boolean;
   onCollapseList: () => void;
+  onRestoreList: () => void;
+  onShutInspector: () => void;
   onInspectorFits: (fits: boolean) => void;
 }): React.JSX.Element {
   const [browserOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
@@ -684,7 +683,7 @@ function PaneRoom({
   const anchor = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
   const tick = useRef(0);
-  const stamp = useRef({ inspector: 0, browser: 0 });
+  const stamp = useRef({ inspector: 0, browser: 0, list: 0 });
   useEffect(() => {
     const grid = anchor.current?.parentElement;
     if (
@@ -712,24 +711,40 @@ function PaneRoom({
     }
   }, [browserOpen]);
   useEffect(() => {
+    if (listPinned) {
+      tick.current += 1;
+      stamp.current.list = tick.current;
+    }
+  }, [listPinned]);
+  useEffect(() => {
     if (width === 0) {
       return;
     }
     const list = listCollapsed ? 0 : listWidth;
-    const needed =
-      list +
-      THREAD_MIN_PX +
-      (inspectorOpen ? INSPECTOR_COLUMN_PX : 0) +
-      browser;
+    const columns =
+      THREAD_MIN_PX + (inspectorOpen ? INSPECTOR_COLUMN_PX : 0) + browser;
+    const needed = list + columns;
+    if (listFoldedForRoom && width >= listWidth + columns) {
+      onRestoreList();
+      return;
+    }
     if (width < needed && !listCollapsed && !listPinned) {
       onCollapseList();
       return;
     }
     if (width < needed && inspectorOpen && browserOpen) {
       if (stamp.current.inspector < stamp.current.browser) {
-        setInspectorOpen(runId, false);
+        onShutInspector();
       } else {
         writeThreadFlag(runId, BROWSER_PANE_OPEN_KEY, false);
+      }
+      return;
+    }
+    if (width < needed && inspectorOpen && !listCollapsed) {
+      if (stamp.current.inspector < stamp.current.list) {
+        onShutInspector();
+      } else {
+        onCollapseList();
       }
       return;
     }
@@ -744,47 +759,14 @@ function PaneRoom({
     listWidth,
     listCollapsed,
     listPinned,
+    listFoldedForRoom,
     onCollapseList,
+    onRestoreList,
+    onShutInspector,
     onInspectorFits,
     browser,
   ]);
   return <span ref={anchor} hidden />;
-}
-
-/** Reads the context figures for the inspector's Context tab, only while that tab shows. */
-function InspectorContextReading({
-  runId,
-  memberId,
-  shown,
-  live,
-  runningCost,
-  children,
-}: {
-  runId: string;
-  memberId: string | null;
-  shown: boolean;
-  live: boolean;
-  runningCost: LiveCost | null;
-  children: (
-    context: React.ComponentProps<typeof ContextPanel>,
-  ) => React.ReactNode;
-}): React.JSX.Element {
-  const reading = useChatMetrics(runId, memberId, null, shown, live);
-  return (
-    <>
-      {children({
-        metrics: reading?.data ?? null,
-        loading: reading?.loading ?? false,
-        error: reading?.error ?? null,
-        live,
-        runningCost,
-        refreshed: reading?.refreshed ?? false,
-        press: reading?.press ?? null,
-        settledPresses: reading?.settledPresses ?? 0,
-        onRefresh: reading?.refresh,
-      })}
-    </>
-  );
 }
 
 function groupColorOfFolder(
@@ -3853,6 +3835,10 @@ export function Chats({
   );
 
   const openChatSearch = useLatestCallback((): void => setSearchOpen(true), []);
+  const loadTeamPreview = useLatestCallback(
+    (slug: string) => teamApi.getTeam({ slug }).then(({ team }) => team),
+    [teamApi],
+  );
   const openChatChanges = useLatestCallback((): void => {
     setReviewFocus(null);
     setChangesOpen(true);
@@ -5057,6 +5043,107 @@ export function Chats({
     drainQueueRef.current = (runId) => void messageQueue.drain(runId);
   });
 
+  const deliverFollowUp = useLatestCallback(
+    async (
+      runId: string,
+      message: {
+        text: string;
+        images: SendMessageDtoImagesInner[];
+        clientMessageId: string;
+      },
+      {
+        now = false,
+        release = () => undefined,
+        restore = () => undefined,
+      }: { now?: boolean; release?: () => void; restore?: () => void } = {},
+    ): Promise<void> => {
+      const decision = followUpDelivery({
+        streaming,
+        queued: hasQueuedMessages(runId),
+        held: holdingRef.current.has(runId),
+        awaitingCalls: awaitingCallsRef.current.has(runId),
+        rootsIdle: rootsIdleRef.current.has(runId),
+        subagentsOut: delegatesOutRef.current.has(runId),
+        shellsOut: shellsOutRef.current.has(runId),
+      });
+      if (decision.action === 'queue') {
+        release();
+        const queuedId = enqueueMessage(runId, message);
+        if (now) {
+          void messageQueue.steer(queuedId);
+          return;
+        }
+        // A queue nothing is driving needs the kick — there is no turn in flight
+        // whose terminal item would fire the drain, so without this the backlog
+        // waits for the user to leave the chat and come back. Not while the agent
+        // is working: that drain would spend its whole RUN_BUSY backoff refusing,
+        // and hold `drainingRef` against the drain the turn's own ending fires.
+        if (decision.kickDrain) {
+          drainQueueRef.current(runId);
+        }
+        return;
+      }
+      // Emptied BEFORE the await, text AND images — the rule `send` already
+      // follows, and for its reason. `startTurn` awaits (the return to the tail,
+      // then the POST), and a thread switch landing in that window parks whatever
+      // the composer holds as THIS thread's draft: with the images still staged,
+      // the one just sent would come back staged here, and a clear after the
+      // await would wipe the images of the thread switched TO. Everything after
+      // the await is therefore addressed to `runId`, never to the screen.
+      release();
+      try {
+        await startTurn(
+          runId,
+          message.text,
+          message.images,
+          undefined,
+          message.clientMessageId,
+        );
+      } catch (err) {
+        if (isRunBusyError(err)) {
+          // The CLI cannot be told anything mid-turn (or the turn settled as
+          // this was in flight). Queue it — the composer shows it pending and
+          // the drain sends it the moment the turn ends. Not an error: this is
+          // the documented fallback, and a red banner for it would report a
+          // failure the user has no action for.
+          //
+          // Deliberately NOT gated on `streaming`. That flag is the renderer's
+          // own belief, and the daemon's RUN_BUSY is the fact — they disagree
+          // whenever the run list has not loaded yet (`refreshRuns` is
+          // fire-and-forget while `activateRun` reads `runsRef.current`), or
+          // when a turn wedged without settling. Every one of those disagreements
+          // used to surface the raw 409 JSON as a red banner.
+          enqueueMessage(runId, message);
+          // ...and kick the drain, which is what makes the queue more than a
+          // holding pen here. The automatic drain fires on a TERMINAL ITEM, and in
+          // this branch the renderer already believed no turn was running — so
+          // when the disagreement is the daemon finishing a turn's teardown (its
+          // process being reaped a moment after the terminal item), there is no
+          // further item coming and the message would sit in the strip until the
+          // user left the chat and came back. The drain's own RUN_BUSY backoff
+          // covers exactly that window; a genuinely busy run falls through it and
+          // is still drained by its terminal item, unchanged.
+          drainQueueRef.current(runId);
+          return;
+        }
+        // Same rule as the other three send paths: show what the daemon said —
+        // in the thread it happened in and only there, the rule `drainQueue`
+        // already keeps. The banner and the live state are the OPEN thread's,
+        // and a switch made during the send means that is somebody else's.
+        if (activeRunIdRef.current === runId) {
+          setError(daemonErrorDetail(err) ?? String(err));
+          if (!streaming) {
+            setStreaming(false);
+          }
+        }
+        // Mirror drainQueue's restoreHead: a failed follow-up keeps its text and
+        // its images — in its own thread's composer, wherever the user now is.
+        restore();
+      }
+    },
+    [streaming, startTurn, enqueueMessage],
+  );
+
   /**
    * The open transcript's composer: a follow-up into the ACTIVE chat run —
    * never a run start (team runs take one task; their composer is off).
@@ -5171,94 +5258,21 @@ export function Chats({
       // any of them handed the NEWEST message straight to the CLI past the older
       // ones, which is the reported "первым будет доставлено то, которое я написал
       // последним, но должно быть фифа".
-      const decision = followUpDelivery({
-        streaming,
-        queued: hasQueuedMessages(runId),
-        held: holdingRef.current.has(runId),
-        awaitingCalls: awaitingCallsRef.current.has(runId),
-        rootsIdle: rootsIdleRef.current.has(runId),
-        subagentsOut: delegatesOutRef.current.has(runId),
-        shellsOut: shellsOutRef.current.has(runId),
-      });
-      if (decision.action === 'queue') {
-        setInput('');
-        const queuedId = enqueueMessage(runId, {
-          text,
-          images,
-          clientMessageId,
-        });
-        attachments.clear(sentKeys);
-        if (now) {
-          void messageQueue.steer(queuedId);
-          return;
-        }
-        // A queue nothing is driving needs the kick — there is no turn in flight
-        // whose terminal item would fire the drain, so without this the backlog
-        // waits for the user to leave the chat and come back. Not while the agent
-        // is working: that drain would spend its whole RUN_BUSY backoff refusing,
-        // and hold `drainingRef` against the drain the turn's own ending fires.
-        if (decision.kickDrain) {
-          drainQueueRef.current(runId);
-        }
-        return;
-      }
-      // Emptied BEFORE the await, text AND images — the rule `send` already
-      // follows, and for its reason. `startTurn` awaits (the return to the tail,
-      // then the POST), and a thread switch landing in that window parks whatever
-      // the composer holds as THIS thread's draft: with the images still staged,
-      // the one just sent would come back staged here, and a clear after the
-      // await would wipe the images of the thread switched TO. Everything after
-      // the await is therefore addressed to `runId`, never to the screen.
-      setInput('');
-      attachments.clear(sentKeys);
-      try {
-        await startTurn(runId, text, images, undefined, clientMessageId);
-      } catch (err) {
-        if (isRunBusyError(err)) {
-          // The CLI cannot be told anything mid-turn (or the turn settled as
-          // this was in flight). Queue it — the composer shows it pending and
-          // the drain sends it the moment the turn ends. Not an error: this is
-          // the documented fallback, and a red banner for it would report a
-          // failure the user has no action for.
-          //
-          // Deliberately NOT gated on `streaming`. That flag is the renderer's
-          // own belief, and the daemon's RUN_BUSY is the fact — they disagree
-          // whenever the run list has not loaded yet (`refreshRuns` is
-          // fire-and-forget while `activateRun` reads `runsRef.current`), or
-          // when a turn wedged without settling. Every one of those disagreements
-          // used to surface the raw 409 JSON as a red banner.
-          enqueueMessage(runId, { text, images, clientMessageId });
-          // ...and kick the drain, which is what makes the queue more than a
-          // holding pen here. The automatic drain fires on a TERMINAL ITEM, and in
-          // this branch the renderer already believed no turn was running — so
-          // when the disagreement is the daemon finishing a turn's teardown (its
-          // process being reaped a moment after the terminal item), there is no
-          // further item coming and the message would sit in the strip until the
-          // user left the chat and came back. The drain's own RUN_BUSY backoff
-          // covers exactly that window; a genuinely busy run falls through it and
-          // is still drained by its terminal item, unchanged.
-          drainQueueRef.current(runId);
-          return;
-        }
-        // Same rule as the other three send paths: show what the daemon said —
-        // in the thread it happened in and only there, the rule `drainQueue`
-        // already keeps. The banner and the live state are the OPEN thread's,
-        // and a switch made during the send means that is somebody else's.
-        if (activeRunIdRef.current === runId) {
-          setError(daemonErrorDetail(err) ?? String(err));
-          if (!streaming) {
-            setStreaming(false);
-          }
-        }
-        // Mirror drainQueue's restoreHead: a failed follow-up keeps its text and
-        // its images — in its own thread's composer, wherever the user now is.
-        restoreUnsent(runId, text, staged);
-      }
+      await deliverFollowUp(
+        runId,
+        { text, images, clientMessageId },
+        {
+          now,
+          release: () => {
+            setInput('');
+            attachments.clear(sentKeys);
+          },
+          restore: () => restoreUnsent(runId, text, staged),
+        },
+      );
     },
     [
-      streaming,
-      startTurn,
-      enqueueMessage,
+      deliverFollowUp,
       attachments,
       attachBusy,
       refuseUnknownCommand,
@@ -7735,9 +7749,7 @@ export function Chats({
         ) ?? 'agents');
   const inspectorPlacement: InspectorPlacement = narrowViewport
     ? 'page'
-    : tabletViewport || !inspectorFits || hosted?.compact === true
-      ? 'overlay'
-      : 'column';
+    : 'column';
   const inspectorShut =
     activeRunId === null
       ? null
@@ -7746,7 +7758,10 @@ export function Chats({
     activeRunId !== null &&
     hosted?.hideHeader !== true &&
     (inspectorShut === false ||
-      (inspectorShut === null && inspectorPlacement === 'column'));
+      (inspectorShut === null &&
+        inspectorPlacement === 'column' &&
+        !compactComposer &&
+        inspectorFits));
   const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
   const listCollapsed =
     activeRunId !== null &&
@@ -7761,6 +7776,10 @@ export function Chats({
     setListPinned(false);
     setListAutoHidden(true);
   }, []);
+  const restoreList = useLatestCallback(
+    (): void => setListAutoHidden(false),
+    [],
+  );
   const openInspector = useLatestCallback(
     (tab: InspectorTab): void => {
       if (activeRunId === null) {
@@ -7780,6 +7799,10 @@ export function Chats({
       bumpInspector();
     },
     [activeRunId],
+  );
+  const shutInspector = useLatestCallback(
+    (): void => toggleInspector(false),
+    [toggleInspector],
   );
   const [agentsPopupRequest, setAgentsPopupRequest] =
     useState<AgentsPanelPopup | null>(null);
@@ -7811,7 +7834,7 @@ export function Chats({
     [openNotes],
   );
   const openProgressTimeline = useLatestCallback(
-    (): void => openInspector('progress'),
+    (): void => openInspector('timeline'),
     [openInspector],
   );
   useEffect(() => {
@@ -7820,13 +7843,13 @@ export function Chats({
   /**
    * Every user message and key event in the thread, whatever the loaded window
    * holds — the daemon's own fold (see `use-chat-timeline.ts`), read only while
-   * the inspector shows its Progress tab, and re-read when a turn's end,
+   * the inspector shows its Timeline tab, and re-read when a turn's end,
    * a user message, an agent's paragraph or an event row arrives.
    */
   const timeline = useChatTimeline(
     chatApi,
     joinedRunId,
-    inspectorOpen && inspectorTab === 'progress',
+    inspectorOpen && inspectorTab === 'timeline',
     arrived.turnEnds,
     arrived.userSeq,
     arrived.agentSeq,
@@ -8091,6 +8114,10 @@ export function Chats({
           followUpDelivery({ ...activeFacts, queued: false }).action ===
             'queue',
   });
+  const unsentComments = useMemo(
+    () => unsentCommentCount(review.comments),
+    [review.comments],
+  );
   /**
    * The open turn as a CHAT header (and each agent's figure) should measure it:
    * the hold counted as a parked stretch, exactly like an approval card's wait.
@@ -10400,7 +10427,7 @@ export function Chats({
             live={activeRunStatus === 'running'}
           />
           {runGoals === undefined ? null : (
-            <ProgressChip
+            <TimelineChip
               goals={runGoals}
               stages={activeRun?.stages}
               onOpen={openProgressTimeline}
@@ -10455,6 +10482,7 @@ export function Chats({
         <FolderChangesChip
           summary={chatChanges.summary}
           truncated={chatChanges.truncated}
+          unsentComments={unsentComments}
           onOpen={openChatChanges}
         />
       ) : null}
@@ -10479,33 +10507,7 @@ export function Chats({
     </ComposerShelf>
   );
 
-  const [contextPick, setContextPick] = useState<{
-    runId: string;
-    memberId: string;
-  } | null>(null);
-  const contextMemberId =
-    activeRun?.teamId === undefined || activeRun.teamId === null
-      ? null
-      : contextPick !== null &&
-          contextPick.runId === activeRun.id &&
-          agents.some((agent) => agent.id === contextPick.memberId)
-        ? contextPick.memberId
-        : runLead;
-  const contextMembers = useMemo((): ContextMembers | undefined => {
-    if (activeRun === null || !activeRun.teamId || contextMemberId === null) {
-      return undefined;
-    }
-    const runId = activeRun.id;
-    return {
-      options: agents.map((agent) => ({
-        id: agent.id,
-        name: agent.name,
-        avatar: nodeMeta.get(agent.id)?.avatar,
-      })),
-      value: contextMemberId,
-      onChange: (memberId) => setContextPick({ runId, memberId }),
-    };
-  }, [activeRun, agents, nodeMeta, contextMemberId]);
+  const contextMemberId = activeRun?.teamId ? runLead : null;
   const lastCompaction = useMemo(() => {
     for (let index = transcriptRows.length - 1; index >= 0; index -= 1) {
       const item = transcriptRows[index]!;
@@ -10533,9 +10535,15 @@ export function Chats({
     return null;
   }, [transcriptRows, contextMemberId]);
   const compactNow = useLatestCallback((): void => {
-    setInput('/compact');
-    void send();
-  }, [setInput, send]);
+    const runId = activeRunIdRef.current;
+    if (runId) {
+      void deliverFollowUp(runId, {
+        text: '/compact',
+        images: [],
+        clientMessageId: randomId(),
+      });
+    }
+  }, [deliverFollowUp]);
   const activityByAgent = useMemo(() => {
     const words = new Map<string, string | null>();
     for (const agent of agents) {
@@ -10664,11 +10672,16 @@ export function Chats({
                     {activeRunId !== null && !isHosted && !narrowViewport ? (
                       <PaneRoom
                         runId={activeRunId}
-                        inspectorOpen={inspectorOpen && !tabletViewport}
+                        inspectorOpen={inspectorOpen}
                         listWidth={listWidth}
                         listCollapsed={listCollapsed}
                         listPinned={listPinned}
+                        listFoldedForRoom={
+                          listAutoHidden && !listPinned && !tabletViewport
+                        }
                         onCollapseList={collapseList}
+                        onRestoreList={restoreList}
+                        onShutInspector={shutInspector}
                         onInspectorFits={setInspectorFits}
                       />
                     ) : null}
@@ -11274,6 +11287,7 @@ export function Chats({
                                     teams={teams}
                                     cliDetections={cliDetections}
                                     onTargetChange={changeTarget}
+                                    loadTeam={loadTeamPreview}
                                     firstMessageOf={
                                       teamSlug
                                         ? (triggers.find(
@@ -11559,7 +11573,8 @@ export function Chats({
                             }))}
                             onOpenAgents={() => openInspector('agents')}
                             changesCount={chatChanges.summary?.files ?? null}
-                            onOpenChanges={() => openInspector('changes')}
+                            unsentComments={unsentComments}
+                            onOpenChanges={openChatChanges}
                             inspectorOpen={inspectorOpen}
                             onTogglePanel={() =>
                               toggleInspector(!inspectorOpen)
@@ -11593,7 +11608,6 @@ export function Chats({
                             }
                             onArchive={() => handleArchiveRun(activeRun.id)}
                             onOpenProgress={openProgressTimeline}
-                            onOpenContext={() => openInspector('context')}
                             onBack={
                               narrowViewport && phoneDetailPage
                                 ? phoneBack
@@ -11629,7 +11643,6 @@ export function Chats({
                                 : openFolderTerminal
                             }
                             progressSummary={progressSummaryOf(runGoals)}
-                            contextSummary={contextSummaryOf(chatContext)}
                             // The delegate, task and terminal counters that used to
                             // end this row are chips on the composer shelf now.
                             // `sidePanelLive` still feeds all three from one place
@@ -12369,8 +12382,7 @@ export function Chats({
                                     />
                                     {compactComposer ? null : (
                                       <ContextMeter
-                                        className="ml-1.5"
-                                        withFigures
+                                        className="mx-1.5"
                                         runId={
                                           activeRun.teamId ? null : activeRun.id
                                         }
@@ -12383,6 +12395,11 @@ export function Chats({
                                         )}
                                         runningCost={liveRunCost(liveText)}
                                         side="top"
+                                        layout="full"
+                                        compaction={{
+                                          onCompactNow: compactNow,
+                                          last: lastCompaction,
+                                        }}
                                       />
                                     )}
                                   </>
@@ -12395,7 +12412,7 @@ export function Chats({
                                         wfNodes.triggers[0]!.name
                                       }
                                     />
-                                    <Chip>
+                                    <Chip className="shrink">
                                       <Zap />
                                       <span className="max-w-52 truncate">
                                         {`${wfNodes.triggers[0]!.name} · ${wfNodes.triggers[0]!.trigger}`}
@@ -12403,8 +12420,7 @@ export function Chats({
                                     </Chip>
                                     {chatContext.tokens === null ? null : (
                                       <ContextMeter
-                                        className="ml-1.5"
-                                        withFigures
+                                        className="mx-1.5"
                                         runId={
                                           runLead === null ? null : activeRun.id
                                         }
@@ -12421,6 +12437,8 @@ export function Chats({
                                             : liveNodeCost(liveText, runLead)
                                         }
                                         side="top"
+                                        layout="full"
+                                        compaction={{ last: lastCompaction }}
                                       />
                                     )}
                                   </>
@@ -12449,7 +12467,7 @@ export function Chats({
 
                     {browserEnabled ? (
                       <BrowserColumn
-                        key={activeRunId}
+                        key={`browser:${activeRunId}`}
                         narrow={narrowViewport}
                         chatTitle={
                           activeRun ? runLabel(activeRun, teamNames) : 'Chat'
@@ -12458,189 +12476,155 @@ export function Chats({
                     ) : null}
 
                     {inspectorOpen && activeRun && runGoals !== undefined ? (
-                      <InspectorContextReading
-                        runId={activeRun.id}
-                        memberId={contextMemberId}
-                        shown={inspectorTab === 'context'}
-                        live={isWorkingRunStatus(activeRunStatus)}
-                        runningCost={
-                          activeRun.teamId
-                            ? contextMemberId === null
-                              ? null
-                              : liveNodeCost(liveText, contextMemberId)
-                            : liveRunCost(liveText)
-                        }>
-                        {(contextReading) => (
-                          <ThreadInspector
-                            key={activeRun.id}
-                            tab={inspectorTab}
-                            onTabChange={openInspector}
-                            placement={inspectorPlacement}
-                            title={runLabel(activeRun, teamNames)}
-                            onClose={() => toggleInspector(false)}
-                            agents={{
-                              agents,
-                              departedMembers: activeRun.departedMembers,
-                              nodes: nodeMeta,
-                              artifacts,
-                              publishedArtifacts,
-                              workflows: runWorkflows,
-                              onRevealWorkflow: revealWorkflow,
-                              timeline: timelinePanel,
-                              tasksByAgent,
-                              shellsByAgent,
-                              workByAgent,
-                              openTurns: openTurnsShown,
-                              onOpenShell: setOpenShell,
-                              onKillShell: handleKillShell,
-                              leftRunningOf: sidePanelLive.shellsLeftRunning,
-                              pluginBlocks: (
-                                <PluginBlocks
-                                  blocks={pluginBlocks}
-                                  api={apis.plugins}
-                                  runId={activeRun.id}
-                                  onAsk={(text) =>
-                                    setInput((current) =>
-                                      appendDraft(current, text),
-                                    )
-                                  }
-                                  onOpenSettings={
-                                    onOpenSettings
-                                      ? () => onOpenSettings('plugins')
-                                      : undefined
-                                  }
-                                />
-                              ),
-                              terminalReasons,
-                              metricsRunId: activeRun.id,
-                              metricsByNode: Boolean(activeRun.teamId),
-                              waterfall: runWaterfall,
-                              waterfallSubtitle: runLabel(activeRun, teamNames),
-                              processes: runProcesses,
-                              onPopupChange: setPanelPopup,
-                              popupRequest: agentsPopupRequestShown,
-                              onPopupRequestHandled: () => {
-                                setAgentsPopupRequest(null);
-                                onProcessesOpened?.();
-                              },
-                              mcpByScope: mcp.byScope,
-                              mcpLoading: mcp.loading,
-                              onRefreshMcp: mcp.refresh,
-                              onSetMcpEnabled: mcp.setEnabled,
-                              onAddMcpPluginServer: mcp.addPluginServer,
-                              mcpConfigActionsFor: (scope) =>
-                                mcpConfigActions(agentsApi, scope),
-                              onSignInMcp: (scope, server) => {
-                                void signInToMcpServer(scope, server);
-                              },
-                              mcpSigningIn:
-                                login.starting?.server ??
-                                login.login?.server ??
-                                null,
-                              mcpLoginServer:
-                                login.login?.server ??
-                                (login.error !== null
-                                  ? (login.errorTarget?.server ?? null)
-                                  : null),
-                              mcpLoginPanel:
-                                login.login && login.login.server !== null ? (
-                                  <CliLoginProgress
-                                    session={login.login.session}
-                                    onSubmitCode={(code) =>
-                                      void login.submitCode(code)
-                                    }
-                                    onCancel={() => void login.cancel()}
-                                    onDismiss={login.dismiss}
-                                    error={login.error}
-                                    variant="inline"
-                                    scope="server"
-                                  />
-                                ) : login.error !== null &&
-                                  login.errorTarget?.server !== null &&
-                                  login.errorTarget?.server !== undefined ? (
-                                  <ErrorBanner
-                                    message={login.error}
-                                    onDismiss={login.dismiss}
-                                  />
-                                ) : null,
-                              mcpToggleError: mcp.toggleError,
-                              onDismissMcpToggleError: mcp.dismissToggleError,
-                              onMcpOpenChange: (open) =>
-                                setMcpOpenRunId(open ? activeRun.id : null),
-                              onOpenAgentTerminal:
-                                onOpenAgentTerminal === undefined
-                                  ? undefined
-                                  : openAgentTerminal,
-                              workFolder: activeRun.cwd,
-                              onOpenThread: (agent, thread) =>
-                                void openThreadTerminal(agent, thread),
-                              onOpenSubagent: openSubagentById,
-                              onMessageMember: messageMember,
-                              activityByAgent,
-                              onResolveHandoff: resolveHandoff,
-                              onSetPoolMember: activeRun.teamId
-                                ? setOwnPoolMember
-                                : undefined,
-                            }}
-                            progress={{
-                              goals: runGoals,
-                              stages: activeRun.stages
-                                ? {
-                                    progress: activeRun.stages,
-                                    definitions: runStageDefinitions,
-                                    archived: activeRun.archivedAt !== null,
-                                    onMove: (moveTeamRunStageDto) =>
-                                      teamApi.moveTeamRunStage({
-                                        runId: activeRun.id,
-                                        moveTeamRunStageDto,
-                                      }),
-                                  }
-                                : undefined,
-                              agentName: shelfAgentName,
-                              timeline: {
-                                timeline,
-                                inProgress: isWorkingRunStatus(activeRunStatus),
-                                onJump: jumpFromProgress,
-                              },
-                            }}
-                            changes={{
-                              summary: chatChanges.summary,
-                              truncated: chatChanges.truncated,
-                              files: chatChanges.changes,
-                              onReview: openChatChanges,
-                              unsentComments: review.comments.filter(
-                                (comment) => comment.status === 'draft',
-                              ).length,
-                              folder: activeRun.cwd,
-                              pullRequests: openedByActiveThread,
-                              pullRequestOutcomes,
-                            }}
-                            context={{
-                              ...contextReading,
-                              members: contextMembers,
-                              compaction: {
-                                onCompactNow:
-                                  activeRun.teamId || activeRun.archivedAt
-                                    ? undefined
-                                    : compactNow,
-                                last: lastCompaction,
-                              },
-                            }}
-                            notes={{
-                              threadNotes: {
-                                runId: activeRun.id,
-                                value: activeRun.notes,
-                                onSave: (text) =>
-                                  handleSetRunNotes(activeRun.id, text),
-                              },
-                              teamNotes,
-                              agentName: shelfAgentName,
-                              initialSelected: notesSelected,
-                              onJump: jumpToSeq,
-                            }}
-                          />
-                        )}
-                      </InspectorContextReading>
+                      <ThreadInspector
+                        key={`inspector:${activeRun.id}`}
+                        tab={inspectorTab}
+                        onTabChange={openInspector}
+                        placement={inspectorPlacement}
+                        title={runLabel(activeRun, teamNames)}
+                        onClose={() => toggleInspector(false)}
+                        agents={{
+                          agents,
+                          departedMembers: activeRun.departedMembers,
+                          nodes: nodeMeta,
+                          artifacts,
+                          publishedArtifacts,
+                          workflows: runWorkflows,
+                          onRevealWorkflow: revealWorkflow,
+                          timeline: timelinePanel,
+                          tasksByAgent,
+                          shellsByAgent,
+                          workByAgent,
+                          openTurns: openTurnsShown,
+                          onOpenShell: setOpenShell,
+                          onKillShell: handleKillShell,
+                          leftRunningOf: sidePanelLive.shellsLeftRunning,
+                          pluginBlocks: (
+                            <PluginBlocks
+                              blocks={pluginBlocks}
+                              api={apis.plugins}
+                              runId={activeRun.id}
+                              onAsk={(text) =>
+                                setInput((current) =>
+                                  appendDraft(current, text),
+                                )
+                              }
+                              onOpenSettings={
+                                onOpenSettings
+                                  ? () => onOpenSettings('plugins')
+                                  : undefined
+                              }
+                            />
+                          ),
+                          terminalReasons,
+                          metricsRunId: activeRun.id,
+                          metricsByNode: Boolean(activeRun.teamId),
+                          waterfall: runWaterfall,
+                          waterfallSubtitle: runLabel(activeRun, teamNames),
+                          processes: runProcesses,
+                          onPopupChange: setPanelPopup,
+                          popupRequest: agentsPopupRequestShown,
+                          onPopupRequestHandled: () => {
+                            setAgentsPopupRequest(null);
+                            onProcessesOpened?.();
+                          },
+                          mcpByScope: mcp.byScope,
+                          mcpLoading: mcp.loading,
+                          onRefreshMcp: mcp.refresh,
+                          onSetMcpEnabled: mcp.setEnabled,
+                          onAddMcpPluginServer: mcp.addPluginServer,
+                          mcpConfigActionsFor: (scope) =>
+                            mcpConfigActions(agentsApi, scope),
+                          onSignInMcp: (scope, server) => {
+                            void signInToMcpServer(scope, server);
+                          },
+                          mcpSigningIn:
+                            login.starting?.server ??
+                            login.login?.server ??
+                            null,
+                          mcpLoginServer:
+                            login.login?.server ??
+                            (login.error !== null
+                              ? (login.errorTarget?.server ?? null)
+                              : null),
+                          mcpLoginPanel:
+                            login.login && login.login.server !== null ? (
+                              <CliLoginProgress
+                                session={login.login.session}
+                                onSubmitCode={(code) =>
+                                  void login.submitCode(code)
+                                }
+                                onCancel={() => void login.cancel()}
+                                onDismiss={login.dismiss}
+                                error={login.error}
+                                variant="inline"
+                                scope="server"
+                              />
+                            ) : login.error !== null &&
+                              login.errorTarget?.server !== null &&
+                              login.errorTarget?.server !== undefined ? (
+                              <ErrorBanner
+                                message={login.error}
+                                onDismiss={login.dismiss}
+                              />
+                            ) : null,
+                          mcpToggleError: mcp.toggleError,
+                          onDismissMcpToggleError: mcp.dismissToggleError,
+                          onMcpOpenChange: (open) =>
+                            setMcpOpenRunId(open ? activeRun.id : null),
+                          onOpenAgentTerminal:
+                            onOpenAgentTerminal === undefined
+                              ? undefined
+                              : openAgentTerminal,
+                          workFolder: activeRun.cwd,
+                          onOpenThread: (agent, thread) =>
+                            void openThreadTerminal(agent, thread),
+                          onOpenSubagent: openSubagentById,
+                          onMessageMember: messageMember,
+                          activityByAgent,
+                          onResolveHandoff: resolveHandoff,
+                          onSetPoolMember: activeRun.teamId
+                            ? setOwnPoolMember
+                            : undefined,
+                        }}
+                        timeline={{
+                          goals: runGoals,
+                          stages: activeRun.stages
+                            ? {
+                                progress: activeRun.stages,
+                                definitions: runStageDefinitions,
+                                archived: activeRun.archivedAt !== null,
+                                onMove: (moveTeamRunStageDto) =>
+                                  teamApi.moveTeamRunStage({
+                                    runId: activeRun.id,
+                                    moveTeamRunStageDto,
+                                  }),
+                              }
+                            : undefined,
+                          agentName: shelfAgentName,
+                          timeline: {
+                            timeline,
+                            inProgress: isWorkingRunStatus(activeRunStatus),
+                            onJump: jumpFromProgress,
+                          },
+                        }}
+                        pullRequests={{
+                          results: openedByActiveThread,
+                          outcomes: pullRequestOutcomes,
+                        }}
+                        notes={{
+                          threadNotes: {
+                            runId: activeRun.id,
+                            value: activeRun.notes,
+                            onSave: (text) =>
+                              handleSetRunNotes(activeRun.id, text),
+                          },
+                          teamNotes,
+                          agentName: shelfAgentName,
+                          initialSelected: notesSelected,
+                          onJump: jumpToSeq,
+                        }}
+                      />
                     ) : null}
 
                     <Dialog

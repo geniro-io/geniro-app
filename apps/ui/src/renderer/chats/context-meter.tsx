@@ -16,7 +16,12 @@ import {
 } from './agent-activity';
 import type { LiveCost } from './call-context';
 import { ChatMetricsLoaderContext, planReadingIsStale } from './chat-metrics';
-import { ContextPanel, type PlanPress } from './context-panel';
+import {
+  type ContextCompaction,
+  ContextPanel,
+  type ContextPanelLayout,
+  type PlanPress,
+} from './context-panel';
 
 /**
  * The fraction at which the ring turns amber and the auto-compact note appears.
@@ -65,6 +70,8 @@ function MeterReadout({
   callId = null,
   live = false,
   runningCost = null,
+  compaction,
+  layout,
   children,
 }: {
   ring: React.ReactNode;
@@ -82,6 +89,10 @@ function MeterReadout({
   live?: boolean;
   /** See {@link ContextMeter}'s `runningCost`. */
   runningCost?: LiveCost | null;
+  /** See {@link ContextMeter}'s `compaction`. */
+  compaction?: ContextCompaction;
+  /** See {@link ContextMeter}'s `layout`. */
+  layout: ContextPanelLayout;
   children: React.ReactNode;
 }): React.JSX.Element {
   // Mirrors `HoverPopover`'s own open state, which this needs and cannot see:
@@ -156,10 +167,12 @@ function MeterReadout({
           error={metrics.error}
           live={live}
           runningCost={runningCost}
+          compaction={compaction}
           refreshed={metrics.refreshed}
           press={metrics.press}
           settledPresses={metrics.settledPresses}
           onRefresh={metrics.refresh}
+          layout={layout}
         />
       ) : null}
     </HoverPopover>
@@ -452,7 +465,9 @@ export function ContextMeter({
   runningCost = null,
   awaitingReading = null,
   withFigures = false,
-  className,
+  compaction,
+  layout = 'popover',
+  className: callerClassName,
 }: {
   /**
    * Which TEAM node of {@link runId} the readout reports on, or null for a
@@ -535,10 +550,18 @@ export function ContextMeter({
    * anybody needs explained.
    */
   awaitingReading?: string | null;
-  /** Draws the figures beside the ring, as the composer does. */
+  /** Draws the figures beside the ring, as an agent card does. */
   withFigures?: boolean;
+  /**
+   * The Compaction block of the readout (auto-compact, Compact now, the last
+   * compaction).
+   */
+  compaction?: ContextCompaction;
+  /** `full` draws the window as a bar by category, as the composer's ring does. */
+  layout?: ContextPanelLayout;
   className?: string;
 }): React.JSX.Element | null {
+  const className = cn(withFigures && 'shrink-0', callerClassName);
   // The model's OWN window, or NOTHING. A window of 0 is rejected here, not
   // just upstream: this is the ONE place that divides by it, and the result
   // ("Context Infinity% full") would land in the accessible name.
@@ -569,6 +592,8 @@ export function ContextMeter({
         callId={callId}
         live={live}
         runningCost={runningCost}
+        compaction={compaction}
+        layout={layout}
         label={awaitingReading}
         ring={
           <ProgressRing
@@ -648,6 +673,8 @@ export function ContextMeter({
         callId={callId}
         live={live}
         runningCost={runningCost}
+        compaction={compaction}
+        layout={layout}
         label={unscaled ?? 'No context reading yet'}
         ring={
           <ProgressRing
@@ -691,6 +718,8 @@ export function ContextMeter({
       callId={callId}
       live={live}
       runningCost={runningCost}
+      compaction={compaction}
+      layout={layout}
       // Deliberately still the bare reading, with no "which measurement"
       // qualifier: this is the control's accessible NAME, and a name that
       // explains itself stops being one — it is announced on every focus, and
@@ -705,7 +734,7 @@ export function ContextMeter({
           : `, ${markEstimate(formatUsd(spentUsd), spentEstimatedUsd)} spent`)
       }
       ring={
-        <>
+        <span className="flex items-center gap-[6px]">
           <ProgressRing
             fraction={fraction}
             // Sized to sit INSIDE a line of 12px text rather than beside it, so
@@ -729,7 +758,7 @@ export function ContextMeter({
               )}
             </span>
           ) : null}
-        </>
+        </span>
       }>
       <span className="flex flex-col gap-0.5 text-xs whitespace-nowrap text-muted-foreground">
         <span className="font-medium text-foreground">

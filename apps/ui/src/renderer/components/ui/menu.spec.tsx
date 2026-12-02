@@ -1731,6 +1731,225 @@ describe('Menu — escaping a clipping container', () => {
   });
 });
 
+describe('Menu — a submenu beside the panel it came from', () => {
+  const PANEL_W = 200;
+  const PANEL_H = 300;
+  const NESTED: MenuGroup[] = [
+    {
+      items: [
+        {
+          value: 'axis',
+          label: 'Axis',
+          submenu: [
+            {
+              items: [
+                {
+                  value: 'inner',
+                  label: 'Inner',
+                  submenu: [{ items: [{ value: 'leaf', label: 'leaf' }] }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  let wrappers: HTMLElement[] = [];
+  afterEach(() => {
+    wrappers.forEach((wrapper) => wrapper.remove());
+    wrappers = [];
+  });
+
+  /** A menu panel is PANEL_W × PANEL_H where its inline offsets put it; nothing else measures anything. */
+  function withPanelGeometry(test: () => void): void {
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        const isPanel = this.getAttribute('data-slot') === 'menu-panel';
+        const style = (this as HTMLElement).style;
+        const left = isPanel ? Number.parseFloat(style.left || '0') : 0;
+        const top = isPanel ? Number.parseFloat(style.top || '0') : 0;
+        const width = isPanel ? PANEL_W : 0;
+        const height = isPanel ? PANEL_H : 0;
+        return {
+          top,
+          bottom: top + height,
+          left,
+          right: left + width,
+          width,
+          height,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    try {
+      test();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  /** A trigger at a fixed box, as a menu's own trigger row would measure. */
+  function anchorAt(
+    rect: Partial<DOMRect>,
+  ): React.RefObject<HTMLElement | null> {
+    const el = document.createElement('button');
+    el.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 0, left: 0, right: 0, ...rect }) as DOMRect;
+    return { current: el };
+  }
+
+  /** A row inside a popover's panel spanning left…right — the composer's popover. */
+  function rowInPopover(
+    left: number,
+    right: number,
+  ): React.RefObject<HTMLElement | null> {
+    const wrapper = document.createElement('div');
+    wrapper.setAttribute('data-slot', 'popover-panel');
+    wrapper.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 400,
+        left,
+        right,
+        width: right - left,
+        height: 300,
+      }) as DOMRect;
+    const row = document.createElement('button');
+    row.getBoundingClientRect = () =>
+      ({
+        top: 150,
+        bottom: 190,
+        left: left + 20,
+        right: right - 20,
+        width: right - left - 40,
+        height: 40,
+      }) as DOMRect;
+    wrapper.appendChild(row);
+    document.body.appendChild(wrapper);
+    wrappers.push(wrapper);
+    return { current: row };
+  }
+
+  const sideMenu = (
+    ref: React.RefObject<HTMLElement | null>,
+    groups: MenuGroup[],
+  ) => (
+    <Menu
+      open
+      anchor="viewport"
+      triggerRef={ref}
+      side="right"
+      groups={groups}
+      onSelect={() => {}}
+      onClose={() => {}}
+    />
+  );
+
+  const leftOf = (panel: HTMLElement): number =>
+    Number.parseFloat(panel.style.left);
+
+  it('opens right of the popover panel when the window has room there', () => {
+    withPanelGeometry(() => {
+      const el = render(
+        sideMenu(rowInPopover(300, 500), [
+          { items: [{ value: 'only', label: 'only' }] },
+        ]),
+      );
+      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
+      expect(leftOf(panel)).toBe(506);
+    });
+  });
+
+  it('opens left of the popover panel, not over it, when the right has no room', () => {
+    withPanelGeometry(() => {
+      const el = render(
+        sideMenu(rowInPopover(700, 900), [
+          { items: [{ value: 'only', label: 'only' }] },
+        ]),
+      );
+      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
+      expect(leftOf(panel)).toBe(494);
+      expect(leftOf(panel) + PANEL_W).toBeLessThanOrEqual(700);
+    });
+  });
+
+  it('takes the right, pulled into the window, when it is the roomier side', () => {
+    withPanelGeometry(() => {
+      const el = render(
+        sideMenu(rowInPopover(20, 1000), [
+          { items: [{ value: 'only', label: 'only' }] },
+        ]),
+      );
+      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
+      expect(leftOf(panel)).toBe(window.innerWidth - 8 - PANEL_W);
+    });
+  });
+
+  it('takes the left, pulled into the window, when it is the roomier side', () => {
+    withPanelGeometry(() => {
+      const el = render(
+        sideMenu(rowInPopover(200, 1000), [
+          { items: [{ value: 'only', label: 'only' }] },
+        ]),
+      );
+      const panel = el.querySelector<HTMLElement>('[data-slot="menu-panel"]')!;
+      expect(leftOf(panel)).toBe(8);
+    });
+  });
+
+  /** Axis opens its level; Inner, in that level, opens the third. Level 1 sits at 700–900. */
+  function openNested(): HTMLElement {
+    const el = render(
+      <Menu
+        open
+        anchor="viewport"
+        triggerRef={anchorAt({ top: 100, bottom: 140, left: 700, right: 800 })}
+        side="bottom"
+        groups={NESTED}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    clickRow(el, 'Axis');
+    return el;
+  }
+
+  const clickRow = (el: HTMLElement, label: string): void => {
+    const row = rows(el).find(
+      (r) => r.querySelector('span')?.textContent === label,
+    )!;
+    act(() => {
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+  };
+
+  const levels = (el: HTMLElement): HTMLElement[] => [
+    ...el.querySelectorAll<HTMLElement>('[data-slot="menu-panel"]'),
+  ];
+
+  it('opens a second level left of the panel it came from, not over it', () => {
+    withPanelGeometry(() => {
+      const el = openNested();
+      const [first, second] = levels(el);
+      expect(leftOf(second!)).toBe(494);
+      expect(leftOf(second!) + PANEL_W).toBeLessThanOrEqual(leftOf(first!));
+    });
+  });
+
+  it('opens a third level clear of both panels above it, not over the first', () => {
+    withPanelGeometry(() => {
+      const el = openNested();
+      clickRow(el, 'Inner');
+      const [first, second, third] = levels(el);
+      expect(leftOf(third!)).toBe(288);
+      expect(leftOf(third!) + PANEL_W).toBeLessThanOrEqual(leftOf(second!));
+      expect(leftOf(first!)).toBeGreaterThanOrEqual(leftOf(third!) + PANEL_W);
+    });
+  });
+});
+
 describe('Menu — a dialog opened above it', () => {
   function pressOn(target: Element | null): void {
     act(() => {
@@ -1771,5 +1990,109 @@ describe('Menu — a dialog opened above it', () => {
     pressOn(container!.querySelector('button'));
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Menu — a third level beside every panel above it', () => {
+  const GROUPS: MenuGroup[] = [
+    {
+      items: [
+        {
+          value: 'more',
+          label: 'More settings',
+          submenu: [
+            {
+              items: [
+                {
+                  value: 'compact',
+                  label: 'Auto-compact',
+                  submenu: [
+                    {
+                      items: [
+                        { value: 'compact:50', label: '50%' },
+                        { value: 'compact:80', label: '80%' },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  /** The rows a panel draws itself, not the ones of the panels nested in it. */
+  const ownRows = (panel: Element): string[] =>
+    [...panel.querySelectorAll<HTMLElement>('[role="option"]')]
+      .filter((row) => row.closest('[data-slot="menu-panel"]') === panel)
+      .map((row) => row.textContent ?? '');
+
+  const boxOf = (
+    left: number,
+    right: number,
+    top: number,
+    bottom: number,
+  ): DOMRect => ({
+    left,
+    right,
+    top,
+    bottom,
+    width: right - left,
+    height: bottom - top,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  });
+
+  it('takes the left of the whole stack when both sides of its holder are blocked', () => {
+    const { innerWidth } = window;
+    Object.defineProperty(window, 'innerWidth', {
+      value: 800,
+      configurable: true,
+    });
+    // The picker panel, the More settings panel that holds the row, and the
+    // Auto-compact list (180 wide, 150 tall) that needs a place beside them.
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        const own =
+          this.getAttribute('data-slot') === 'menu-panel' ? ownRows(this) : [];
+        if (own.includes('More settings')) {
+          return boxOf(200, 440, 0, 300);
+        }
+        if (own.includes('Auto-compact')) {
+          return boxOf(440, 640, 0, 300);
+        }
+        if (own.includes('50%')) {
+          return boxOf(0, 180, 0, 150);
+        }
+        return boxOf(0, 0, 0, 0);
+      });
+    try {
+      const el = open(GROUPS);
+      hover(el, 'More settings');
+      hover(el, 'Auto-compact');
+      const list = el.querySelectorAll<HTMLElement>(
+        '[data-slot="menu-panel"]',
+      )[2]!;
+      expect(ownRows(list)).toEqual(['50%', '80%']);
+
+      // Right of the holder is off the window, left of it is over the picker,
+      // so the list sits left of the outermost panel, a gap and its own width away.
+      const left = Number.parseFloat(list.style.left);
+      expect(left).toBe(200 - 6 - 180);
+      const width = 180;
+      for (const panel of [boxOf(440, 640, 0, 300), boxOf(200, 440, 0, 300)]) {
+        expect(left + width <= panel.left || left >= panel.right).toBe(true);
+      }
+    } finally {
+      spy.mockRestore();
+      Object.defineProperty(window, 'innerWidth', {
+        value: innerWidth,
+        configurable: true,
+      });
+    }
   });
 });

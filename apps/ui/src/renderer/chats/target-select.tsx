@@ -32,6 +32,10 @@ export interface TargetTeam {
   name: string;
   /** Members in the team, when the caller counts them. */
   memberCount?: number;
+  /** The team's description, when the caller has it: the preview draws it before the team loads. */
+  description?: string | null;
+  /** Stages in the team, when the caller counts them. */
+  stageCount?: number;
 }
 
 /**

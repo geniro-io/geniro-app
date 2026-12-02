@@ -226,6 +226,102 @@ describe('ChatHeader', () => {
     }
   });
 
+  it.each([
+    [480, false],
+    [560, true],
+  ])(
+    'at a header %ipx wide keeps the avatars, the status time and the Browser and Terminal buttons in the bar: %s',
+    (width, inBar) => {
+      const widthSpy = vi
+        .spyOn(Element.prototype, 'clientWidth', 'get')
+        .mockReturnValue(width);
+      try {
+        const el = render(
+          <ChatHeader
+            {...baseProps}
+            status="completed"
+            lastActivityAt={new Date(Date.now() - 2 * 3_600_000).toISOString()}
+            members={[
+              { id: 'lead', name: 'Lead', colorIndex: 0, working: true },
+              { id: 'qa', name: 'QA', colorIndex: 1, working: false },
+            ]}
+            onOpenAgents={vi.fn()}
+            onTogglePanel={vi.fn()}
+            onToggleBrowser={vi.fn()}
+            onToggleTerminal={vi.fn()}
+            onSearch={vi.fn()}
+          />,
+        );
+        const status = el.querySelector('[data-slot="thread-status"]');
+        expect(el.querySelector('[data-slot="header-members"]') !== null).toBe(
+          inBar,
+        );
+        expect(status?.textContent?.includes('·')).toBe(inBar);
+        expect(status?.getAttribute('title') ?? null).toBe(
+          inBar ? null : `${status?.textContent} · 2h`,
+        );
+        for (const label of ['Browser', 'Terminal']) {
+          expect(
+            el.querySelector(`button[aria-label="${label}"]`) !== null,
+          ).toBe(inBar);
+        }
+        expect(
+          el.querySelector('button[aria-label="Side panel"]'),
+        ).not.toBeNull();
+      } finally {
+        widthSpy.mockRestore();
+      }
+    },
+  );
+
+  it('offers Browser and Terminal from the menu of a narrow header, marked while open, and toggles them from there', () => {
+    const widthSpy = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(480);
+    try {
+      const onToggleBrowser = vi.fn();
+      const onToggleTerminal = vi.fn();
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          browserOpen
+          onToggleBrowser={onToggleBrowser}
+          onToggleTerminal={onToggleTerminal}
+          onTogglePanel={vi.fn()}
+          onSearch={vi.fn()}
+        />,
+      );
+      const openMenu = (): HTMLButtonElement[] => {
+        act(() => {
+          el.querySelector<HTMLButtonElement>(
+            '[data-slot="chat-header-menu"]',
+          )!.click();
+        });
+        return [
+          ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+        ];
+      };
+      const rows = openMenu();
+      const row = (label: string): HTMLButtonElement =>
+        rows.find((option) => option.textContent?.startsWith(label))!;
+      expect(row('Browser').getAttribute('aria-selected')).toBe('true');
+      expect(row('Terminal').getAttribute('aria-selected')).toBe('false');
+      act(() => {
+        row('Terminal').click();
+      });
+      expect(onToggleTerminal).toHaveBeenCalledTimes(1);
+      const again = openMenu();
+      act(() => {
+        again
+          .find((option) => option.textContent?.startsWith('Browser'))!
+          .click();
+      });
+      expect(onToggleBrowser).toHaveBeenCalledTimes(1);
+    } finally {
+      widthSpy.mockRestore();
+    }
+  });
+
   it('names the folder in the where readout and keeps the full path out of the bar', () => {
     const el = render(
       <ChatHeader
@@ -892,5 +988,88 @@ describe('ChatHeader — the browser globe', () => {
   it('draws no browser globe: the agents panel draws it', () => {
     const el = render(<ChatHeader {...baseProps} />);
     expect(el.querySelector('[data-slot="browser-toggle"]')).toBeNull();
+  });
+});
+
+describe('ChatHeader — the phone sheet and the desktop header’s changes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubPhoneViewport(): void {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
+  }
+
+  it('lists Timeline in the phone sheet, with its summary, and no Context row', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        progressSummary="5 of 8 goals"
+        onOpenProgress={vi.fn()}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>('li > button'),
+    ].map((row) => row.textContent ?? '');
+    expect(rows.find((row) => row.includes('Timeline'))).toContain(
+      '5 of 8 goals',
+    );
+    expect(rows.some((row) => row.includes('Context'))).toBe(false);
+  });
+
+  it('adds the comments not sent to the phone sheet Changes row', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        changesCount={3}
+        unsentComments={1}
+        onOpenChanges={vi.fn()}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>('li > button'),
+    ].map((row) => row.textContent ?? '');
+    expect(rows.find((row) => row.includes('Changes'))).toContain(
+      '3 files · 1 comment not sent',
+    );
+  });
+
+  it('draws no Changes button in the desktop header, whatever the count', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        changesCount={2}
+        onOpenChanges={vi.fn()}
+      />,
+    );
+
+    expect(el.querySelector('button[aria-label="Changes"]')).toBeNull();
+    expect(el.textContent).not.toContain('Changes 2');
   });
 });

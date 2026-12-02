@@ -106,12 +106,7 @@ function FailedBody({
   return (
     <TranscriptCard data-slot="attention-failed">
       <TranscriptCardHeader
-        icon={
-          <FailedIcon
-            aria-hidden="true"
-            className={ATTENTION_GROUP_LOOK.failed.tone}
-          />
-        }
+        icon={<FailedIcon aria-hidden="true" className="text-destructive" />}
         title={identity.title}
         chips={<ThreadLabelsRow view={identity} slot="attention-failed" />}
       />

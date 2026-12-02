@@ -636,7 +636,7 @@ describe('GraphView', () => {
     );
   });
 
-  it('draws the 24 that need the user most, the still ones left to "+N more"', () => {
+  it('draws the 24 that need the user most, the still ones left to Show N more', () => {
     const shown = shownThreads(graphThreadsOf(30));
     const rank = (thread: GraphThread): number =>
       ['blocked', 'question', 'working', 'quiet', 'inactive'].indexOf(

@@ -18,16 +18,12 @@ import type { AttentionGroup } from './use-attention-cards';
  */
 export const ATTENTION_GROUP_LOOK: Record<
   AttentionGroup,
-  { icon: LucideIcon; hue: TagHue; tone: string }
+  { icon: LucideIcon; hue: TagHue }
 > = {
-  questions: {
-    icon: MessageCircleQuestion,
-    hue: 'caramel',
-    tone: 'text-attention',
-  },
-  approvals: { icon: ShieldQuestion, hue: 'caramel', tone: 'text-attention' },
-  failed: { icon: CircleX, hue: 'crimson', tone: 'text-destructive' },
-  finished: { icon: CircleCheck, hue: 'green', tone: 'text-success' },
-  reviews: { icon: Inbox, hue: 'caramel', tone: 'text-attention' },
-  other: { icon: Settings, hue: 'neutral', tone: 'text-muted-foreground' },
+  questions: { icon: MessageCircleQuestion, hue: 'caramel' },
+  approvals: { icon: ShieldQuestion, hue: 'caramel' },
+  failed: { icon: CircleX, hue: 'crimson' },
+  finished: { icon: CircleCheck, hue: 'green' },
+  reviews: { icon: Inbox, hue: 'caramel' },
+  other: { icon: Settings, hue: 'neutral' },
 };

@@ -89,7 +89,7 @@ export interface LayoutBlock {
   id: string;
   /** The block's threads in the order they stand, reading order. */
   items: readonly GraphBox[];
-  /** A box on a line of its own under the items (the "+N more" of threads left off the graph); it is never pinned and has no wire. */
+  /** A box on a line of its own under the items (the Show N more of threads left off the graph); it is never pinned and has no wire. */
   footer?: GraphBox;
 }
 
@@ -344,7 +344,7 @@ export function layoutBlocks(
       }
       inLine.push(box);
     }
-    makeRoomFor(inLine, obstacles, placedBlocks, boxes);
+    makeRoomFor(inLine, placedLines.flat(), obstacles, placedBlocks, boxes);
     inLine.forEach(setBlock);
     inLine.sort((a, b) => a.x - b.x);
     placedLines.push(inLine);
@@ -397,13 +397,15 @@ export function layoutBlocks(
 
 /**
  * Moves each pinned box or placed block that `grown` (a line's blocks, grown
- * by an open card) now overlaps along to the right, past whatever it lands on:
+ * by an open card) now overlaps along to the right, past whatever it lands on,
+ * the blocks of the lines above included:
  * the block an open card grows stays where it stood, and what was put beside
  * it makes room. A stored offset is left as it is, so the box goes back once
  * the card closes.
  */
 function makeRoomFor(
   grown: readonly PlacedBox[],
+  settled: readonly PlacedBox[],
   obstacles: PlacedBox[],
   placedBlocks: PlacedBox[],
   boxes: Map<string, PlacedBox>,
@@ -415,9 +417,12 @@ function makeRoomFor(
       }
       let box = start;
       for (;;) {
-        const hit = [...grown, ...obstacles, ...placedBlocks].filter(
-          (other) => other.id !== start.id && overlaps(box, other),
-        );
+        const hit = [
+          ...grown,
+          ...settled,
+          ...obstacles,
+          ...placedBlocks,
+        ].filter((other) => other.id !== start.id && overlaps(box, other));
         if (hit.length === 0) {
           break;
         }
@@ -602,7 +607,7 @@ function retargeted(
  * The same tree as one column, for a narrow screen: the root on top, every
  * item below it in order, indented, and a wire running down the root's left
  * edge and turning into each box. A box in `unwired` (a project's name over
- * its threads, its "+N more") stands in the column with no wire. Each of
+ * its threads, its Show N more) stands in the column with no wire. Each of
  * `frames` is drawn as a box around its members, from the top of its first,
  * with a gap before it so no two frames touch.
  */

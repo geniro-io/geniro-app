@@ -292,9 +292,9 @@ export function ChangesReviewDialog({
   );
   const sendLabel = `Send review · ${drafts.length} ${drafts.length === 1 ? 'comment' : 'comments'}`;
   const title = (
-    <div className="flex min-w-0 flex-1 items-center gap-3">
+    <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
       <span className="shrink-0 text-[14px] font-semibold">Review changes</span>
-      <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground">
+      <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground max-sm:min-w-0 max-sm:shrink max-sm:truncate">
         {files.length === 1 ? '1 file' : `${files.length} files`}
         {measured ? (
           <>
@@ -307,7 +307,7 @@ export function ChangesReviewDialog({
       <span className="shrink-0 text-[12.5px] text-muted-foreground">
         since the thread started
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-2">
+      <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">
         <Button
           type="button"
           variant="ghost"
@@ -320,7 +320,7 @@ export function ChangesReviewDialog({
         </Button>
         {review.sending === 'waiting' ? (
           <>
-            <span className="text-xs font-normal text-muted-foreground">
+            <span className="text-xs font-normal text-muted-foreground max-sm:min-w-0 max-sm:truncate">
               Waiting for the turn to end
             </span>
             <Button

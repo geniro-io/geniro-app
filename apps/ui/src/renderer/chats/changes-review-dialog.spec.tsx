@@ -335,6 +335,17 @@ async function keyDown(el: Element, init: KeyboardEventInit): Promise<void> {
 }
 
 describe('ChangesReviewDialog — the screen', () => {
+  it('wraps its header below the phone width, so the label never runs under the close button', async () => {
+    await mount(screen());
+
+    const label = [
+      ...document.querySelectorAll('[data-slot="dialog-title"] span'),
+    ].find((el) => el.textContent === 'since the thread started');
+    const row = label?.parentElement?.className.split(' ') ?? [];
+    expect(row).toContain('max-sm:flex-wrap');
+    expect(row).not.toContain('flex-wrap');
+  });
+
   it('reads the folder again when it opens and each time the window comes back into focus, and stops once closed', async () => {
     const onRefresh = vi.fn();
     await mount(screen({ onRefresh }));

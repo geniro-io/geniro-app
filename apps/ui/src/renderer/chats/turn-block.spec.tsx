@@ -911,4 +911,29 @@ describe('a member block’s own figures and a turn cut in two', () => {
       earlier!.querySelector('[data-slot="turn-block-continued-where"]'),
     ).not.toBeNull();
   });
+
+  it('lets a long name give way only after the preview, and keeps the figures on the header’s one line', () => {
+    renderRows([
+      say('Reading the draft against the plan.'),
+      item(
+        'milestone',
+        { text: 'One question left.', kind: 'progress' },
+        'fox',
+      ),
+      say('Reviewed.'),
+      item('turn_complete', { usage, stopReason: 'end_turn' }, 'fox'),
+    ]);
+    const [earlier, later] = [
+      ...container.querySelectorAll<HTMLElement>('[data-role="turn-block"]'),
+    ];
+    const preview = earlier!.querySelector('[data-slot="turn-block-preview"]');
+    expect(preview?.className).toContain('basis-0');
+    expect(preview?.className).toContain('flex-1');
+    const header = later!.querySelector('[data-slot="turn-block-header"]');
+    expect(header?.className).not.toContain('flex-wrap');
+    expect(
+      header?.querySelector('[data-slot="turn-figures"]')?.parentElement
+        ?.className,
+    ).toContain('shrink-0');
+  });
 });

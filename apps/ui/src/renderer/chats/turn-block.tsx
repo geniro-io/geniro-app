@@ -383,12 +383,10 @@ export const TurnBlock = memo(function TurnBlock({
       />
       <div className="flex min-w-0 flex-1 flex-col gap-2.5 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm leading-relaxed">
         {continuesIn === null ? (
-          <div
-            data-slot="turn-block-header"
-            className={cn(headerClass, 'flex-wrap')}>
+          <div data-slot="turn-block-header" className={headerClass}>
             {identity}
             {figures === null ? null : (
-              <span className="ml-auto">{figures}</span>
+              <span className="ml-auto shrink-0">{figures}</span>
             )}
           </div>
         ) : (
@@ -399,7 +397,7 @@ export const TurnBlock = memo(function TurnBlock({
               aria-expanded={folded.open}
               aria-label={`${folded.open ? 'Fold' : 'Show'} the earlier part of ${name}'s turn`}
               onClick={folded.toggle}
-              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md text-left text-[11px] leading-4 font-medium uppercase focus-outline">
+              className="-ml-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-left text-[11px] leading-4 font-medium uppercase transition-colors duration-fast hover:bg-accent/60 focus-outline active:bg-accent">
               <ChevronRight
                 aria-hidden="true"
                 className={cn(
@@ -411,7 +409,7 @@ export const TurnBlock = memo(function TurnBlock({
               {shut ? (
                 <span
                   data-slot="turn-block-preview"
-                  className="min-w-0 truncate font-normal tracking-normal normal-case">
+                  className="min-w-0 flex-1 basis-0 truncate font-normal tracking-normal normal-case">
                   {' — '}
                   {previewOf(block.entries)}
                 </span>

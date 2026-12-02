@@ -225,6 +225,11 @@ import {
 } from './composer-values';
 import { AutoCompactHint, ContextMeter } from './context-meter';
 import { useContextReadings } from './context-reading';
+import {
+  conversationWorkByCall,
+  conversationWorkOf,
+} from './conversation-work';
+import type { ConversationWorkSource } from './conversation-work-chips';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { FastActionBar } from './fast-action-bar';
 import { FastActionsButton } from './fast-actions-button';
@@ -446,6 +451,7 @@ import {
   entryStartSeq,
   groupCallActivity,
   indexCallBlocks,
+  openCallBlocks,
   resolveCallChains,
   runningCallCallees,
   type SubagentBlockEntry,
@@ -552,7 +558,8 @@ import { type WaitReading, waitReadings, waitsOnUser } from './waiting';
 import { WaitingMessagesStrip } from './waiting-messages-strip';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
-import type { WorkingAgentRow } from './working-agents';
+import { type WorkingAgentRow, workingAgentRows } from './working-agents';
+import { WorkingAgentsChip } from './working-agents-chip';
 import { WorkingThreadsCard } from './working-threads-card';
 
 /**
@@ -10331,6 +10338,80 @@ export function Chats({
   }, [phoneHomeSignal, phoneDetailPage, phoneBack]);
   // A chat page's own back, the way a messenger's thread has one — asked for
   // beside the tab bar, which stays on screen under it.
+  /**
+   * The team run's agents, one row per conversation, for the agents chip on
+   * the shelf. Which calls ever ran is the daemon's, over the whole run; the
+   * window only says what has moved since it read them.
+   */
+  const startedAgents = useMemo((): WorkingAgentRow[] => {
+    if (activeRun?.teamId === null || activeRun?.teamId === undefined) {
+      return [];
+    }
+    const callsById = new Map(
+      runState.calls.map((call) => [call.callId, call] as const),
+    );
+    // A card open on a page that holds its start and not its end is over by
+    // the daemon's word once every call it holds is (`callEndedPerDaemon`).
+    const open = openCallBlocks(durableEntries).filter(
+      (block) =>
+        !block.callIds.every(
+          (callId) => callEndedPerDaemon(callsById, runState, callId) !== null,
+        ),
+    );
+    return workingAgentRows({
+      calls: runState.calls,
+      chains: callChains,
+      blocks: { open, drawn: new Set(callBlockIndex.keys()) },
+      runSettled: isSettledRunStatus(activeRun.status),
+      nodes: nodeMeta,
+      clocks: callClocks,
+      departedMembers: activeRun.departedMembers,
+    });
+  }, [
+    activeRun?.teamId,
+    activeRun?.status,
+    activeRun?.departedMembers,
+    durableEntries,
+    callBlockIndex,
+    callChains,
+    nodeMeta,
+    runState,
+    callClocks,
+  ]);
+  const startedAgentsWork = useMemo((): ConversationWorkSource => {
+    const byCall = conversationWorkByCall({
+      agents,
+      shellsByAgent,
+      monitors: runState.monitors,
+      tasksByAgent,
+      notes: teamNotes,
+      actions: chatActions.actions,
+    });
+    return {
+      of: (callIds) => conversationWorkOf(byCall, callIds),
+      agentName: shelfAgentName,
+      phases: chatActions.phases,
+      onPressAction: chatActions.press,
+      onDismissAction: chatActions.dismiss,
+      onOpenNote: (seq) => openNotes(seq),
+      onOpenShell: setOpenShell,
+      onKillShell: handleKillShell,
+      onStopMonitor: handleStopMonitor,
+      onOpenSubagent: openSubagentById,
+    };
+  }, [
+    agents,
+    shellsByAgent,
+    runState.monitors,
+    tasksByAgent,
+    teamNotes,
+    chatActions,
+    shelfAgentName,
+    openNotes,
+    handleKillShell,
+    handleStopMonitor,
+    openSubagentById,
+  ]);
   // The shelf of what this thread has produced — its own row directly above
   // the composer, or, while messages are queued, the leading half of the
   // queue's header line (see the `QueuedStrip` call below). One element for
@@ -10380,6 +10461,16 @@ export function Chats({
             agentNameOf={activeRun?.teamId ? shelfAgentName : undefined}
             onStop={handleStopMonitor}
           />
+          {activeRun?.teamId ? (
+            <WorkingAgentsChip
+              rows={startedAgents}
+              runId={activeRun.id}
+              api={chatApi}
+              client={client}
+              work={startedAgentsWork}
+              onOpenConversation={(row) => setCallPopup({ row, target: null })}
+            />
+          ) : null}
           <RunningSubagentChips
             running={sidePanelLive.subagents}
             threads={sidePanelLive.subagentThreads}

@@ -60,7 +60,7 @@ function draw(layout: CardLayout): HTMLElement {
 }
 
 describe('VerdictFooter in the gallery layout', () => {
-  it('centres Approve, the option and Deny in the footer, the refusal last and not pushed right', () => {
+  it('draws Approve and the option from the left of the footer bar, and Deny last, pushed to its far end', () => {
     const el = draw('gallery');
     const footer = el.querySelector<HTMLElement>(
       '[data-slot="transcript-card-footer"]',
@@ -72,8 +72,8 @@ describe('VerdictFooter in the gallery layout', () => {
       'Allow for this run',
       'Deny',
     ]);
-    expect(buttons[2]!.className).not.toContain('ml-auto');
-    expect(buttons[2]!.parentElement!.className).toContain('justify-center');
+    expect(buttons[2]!.className).toContain('ml-auto');
+    expect(buttons[2]!.parentElement!.className).not.toContain('justify-center');
   });
 });
 

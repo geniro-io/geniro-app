@@ -15,7 +15,7 @@ import {
 } from 'vitest';
 
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
-import { NO_PROJECT_BLOCK } from './block-places';
+import { blockIdOf, NO_PROJECT_BLOCK } from './block-places';
 import { BLOCK_ATTENTION_ORDER } from './card-view';
 import type { ContactPulse, ContactState } from './contact-edge';
 import {
@@ -453,7 +453,7 @@ describe('GraphView', () => {
     expect(manager.querySelector('button')).toBeNull();
   });
 
-  it('draws at most 24 thread cards, the rest as a "+N more" line inside their own project’s block, with one wire per block and none to a "+N more"', async () => {
+  it('draws at most 24 thread cards, the rest behind a Show N more press inside their own project’s block, with one wire per block and none to the press', async () => {
     const threads = graphThreadsOf(30);
     await draw({ threads, projects: FIXTURE_PROJECTS });
 
@@ -478,12 +478,88 @@ describe('GraphView', () => {
       expect(more.position.y + (more.height ?? 0)).toBeLessThan(
         frame.position.y + (frame.height ?? 0),
       );
-      expect(more.data).toEqual({ count: block.total - block.threads.length });
+      expect(more.data).toEqual({
+        blockId: block.id,
+        hidden: block.total - block.threads.length,
+      });
     }
     const edges = seams.flow?.edges ?? [];
     expect(edges.map((edge) => edge.target).sort()).toEqual(
       blocks.map((block) => block.id).sort(),
     );
+  });
+
+  it('shows every thread of a block on Show N more, and only the capped ones again on Show fewer', async () => {
+    const threads = graphThreadsOf(30);
+    await draw({ threads, projects: FIXTURE_PROJECTS });
+    const press = all('graph-more')[0]!;
+    const blockId = nodesOfType('more').find(
+      (node) => node.data.hidden === Number(/\d+/.exec(press.textContent!)![0]),
+    )!.data.blockId as string;
+    const members = threads.filter((thread) => blockIdOf(thread) === blockId);
+    const drawnIn = (): number =>
+      members.filter(
+        (thread) =>
+          container.querySelector(
+            `[data-slot="graph-thread"][data-thread-id="${thread.id}"]`,
+          ) !== null,
+      ).length;
+    const before = drawnIn();
+    expect(before).toBeLessThan(members.length);
+    expect(press.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => press.click());
+    await settle();
+
+    expect(drawnIn()).toBe(members.length);
+    const fewer = all('graph-more').find(
+      (button) => button.textContent === 'Show fewer',
+    )!;
+    expect(fewer.getAttribute('aria-expanded')).toBe('true');
+
+    act(() => fewer.click());
+    await settle();
+
+    expect(drawnIn()).toBe(before);
+  });
+
+  it('reveals the block of a thread past the cap when the view is asked to focus it', async () => {
+    const threads = graphThreadsOf(30);
+    await draw({ threads, projects: FIXTURE_PROJECTS });
+    const hidden = threads.find(
+      (thread) =>
+        container.querySelector(
+          `[data-slot="graph-thread"][data-thread-id="${thread.id}"]`,
+        ) === null,
+    )!;
+
+    await draw({
+      threads,
+      projects: FIXTURE_PROJECTS,
+      focus: { runId: hidden.id, seq: 1 },
+    });
+
+    expect(
+      container.querySelector(
+        `[data-slot="graph-thread"][data-thread-id="${hidden.id}"]`,
+      ),
+    ).not.toBeNull();
+  });
+
+  it('lays every wire under the blocks and the cards, so none is drawn over a card or a label', async () => {
+    await draw({ threads: graphThreadsOf(6), projects: FIXTURE_PROJECTS });
+    const blocks = nodesOfType('block');
+    const edges = seams.flow?.edges ?? [];
+
+    expect(edges.length).toBeGreaterThan(0);
+    for (const edge of edges) {
+      for (const block of blocks) {
+        expect(edge.zIndex!).toBeLessThan(block.zIndex!);
+      }
+    }
+    expect(
+      nodesOfType('thread').every((node) => (node.zIndex ?? 0) > edges[0]!.zIndex!),
+    ).toBe(true);
   });
 
   it('counts every thread of a project in its block’s header, those past the cap included', async () => {

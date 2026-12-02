@@ -105,7 +105,7 @@ describe('readPlan', () => {
 });
 
 describe('PlanCard in the gallery layout', () => {
-  it('centres Approve plan and Decline in the footer, the refusal last and not pushed right', () => {
+  it('draws Approve plan from the left of the footer bar and Decline last, pushed to its far end', () => {
     const el = render(
       <CardLayoutProvider value="gallery">
         <PlanCard
@@ -125,8 +125,8 @@ describe('PlanCard in the gallery layout', () => {
       'Approve plan',
       'Decline',
     ]);
-    expect(buttons[1]!.className).not.toContain('ml-auto');
-    expect(buttons[1]!.parentElement!.className).toContain('justify-center');
+    expect(buttons[1]!.className).toContain('ml-auto');
+    expect(buttons[1]!.parentElement!.className).not.toContain('justify-center');
   });
 });
 

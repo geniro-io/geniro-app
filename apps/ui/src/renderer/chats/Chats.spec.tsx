@@ -50,7 +50,7 @@ import { COMPOSER_MAX_LINES } from './composer-card';
 import { PARKED_SEND_TITLE } from './follow-up-delivery';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
-import { AGENTS_PANEL_COLLAPSED_FLAG } from './panel-flags';
+import { AGENTS_PANEL_COLLAPSED_FLAG, setInspectorOpen } from './panel-flags';
 import {
   COLUMN_SETTLE_MS,
   PIN_QUESTION_MIN_COLUMN_PX,
@@ -23886,6 +23886,41 @@ describe('Chats — one hosted conversation', () => {
         .getAttribute('data-look'),
     ).toBe('line');
     expect(container.querySelector('textarea')!.rows).toBe(1);
+  });
+
+  it('opens the side panel of a compact chat over its conversation when its header asks, and only then', async () => {
+    const { client } = makeClient();
+    const container = await mount(client, undefined, {
+      hosted: hostedThread({ compact: true }),
+    });
+    expect(container.querySelector('[data-slot="side-sheet"]')).toBeNull();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header"] button[aria-label="Side panel"]',
+        )!
+        .click();
+    });
+
+    expect(container.ownerDocument.querySelector('[data-slot="side-sheet"]'))
+      .not.toBeNull();
+    expect(
+      container.querySelector('[data-placement="column"][data-slot="thread-inspector"]'),
+    ).toBeNull();
+  });
+
+  it('draws no side panel in a headless card chat, even one opened in Chats', async () => {
+    setInspectorOpen('h1', true);
+    const container = await mount(makeClient().client, undefined, {
+      hosted: hostedThread({ compact: true, hideHeader: true }),
+    });
+
+    expect(container.ownerDocument.querySelector('[data-slot="side-sheet"]'))
+      .toBeNull();
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
   });
 
   it('leaves the model chip out of a compact composer whose surface names who runs it', async () => {

@@ -46,7 +46,7 @@ function press(label: string): void {
 }
 
 describe('the new-host card in the gallery layout', () => {
-  it('centres Approve, Allow for this session and Deny in the footer, the refusal last and not pushed right', () => {
+  it('draws Approve and Allow for this session from the left of the footer bar, and Deny last, pushed to its far end', () => {
     act(() =>
       root.render(
         <CardLayoutProvider value="gallery">
@@ -68,8 +68,8 @@ describe('the new-host card in the gallery layout', () => {
       'Allow for this session',
       'Deny',
     ]);
-    expect(buttons[2]!.className).not.toContain('ml-auto');
-    expect(buttons[2]!.parentElement!.className).toContain('justify-center');
+    expect(buttons[2]!.className).toContain('ml-auto');
+    expect(buttons[2]!.parentElement!.className).not.toContain('justify-center');
   });
 });
 

@@ -41,7 +41,7 @@ describe('TranscriptCardFooter', () => {
     expect(footer.className).not.toContain('justify-center');
   });
 
-  it('centres its actions in the gallery layout, reaching into none of them', () => {
+  it('draws the gallery footer as a bar under a hairline, its actions from the left, reaching into none of them', () => {
     const footer = footerOf(
       <CardLayoutProvider value="gallery">
         <TranscriptCardFooter>
@@ -50,11 +50,12 @@ describe('TranscriptCardFooter', () => {
       </CardLayoutProvider>,
     );
     expect(footer.getAttribute('data-layout')).toBe('gallery');
-    expect(footer.className).toContain('justify-center');
+    expect(footer.className).toContain('border-t');
+    expect(footer.className).not.toContain('justify-center');
     expect(footer.className).not.toContain('[&');
   });
 
-  it('draws the age as a centred line only in the gallery', () => {
+  it("draws the age as the footer bar's last item only in the gallery", () => {
     const chat = footerOf(
       <TranscriptCardFooter>
         <CardAge>4h</CardAge>
@@ -68,9 +69,9 @@ describe('TranscriptCardFooter', () => {
         </TranscriptCardFooter>
       </CardLayoutProvider>,
     );
-    expect(
-      gallery.querySelector('[data-slot="transcript-card-age"]')?.textContent,
-    ).toBe('4h');
+    const age = gallery.querySelector('[data-slot="transcript-card-age"]')!;
+    expect(age.textContent).toBe('4h');
+    expect(age.className).not.toContain('text-center');
   });
 });
 

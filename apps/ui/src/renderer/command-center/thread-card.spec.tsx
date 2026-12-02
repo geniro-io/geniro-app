@@ -215,23 +215,38 @@ describe('ThreadCard — content', () => {
     },
   );
 
-  it.each<[ThreadAttention, string]>([
-    ['blocked', 'bg-destructive-soft'],
-    ['working', 'bg-card'],
-    ['question', 'bg-card'],
-    ['quiet', 'bg-card'],
-    ['inactive', 'bg-card'],
-    ['done', 'bg-card'],
+  const FAILED_TINT =
+    'bg-[image:linear-gradient(var(--destructive-soft),var(--destructive-soft))]';
+
+  it.each<[ThreadAttention, boolean]>([
+    ['blocked', true],
+    ['working', false],
+    ['question', false],
+    ['quiet', false],
+    ['inactive', false],
+    ['done', false],
   ])(
-    'grounds a %s card with its tint and no coloured edge',
-    (attention, tint) => {
+    'grounds a %s card on the opaque card colour, tinted only when failed, with no coloured edge',
+    (attention, tinted) => {
       const el = render({ attention });
 
       expect(el.dataset.attention).toBe(attention);
-      expect(el.classList.contains(tint)).toBe(true);
+      expect(el.classList.contains('bg-card')).toBe(true);
+      expect(el.classList.contains(FAILED_TINT)).toBe(tinted);
+      expect(el.className).not.toMatch(/bg-destructive-soft/);
       expect(el.className).not.toMatch(/border-(destructive|success|warning)/);
     },
   );
+
+  it('offers Answer as a tonal button, not the filled primary', () => {
+    const answer = render({
+      attention: 'question',
+      onAnswer: () => undefined,
+    }).querySelector<HTMLElement>('[data-slot="thread-card-answer"]')!;
+
+    expect(answer.className).toContain('bg-accent');
+    expect(answer.className).not.toContain('bg-primary');
+  });
 
   it('marks only a question card with the straight attention bar', () => {
     expect(

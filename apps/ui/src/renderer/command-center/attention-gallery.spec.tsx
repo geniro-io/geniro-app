@@ -288,18 +288,26 @@ describe('AttentionGallery', () => {
     expect(current()).toBe(FINISHED.key);
   });
 
-  it('lets only the card in view take focus', () => {
+  it('lets only the card in view take focus, and brings a neighbour into view on a press', () => {
     paint([QUESTION, APPROVAL]);
-    const slides = [
+    const bodies = [
       ...document.body.querySelectorAll<HTMLElement>(
-        '[data-slot="attention-card"]',
+        '[data-slot="attention-card-body"]',
       ),
     ];
 
-    expect(slides.map((slide) => slide.hasAttribute('inert'))).toEqual([
+    expect(bodies.map((body) => body.hasAttribute('inert'))).toEqual([
       false,
       true,
     ]);
+    const peek = document.body.querySelectorAll<HTMLElement>(
+      '[data-slot="attention-card-peek"]',
+    );
+    expect(peek).toHaveLength(1);
+
+    act(() => peek[0]!.click());
+
+    expect(current()).toBe(APPROVAL.key);
   });
 
   it('never blocks a sideways finger swipe on the track or a card', () => {
@@ -388,18 +396,27 @@ describe('AttentionGallery', () => {
     ).toBeNull();
   });
 
-  it('heads the gallery with the split by kind', () => {
+  it('heads the gallery with the split by kind, each count with its icon', () => {
     paint([QUESTION, APPROVAL, FINISHED]);
+    const tags = [
+      ...document.body.querySelectorAll<HTMLElement>(
+        '[data-slot="attention-gallery-split"] [data-slot="tag"]',
+      ),
+    ];
 
-    expect(
-      document.body.querySelector('[data-slot="attention-gallery-split"]')
-        ?.textContent,
-    ).toBe('1 question · 1 finished · 1 approval');
+    expect(tags.map((tag) => [tag.dataset.group, tag.textContent])).toEqual([
+      ['questions', '1 question'],
+      ['finished', '1 finished'],
+      ['approvals', '1 approval'],
+    ]);
+    for (const tag of tags) {
+      expect(tag.querySelector('svg')).not.toBeNull();
+    }
   });
 });
 
 describe('AttentionGallery as one large card', () => {
-  it('gives every slide the full track width, so only one card shows', () => {
+  it("gives every slide the card's width, narrower than the track, so a neighbour shows at each side, dimmed", () => {
     paint([QUESTION, APPROVAL, FINISHED]);
     const slides = [
       ...document.body.querySelectorAll<HTMLElement>(
@@ -408,27 +425,51 @@ describe('AttentionGallery as one large card', () => {
     ];
     expect(slides).toHaveLength(3);
     for (const slide of slides) {
-      expect(slide.className).toContain('w-full');
-      expect(slide.className).not.toContain('36rem');
+      expect(slide.className).toContain('w-[var(--slide)]');
+      expect(slide.className).not.toContain('w-full');
     }
+    expect(slides[1]!.className).toContain('opacity-40');
+    expect(
+      document.body.querySelector('[data-slot="attention-gallery-column"]')!
+        .className,
+    ).toContain('[--slide:min(620px,calc(100cqw-200px))]');
   });
 
-  it('draws the pager under the track, inside the card column, with the position', () => {
+  it('centres each card on its slide at its own height, with no stretch to fill it', () => {
+    paint([QUESTION, APPROVAL]);
+    const slide = document.body.querySelector<HTMLElement>(
+      '[data-slot="attention-card"]',
+    )!;
+    const body = slide.querySelector<HTMLElement>(
+      '[data-slot="attention-card-body"]',
+    )!;
+
+    expect(slide.className).toContain('justify-center');
+    expect(body.className).toContain('max-h-full');
+    expect(body.className).not.toMatch(/min-h-full|flex-1|mt-auto/);
+  });
+
+  it('draws the position under the track and the arrows at its sides', () => {
     paint([QUESTION, APPROVAL]);
     const column = document.body.querySelector<HTMLElement>(
       '[data-slot="attention-gallery-column"]',
-    );
-    const track = column?.querySelector(
-      '[data-slot="attention-gallery-track"]',
-    );
-    const pager = column?.querySelector<HTMLElement>(
+    )!;
+    const track = column.querySelector('[data-slot="attention-gallery-track"]');
+    const pager = document.body.querySelector<HTMLElement>(
       '[data-slot="attention-gallery-pager"]',
     );
     expect(track).not.toBeNull();
     expect(pager).not.toBeNull();
+    expect(column.contains(pager)).toBe(false);
     expect(
-      track!.compareDocumentPosition(pager!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      column.compareDocumentPosition(pager!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(
+      column.querySelector('[data-slot="attention-gallery-prev"]'),
+    ).not.toBeNull();
+    expect(
+      column.querySelector('[data-slot="attention-gallery-next"]'),
+    ).not.toBeNull();
     expect(
       pager!.querySelector('[data-slot="attention-gallery-position"]')
         ?.textContent,
@@ -449,7 +490,7 @@ describe('AttentionGallery as one large card', () => {
     );
   });
 
-  it('hands every card the centred footer layout', () => {
+  it('hands every card the gallery footer layout', () => {
     paint([QUESTION, APPROVAL], vi.fn(), false, true, (card) => (
       <TranscriptCardFooter data-testid={card.key} />
     ));

@@ -111,6 +111,7 @@ class BoardAnswer extends Error {
   constructor(
     readonly text: string,
     readonly isError: boolean,
+    readonly leadsWithCall = false,
   ) {
     super(text);
   }
@@ -120,6 +121,9 @@ const INVALID_PREFIX = 'INVALID_ARGS: ';
 
 const invalid = (reason: string): BoardAnswer =>
   new BoardAnswer(`${INVALID_PREFIX}${reason}`, true);
+
+const invalidCall = (reason: string): BoardAnswer =>
+  new BoardAnswer(`${INVALID_PREFIX}${reason}`, true, true);
 
 /**
  * The board's half of the board tools (`HOST_BOARD_TOOLS`) — how ANY agent
@@ -181,7 +185,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
       };
     } catch (err) {
       if (err instanceof BoardAnswer) {
-        return { text: withRightCall(name, err.text), isError: err.isError };
+        return { text: withRightCall(name, err), isError: err.isError };
       }
       if (err instanceof BaseException) {
         return { text: `${err.errorCode}: ${err.message}`, isError: true };
@@ -205,7 +209,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
         ? { ok: true as const, args: given }
         : applyArgSynonyms(given, synonyms);
     if (!renamed.ok) {
-      throw invalid(renamed.error);
+      throw invalidCall(renamed.error);
     }
     const args = renamed.args;
     rejectUnknownArgs(args, boardToolArgs(name));
@@ -910,7 +914,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     const held = await this.heldCard(runId, em);
     if (ref === undefined) {
       if (held === null) {
-        throw invalid(
+        throw invalidCall(
           "pass 'task' (a key like GEN-53, or an id) — this conversation is not working a card, so there is no default one",
         );
       }
@@ -930,7 +934,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     preferProjectId?: string,
   ): Promise<Task> {
     if (typeof ref !== 'string' || ref.trim() === '') {
-      throw invalid("'task' must be a card key like GEN-53, or a card id");
+      throw invalidCall("'task' must be a card key like GEN-53, or a card id");
     }
     const value = ref.trim();
     const task = await this.findTask(value, em, preferProjectId);
@@ -1105,11 +1109,14 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-function withRightCall(name: string, text: string): string {
-  const rightCall = isHostBoardTool(name) ? BOARD_TOOL_CALLS[name] : undefined;
-  return rightCall !== undefined && text.startsWith(INVALID_PREFIX)
-    ? `${INVALID_PREFIX}${leadWithCall(rightCall, text.slice(INVALID_PREFIX.length))}`
-    : text;
+function withRightCall(name: string, answer: BoardAnswer): string {
+  const rightCall =
+    answer.leadsWithCall && isHostBoardTool(name)
+      ? BOARD_TOOL_CALLS[name]
+      : undefined;
+  return rightCall !== undefined
+    ? `${INVALID_PREFIX}${leadWithCall(rightCall, answer.text.slice(INVALID_PREFIX.length))}`
+    : answer.text;
 }
 
 function rejectUnknownArgs(
@@ -1122,11 +1129,11 @@ function rejectUnknownArgs(
   }
   const readOnly = unknown.filter((key) => READ_ONLY_FIELDS.includes(key));
   if (readOnly.length > 0) {
-    throw invalid(
+    throw invalidCall(
       `${readOnly.map((key) => `'${key}'`).join(', ')} cannot be set by a tool — the run, branch, worktree, number and project of a card belong to the board`,
     );
   }
-  throw invalid(
+  throw invalidCall(
     `unknown argument${unknown.length === 1 ? '' : 's'} ${unknown.map((key) => `'${key}'`).join(', ')} — this tool takes ${
       allowed.length === 0 ? 'no arguments' : allowed.join(', ')
     }`,

@@ -79,7 +79,7 @@ export function RunOutcomeRow({
               {info.title}
             </span>
           )}
-          <span className="min-w-0 truncate text-muted-foreground">
+          <span className="min-w-0 shrink-[4] truncate text-muted-foreground">
             {figures}
           </span>
           <AcceptanceBadge acceptance={outcome.acceptance} muted={superseded} />

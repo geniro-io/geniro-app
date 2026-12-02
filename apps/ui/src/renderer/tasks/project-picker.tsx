@@ -103,50 +103,49 @@ export function ProjectPicker({
   ];
 
   return (
-    <div className="min-w-0 shrink">
-      <Select
-        aria-label="Project"
-        variant="ghost"
-        groups={groups}
-        value={
-          selectedProjectId === null && projects.length > 0
-            ? ALL_PROJECTS
-            : selectedProjectId
+    <Select
+      aria-label="Project"
+      variant="ghost"
+      flexible
+      groups={groups}
+      value={
+        selectedProjectId === null && projects.length > 0
+          ? ALL_PROJECTS
+          : selectedProjectId
+      }
+      placeholder="No projects yet"
+      triggerLabel={
+        selected === null && projects.length === 0 ? undefined : (
+          <span className="text-[14px] font-semibold max-sm:text-[22px]">
+            {selected?.name ?? 'All projects'}
+          </span>
+        )
+      }
+      title={selected?.folder}
+      // Opens DOWNWARD, which every other picker in the app does not: the
+      // default `top` grows a panel upward from the trigger, right for the
+      // composer chips at the foot of the window and wrong for the first
+      // control this app has put at the TOP of one. `Menu` clamps rather
+      // than flips — only `Popover` flips — and the clamp is floored, so
+      // the rows simply ran off the top edge. Measured in the running app:
+      // three rows open in the DOM with a sliver of the panel on screen.
+      side="bottom"
+      searchPlaceholder={
+        projects.length >= SEARCHABLE_FROM ? 'Find a project…' : undefined
+      }
+      onValueChange={(value) => {
+        if (value === NEW_PROJECT) {
+          onNewProject();
+          return;
         }
-        placeholder="No projects yet"
-        triggerLabel={
-          selected === null && projects.length === 0 ? undefined : (
-            <span className="text-[14px] font-semibold max-sm:text-[22px]">
-              {selected?.name ?? 'All projects'}
-            </span>
-          )
-        }
-        title={selected?.folder}
-        // Opens DOWNWARD, which every other picker in the app does not: the
-        // default `top` grows a panel upward from the trigger, right for the
-        // composer chips at the foot of the window and wrong for the first
-        // control this app has put at the TOP of one. `Menu` clamps rather
-        // than flips — only `Popover` flips — and the clamp is floored, so
-        // the rows simply ran off the top edge. Measured in the running app:
-        // three rows open in the DOM with a sliver of the panel on screen.
-        side="bottom"
-        searchPlaceholder={
-          projects.length >= SEARCHABLE_FROM ? 'Find a project…' : undefined
-        }
-        onValueChange={(value) => {
-          if (value === NEW_PROJECT) {
-            onNewProject();
-            return;
+        if (value === OPEN_PROJECT_PAGE) {
+          if (selected !== null) {
+            onOpenProjectPage?.(selected.id);
           }
-          if (value === OPEN_PROJECT_PAGE) {
-            if (selected !== null) {
-              onOpenProjectPage?.(selected.id);
-            }
-            return;
-          }
-          onSelect(value === ALL_PROJECTS ? null : value);
-        }}
-      />
-    </div>
+          return;
+        }
+        onSelect(value === ALL_PROJECTS ? null : value);
+      }}
+    />
   );
 }

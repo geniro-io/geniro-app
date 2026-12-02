@@ -219,3 +219,22 @@ describe('ProjectPicker — the ambient armed mark', () => {
     ).toEqual([]);
   });
 });
+
+describe('ProjectPicker — in a crowded header', () => {
+  // jsdom computes no layout, so the classes are the observable: the chip must
+  // be the header's own flex item and both it and its trigger allowed below
+  // their content width, or the name never truncates and its neighbours slide
+  // under it once a docked task panel narrows the header.
+  it('truncates the project name instead of overlapping the chips beside it', () => {
+    const el = picker({ name: 'Customer portal — payments and subscriptions' });
+    const chip = el.firstElementChild as HTMLElement;
+    expect(chip.dataset.slot).toBe('select-chip');
+    expect(chip.classList).toContain('min-w-0');
+    expect(chip.classList).toContain('shrink');
+    expect(trigger(el).classList).toContain('min-w-0');
+    expect(trigger(el).classList).toContain('w-full');
+    expect(trigger(el).querySelector('.truncate')?.textContent).toBe(
+      'Customer portal — payments and subscriptions',
+    );
+  });
+});

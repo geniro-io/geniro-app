@@ -1992,3 +1992,107 @@ describe('Menu — a dialog opened above it', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Menu — a third level beside every panel above it', () => {
+  const GROUPS: MenuGroup[] = [
+    {
+      items: [
+        {
+          value: 'more',
+          label: 'More settings',
+          submenu: [
+            {
+              items: [
+                {
+                  value: 'compact',
+                  label: 'Auto-compact',
+                  submenu: [
+                    {
+                      items: [
+                        { value: 'compact:50', label: '50%' },
+                        { value: 'compact:80', label: '80%' },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  /** The rows a panel draws itself, not the ones of the panels nested in it. */
+  const ownRows = (panel: Element): string[] =>
+    [...panel.querySelectorAll<HTMLElement>('[role="option"]')]
+      .filter((row) => row.closest('[data-slot="menu-panel"]') === panel)
+      .map((row) => row.textContent ?? '');
+
+  const boxOf = (
+    left: number,
+    right: number,
+    top: number,
+    bottom: number,
+  ): DOMRect => ({
+    left,
+    right,
+    top,
+    bottom,
+    width: right - left,
+    height: bottom - top,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  });
+
+  it('takes the left of the whole stack when both sides of its holder are blocked', () => {
+    const { innerWidth } = window;
+    Object.defineProperty(window, 'innerWidth', {
+      value: 800,
+      configurable: true,
+    });
+    // The picker panel, the More settings panel that holds the row, and the
+    // Auto-compact list (180 wide, 150 tall) that needs a place beside them.
+    const spy = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element): DOMRect {
+        const own =
+          this.getAttribute('data-slot') === 'menu-panel' ? ownRows(this) : [];
+        if (own.includes('More settings')) {
+          return boxOf(200, 440, 0, 300);
+        }
+        if (own.includes('Auto-compact')) {
+          return boxOf(440, 640, 0, 300);
+        }
+        if (own.includes('50%')) {
+          return boxOf(0, 180, 0, 150);
+        }
+        return boxOf(0, 0, 0, 0);
+      });
+    try {
+      const el = open(GROUPS);
+      hover(el, 'More settings');
+      hover(el, 'Auto-compact');
+      const list = el.querySelectorAll<HTMLElement>(
+        '[data-slot="menu-panel"]',
+      )[2]!;
+      expect(ownRows(list)).toEqual(['50%', '80%']);
+
+      // Right of the holder is off the window, left of it is over the picker,
+      // so the list sits left of the outermost panel, a gap and its own width away.
+      const left = Number.parseFloat(list.style.left);
+      expect(left).toBe(200 - 6 - 180);
+      const width = 180;
+      for (const panel of [boxOf(440, 640, 0, 300), boxOf(200, 440, 0, 300)]) {
+        expect(left + width <= panel.left || left >= panel.right).toBe(true);
+      }
+    } finally {
+      spy.mockRestore();
+      Object.defineProperty(window, 'innerWidth', {
+        value: innerWidth,
+        configurable: true,
+      });
+    }
+  });
+});

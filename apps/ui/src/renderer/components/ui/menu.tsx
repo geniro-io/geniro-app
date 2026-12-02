@@ -172,10 +172,11 @@ function placeRects(trigger: HTMLElement): {
 }
 
 /**
- * The left edge of a submenu `width` wide that spans `top` to `bottom`: right
- * of the panel that holds its row when that is inside the window and clear of
- * every panel above it, else left of it under the same test, else the roomier
- * side, pulled into the window.
+ * The left edge of a submenu `width` wide that spans `top` to `bottom`: the
+ * first of four sides that is inside the window and clear of every panel above
+ * it — right of the panel that holds its row, left of it, then right of the
+ * whole stack, then left of the whole stack. Only when none fits does it take
+ * the roomier side of the holder, pulled into the window.
  */
 function submenuLeft(
   { holder, above }: { holder: DOMRect; above: DOMRect[] },
@@ -195,11 +196,16 @@ function submenuLeft(
         bottom <= panel.top ||
         top >= panel.bottom,
     );
-  if (clear(rightOf)) {
-    return rightOf;
-  }
-  if (clear(leftOf)) {
-    return leftOf;
+  const stackRight = Math.max(...above.map((panel) => panel.right));
+  const stackLeft = Math.min(...above.map((panel) => panel.left));
+  const fits = [
+    rightOf,
+    leftOf,
+    stackRight + TRIGGER_GAP,
+    stackLeft - TRIGGER_GAP - width,
+  ].find(clear);
+  if (fits !== undefined) {
+    return fits;
   }
   const roomRight = window.innerWidth - holder.right - TRIGGER_GAP;
   const roomLeft = holder.left - TRIGGER_GAP;

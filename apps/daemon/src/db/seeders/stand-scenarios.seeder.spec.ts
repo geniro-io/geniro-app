@@ -1578,7 +1578,7 @@ describe('StandScenariosSeeder', () => {
             cache_read_input_tokens: number;
           };
         };
-        expect(message.model).toBe('stand-stub-haiku');
+        expect(message.model).toBe('claude-haiku-4-5');
         expect(
           message.usage.input_tokens +
             message.usage.output_tokens +
@@ -1586,6 +1586,55 @@ describe('StandScenariosSeeder', () => {
             message.usage.cache_read_input_tokens,
         ).toBeGreaterThan(0);
       }
+    }, 20_000);
+
+    it('ends its turn once the sub-agents report back, its result pricing the sub-agent model as claude does', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const stream = openStub(stub);
+      stream.child.stdin.write(userText(STAND_STUB_PROMPTS.subagents));
+      await until(
+        () => subResultCount(stream.lines) >= 5,
+        'the five sub-agents to finish their first step',
+      );
+      expect(resultsOf(stream.lines)).toHaveLength(0);
+
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(join(userDataRoot, 'working-threads', 'release'), '');
+      await until(
+        () => resultsOf(stream.lines).length === 1,
+        'the turn to finish',
+      );
+      stream.child.stdin.write(userText('And the changelog?'));
+      await until(
+        () => resultsOf(stream.lines).length === 2,
+        'the next message to be answered as a turn of its own',
+      );
+      stream.child.stdin.end();
+      expect(await stream.exit).toBe(0);
+      expect(stream.invalid).toEqual([]);
+
+      const [ended, answered] = resultsOf(stream.lines);
+      const endedAt = stream.lines.indexOf(ended as Line);
+      const reply = stream.lines[endedAt - 1];
+      expect(reply?.type).toBe('assistant');
+      expect(reply?.parent_tool_use_id).toBeNull();
+      expect(
+        (reply?.message as { stop_reason?: string } | undefined)?.stop_reason,
+      ).toBe('end_turn');
+      expect(ended?.result).toBe('The sub-agents reported back.');
+      const modelUsage = ended?.modelUsage as Record<
+        string,
+        { costUSD: number; outputTokens: number }
+      >;
+      expect(Object.keys(modelUsage)).toEqual(['claude-haiku-4-5']);
+      expect(modelUsage['claude-haiku-4-5']?.outputTokens).toBeGreaterThan(0);
+      expect(modelUsage['claude-haiku-4-5']?.costUSD).toBeGreaterThan(0);
+      expect(ended?.total_cost_usd).toBe(
+        modelUsage['claude-haiku-4-5']?.costUSD,
+      );
+      expect(answered?.result).toBe('Got it — And the changelog?');
+      expect(stream.lines[endedAt + 1]?.subtype).toBe('init');
     }, 20_000);
 
     it('echoes a message sent while a background sub-agent runs at once, and answers it', async () => {

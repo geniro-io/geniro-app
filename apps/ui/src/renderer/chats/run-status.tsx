@@ -379,6 +379,21 @@ export function heldActivityOf(unit: RunDto['holdingUnit']): string {
       : HELD_ACTIVITY;
 }
 
+const WAITING_ACTIVITY_PREFIX = 'waiting on ';
+
+/**
+ * The daemon's activity phrase as a status label when it says the agent only
+ * waits (`waiting on 2 sub-agents` → `Waiting on 2 sub-agents`); null for any
+ * other activity.
+ */
+export function waitingStatusOf(
+  activity: string | null | undefined,
+): string | null {
+  return activity?.startsWith(WAITING_ACTIVITY_PREFIX) === true
+    ? `W${activity.slice(1)}`
+    : null;
+}
+
 /** A hold unit read off a live row's payload; anything else names none. */
 export function heldUnitOf(value: string | null): RunDto['holdingUnit'] {
   return value === 'subagent' || value === 'command' ? value : null;

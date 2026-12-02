@@ -1201,8 +1201,10 @@ const STAND_BACKGROUND_COMMANDS = [
  * at once and a second once `ask-next` exists beside the release file; the
  * sub-agent prompts write the lines the CLI writes for an Agent call
  * (`task_started`, the sub-agent's own lines carrying its parent id, the tool
- * results). The sub-agent behaviours keep reading stdin until EOF and answer a
- * later user line as claude does; the others exit once released.
+ * results), and the synchronous one ends its turn with a reply of its own once
+ * its sub-agents report back. The sub-agent behaviours keep reading stdin until
+ * EOF and answer a later user line as claude does; the others exit once
+ * released.
  */
 const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
 'use strict';
@@ -1216,12 +1218,24 @@ const BACKGROUND_COMMANDS = __BACKGROUND_COMMANDS__;
 const ASK_NEXT_FILE = __ASK_NEXT_FILE__;
 const STAND_QUESTIONS = __STAND_QUESTIONS__;
 const SESSION_ID = randomUUID();
-const SUB_MODEL = 'stand-stub-haiku';
+const SUB_MODEL = 'claude-haiku-4-5';
+const SUB_MODEL_USD_PER_MTOK = { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 };
+const FINAL_REPLY_MS = 1000;
 const argv = process.argv.slice(2);
 appendFileSync(LOG_FILE, JSON.stringify({ argv0: process.argv0, script: process.argv[1], argv: argv, pid: process.pid }) + '\\n');
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
 const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
 const subUsage = (n) => ({ input_tokens: 2, output_tokens: 20 + n, cache_creation_input_tokens: 900 * n, cache_read_input_tokens: 8000 + 400 * n });
+const subSpend = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
+const noteSubSpend = (messageUsage) => {
+  subSpend.inputTokens += messageUsage.input_tokens;
+  subSpend.outputTokens += messageUsage.output_tokens;
+  subSpend.cacheReadInputTokens += messageUsage.cache_read_input_tokens;
+  subSpend.cacheCreationInputTokens += messageUsage.cache_creation_input_tokens;
+  return messageUsage;
+};
+const subSpendUsd = () => (subSpend.inputTokens * SUB_MODEL_USD_PER_MTOK.input + subSpend.outputTokens * SUB_MODEL_USD_PER_MTOK.output + subSpend.cacheReadInputTokens * SUB_MODEL_USD_PER_MTOK.cacheRead + subSpend.cacheCreationInputTokens * SUB_MODEL_USD_PER_MTOK.cacheWrite) / 1e6;
+const spendFields = () => (subSpend.outputTokens === 0 ? { total_cost_usd: 0 } : { total_cost_usd: subSpendUsd(), modelUsage: { [SUB_MODEL]: { ...subSpend, costUSD: subSpendUsd() } } });
 const finish = () => setTimeout(() => process.exit(0), 200);
 const newId = (prefix) => prefix + '_' + randomUUID().replace(/-/g, '').slice(0, 24);
 const textOf = (message) => {
@@ -1232,7 +1246,7 @@ const textOf = (message) => {
 const initLine = (tools) => ({ type: 'system', subtype: 'init', session_id: SESSION_ID, cwd: process.cwd(), model: 'stand-stub', tools: tools, mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
 const assistantLine = (content, parent, model, messageUsage, stopReason) => ({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: parent, message: { id: newId('msg'), type: 'message', role: 'assistant', model: model, content: content, stop_reason: stopReason, stop_sequence: null, usage: messageUsage } });
 const toolResultLine = (parent, toolUseId, content, isError) => ({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: parent, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: content, is_error: isError }] } });
-const resultLine = (text, origin) => ({ type: 'result', subtype: 'success', is_error: false, session_id: SESSION_ID, result: text, num_turns: 1, duration_ms: 0, total_cost_usd: 0, usage: usage, permission_denials: [], ...(origin ? { origin: origin } : {}) });
+const resultLine = (text, origin) => ({ type: 'result', subtype: 'success', is_error: false, session_id: SESSION_ID, result: text, num_turns: 1, duration_ms: 0, ...spendFields(), usage: usage, permission_denials: [], ...(origin ? { origin: origin } : {}) });
 const replayLine = (message) => ({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: null, message: message.message, isReplay: true });
 const answer = (message) => {
   const text = 'Got it — ' + textOf(message).slice(0, 40);
@@ -1280,11 +1294,11 @@ const launchAgents = (agents) => {
 const fromAgent = (agent, line) => ({ ...line, agent_id: agent.taskId });
 const subBash = (agent, command, description) => {
   const toolUseId = newId('toolu');
-  send(fromAgent(agent, assistantLine([{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: command, description: description } }], agent.toolUseId, SUB_MODEL, subUsage(agent.n), 'tool_use')));
+  send(fromAgent(agent, assistantLine([{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: command, description: description } }], agent.toolUseId, SUB_MODEL, noteSubSpend(subUsage(agent.n)), 'tool_use')));
   return toolUseId;
 };
 const subResult = (agent, toolUseId, output, isError) => send(fromAgent(agent, toolResultLine(agent.toolUseId, toolUseId, output, isError)));
-const subFinal = (agent) => send(fromAgent(agent, assistantLine([{ type: 'text', text: agent.report }], agent.toolUseId, SUB_MODEL, subUsage(agent.n), 'end_turn')));
+const subFinal = (agent) => send(fromAgent(agent, assistantLine([{ type: 'text', text: agent.report }], agent.toolUseId, SUB_MODEL, noteSubSpend(subUsage(agent.n)), 'end_turn')));
 const notification = (agent, status) => ({ type: 'system', subtype: 'task_notification', session_id: SESSION_ID, task_id: agent.taskId, tool_use_id: agent.toolUseId, status: status, summary: agent.description, output_file: '', usage: { total_tokens: 4000 + 900 * agent.n, tool_uses: 1, duration_ms: 25000 + 20000 * agent.n } });
 const agentResult = (agent, content, isError) => send(toolResultLine(null, agent.toolUseId, content, isError));
 const asyncText = (taskId) => 'Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\\nagentId: ' + taskId + ' (internal ID - do not mention to user.)\\nThe agent is working in the background. You will be notified automatically when it completes.';
@@ -1311,14 +1325,22 @@ const subagentsTurn = () => {
   const held = [];
   let released = false;
   waitForRelease(() => {
-    released = true;
     open.forEach((agent) => subFinal(agent));
     open.forEach((agent) => send(notification(agent, 'completed')));
     agentResult(reading, reading.report, false);
     agentResult(composer, composer.report, false);
-    held.splice(0).forEach((message) => answer(message));
+    setTimeout(() => {
+      released = true;
+      const waiting = held.splice(0);
+      if (waiting.length === 0) {
+        const text = 'The sub-agents reported back.';
+        send(assistantLine([{ type: 'text', text: text }], null, 'stand-stub', usage, 'end_turn'));
+        send(resultLine(text));
+      }
+      waiting.forEach((message) => answer(message));
+    }, FINAL_REPLY_MS);
   });
-  return { exitsOnEof: true, onUser: (message) => (released ? answer(message) : held.push(message)) };
+  return { exitsOnEof: true, onUser: (message) => { if (!released) { held.push(message); return; } send(initLine(['Bash', 'Agent'])); answer(message); } };
 };
 const backgroundSubagentTurn = () => {
   send(initLine(['Bash', 'Agent']));

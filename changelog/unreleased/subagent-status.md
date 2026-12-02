@@ -1,6 +1,6 @@
 ### Improved
 
-- **Chats:** an agent that is only waiting for its sub-agents now says "waiting on 2 sub-agents" in the thread, its row in the list and its card, instead of "running Agent" or a plain "Working…", also after you reopen the thread
+- **Chats:** an agent that is only waiting for its sub-agents now says "waiting on 2 sub-agents" in the thread, its row in the list, its card and its Command center card, instead of "running Agent" or a plain "Working…", also after you reopen the thread
 - **Chats:** a turn kept open for background work names what it waits on: "Waiting for 1 sub-agent" or "Waiting for 1 background command"
 - **Sub-agents:** the list under the Sub-agents chip and in the side panel puts the running ones first, in the order they started, and each row shows its type, model, how long it has worked, the tokens it spent, its tool calls and its cost where known
 - **Team chats:** the round Agents chip is back at the bottom right of a team chat: it shows who is working, and a click lists every running agent with its last messages and opens its conversation

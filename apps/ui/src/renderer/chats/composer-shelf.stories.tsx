@@ -14,7 +14,6 @@ import type { AgentThread } from './agent-activity';
 import {
   ComposerShelf,
   FolderChangesChip,
-  LeadChip,
   RunningMonitorChips,
   RunningShellChips,
   RunningSubagentChips,
@@ -309,7 +308,6 @@ export const RelayLeadOnTheShelf: Story = {
             <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
           </>
         }>
-        <LeadChip name="Backend Engineer" />
         <ThreadPullRequestChips results={[pullRequest]} />
       </ComposerShelf>
     </div>
@@ -437,7 +435,6 @@ export const ReferenceTeam: Story = {
             <TeamNotesChip {...args} />
           </>
         }>
-        <LeadChip name="Mira" />
         <ThreadPullRequestChips
           results={[
             referencePr(482, 'Fix the idempotency key', 'open', 'passing'),

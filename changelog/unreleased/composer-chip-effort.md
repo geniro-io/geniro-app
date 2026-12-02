@@ -1,6 +1,7 @@
 ### Improved
 
 - The agent chip in the message box now shows the effort you picked after the model, such as **claude · Opus 5 · high**, so you can read it without opening the menu.
+- The «Now leading» chip above a team chat's message box is gone; your messages still go to the current stage's lead.
 
 ### Fixed
 

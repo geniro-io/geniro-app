@@ -16081,7 +16081,7 @@ describe('Chats skill autocomplete', () => {
     );
   });
 
-  it('shows who leads an open relay run, follows a hand-off, and asks the lead’s CLI for skills', async () => {
+  it('asks the lead’s CLI for skills in an open relay run, and shows no lead chip after a hand-off', async () => {
     agentsApi.listAgentSkills.mockResolvedValue(SKILLS);
     teamApi.listTeamRuns.mockResolvedValue([
       {
@@ -16119,9 +16119,6 @@ describe('Chats skill autocomplete', () => {
     const container = await mount(client);
     await clickRun(container, 'Relay run');
 
-    const chip = () =>
-      container.querySelector('[data-slot="lead-chip"]')?.textContent ?? null;
-    expect(chip()).toBe('Now leading:QA');
     expect(agentsApi.listAgentSkills).toHaveBeenCalledWith({
       agent: 'cursor-agent',
       cwd: '/proj',
@@ -16130,46 +16127,6 @@ describe('Chats skill autocomplete', () => {
     await act(async () => {
       emitRunStatus({ runId: 'w1', status: null, currentLead: 'manager' });
     });
-    expect(chip()).toBe('Now leading:Manager');
-  });
-
-  it('shows no lead chip on a one-lead team run', async () => {
-    teamApi.listTeamRuns.mockResolvedValue([
-      {
-        id: 'w1',
-        status: 'completed',
-        awaiting: null,
-        holdingFor: 0,
-        awaitingCalls: 0,
-        shellsOpen: 0,
-        subagentsOut: 0,
-        title: 'Lead run',
-        agentKind: null,
-        teamId: 'lead-team',
-        cwd: '/proj',
-        model: null,
-        createdAt: 'later',
-        updatedAt: 'later',
-        lastMessage: null,
-        currentLead: 'manager',
-      },
-    ]);
-    teamApi.getTeamRunSnapshot.mockResolvedValue({
-      team: {
-        name: 'Lead team',
-        mode: 'lead',
-        members: [
-          { id: 'manager', name: 'Manager', agent: 'claude', approval: 'auto' },
-        ],
-        triggers: [{ kind: 'first-message', member: 'manager' }],
-        instructionBlocks: [],
-      },
-    });
-    const { client } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'Lead run');
-
-    expect(container.querySelector('[data-slot="agent-cards"]')).not.toBeNull();
     expect(container.querySelector('[data-slot="lead-chip"]')).toBeNull();
   });
 });

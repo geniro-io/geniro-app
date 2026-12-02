@@ -205,7 +205,6 @@ import {
   ActiveWorkflowChips,
   ComposerShelf,
   FolderChangesChip,
-  LeadChip,
   ResetWakeChip,
   RunningMonitorChips,
   RunningShellChips,
@@ -10471,7 +10470,6 @@ export function Chats({
             commit for (a plain folder, a checkout with no
             commits, a chat that predates the stamp), have no
             "since" to answer about. */}
-      <LeadChip name={relayLeadName} />
       {activeRun?.cwd !== null && activeRun?.startSha !== null ? (
         <FolderChangesChip
           summary={chatChanges.summary}

@@ -8,7 +8,10 @@ import { MessageComposer } from './message-composer';
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
-function render(look: 'line' | 'thread'): HTMLElement {
+function render(
+  look: 'line' | 'thread',
+  actions: React.ReactNode = <button type="button">Send</button>,
+): HTMLElement {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -21,7 +24,7 @@ function render(look: 'line' | 'thread'): HTMLElement {
         onAttachFiles={() => {}}
         onPasteImages={() => false}
         textareaProps={{ 'aria-label': 'Message' }}
-        actions={<button type="button">Send</button>}>
+        actions={actions}>
         <span data-testid="chip">claude</span>
       </MessageComposer>,
     );
@@ -34,6 +37,27 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+});
+
+describe('MessageComposer actions', () => {
+  it.each(['line', 'thread'] as const)(
+    'stands a queue control and Stop apart by the composer’s control spacing in the %s look',
+    (look) => {
+      const card = render(
+        look,
+        <>
+          <button type="button">Queue</button>
+          <button type="button" aria-label="Stop">
+            Stop
+          </button>
+        </>,
+      );
+      const stop = card.querySelector<HTMLButtonElement>(
+        'button[aria-label="Stop"]',
+      )!;
+      expect(stop.parentElement!.className).toContain('gap-[8px]');
+    },
+  );
 });
 
 describe('MessageComposer one-line look', () => {

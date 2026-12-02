@@ -650,9 +650,11 @@ function QuestionCard({
   const pending = verdict === null && !expired;
   const settled = verdict !== null;
   const receipt = settled && fold === undefined;
-  const gallery = useCardLayout() === 'gallery';
+  const layout = useCardLayout();
+  const gallery = layout === 'gallery';
+  const docked = layout === 'docked';
   const collapsed =
-    gallery || receipt
+    gallery || receipt || docked
       ? false
       : (fold?.collapsed ?? startsCollapsed(foldPress, verdict));
   const setCollapsed = fold?.setCollapsed ?? setFoldPress;
@@ -889,7 +891,7 @@ function QuestionCard({
           : (active.header ?? null)
       }
       aside={
-        receipt ? undefined : (
+        receipt || docked ? undefined : (
           <ChevronDown
             aria-hidden="true"
             data-slot="question-card-chevron"
@@ -912,7 +914,7 @@ function QuestionCard({
           target for the one press that gets the card out of the way. */}
       {gallery ? (
         (headline ?? headerRow)
-      ) : receipt ? (
+      ) : receipt || docked ? (
         headerRow
       ) : (
         <button

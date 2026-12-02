@@ -126,11 +126,11 @@ export function TranscriptCardBody({
   );
 }
 
-export type CardLayout = 'chat' | 'gallery';
+export type CardLayout = 'chat' | 'gallery' | 'docked';
 
 const CardLayoutContext = createContext<CardLayout>('chat');
 
-/** The layout the cards below it take: the Needs you gallery draws its own title row and a footer bar with the age; the manager chat keeps its look. */
+/** The layout the cards below it take: the Needs you gallery draws its own title row and a footer bar with the age; the manager chat keeps its look; a card docked above the composer leaves its fold to the dock's header row. */
 export const CardLayoutProvider = CardLayoutContext.Provider;
 
 export function useCardLayout(): CardLayout {

@@ -372,7 +372,7 @@ export function NewTaskDialog({
 
         {phone ? null : (
           <div className="flex items-center gap-[8px] border-t border-border pt-[11px]">
-            {projectName === null ? null : (
+            {projectName === null || projectChoice !== undefined ? null : (
               <span
                 data-slot="new-task-project"
                 className="inline-flex min-w-0 items-center gap-[8px] text-[11.5px] text-muted-foreground">

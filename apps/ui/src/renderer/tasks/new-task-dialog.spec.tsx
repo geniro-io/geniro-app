@@ -270,6 +270,28 @@ describe('the properties a draft carries', () => {
     expect(sent.configDir).toBeUndefined();
   });
 
+  it('names the project once: in the chip where it can be picked, else in the footer', () => {
+    open({
+      projectName: 'Atlas',
+      projectChoice: {
+        projects: [{ id: 'p1', name: 'Atlas' }],
+        projectId: 'p1',
+        onChange: vi.fn(),
+      },
+    });
+    expect(
+      document.body.querySelector('[data-slot="new-task-project"]'),
+    ).toBeNull();
+
+    act(() => root?.unmount());
+    container?.remove();
+    open({ projectName: 'Atlas' });
+    expect(
+      document.body.querySelector('[data-slot="new-task-project"]')
+        ?.textContent,
+    ).toBe('Atlas');
+  });
+
   it('offers no project chip on one project’s board', () => {
     open({ projectName: 'Atlas' });
 

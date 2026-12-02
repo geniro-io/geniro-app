@@ -170,14 +170,14 @@ describe('TeamPreviewPane', () => {
     ).toBeNull();
   });
 
-  it('caps the member skeleton at six rows', () => {
+  it('caps the member skeleton at four rows', () => {
     const el = render({ status: 'loading' }, { ...SUMMARY, memberCount: 9 });
     expect(
       el.querySelectorAll('[data-slot="team-preview-member-skeleton"]'),
-    ).toHaveLength(6);
+    ).toHaveLength(4);
   });
 
-  it('shows six members of a larger team and says how many more there are', () => {
+  it('shows four members of a larger team and says how many more there are', () => {
     const members: Team['members'] = Array.from({ length: 8 }, (_, index) => ({
       id: `m${index + 1}`,
       name: `Member ${index + 1}`,
@@ -185,12 +185,12 @@ describe('TeamPreviewPane', () => {
       approval: 'acceptEdits' as const,
     }));
     const el = render({ status: 'ready', team: { ...TEAM, members } });
-    expect(el.textContent?.match(/Member \d/g)).toHaveLength(6);
-    expect(el.textContent).toContain('Member 6');
-    expect(el.textContent).not.toContain('Member 7');
+    expect(el.textContent?.match(/Member \d/g)).toHaveLength(4);
+    expect(el.textContent).toContain('Member 4');
+    expect(el.textContent).not.toContain('Member 5');
     expect(
       el.querySelector('[data-slot="team-preview-more-members"]')?.textContent,
-    ).toContain('+2 more');
+    ).toContain('+4 more');
   });
 
   it('keeps the member count when the team cannot be read', () => {

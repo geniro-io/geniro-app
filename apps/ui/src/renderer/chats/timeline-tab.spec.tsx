@@ -353,6 +353,23 @@ describe('TimelineTab', () => {
     ).toContain('Stage 2 of 4: Review');
   });
 
+  it("draws the stage tag's glyph in the tag's own 14px icon slot, not at the icon's default size", () => {
+    render(
+      <TimelineTab
+        goals={someGoals()}
+        stages={{ progress: progress(), definitions: null, archived: false }}
+        agentName={() => 'Agent'}
+        timeline={{
+          timeline: READ_TIMELINE,
+          inProgress: false,
+          onJump: () => {},
+        }}
+      />,
+    );
+    const glyph = document.querySelector('[data-slot="timeline-stage"] svg');
+    expect(glyph?.parentElement?.className).toContain('[&>svg]:size-[14px]');
+  });
+
   const viewLabels = (stages: RunStages | undefined): string[] => {
     render(
       <TimelineTab

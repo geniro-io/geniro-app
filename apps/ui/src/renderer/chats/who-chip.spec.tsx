@@ -306,6 +306,18 @@ describe('WhoChip', () => {
     expect(pane.textContent).toContain('Plan→Build→Review→Ship');
   });
 
+  it('scrolls each pane on its own, so a tall team pane keeps the list beside it in place', async () => {
+    const el = render({ target: 'team:dev-team', loadTeam: loadTeamStub });
+    await settle();
+    const panes = [
+      ...el.querySelectorAll<HTMLElement>('[data-slot="composer-panel-pane"]'),
+    ];
+    expect(panes).toHaveLength(2);
+    expect(
+      panes.every((pane) => pane.classList.contains('overflow-y-auto')),
+    ).toBe(true);
+  });
+
   it('hovering another team row previews that team, and leaving it returns to the chosen one', async () => {
     const loadTeam = vi.fn(loadTeamStub);
     const el = render({ target: 'team:dev-team', loadTeam });

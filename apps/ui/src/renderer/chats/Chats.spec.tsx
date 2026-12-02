@@ -10254,7 +10254,7 @@ describe('Chats queued messages', () => {
     expect(card.getAttribute('data-look')).toBe('start');
   });
 
-  it('puts the context ring and its figures beside the who chip, before Send', async () => {
+  it('puts the context ring beside the who chip, before Send, with its figures in the readout only', async () => {
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'hi'),
       {
@@ -10278,7 +10278,10 @@ describe('Chats queued messages', () => {
     const meter = container.querySelector('[data-slot="context-meter"]')!;
 
     expect(card.contains(meter)).toBe(true);
-    expect(meter.textContent).toContain('26k / 200k');
+    expect(meter.textContent).not.toContain('26k / 200k');
+    expect(
+      meter.querySelector('button[aria-expanded]')?.getAttribute('aria-label'),
+    ).toBe('Context 13% full — 26k of 200k');
     expect(
       modelTrigger(container).compareDocumentPosition(meter) &
         Node.DOCUMENT_POSITION_FOLLOWING,

@@ -17,7 +17,7 @@ export type TeamLoad =
   | { status: 'ready'; team: Team };
 
 const INSET = 'px-[9px]';
-const MEMBERS_SHOWN = 6;
+const MEMBERS_SHOWN = 4;
 
 /**
  * The body of a team's section in the composer's right pane: its description,
@@ -55,7 +55,7 @@ function TeamDetails({ team }: { team: Team }): React.JSX.Element {
     team.members.find((member) => member.id === firstId)?.name ?? null;
   const stages = team.stages ?? [];
   return (
-    <div data-slot="team-preview" className="flex flex-col gap-[8px] pb-[6px]">
+    <div data-slot="team-preview" className="flex flex-col gap-[6px]">
       <TeamDescription text={team.description} />
       {team.members.length === 0 ? null : (
         <div className="flex flex-col">
@@ -172,9 +172,7 @@ function TeamPreviewSkeleton({
     (_, index) => index,
   );
   return (
-    <div
-      data-slot="team-preview-loading"
-      className="flex flex-col gap-[8px] pb-[6px]">
+    <div data-slot="team-preview-loading" className="flex flex-col gap-[6px]">
       <TeamDescription text={summary.description} />
       <div className="flex flex-col">
         <div className={PANEL_HEADING_CLASS}>Members</div>

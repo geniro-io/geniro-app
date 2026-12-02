@@ -12382,8 +12382,7 @@ export function Chats({
                                     />
                                     {compactComposer ? null : (
                                       <ContextMeter
-                                        className="ml-1.5"
-                                        withFigures
+                                        className="mx-1.5"
                                         runId={
                                           activeRun.teamId ? null : activeRun.id
                                         }
@@ -12421,8 +12420,7 @@ export function Chats({
                                     </Chip>
                                     {chatContext.tokens === null ? null : (
                                       <ContextMeter
-                                        className="ml-1.5"
-                                        withFigures
+                                        className="mx-1.5"
                                         runId={
                                           runLead === null ? null : activeRun.id
                                         }

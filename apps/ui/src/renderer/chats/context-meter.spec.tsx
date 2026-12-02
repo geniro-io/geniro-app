@@ -346,8 +346,8 @@ describe('ContextMeter', () => {
   });
 });
 
-describe('the composer ring figures', () => {
-  it('keeps "used / window" on one line beside the ring, so a narrow composer wraps the field and not the figures', () => {
+describe('the figures beside the ring', () => {
+  it('keeps "used / window" on one line, so a narrow card wraps its name and not the figures', () => {
     render(
       <ContextMeter
         contextTokens={67_100}
@@ -360,42 +360,21 @@ describe('the composer ring figures', () => {
     ].find((el) => el.textContent === '67.1k / 1M');
     expect(figures?.classList.contains('whitespace-nowrap')).toBe(true);
   });
-});
 
-describe('the composer ring on a phone', () => {
-  it('draws the ring alone at phone width, and carries the figures in its title', () => {
-    const original = window.matchMedia;
-    window.matchMedia = (query: string) => ({
-      matches: query === '(max-width: 639px)',
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    });
-    try {
-      render(
-        <ContextMeter
-          contextTokens={67_100}
-          contextWindowTokens={1_000_000}
-          withFigures
-        />,
-      );
-      expect(
-        [...container.querySelectorAll<HTMLElement>('span.tabular-nums')].some(
-          (el) => el.textContent === '67.1k / 1M',
-        ),
-      ).toBe(false);
-      expect(
-        container
-          .querySelector('[data-slot="context-meter"] button')
-          ?.getAttribute('title'),
-      ).toBe('67.1k / 1M');
-    } finally {
-      window.matchMedia = original;
-    }
+  it('stands the figures off the ring by a gap, so the ring never touches the first digit', () => {
+    render(
+      <ContextMeter
+        contextTokens={67_100}
+        contextWindowTokens={1_000_000}
+        withFigures
+      />,
+    );
+    const figures = [
+      ...container.querySelectorAll<HTMLElement>('span.tabular-nums'),
+    ].find((el) => el.textContent === '67.1k / 1M');
+    const row = figures?.parentElement;
+    expect(row?.contains(ring() ?? null)).toBe(true);
+    expect(row?.classList.contains('gap-[6px]')).toBe(true);
   });
 });
 

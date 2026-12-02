@@ -412,7 +412,7 @@ export function ComposerPanel({
             data-slot="composer-panel-pane"
             style={{ width: pane.width }}
             className={cn(
-              'flex min-w-0 flex-none flex-col p-[4px]',
+              'flex min-h-0 min-w-0 flex-none flex-col overflow-y-auto p-[4px]',
               paneIndex < panes.length - 1 && 'border-r border-border',
             )}>
             {pane.search === undefined ? null : (

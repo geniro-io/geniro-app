@@ -201,12 +201,16 @@ function TimelineSummary({
         {outcome === null && stages === null ? null : (
           <div className="mt-[4px] flex flex-wrap items-center gap-[6px]">
             {stages === null ? null : (
-              <Tag data-slot="timeline-stage" title={stagePhrase(stages)}>
-                {stages.current === null ? (
-                  <CircleCheck className="text-success" />
-                ) : (
-                  <CircleDot className="text-info" />
-                )}
+              <Tag
+                data-slot="timeline-stage"
+                title={stagePhrase(stages)}
+                icon={
+                  stages.current === null ? (
+                    <CircleCheck className="text-success" />
+                  ) : (
+                    <CircleDot className="text-info" />
+                  )
+                }>
                 <span className="min-w-0 truncate">{stagePhrase(stages)}</span>
               </Tag>
             )}

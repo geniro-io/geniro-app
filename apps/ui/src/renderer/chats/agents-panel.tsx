@@ -2858,7 +2858,7 @@ export function AgentsTab({
                         </div>
                         <span
                           data-slot="agent-card-context"
-                          className="flex shrink-0 items-center pt-px [&_button]:gap-[6px] [&_button]:text-[12px] [&_button]:font-normal">
+                          className="flex shrink-0 items-center pt-px [&_button]:text-[12px] [&_button]:font-normal">
                           {shownInstances.length > 1 ? null : (
                             <ContextMeter
                               // Per node on a team run, else only the chat

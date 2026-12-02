@@ -6,7 +6,6 @@ import { HoverPopover } from '../components/hover-popover';
 import { ProgressRing } from '../components/ui/progress-ring';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { useNarrowViewport } from '../components/use-narrow-viewport';
 import {
   CONTEXT_ESTIMATE_NOTE,
   costEstimateNote,
@@ -64,7 +63,6 @@ const LIVE_REREAD_MS = 10_000;
 function MeterReadout({
   ring,
   label,
-  title,
   side,
   className,
   runId,
@@ -79,8 +77,6 @@ function MeterReadout({
   ring: React.ReactNode;
   /** The whole reading, as the button's accessible name. */
   label: string;
-  /** The trigger's tooltip, for a ring that draws no figure of its own. */
-  title?: string;
   side: 'top' | 'bottom';
   className?: string;
   /** Which chat to fetch the full readout for, or null for none. */
@@ -124,7 +120,6 @@ function MeterReadout({
       // accessible name — a screen reader gets it without having to open
       // anything, which a hover-only readout could never provide.
       label={label}
-      title={title}
       panelLabel="Context usage"
       side={side}
       onOpenChange={setOpen}
@@ -555,7 +550,7 @@ export function ContextMeter({
    * anybody needs explained.
    */
   awaitingReading?: string | null;
-  /** Draws the figures beside the ring, as the composer does. */
+  /** Draws the figures beside the ring, as an agent card does. */
   withFigures?: boolean;
   /**
    * The Compaction block of the readout (auto-compact, Compact now, the last
@@ -566,9 +561,6 @@ export function ContextMeter({
   layout?: ContextPanelLayout;
   className?: string;
 }): React.JSX.Element | null {
-  // The figures keep their own width beside the model chip; a phone's composer row has no room for them.
-  const narrow = useNarrowViewport();
-  const showFigures = withFigures && !narrow;
   const className = cn(withFigures && 'shrink-0', callerClassName);
   // The model's OWN window, or NOTHING. A window of 0 is rejected here, not
   // just upstream: this is the ONE place that divides by it, and the result
@@ -717,10 +709,6 @@ export function ContextMeter({
 
   const fraction = contextTokens / windowTokens;
   const percent = Math.round(fraction * 100);
-  const figure = markContextEstimate(
-    `${formatTokens(contextTokens)} / ${formatTokens(windowTokens)}`,
-    contextEstimated,
-  );
   return (
     <MeterReadout
       side={side}
@@ -732,7 +720,6 @@ export function ContextMeter({
       runningCost={runningCost}
       compaction={compaction}
       layout={layout}
-      title={withFigures && narrow ? figure : undefined}
       // Deliberately still the bare reading, with no "which measurement"
       // qualifier: this is the control's accessible NAME, and a name that
       // explains itself stops being one — it is announced on every focus, and
@@ -747,7 +734,7 @@ export function ContextMeter({
           : `, ${markEstimate(formatUsd(spentUsd), spentEstimatedUsd)} spent`)
       }
       ring={
-        <>
+        <span className="flex items-center gap-[6px]">
           <ProgressRing
             fraction={fraction}
             // Sized to sit INSIDE a line of 12px text rather than beside it, so
@@ -759,16 +746,19 @@ export function ContextMeter({
               fraction >= NEAR_LIMIT_AT ? 'text-attention' : 'text-primary',
             )}
           />
-          {showFigures ? (
+          {withFigures ? (
             <span
               className={cn(
                 'tabular-nums whitespace-nowrap',
                 fraction >= NEAR_LIMIT_AT ? 'text-attention' : 'text-hint',
               )}>
-              {figure}
+              {markContextEstimate(
+                `${formatTokens(contextTokens)} / ${formatTokens(windowTokens)}`,
+                contextEstimated,
+              )}
             </span>
           ) : null}
-        </>
+        </span>
       }>
       <span className="flex flex-col gap-0.5 text-xs whitespace-nowrap text-muted-foreground">
         <span className="font-medium text-foreground">

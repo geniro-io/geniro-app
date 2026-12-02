@@ -50,6 +50,7 @@ import { RowsShownOnCardsContext } from './rows-shown-on-cards';
 import { pullRequestOutcomeKey, RunOutcomesContext } from './run-outcome';
 import { readRunOutcomePayload } from './run-outcome-payload';
 import { RunOutcomeRow } from './run-outcome-row';
+import { heldUnitOf } from './run-status';
 import { SettingsNoticeCard } from './settings-attention-cards';
 import { readSettingsNoticeRow } from './settings-notice-payload';
 import { settlesOnContinuation, teamPassStatus } from './settled-status';
@@ -362,6 +363,7 @@ export const TranscriptItem = memo(function TranscriptItem({
             spend={payloadString(item.payload, 'spend')}
             writing={writingOf(item.payload)}
             held={payloadNumber(item.payload, 'heldFor')}
+            heldUnit={heldUnitOf(payloadString(item.payload, 'heldUnit'))}
             waiting={
               waitCallId === null
                 ? null

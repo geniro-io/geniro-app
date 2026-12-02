@@ -64,7 +64,11 @@ import {
   sameListing,
   sameWindow,
 } from './run-list-pages';
-import { activityAfterAnnounce, isSettledRunStatus } from './run-status';
+import {
+  activityAfterAnnounce,
+  heldAfterAnnounce,
+  isSettledRunStatus,
+} from './run-status';
 import { runStatusRowFields } from './run-status-row';
 import {
   isAfterTurnBookkeeping,
@@ -2696,17 +2700,12 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         }
         return next;
       });
-      // A real STATUS transition ends whatever hold was in effect — a turn
-      // that settled is not held, and a new turn starting has no hold yet.
-      // An activity-only announce carrying no `holdingFor` says nothing and
-      // must leave the reading alone.
+      // The run row's own rule (`heldAfterAnnounce`), so the composer and the
+      // working line read one hold: a `running` written during a hold carries
+      // its count, and only a settle ends a hold without one.
       const wasHeld = holdingRef.current.has(event.runId);
-      const held =
-        event.holdingFor !== undefined
-          ? event.holdingFor > 0
-          : status !== null
-            ? false
-            : wasHeld;
+      const heldAfter = heldAfterAnnounce(event);
+      const held = heldAfter === undefined ? wasHeld : heldAfter.open > 0;
       // Unchanged means unchanged, and that is what preserves the START: a
       // hold re-announces on every unit that reports, so rewriting the entry
       // each time would restamp it and the parked stretch would never grow.

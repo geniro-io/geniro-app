@@ -141,6 +141,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     editsProjectId: null,
     awaiting: null,
     holdingFor: 0,
+    holdingUnit: null,
     awaitingCalls: 0,
     rootsWorking: 0,
     shellsOpen: 0,

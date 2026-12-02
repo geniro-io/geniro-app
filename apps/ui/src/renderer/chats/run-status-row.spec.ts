@@ -20,6 +20,8 @@ describe('runStatusRowFields', () => {
     );
     expect(runStatusRowFields(announce({ status: 'completed' }))).toEqual({
       status: 'completed',
+      holdingFor: 0,
+      holdingUnit: null,
     });
   });
 
@@ -33,6 +35,7 @@ describe('runStatusRowFields', () => {
   it('writes a zero holding count, which says the hold is over', () => {
     expect(runStatusRowFields(announce({ holdingFor: 0 }))).toEqual({
       holdingFor: 0,
+      holdingUnit: null,
     });
   });
 

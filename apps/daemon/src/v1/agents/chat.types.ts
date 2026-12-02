@@ -7867,6 +7867,10 @@ export interface PullRequestsCapturedEvent {
   pullRequests: CapturedPullRequest[];
 }
 
+/** What a held turn waits on: the sub-agents it launched, or its detached commands. */
+export const RUN_HOLD_UNITS = ['subagent', 'command'] as const;
+export type RunHoldUnit = (typeof RUN_HOLD_UNITS)[number];
+
 /**
  * A run's status changed, broadcast to every client rather than to one room.
  *
@@ -7917,6 +7921,12 @@ export interface RunStatusEvent {
    * client's reading alone.
    */
   holdingFor?: number;
+  /**
+   * What the hold {@link holdingFor} counts waits on — sub-agents or detached
+   * commands — announced beside every count; `null` with a count of 0. Absent
+   * asserts nothing, like the count.
+   */
+  holdingUnit?: RunHoldUnit | null;
   /** `RunWire.sessionStarted`, announced when a chat's first CLI session is recorded; absent asserts nothing. */
   sessionStarted?: boolean;
   /**
@@ -8898,6 +8908,12 @@ export const RunWireSchema = z.object({
     .min(0)
     .describe(
       'Units of background work this run is being held for; 0 when the agent itself is working',
+    ),
+  holdingUnit: z
+    .enum(RUN_HOLD_UNITS)
+    .nullable()
+    .describe(
+      'What the held turn waits on: its sub-agents or its detached commands; null when it is not held',
     ),
   /**
    * How many of a TEAM run's agents are sitting inside a wait on their own

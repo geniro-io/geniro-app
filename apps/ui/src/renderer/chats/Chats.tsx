@@ -343,6 +343,7 @@ import {
 } from './run-state-readouts';
 import {
   displayRunStatus,
+  heldActivityOf,
   isSettledRunStatus,
   isWorkingRunStatus,
   type RunStatusKind,
@@ -7361,6 +7362,7 @@ export function Chats({
             daemonOpenCalls,
             memberWaits,
             activeRun?.holdingFor ?? null,
+            activeRun?.holdingUnit ?? null,
           ),
     [
       threadOpening,
@@ -7371,6 +7373,7 @@ export function Chats({
       daemonOpenCalls,
       memberWaits,
       activeRun?.holdingFor,
+      activeRun?.holdingUnit,
     ],
   );
   useEffect(() => {
@@ -10885,7 +10888,12 @@ export function Chats({
                                       lastActivityAt={lastActivityOf(run)}
                                       createdAt={run.createdAt}
                                       archivedAt={run.archivedAt ?? null}
-                                      activity={activities.get(run.id) ?? null}
+                                      activity={
+                                        activities.get(run.id) ??
+                                        (run.holdingFor > 0
+                                          ? heldActivityOf(run.holdingUnit)
+                                          : null)
+                                      }
                                       awaiting={
                                         run.awaiting ??
                                         (heldRunIds.has(run.id)

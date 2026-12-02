@@ -51,9 +51,9 @@ const thread = (
 
 /** The labels in the order they were drawn. */
 function labels(el: HTMLElement): string[] {
-  return [...el.querySelectorAll('[data-slot="subagent-row"]')].map(
-    (row) => row.firstElementChild!.nextElementSibling!.textContent ?? '',
-  );
+  return [
+    ...el.querySelectorAll('[data-slot="subagent-row"] > [data-slot="row"]'),
+  ].map((row) => row.children[1]!.textContent ?? '');
 }
 
 /** The control counting the finished delegates, or null where there is none. */

@@ -8,6 +8,7 @@ import type {
   SettingsChangeResult,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { verdictOf } from '../__tests__/receipt';
 import type { VerdictAck } from '../daemon-client';
 import { setThemePreference } from '../theme/apply-theme';
 import { ApprovalCard } from './approval-card';
@@ -378,14 +379,17 @@ describe('the card body', () => {
 });
 
 describe('a settled card', () => {
-  it('folds to its receipt line and no longer draws its body', () => {
+  it('draws its body whole once settled, with its verdict at the foot and no receipt', () => {
     const { el } = renderCard('save_project', createInput, {
       verdict: true,
       verdictTime: null,
     });
-    expect(el.textContent).toContain('You approved');
-    expect(el.textContent).toContain('Create project Atlas — ~/code/atlas');
-    expect(el.querySelector('[data-slot="resource-change-body"]')).toBeNull();
+    expect(
+      el.querySelector('[data-slot="resource-change-body"]'),
+    ).not.toBeNull();
+    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
+    expect(verdictOf(el).textContent).toContain('You approved');
   });
 
   it('reads a declined delete as kept', () => {
@@ -407,16 +411,16 @@ describe('a settled card', () => {
     );
   });
 
-  it('says Not confirmed, never Not saved or approved, when nobody confirmed the write', () => {
+  it('says Not confirmed, never Not saved, when nobody confirmed the write', () => {
     const { el } = renderCard('save_settings', settingsInput, {
       verdict: true,
       outcome: 'not-confirmed',
       answer: 'the app did not confirm the change, so it may have been applied',
     });
-    expect(el.textContent).toContain('Not confirmed');
-    expect(el.textContent).toContain('it may have been applied');
-    expect(el.textContent).not.toContain('Not saved');
-    expect(el.textContent).not.toContain('You approved');
+    expect(verdictOf(el).dataset.outcome).toBe('no');
+    expect(verdictOf(el).textContent).toContain('Not confirmed');
+    expect(verdictOf(el).textContent).toContain('it may have been applied');
+    expect(verdictOf(el).textContent).not.toContain('Not saved');
   });
 });
 

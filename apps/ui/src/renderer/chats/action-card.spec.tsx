@@ -95,17 +95,8 @@ function render(card: ActionEntry, chat: Partial<ChatActions>): HTMLElement {
   return container;
 }
 
-/** The status line; a one-shot press that ended is a receipt, so its card is opened first. */
+/** The status line in the card's head. */
 const status = (container: HTMLElement): string | null => {
-  const receipt = container.querySelector<HTMLButtonElement>(
-    '[data-slot="receipt"] button',
-  );
-  if (
-    receipt !== null &&
-    container.querySelector('[data-slot="action-status"]') === null
-  ) {
-    act(() => receipt.click());
-  }
   return (
     container.querySelector('[data-slot="action-status"]')?.textContent ?? null
   );
@@ -125,7 +116,7 @@ describe('ActionCard', () => {
     expect(status(container)).toBeNull();
   });
 
-  it('collapses an ended one-shot press to a receipt that opens the card', () => {
+  it('keeps an ended one-shot press drawn whole, its status in the card head', () => {
     const container = render(
       entry(7, {
         actionSeq: 7,
@@ -138,13 +129,9 @@ describe('ActionCard', () => {
       }),
       {},
     );
-    expect(container.querySelector('[data-slot="action-card"]')).toBeNull();
-    const receipt = container.querySelector<HTMLButtonElement>(
-      '[data-slot="receipt"] button',
-    );
-    expect(receipt?.textContent).toContain('You pressed');
-    act(() => receipt?.click());
     expect(container.querySelector('[data-slot="action-card"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="receipt"]')).toBeNull();
+    expect(status(container)).toContain('· message sent');
   });
 
   it('says what became of a publish that is no longer live', () => {

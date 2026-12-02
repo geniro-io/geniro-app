@@ -7,7 +7,7 @@ import {
   RECORDED_NEW_PROPOSAL as LEGACY_NEW_PROPOSAL,
   REPLACE_TO_AUTO_PROPOSAL as LEGACY_REPLACE_TO_AUTO_PROPOSAL,
 } from '../__fixtures__/team-proposals';
-import { openReceipt } from '../__tests__/receipt';
+import { verdictOf } from '../__tests__/receipt';
 import {
   BIG_TEAM_CHANGE,
   BIG_TEAM_PROPOSAL,
@@ -1232,9 +1232,8 @@ describe('TeamProposalCard', () => {
           onOpenTeam,
         }),
       );
-      openReceipt(el);
-      expect(el.textContent).toContain('✓ Saved as “review-pair”');
-      expect(el.textContent).toContain('Review Pair · saved as review-pair');
+      expect(verdictOf(el).dataset.outcome).toBe('yes');
+      expect(verdictOf(el).textContent).toContain('Saved as “review-pair”');
       click(buttonNamed(el, 'Open team')!);
       expect(onOpenTeam).toHaveBeenCalledWith('review-pair');
       expect(memberRow(el, 'coder')).not.toBeNull();
@@ -1255,9 +1254,9 @@ describe('TeamProposalCard', () => {
           onOpenProject,
         }),
       );
-      openReceipt(el);
-      expect(el.textContent).toContain('✓ Saved Billing’s overlay');
-      expect(el.textContent).not.toContain('Saved as');
+      expect(verdictOf(el).dataset.outcome).toBe('yes');
+      expect(verdictOf(el).textContent).toContain('Saved Billing’s overlay');
+      expect(verdictOf(el).textContent).not.toContain('Saved as');
       expect(buttonNamed(el, 'Open team')).toBeUndefined();
       click(buttonNamed(el, 'Open project')!);
       expect(onOpenProject).toHaveBeenCalledWith(
@@ -1311,8 +1310,8 @@ describe('TeamProposalCard', () => {
         const el = render(
           card({ verdict: true, outcome: { kind: 'not-saved', cause } }),
         );
-        openReceipt(el);
-        expect(el.textContent).toContain('✗ Not saved');
+        expect(verdictOf(el).dataset.outcome).toBe('no');
+        expect(verdictOf(el).textContent).toContain('Not saved');
         expect(
           el.querySelector('[data-slot="team-not-saved"]')?.textContent,
         ).toBe(sentence);
@@ -1322,16 +1321,16 @@ describe('TeamProposalCard', () => {
 
     it('reads an approval with no outcome on its row as approved, not saved', () => {
       const el = render(card({ verdict: true }));
-      openReceipt(el);
-      expect(el.textContent).toContain('✓ Approved');
-      expect(el.textContent).not.toContain('Saved');
+      expect(verdictOf(el).dataset.outcome).toBe('yes');
+      expect(verdictOf(el).textContent).toContain('You approved');
+      expect(verdictOf(el).textContent).not.toContain('Saved');
     });
 
     it('reads a declined card with the note it carried', () => {
       const el = render(card({ verdict: false, answer: 'one reviewer only' }));
-      openReceipt(el);
-      expect(el.textContent).toContain('✗ Declined');
-      expect(el.textContent).toContain('one reviewer only');
+      expect(verdictOf(el).dataset.outcome).toBe('no');
+      expect(verdictOf(el).textContent).toContain('You declined');
+      expect(verdictOf(el).textContent).toContain('one reviewer only');
       expect(buttonNamed(el, 'Approve')).toBeUndefined();
     });
 
@@ -1346,9 +1345,19 @@ describe('TeamProposalCard', () => {
           outcome: { kind: 'saved', slug: 'review-pair' },
         }),
       );
-      openReceipt(el);
       expect(el.textContent).not.toContain('Sending…');
-      expect(el.textContent).toContain('✓ Saved as “review-pair”');
+      expect(verdictOf(el).textContent).toContain('Saved as “review-pair”');
+    });
+
+    it('keeps a settled proposal drawn whole, its members on screen, with no receipt to open', () => {
+      const el = render(
+        card({
+          verdict: true,
+          outcome: { kind: 'saved', slug: 'review-pair' },
+        }),
+      );
+      expect(memberRow(el, 'coder')).not.toBeNull();
+      expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
     });
 
     it('says a card taken down unanswered expired', () => {
@@ -1526,12 +1535,23 @@ describe('run_team cards', () => {
     expect(memberRow(el, 'coder').textContent).not.toContain(after);
   });
 
+  it('keeps a settled start drawn whole, its plan and agents on screen, with no receipt to open', () => {
+    const el = render(
+      startCard({ verdict: true, outcome: { kind: 'started' } }),
+    );
+    expect(el.querySelectorAll('[data-slot="run-team-plan"] li')).toHaveLength(
+      3,
+    );
+    expect(memberRow(el, 'coder').textContent).toContain('claude · sonnet');
+    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
+  });
+
   it('says what became of a start', () => {
     const el = render(
       startCard({ verdict: true, outcome: { kind: 'started' } }),
     );
-    openReceipt(el);
-    expect(el.textContent).toContain('✓ Team started');
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
+    expect(verdictOf(el).textContent).toContain('Team started');
 
     rerender(
       startCard({
@@ -1542,17 +1562,19 @@ describe('run_team cards', () => {
         },
       }),
     );
-    expect(el.textContent).toContain(
-      '✗ Not started: a turn is still running; two agents are named Coder',
-    );
+    expect(verdictOf(el).dataset.outcome).toBe('no');
+    expect(verdictOf(el).textContent).toContain('Not started');
+    expect(
+      el.querySelector('[data-slot="run-team-outcome"]')?.textContent,
+    ).toBe('a turn is still running; two agents are named Coder');
   });
 
   it('says what became of a change', () => {
     const el = render(
       changeCard({ verdict: true, outcome: { kind: 'changed' } }),
     );
-    openReceipt(el);
-    expect(el.textContent).toContain('✓ Applied');
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
+    expect(verdictOf(el).textContent).toContain('Applied');
 
     rerender(
       changeCard({
@@ -1563,8 +1585,10 @@ describe('run_team cards', () => {
         },
       }),
     );
-    expect(el.textContent).toContain(
-      '✗ Not applied: the running team changed after this was proposed',
-    );
+    expect(verdictOf(el).dataset.outcome).toBe('no');
+    expect(verdictOf(el).textContent).toContain('Not applied');
+    expect(
+      el.querySelector('[data-slot="run-team-outcome"]')?.textContent,
+    ).toBe('the running team changed after this was proposed');
   });
 });

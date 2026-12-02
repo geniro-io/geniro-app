@@ -3,7 +3,7 @@ import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import { answerButtonsOf, openReceipt } from '../__tests__/receipt';
+import { answerButtonsOf, verdictOf } from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
 
 (
@@ -71,9 +71,26 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
-    openReceipt(el);
     expect(answerButtonsOf(el)).toHaveLength(0);
-    expect(el.textContent).toContain('✓ approved');
+    expect(verdictOf(el).dataset.outcome).toBe('yes');
+    expect(verdictOf(el).textContent).toContain('You approved');
+    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
+  });
+
+  it('keeps a settled message’s text on screen, with no receipt to open', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="message_thread"
+        input={SEND}
+        threadTitle="Pelican"
+        threadText={SEND.message}
+        verdict={true}
+        requestId="req-1"
+        onRespond={() => {}}
+      />,
+    );
+    expect(el.textContent).toContain(SEND.message);
+    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
   });
 
   it('holds Approve until a direction override in the title is acknowledged', () => {

@@ -5328,6 +5328,7 @@ describe('Chats — an answered question keeps the answer on screen', () => {
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
+    await openReceipts(container);
 
     expect(container.textContent).toContain('You answered');
     expect(container.textContent).toContain('and move MAN-4177 with it');

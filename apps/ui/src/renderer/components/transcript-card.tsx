@@ -51,7 +51,11 @@ export function TranscriptCardHeader({
 }: {
   icon?: React.ReactNode;
   title: React.ReactNode;
-  /** Labels drawn after the title on the same line (a thread's pull request, board card and project). */
+  /**
+   * Labels drawn after the title on the same line (a thread's pull request,
+   * board card and project). In the gallery they give way before the title,
+   * down to what their own labels keep, so the thread stays readable.
+   */
   chips?: React.ReactNode;
   meta?: React.ReactNode;
   aside?: React.ReactNode;
@@ -84,9 +88,10 @@ export function TranscriptCardHeader({
       </RowText>
       {chips === undefined || chips === null ? null : (
         <span
+          data-slot="transcript-card-chips"
           className={cn(
             'flex min-w-0 shrink items-center gap-1.5',
-            gallery && 'max-sm:basis-full',
+            gallery && 'min-w-auto shrink-[999] max-sm:basis-full',
           )}>
           {chips}
         </span>

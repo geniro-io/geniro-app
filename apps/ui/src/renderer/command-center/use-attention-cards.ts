@@ -33,9 +33,11 @@ export interface AttentionCounts {
   total: number;
   questions: number;
   finished: number;
-  /** Tool approvals and memory, lesson and knowledge reviews. */
+  /** Tool approvals. */
   approvals: number;
   failed: number;
+  /** Memory, lesson and knowledge reviews. */
+  reviews: number;
   /** Settings notices. */
   other: number;
 }
@@ -177,6 +179,7 @@ export function attentionCountsOf(
     finished: 0,
     approvals: 0,
     failed: 0,
+    reviews: 0,
     other: 0,
   };
   for (const card of cards) {
@@ -188,8 +191,10 @@ export function attentionCountsOf(
         counts.finished += 1;
         break;
       case 'approval':
-      case 'review':
         counts.approvals += 1;
+        break;
+      case 'review':
+        counts.reviews += 1;
         break;
       case 'failed':
         counts.failed += 1;
@@ -216,6 +221,7 @@ const GROUP_WORDS: readonly [AttentionGroup, string, string][] = [
   ['approvals', 'approval', 'approvals'],
   ['failed', 'failed', 'failed'],
   ['finished', 'finished', 'finished'],
+  ['reviews', 'review', 'reviews'],
   ['other', 'other', 'other'],
 ];
 

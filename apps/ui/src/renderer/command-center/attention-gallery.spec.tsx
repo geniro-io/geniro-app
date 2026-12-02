@@ -45,6 +45,13 @@ const FAILED: AttentionCard = {
   kind: 'failed',
   card: boardCard('t2', { status: 'failed' }),
 };
+const REVIEW: AttentionCard = {
+  key: 'review:lesson:l-1',
+  at: '2026-11-27T11:00:00.000Z',
+  kind: 'review',
+  review: 'lesson',
+  id: 'l-1',
+};
 const FINISHED: AttentionCard = {
   key: 'finished:t1',
   at: '2026-11-27T10:00:00.000Z',
@@ -397,7 +404,7 @@ describe('AttentionGallery', () => {
   });
 
   it('heads the gallery with the split by kind, each count with its icon, a failed card counted under a red tag of its own', () => {
-    paint([QUESTION, APPROVAL, FAILED, FINISHED]);
+    paint([QUESTION, APPROVAL, FAILED, FINISHED, REVIEW]);
     const tags = [
       ...document.body.querySelectorAll<HTMLElement>(
         '[data-slot="attention-gallery-split"] [data-slot="tag"]',
@@ -409,6 +416,7 @@ describe('AttentionGallery', () => {
       ['approvals', '1 approval'],
       ['failed', '1 failed'],
       ['finished', '1 finished'],
+      ['reviews', '1 review'],
     ]);
     for (const tag of tags) {
       expect(tag.querySelector('svg')).not.toBeNull();
@@ -417,6 +425,10 @@ describe('AttentionGallery', () => {
     expect(failed.className).toContain('bg-destructive-soft');
     expect(failed.querySelector('span')!.className).toContain(
       'text-destructive',
+    );
+    const reviews = tags.find((tag) => tag.dataset.group === 'reviews')!;
+    expect(reviews.querySelector('svg')!.getAttribute('class')).toContain(
+      'lucide-inbox',
     );
   });
 });

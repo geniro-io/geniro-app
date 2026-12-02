@@ -1,6 +1,7 @@
 import {
   CircleCheck,
   CircleX,
+  Inbox,
   type LucideIcon,
   MessageCircleQuestion,
   Settings,
@@ -27,5 +28,6 @@ export const ATTENTION_GROUP_LOOK: Record<
   approvals: { icon: ShieldQuestion, hue: 'caramel', tone: 'text-attention' },
   failed: { icon: CircleX, hue: 'crimson', tone: 'text-destructive' },
   finished: { icon: CircleCheck, hue: 'green', tone: 'text-success' },
+  reviews: { icon: Inbox, hue: 'caramel', tone: 'text-attention' },
   other: { icon: Settings, hue: 'neutral', tone: 'text-muted-foreground' },
 };

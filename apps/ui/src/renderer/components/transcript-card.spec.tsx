@@ -102,6 +102,25 @@ describe('TranscriptCardHeader', () => {
     expect(
       header.querySelector('[data-slot="test-chip"]')!.parentElement!.className,
     ).not.toContain('max-sm:basis-full');
+    expect(
+      header.querySelector('[data-slot="transcript-card-chips"]')!.className,
+    ).not.toContain('shrink-[999]');
+  });
+
+  it('lets the gallery chips give way before the title, but not below what their labels keep', () => {
+    const header = headerOf(
+      <CardLayoutProvider value="gallery">
+        <TranscriptCardHeader title="Title" chips={chips} />
+      </CardLayoutProvider>,
+    );
+    const chipsBox = header.querySelector<HTMLElement>(
+      '[data-slot="transcript-card-chips"]',
+    )!;
+    expect(chipsBox.className).toContain('shrink-[999]');
+    expect(chipsBox.className).toContain('min-w-auto');
+    expect(
+      header.querySelector('[data-slot="row-text"]')!.className,
+    ).not.toContain('shrink-');
   });
 
   it('lets the gallery title row wrap on a phone, the title on line one and the chips under it', () => {

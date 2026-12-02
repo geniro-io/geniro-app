@@ -233,6 +233,11 @@ const PLUGIN_CARD = {
 };
 
 const PROJECT_INSTRUCTIONS_CARD = {
+  summary: 'Cap payment retries in the project instructions',
+  old_string:
+    'Run the payment tests against the gateway fake.\nKeep retries off in tests.\n',
+  new_string:
+    'Run the payment tests against the gateway fake.\nKeep retries off in tests, and cap them at five attempts.\nName every idempotency key after its order.\n',
   diff: [
     '--- a/instructions',
     '+++ b/instructions',

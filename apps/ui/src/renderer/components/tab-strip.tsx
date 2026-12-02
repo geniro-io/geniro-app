@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { type LucideIcon, X } from 'lucide-react';
 import { Fragment, useLayoutEffect, useRef } from 'react';
 
 import { cn } from './ui/utils';
@@ -14,6 +14,8 @@ export interface TabStripTab<T extends string> {
   editor?: React.ReactNode;
   /** The tab's tooltip. */
   title?: string;
+  /** A 14px glyph drawn before the label. */
+  icon?: LucideIcon;
   /** A state glyph drawn inside the tab after its label (a working spinner, a done check). */
   mark?: React.ReactNode;
 }
@@ -34,7 +36,7 @@ export function tabId(idPrefix: string, tab: string): string {
  * and Home/End jump to the ends, selecting as they go; the row scrolls
  * sideways when it is wider than its column. Given `onClose`, every tab draws
  * a × beside it and Delete closes the focused tab. `dense` tightens each tab's
- * padding to 6px for a narrow column that holds five tabs.
+ * padding to 6px for a narrow column. A tab's `icon` stands before its label.
  */
 export function TabStrip<T extends string>({
   tabs,
@@ -146,6 +148,13 @@ export function TabStrip<T extends string>({
                   : () => onDoubleClick(tab.id)
               }
               onKeyDown={(event) => onKeyDown(event, index)}>
+              {tab.icon === undefined ? null : (
+                <tab.icon
+                  aria-hidden="true"
+                  data-slot="tab-icon"
+                  className="size-[14px] shrink-0"
+                />
+              )}
               <span className="max-w-[240px] truncate">{tab.label}</span>
               {tab.count === undefined || tab.count === null ? null : (
                 <span className="font-normal text-hint tabular-nums">

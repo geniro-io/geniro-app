@@ -72,7 +72,6 @@ export function ContextPanel({
   runningCost = null,
   onRefresh,
   layout = 'popover',
-  members,
   compaction,
 }: {
   /** Null until the first fetch lands. */
@@ -109,14 +108,12 @@ export function ContextPanel({
    * ask.
    */
   onRefresh?: () => void;
-  /** The thread inspector's tab: the member picker, bar and compaction block. */
-  layout?: 'popover' | 'inspector';
-  /** Whose window this reads, with the choice of another member; absent in a chat. */
-  members?: ContextMembers;
+  /** `full`: the window as a stacked bar by category with its legend and the compaction block — the composer ring's readout. */
+  layout?: 'popover' | 'full';
   /** What the Compaction block offers; absent draws only the auto-compact line. */
   compaction?: ContextCompaction;
 }): React.JSX.Element {
-  const inspector = layout === 'inspector';
+  const full = layout === 'full';
   // The model the agent runs as, where the breakdown does not already name it:
   // drawn with the plan the subscription is, or on its own without one.
   const unnamedModel =
@@ -153,11 +150,8 @@ export function ContextPanel({
     <div
       data-slot="context-panel"
       data-layout={layout}
-      className={cn('flex flex-col text-xs', inspector ? 'gap-4' : 'gap-2')}>
-      {inspector && members !== undefined ? (
-        <ContextMemberPicker members={members} />
-      ) : null}
-      {inspector && metrics?.context ? (
+      className={cn('flex flex-col text-xs', full ? 'gap-4' : 'gap-2')}>
+      {full && metrics?.context ? (
         <InspectorBreakdown
           context={metrics.context}
           refreshing={loading}
@@ -224,7 +218,7 @@ export function ContextPanel({
       {unnamedModel !== null && !metrics?.plan ? (
         <ModelLine model={unnamedModel} />
       ) : null}
-      {metrics && !inspector ? (
+      {metrics ? (
         <Totals totals={metrics.totals} live={live} runningCost={runningCost} />
       ) : null}
       {metrics?.context ? <ContextDetail context={metrics.context} /> : null}
@@ -1075,71 +1069,11 @@ function formatMeasured(tokens: number | null): string {
   return tokens === null ? '—' : formatTokens(tokens);
 }
 
-export interface ContextMembers {
-  options: readonly {
-    id: string;
-    name: string;
-    avatar?: React.ComponentProps<typeof MemberAvatar>['avatar'];
-  }[];
-  value: string;
-  onChange: (memberId: string) => void;
-}
-
 export interface ContextCompaction {
   /** Compact the open window now; absent draws no button. */
   onCompactNow?: () => void;
   /** The last compaction: when, and the window before and after. */
   last?: { at: string; before: number; after: number } | null;
-}
-
-function ContextMemberPicker({
-  members,
-}: {
-  members: ContextMembers;
-}): React.JSX.Element | null {
-  const current = members.options.find((member) => member.id === members.value);
-  if (current === undefined) {
-    return null;
-  }
-  return (
-    <div
-      data-slot="context-member-picker"
-      className="flex items-center gap-[8px] px-[2px] text-[13px] text-hint">
-      Context of
-      <Select
-        variant="ghost"
-        aria-label="Member"
-        value={members.value}
-        onValueChange={members.onChange}
-        groups={[
-          {
-            items: members.options.map((member) => ({
-              value: member.id,
-              label: member.name,
-              icon: (
-                <MemberAvatar
-                  name={member.name}
-                  colorKey={member.id}
-                  avatar={member.avatar}
-                  size={20}
-                />
-              ),
-            })),
-          },
-        ]}
-        leadingIcon={
-          <MemberAvatar
-            name={current.name}
-            colorKey={current.id}
-            avatar={current.avatar}
-            size={20}
-          />
-        }
-        triggerLabel={current.name}
-        className="text-[13px] text-foreground"
-      />
-    </div>
-  );
 }
 
 function InspectorBreakdown({

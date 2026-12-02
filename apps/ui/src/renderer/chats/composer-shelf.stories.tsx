@@ -25,7 +25,7 @@ import {
   WaitingMessagesChip,
 } from './composer-shelf';
 import type { RunGoals } from './goals-section';
-import { ProgressChip } from './progress-dialog';
+import { ProgressChip } from './timeline-tab';
 import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
 import { ThreadUiMemoryContext } from './thread-ui-memory';

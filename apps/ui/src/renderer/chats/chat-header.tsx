@@ -16,7 +16,6 @@ import {
   FileWarning,
   FolderGit2,
   FolderOpen,
-  Gauge,
   GitBranch,
   Globe,
   History,
@@ -33,7 +32,6 @@ import {
   ScanSearch,
   Search,
   Square,
-  Target,
   Terminal,
   Timer,
   Undo2,
@@ -811,8 +809,6 @@ export function ChatHeader({
   onArchive,
   onOpenProgress,
   progressSummary = null,
-  onOpenContext,
-  contextSummary = null,
   onBack,
   onShowList,
 }: {
@@ -865,8 +861,9 @@ export function ChatHeader({
   members?: readonly HeaderMember[];
   /** Opens the inspector's Agents tab; absent leaves the faces unpressable. */
   onOpenAgents?: () => void;
-  /** The changed files count on the Changes button; null hides the button. */
+  /** The phone sheet's Changes value: the changed files; null shows none. */
   changesCount?: number | null;
+  /** The phone sheet's Changes row: the review screen. */
   onOpenChanges?: () => void;
   browserOpen?: boolean;
   onToggleBrowser?: () => void;
@@ -898,14 +895,10 @@ export function ChatHeader({
   lessonsMark?: ThreadLessonsMark;
   onRename?: () => void;
   onArchive?: () => void;
-  /** The phone sheet's Progress row. */
+  /** The phone sheet's Timeline row. */
   onOpenProgress?: () => void;
-  /** The phone sheet's Progress value, e.g. "5 of 8 goals". */
+  /** The phone sheet's Timeline value, e.g. "5 of 8 goals". */
   progressSummary?: string | null;
-  /** The phone sheet's Context row. */
-  onOpenContext?: () => void;
-  /** The phone sheet's Context value, e.g. "156k / 1M". */
-  contextSummary?: string | null;
   /** Phone: the back chevron at the left. */
   onBack?: () => void;
   /** Tablet: the chat list's toggle at the left, shown while the list is collapsed. */
@@ -1054,8 +1047,8 @@ export function ChatHeader({
       run: onOpenAgents,
     },
     {
-      icon: Target,
-      label: 'Progress',
+      icon: History,
+      label: 'Timeline',
       value: progressSummary,
       run: onOpenProgress,
     },
@@ -1067,12 +1060,6 @@ export function ChatHeader({
           ? null
           : `${changesCount} ${changesCount === 1 ? 'file' : 'files'}`,
       run: onOpenChanges,
-    },
-    {
-      icon: Gauge,
-      label: 'Context',
-      value: contextSummary,
-      run: onOpenContext,
     },
     {
       icon: NotebookPen,
@@ -1248,21 +1235,6 @@ export function ChatHeader({
           {metricsShown ? <MetricsReadout reading={reading} /> : null}
           {surface ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />
-          ) : null}
-          {panelShown &&
-          changesCount !== null &&
-          onOpenChanges !== undefined ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              title="Changes"
-              aria-label="Changes"
-              onClick={onOpenChanges}
-              className="h-[28px] w-auto gap-[5px] rounded-md px-[7px] text-[12px] tabular-nums">
-              <FileDiff aria-hidden="true" className="size-[16px]" />
-              Changes {changesCount}
-            </Button>
           ) : null}
           {panelShown && onToggleBrowser !== undefined ? (
             <HeaderIconButton

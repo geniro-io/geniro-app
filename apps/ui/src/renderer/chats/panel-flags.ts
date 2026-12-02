@@ -10,17 +10,19 @@ import { writeThreadFlag } from './thread-ui-memory';
  */
 export const AGENTS_PANEL_COLLAPSED_FLAG = 'agents-panel:collapsed';
 
-/** The inspector's tab, one flag per tab: the one set `true` is the tab shown. */
+/**
+ * The inspector's tab, one flag per tab: the one set `true` is the tab shown.
+ * Timeline keeps the key of the Progress tab it replaced, so a thread left on
+ * Progress opens on Timeline.
+ */
 export function inspectorTabFlag(tab: InspectorTab): string {
-  return `inspector:tab:${tab}`;
+  return `inspector:tab:${tab === 'timeline' ? 'progress' : tab}`;
 }
 
 /** Every tab of the inspector, in its strip's order. */
 export const INSPECTOR_TABS: readonly InspectorTab[] = [
   'agents',
-  'progress',
-  'changes',
-  'context',
+  'timeline',
   'notes',
 ];
 

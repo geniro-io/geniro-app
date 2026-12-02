@@ -16,7 +16,11 @@ import {
 } from './agent-activity';
 import type { LiveCost } from './call-context';
 import { ChatMetricsLoaderContext, planReadingIsStale } from './chat-metrics';
-import { ContextPanel, type PlanPress } from './context-panel';
+import {
+  type ContextCompaction,
+  ContextPanel,
+  type PlanPress,
+} from './context-panel';
 
 /**
  * The fraction at which the ring turns amber and the auto-compact note appears.
@@ -65,6 +69,7 @@ function MeterReadout({
   callId = null,
   live = false,
   runningCost = null,
+  compaction,
   children,
 }: {
   ring: React.ReactNode;
@@ -82,6 +87,8 @@ function MeterReadout({
   live?: boolean;
   /** See {@link ContextMeter}'s `runningCost`. */
   runningCost?: LiveCost | null;
+  /** See {@link ContextMeter}'s `compaction`. */
+  compaction?: ContextCompaction;
   children: React.ReactNode;
 }): React.JSX.Element {
   // Mirrors `HoverPopover`'s own open state, which this needs and cannot see:
@@ -156,10 +163,12 @@ function MeterReadout({
           error={metrics.error}
           live={live}
           runningCost={runningCost}
+          compaction={compaction}
           refreshed={metrics.refreshed}
           press={metrics.press}
           settledPresses={metrics.settledPresses}
           onRefresh={metrics.refresh}
+          layout={compaction === undefined ? 'popover' : 'full'}
         />
       ) : null}
     </HoverPopover>
@@ -452,6 +461,7 @@ export function ContextMeter({
   runningCost = null,
   awaitingReading = null,
   withFigures = false,
+  compaction,
   className,
 }: {
   /**
@@ -537,6 +547,11 @@ export function ContextMeter({
   awaitingReading?: string | null;
   /** Draws the figures beside the ring, as the composer does. */
   withFigures?: boolean;
+  /**
+   * The composer's ring: its readout draws the window as a bar by category and
+   * the Compaction block (auto-compact, Compact now, the last compaction).
+   */
+  compaction?: ContextCompaction;
   className?: string;
 }): React.JSX.Element | null {
   // The model's OWN window, or NOTHING. A window of 0 is rejected here, not
@@ -569,6 +584,7 @@ export function ContextMeter({
         callId={callId}
         live={live}
         runningCost={runningCost}
+        compaction={compaction}
         label={awaitingReading}
         ring={
           <ProgressRing
@@ -648,6 +664,7 @@ export function ContextMeter({
         callId={callId}
         live={live}
         runningCost={runningCost}
+        compaction={compaction}
         label={unscaled ?? 'No context reading yet'}
         ring={
           <ProgressRing
@@ -691,6 +708,7 @@ export function ContextMeter({
       callId={callId}
       live={live}
       runningCost={runningCost}
+      compaction={compaction}
       // Deliberately still the bare reading, with no "which measurement"
       // qualifier: this is the control's accessible NAME, and a name that
       // explains itself stops being one — it is announced on every focus, and

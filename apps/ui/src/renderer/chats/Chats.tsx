@@ -155,7 +155,6 @@ import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
 import { pairCallAnswers } from './call-answers';
 import { conversationRowOfBlock } from './call-block';
 import { continueCallClocks } from './call-clock';
-import type { LiveCost } from './call-context';
 import {
   type CalleeReading,
   type CallSpend,
@@ -225,8 +224,7 @@ import {
   targetAgentKind,
   teamSlugOf,
 } from './composer-values';
-import { AutoCompactHint, ContextMeter, useChatMetrics } from './context-meter';
-import type { ContextMembers, ContextPanel } from './context-panel';
+import { AutoCompactHint, ContextMeter } from './context-meter';
 import { useContextReadings } from './context-reading';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { FastActionBar } from './fast-action-bar';
@@ -293,7 +291,7 @@ import {
   waitingNoteOf,
 } from './pinned-requests';
 import { PluginBlocks } from './plugin-blocks';
-import { ProgressChip } from './progress-dialog';
+import { ProgressChip } from './timeline-tab';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
   type ArtifactAnswersStore,
@@ -624,12 +622,6 @@ function progressSummaryOf(goals: RunGoals | undefined): string | null {
   return `${achieved} of ${goals.goals.length} goals`;
 }
 
-function contextSummaryOf(figures: ContextFigures): string | null {
-  if (figures.tokens === null || figures.window === null) {
-    return null;
-  }
-  return `${formatTokens(figures.tokens)} / ${formatTokens(figures.window)}`;
-}
 
 function terminalColorOf(tone: string | null): ProfileColor | null {
   const index =
@@ -749,42 +741,6 @@ function PaneRoom({
     browser,
   ]);
   return <span ref={anchor} hidden />;
-}
-
-/** Reads the context figures for the inspector's Context tab, only while that tab shows. */
-function InspectorContextReading({
-  runId,
-  memberId,
-  shown,
-  live,
-  runningCost,
-  children,
-}: {
-  runId: string;
-  memberId: string | null;
-  shown: boolean;
-  live: boolean;
-  runningCost: LiveCost | null;
-  children: (
-    context: React.ComponentProps<typeof ContextPanel>,
-  ) => React.ReactNode;
-}): React.JSX.Element {
-  const reading = useChatMetrics(runId, memberId, null, shown, live);
-  return (
-    <>
-      {children({
-        metrics: reading?.data ?? null,
-        loading: reading?.loading ?? false,
-        error: reading?.error ?? null,
-        live,
-        runningCost,
-        refreshed: reading?.refreshed ?? false,
-        press: reading?.press ?? null,
-        settledPresses: reading?.settledPresses ?? 0,
-        onRefresh: reading?.refresh,
-      })}
-    </>
-  );
 }
 
 function groupColorOfFolder(
@@ -7811,7 +7767,7 @@ export function Chats({
     [openNotes],
   );
   const openProgressTimeline = useLatestCallback(
-    (): void => openInspector('progress'),
+    (): void => openInspector('timeline'),
     [openInspector],
   );
   useEffect(() => {
@@ -7826,7 +7782,7 @@ export function Chats({
   const timeline = useChatTimeline(
     chatApi,
     joinedRunId,
-    inspectorOpen && inspectorTab === 'progress',
+    inspectorOpen && inspectorTab === 'timeline',
     arrived.turnEnds,
     arrived.userSeq,
     arrived.agentSeq,
@@ -10479,33 +10435,7 @@ export function Chats({
     </ComposerShelf>
   );
 
-  const [contextPick, setContextPick] = useState<{
-    runId: string;
-    memberId: string;
-  } | null>(null);
-  const contextMemberId =
-    activeRun?.teamId === undefined || activeRun.teamId === null
-      ? null
-      : contextPick !== null &&
-          contextPick.runId === activeRun.id &&
-          agents.some((agent) => agent.id === contextPick.memberId)
-        ? contextPick.memberId
-        : runLead;
-  const contextMembers = useMemo((): ContextMembers | undefined => {
-    if (activeRun === null || !activeRun.teamId || contextMemberId === null) {
-      return undefined;
-    }
-    const runId = activeRun.id;
-    return {
-      options: agents.map((agent) => ({
-        id: agent.id,
-        name: agent.name,
-        avatar: nodeMeta.get(agent.id)?.avatar,
-      })),
-      value: contextMemberId,
-      onChange: (memberId) => setContextPick({ runId, memberId }),
-    };
-  }, [activeRun, agents, nodeMeta, contextMemberId]);
+  const contextMemberId = activeRun?.teamId ? runLead : null;
   const lastCompaction = useMemo(() => {
     for (let index = transcriptRows.length - 1; index >= 0; index -= 1) {
       const item = transcriptRows[index]!;
@@ -11559,7 +11489,7 @@ export function Chats({
                             }))}
                             onOpenAgents={() => openInspector('agents')}
                             changesCount={chatChanges.summary?.files ?? null}
-                            onOpenChanges={() => openInspector('changes')}
+                            onOpenChanges={openChatChanges}
                             inspectorOpen={inspectorOpen}
                             onTogglePanel={() =>
                               toggleInspector(!inspectorOpen)
@@ -11593,7 +11523,6 @@ export function Chats({
                             }
                             onArchive={() => handleArchiveRun(activeRun.id)}
                             onOpenProgress={openProgressTimeline}
-                            onOpenContext={() => openInspector('context')}
                             onBack={
                               narrowViewport && phoneDetailPage
                                 ? phoneBack
@@ -11629,7 +11558,6 @@ export function Chats({
                                 : openFolderTerminal
                             }
                             progressSummary={progressSummaryOf(runGoals)}
-                            contextSummary={contextSummaryOf(chatContext)}
                             // The delegate, task and terminal counters that used to
                             // end this row are chips on the composer shelf now.
                             // `sidePanelLive` still feeds all three from one place
@@ -12383,6 +12311,13 @@ export function Chats({
                                         )}
                                         runningCost={liveRunCost(liveText)}
                                         side="top"
+                                        compaction={{
+                                          onCompactNow:
+                                            activeRun.archivedAt === null
+                                              ? compactNow
+                                              : undefined,
+                                          last: lastCompaction,
+                                        }}
                                       />
                                     )}
                                   </>
@@ -12421,6 +12356,7 @@ export function Chats({
                                             : liveNodeCost(liveText, runLead)
                                         }
                                         side="top"
+                                        compaction={{ last: lastCompaction }}
                                       />
                                     )}
                                   </>
@@ -12458,19 +12394,6 @@ export function Chats({
                     ) : null}
 
                     {inspectorOpen && activeRun && runGoals !== undefined ? (
-                      <InspectorContextReading
-                        runId={activeRun.id}
-                        memberId={contextMemberId}
-                        shown={inspectorTab === 'context'}
-                        live={isWorkingRunStatus(activeRunStatus)}
-                        runningCost={
-                          activeRun.teamId
-                            ? contextMemberId === null
-                              ? null
-                              : liveNodeCost(liveText, contextMemberId)
-                            : liveRunCost(liveText)
-                        }>
-                        {(contextReading) => (
                           <ThreadInspector
                             key={activeRun.id}
                             tab={inspectorTab}
@@ -12582,7 +12505,7 @@ export function Chats({
                                 ? setOwnPoolMember
                                 : undefined,
                             }}
-                            progress={{
+                            timeline={{
                               goals: runGoals,
                               stages: activeRun.stages
                                 ? {
@@ -12603,29 +12526,6 @@ export function Chats({
                                 onJump: jumpFromProgress,
                               },
                             }}
-                            changes={{
-                              summary: chatChanges.summary,
-                              truncated: chatChanges.truncated,
-                              files: chatChanges.changes,
-                              onReview: openChatChanges,
-                              unsentComments: review.comments.filter(
-                                (comment) => comment.status === 'draft',
-                              ).length,
-                              folder: activeRun.cwd,
-                              pullRequests: openedByActiveThread,
-                              pullRequestOutcomes,
-                            }}
-                            context={{
-                              ...contextReading,
-                              members: contextMembers,
-                              compaction: {
-                                onCompactNow:
-                                  activeRun.teamId || activeRun.archivedAt
-                                    ? undefined
-                                    : compactNow,
-                                last: lastCompaction,
-                              },
-                            }}
                             notes={{
                               threadNotes: {
                                 runId: activeRun.id,
@@ -12639,8 +12539,6 @@ export function Chats({
                               onJump: jumpToSeq,
                             }}
                           />
-                        )}
-                      </InspectorContextReading>
                     ) : null}
 
                     <Dialog

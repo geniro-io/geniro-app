@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { History, NotebookPen, UsersRound } from 'lucide-react';
 import { useState } from 'react';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
@@ -104,7 +105,26 @@ export const WithMarks: Story = {
   ),
 };
 
-/** Six-pixel tab padding, for a narrow column holding five tabs. */
+/** A glyph before each label: the thread inspector's Agents, Timeline and Notes. */
+export const WithIcons: Story = {
+  render: () => (
+    <ThemePair>
+      <TabStrip
+        tabs={[
+          { id: 'agents', label: 'Agents', icon: UsersRound, count: 3 },
+          { id: 'timeline', label: 'Timeline', icon: History },
+          { id: 'notes', label: 'Notes', icon: NotebookPen },
+        ]}
+        value="timeline"
+        onSelect={() => {}}
+        label="Thread inspector"
+        idPrefix="icons"
+      />
+    </ThemePair>
+  ),
+};
+
+/** Six-pixel tab padding, for a narrow column. */
 export const Dense: Story = {
   render: () => (
     <ThemePair>

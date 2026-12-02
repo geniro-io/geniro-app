@@ -12,6 +12,7 @@ import {
   ChatMetricsLoaderContext,
 } from './chat-metrics';
 import { AutoCompactHint, ContextMeter } from './context-meter';
+import type { ContextCompaction } from './context-panel';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1708,5 +1709,114 @@ describe('the expanded readout the meter opens onto', () => {
 
     expect(container.textContent).toContain('62.4k / 1M');
     expect(container.textContent).not.toContain('This thread');
+  });
+});
+
+describe('the readout’s layout', () => {
+  const LAYOUT_METRICS: ChatMetricsDto = {
+    context: {
+      categories: [
+        {
+          name: 'System prompt',
+          tokens: 3386,
+          deferred: false,
+          reserve: false,
+        },
+      ],
+      totalTokens: 3386,
+      maxTokens: 1_000_000,
+      model: 'claude-opus-5',
+      autoCompactAtTokens: 967_000,
+      autoCompactEnabled: true,
+      memoryFiles: [],
+      servers: [],
+    },
+    breakdownReason: null,
+    plan: null,
+    planReason: null,
+    takenAt: null,
+    planTakenAt: null,
+    totals: {
+      turns: 1,
+      costedTurns: 1,
+      costUsd: 0.1,
+      estimatedCostUsd: null,
+      inputTokens: 24,
+      outputTokens: 120,
+      cacheReadTokens: null,
+      cacheCreationTokens: null,
+      thinkingTokens: null,
+      workedMs: 60_000,
+    },
+  };
+
+  async function openReadout(compaction?: ContextCompaction): Promise<void> {
+    render(
+      <ChatMetricsLoaderContext.Provider
+        value={() => Promise.resolve(LAYOUT_METRICS)}>
+        <ContextMeter
+          contextTokens={3386}
+          contextWindowTokens={1_000_000}
+          runId="run-1"
+          compaction={compaction}
+        />
+      </ChatMetricsLoaderContext.Provider>,
+    );
+    openMeter();
+    await act(async () => {});
+  }
+
+  const layout = (): string | null =>
+    container
+      .querySelector('[data-slot="context-panel"]')
+      ?.getAttribute('data-layout') ?? null;
+
+  it('reads the window in the full layout once the meter is given a compaction', async () => {
+    await openReadout({});
+    expect(layout()).toBe('full');
+  });
+
+  it('keeps the popover layout for a meter given no compaction', async () => {
+    await openReadout(undefined);
+    expect(layout()).toBe('popover');
+  });
+
+  it('offers Compact now in the full layout and runs it on a press', async () => {
+    const onCompactNow = vi.fn();
+    await openReadout({ onCompactNow });
+    const button = [...container.querySelectorAll('button')].find(
+      (candidate) => candidate.textContent === 'Compact now',
+    );
+    act(() => button?.click());
+    expect(onCompactNow).toHaveBeenCalledOnce();
+  });
+
+  it('draws no Compact now without an onCompactNow to run', async () => {
+    await openReadout({
+      last: {
+        at: new Date(2026, 10, 30, 14, 20).toISOString(),
+        before: 412_000,
+        after: 38_000,
+      },
+    });
+    expect(
+      [...container.querySelectorAll('button')].some(
+        (candidate) => candidate.textContent === 'Compact now',
+      ),
+    ).toBe(false);
+  });
+
+  it('shows the last compaction as a row, with the window before and after', async () => {
+    await openReadout({
+      last: {
+        at: new Date(2026, 10, 30, 14, 20).toISOString(),
+        before: 412_000,
+        after: 38_000,
+      },
+    });
+    const row =
+      container.querySelector('[data-slot="context-panel"]')?.textContent ?? '';
+    expect(row).toContain('Last compacted');
+    expect(row).toContain('412k → 38k');
   });
 });

@@ -1606,61 +1606,6 @@ describe('Chats — room for the inspector', () => {
   });
 });
 
-describe('Chats — the inspector Changes tab counts unsent review comments', () => {
-  const comment = (id: string, status: 'draft' | 'sent') => ({
-    id,
-    number: 1,
-    folder: '/proj',
-    path: 'src/a.ts',
-    side: 'new' as const,
-    startLine: 1,
-    endLine: 1,
-    quote: 'const a = 1;',
-    body: 'Extract this.',
-    status,
-    sentSeq: status === 'sent' ? 7 : null,
-    sentAt: status === 'sent' ? '2026-11-24T10:01:00.000Z' : null,
-    agentStatus: null,
-    agentReply: null,
-    agentRepliedAt: null,
-    agentMemberId: null,
-    createdAt: '2026-11-24T10:00:00.000Z',
-    updatedAt: '2026-11-24T10:00:00.000Z',
-  });
-
-  const changesText = async (
-    comments: ReturnType<typeof comment>[],
-  ): Promise<string> => {
-    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
-    api.listReviewComments.mockResolvedValue({ comments });
-    const { client } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'My chat');
-    const tab = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="thread-inspector"] button',
-      ),
-    ].find((button) => button.textContent?.startsWith('Changes'))!;
-    await clickEl(tab);
-    return (
-      document.querySelector('[data-slot="thread-inspector"]')?.textContent ??
-      ''
-    );
-  };
-
-  it('says one comment is not sent for one draft', async () => {
-    expect(await changesText([comment('c1', 'draft')])).toContain(
-      '1 comment not sent',
-    );
-  });
-
-  it('does not count a comment that was sent', async () => {
-    expect(await changesText([comment('c1', 'sent')])).not.toContain(
-      'not sent',
-    );
-  });
-});
-
 describe('Chats — searching one conversation', () => {
   async function search(
     container: HTMLElement,
@@ -1914,7 +1859,7 @@ describe('Chats — searching one conversation', () => {
     expect(marked()).toHaveLength(0);
   });
 
-  it('reads the timeline only once the inspector Progress tab shows it, and jumps the transcript from a row', async () => {
+  it('reads the timeline only once the inspector Timeline tab shows it, and jumps the transcript from a row', async () => {
     // The timeline's drawing is pinned in `thread-timeline.spec.tsx`. What only
     // this spec reaches is the wiring: the read is gated on the window, the
     // panel's icon opens it on Timeline, and a row's press closes the window
@@ -1938,24 +1883,24 @@ describe('Chats — searching one conversation', () => {
     await clickRun(container, 'My chat');
     expect(api.readChatTimeline).not.toHaveBeenCalled();
 
-    const progressTab = [
+    const timelineTab = [
       ...document.querySelectorAll<HTMLButtonElement>(
         '[data-slot="thread-inspector"] button',
       ),
-    ].find((button) => button.textContent?.startsWith('Progress'));
-    expect(progressTab).not.toBe(undefined);
+    ].find((button) => button.textContent?.startsWith('Timeline'));
+    expect(timelineTab).not.toBe(undefined);
     await act(async () => {
-      progressTab!.click();
+      timelineTab!.click();
     });
     expect(api.readChatTimeline).toHaveBeenCalled();
     expect(
       document.querySelector<HTMLElement>('[data-slot="thread-inspector-tab"]')
         ?.dataset.tab,
-    ).toBe('progress');
+    ).toBe('timeline');
 
     const rows = Array.from(
       document.body.querySelectorAll<HTMLButtonElement>(
-        '[data-slot="timeline-row"][data-kind="message"] > button',
+        '[data-slot="timeline-row"][data-kind="message"] button',
       ),
     );
     expect(rows.map((b) => b.getAttribute('aria-label'))).toEqual([
@@ -1980,7 +1925,7 @@ describe('Chats — searching one conversation', () => {
     ).not.toContain('bg-accent/60');
   });
 
-  it('opens the inspector on its Progress tab from the shelf chip, and shuts it with its close button', async () => {
+  it('opens the inspector on its Timeline tab from the shelf chip, and shuts it with its close button', async () => {
     api.listRunItems.mockResolvedValue([msg(900, 'user', 'the first ask')]);
     const { client } = makeClient();
     const container = await mount(client);
@@ -1997,7 +1942,7 @@ describe('Chats — searching one conversation', () => {
     await act(async () => {
       chip!.click();
     });
-    expect(shownTab()).toBe('progress');
+    expect(shownTab()).toBe('timeline');
 
     await act(async () => {
       document.body
@@ -7950,7 +7895,7 @@ describe('Chats — the whole-run reads a thread’s own rows move', () => {
     createdAt: 'now',
   };
 
-  /** Opens the inspector's Progress tab, from the agents panel's icon. */
+  /** Opens the inspector's Timeline tab, from the header's Thread timeline action. */
   async function openTimeline(container: HTMLElement): Promise<void> {
     await pickHeaderAction(container, 'Thread timeline');
     await flushChats();

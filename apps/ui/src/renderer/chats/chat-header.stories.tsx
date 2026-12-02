@@ -48,8 +48,6 @@ const meta = {
     onArchive: () => undefined,
     onOpenProgress: () => undefined,
     progressSummary: '5 of 8 goals',
-    onOpenContext: () => undefined,
-    contextSummary: '156k / 1M',
   },
   decorators: [
     (story) => (

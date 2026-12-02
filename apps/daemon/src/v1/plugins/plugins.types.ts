@@ -241,6 +241,17 @@ export const PluginApproveRequestSchema = z.object({
   hash: z.string().min(1),
 });
 
+/** The most characters the file editor may save as a plugin's file. */
+export const PLUGIN_FILE_TEXT_MAX = 256 * 1024;
+
+export const PluginFileSaveRequestSchema = z.object({
+  text: z.string().min(1).max(PLUGIN_FILE_TEXT_MAX),
+  baseHash: z
+    .string()
+    .min(1)
+    .describe('The hash of the file the user opened in the editor'),
+});
+
 export const PluginPatchRequestSchema = z.object({
   enabled: z.boolean().optional(),
   folders: z

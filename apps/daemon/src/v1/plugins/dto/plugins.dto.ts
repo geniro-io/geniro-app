@@ -5,6 +5,7 @@ import {
   PluginApproveRequestSchema,
   PluginBlockListSchema,
   PluginDetailSchema,
+  PluginFileSaveRequestSchema,
   PluginListSchema,
   PluginPatchRequestSchema,
   PluginPressRequestSchema,
@@ -45,6 +46,10 @@ export class PluginApproveRequestDto extends createZodDto(
 
 export class PluginPatchRequestDto extends createZodDto(
   PluginPatchRequestSchema,
+) {}
+
+export class PluginFileSaveRequestDto extends createZodDto(
+  PluginFileSaveRequestSchema,
 ) {}
 
 export class PluginRemovedDto extends createZodDto(PluginRemovedSchema) {}

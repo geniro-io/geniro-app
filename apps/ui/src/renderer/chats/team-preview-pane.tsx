@@ -36,7 +36,7 @@ export function TeamPreviewPane({
   firstMessageOf?: string | null;
 }): React.JSX.Element {
   if (load.status === 'loading') {
-    return <TeamPreviewSkeleton memberCount={summary.memberCount} />;
+    return <TeamPreviewSkeleton summary={summary} />;
   }
   if (load.status === 'failed') {
     return (
@@ -50,22 +50,13 @@ export function TeamPreviewPane({
 }
 
 function TeamDetails({ team }: { team: Team }): React.JSX.Element {
-  const description = team.description?.trim() ?? '';
   const firstId = firstMessageMemberOf(team);
   const firstName =
     team.members.find((member) => member.id === firstId)?.name ?? null;
   const stages = team.stages ?? [];
   return (
     <div data-slot="team-preview" className="flex flex-col gap-[8px] pb-[6px]">
-      {description === '' ? null : (
-        <p
-          className={cn(
-            INSET,
-            'line-clamp-2 type-description text-muted-foreground',
-          )}>
-          {description}
-        </p>
-      )}
+      <TeamDescription text={team.description} />
       {team.members.length === 0 ? null : (
         <div className="flex flex-col">
           <div className={PANEL_HEADING_CLASS}>Members</div>
@@ -142,18 +133,40 @@ function MoreMembersLine({ count }: { count: number }): React.JSX.Element {
   );
 }
 
+function TeamDescription({
+  text,
+}: {
+  text: string | null | undefined;
+}): React.JSX.Element | null {
+  const description = text?.trim() ?? '';
+  if (description === '') {
+    return null;
+  }
+  return (
+    <p
+      data-slot="team-preview-description"
+      className={cn(
+        INSET,
+        'line-clamp-2 type-description text-muted-foreground',
+      )}>
+      {description}
+    </p>
+  );
+}
+
 /**
- * The loading body at the loaded pane's own geometry: the members' rows and
- * heading, the first-message line and the stages block, each drawn with the
- * type role its text uses (`1lh` is that text's line), so the pane does not
- * move when the team lands. A team's description, when it has one, is not
- * drawn here: a loaded team without one has none to move.
+ * The loading body at the loaded pane's own geometry: the description the
+ * picker's summary already holds, the members' rows and heading, the
+ * first-message line and, when the team has stages, the stages block, each
+ * drawn with the type role its text uses (`1lh` is that text's line), so the
+ * pane does not move when the team lands.
  */
 function TeamPreviewSkeleton({
-  memberCount = 2,
+  summary,
 }: {
-  memberCount?: number;
+  summary: TargetTeam;
 }): React.JSX.Element {
+  const memberCount = summary.memberCount ?? 2;
   const rows = Array.from(
     { length: Math.min(memberCount, MEMBERS_SHOWN) },
     (_, index) => index,
@@ -162,6 +175,7 @@ function TeamPreviewSkeleton({
     <div
       data-slot="team-preview-loading"
       className="flex flex-col gap-[8px] pb-[6px]">
+      <TeamDescription text={summary.description} />
       <div className="flex flex-col">
         <div className={PANEL_HEADING_CLASS}>Members</div>
         {rows.map((index) => (
@@ -189,12 +203,14 @@ function TeamPreviewSkeleton({
         data-slot="team-preview-first-message-skeleton">
         <Skeleton className="type-meta h-[1lh] w-[45%]" />
       </Row>
-      <div className="flex flex-col" data-slot="team-preview-stages-skeleton">
-        <div className={PANEL_HEADING_CLASS}>Stages</div>
-        <div className={INSET}>
-          <Skeleton className="type-meta h-[1lh] w-[60%]" />
+      {summary.stageCount === 0 ? null : (
+        <div className="flex flex-col" data-slot="team-preview-stages-skeleton">
+          <div className={PANEL_HEADING_CLASS}>Stages</div>
+          <div className={INSET}>
+            <Skeleton className="type-meta h-[1lh] w-[60%]" />
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

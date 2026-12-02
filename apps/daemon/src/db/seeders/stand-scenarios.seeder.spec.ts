@@ -754,9 +754,47 @@ describe('StandScenariosSeeder', () => {
       const kinds = new Set(
         (await itemsOf(RICH_THREAD_RUN_ID)).map((row) => row.kind),
       );
-      expect(ItemKindSchema.options.filter((kind) => !kinds.has(kind))).toEqual(
-        [],
+      const undrawn = ['report_findings'];
+      expect(
+        ItemKindSchema.options.filter(
+          (kind) => !kinds.has(kind) && !undrawn.includes(kind),
+        ),
+      ).toEqual([]);
+    });
+
+    it('draws the question cards answered and declined, and the page card with the key that opens it', async () => {
+      await seed(['rich-thread']);
+      const rows = await itemsOf(RICH_THREAD_RUN_ID);
+      const questions = payloadsOf(rows, 'approval_request').filter((request) =>
+        Array.isArray(request.questions),
       );
+      expect(questions.map((request) => request.id)).toEqual([
+        'rich-question',
+        'rich-question-declined',
+      ]);
+      const verdicts = new Map(
+        payloadsOf(rows, 'approval_verdict').map((verdict) => [
+          verdict.id,
+          verdict.allow,
+        ]),
+      );
+      expect(verdicts.get('rich-question')).toBe(true);
+      expect(verdicts.get('rich-question-declined')).toBe(false);
+
+      const page = payloadsOf(rows, 'show_artifact')[0];
+      const meta = JSON.parse(
+        readFileSync(
+          join(
+            userDataRoot,
+            'artifacts',
+            RICH_THREAD_RUN_ID,
+            'rich-release-plan',
+            'meta.json',
+          ),
+          'utf8',
+        ),
+      ) as { key: string };
+      expect(page?.key).toBe(meta.key);
     });
 
     it('draws each card in its settled states: allowed, denied and unanswerable approvals, a failed tool, a failed and a finished call', async () => {

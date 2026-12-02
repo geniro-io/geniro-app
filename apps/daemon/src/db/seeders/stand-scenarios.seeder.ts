@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -13,6 +12,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { Seeder } from '@mikro-orm/seeder';
 import type { EntityManager } from '@mikro-orm/sqlite';
 
+import { mintToken } from '../../auth/mint-token';
 import { environment } from '../../environments';
 import { CODEX_TOOL_NAMES } from '../../v1/agents/adapters/codex/codex.const';
 import {
@@ -2686,6 +2686,38 @@ const RICH_TEAM = TeamSchema.parse({
 
 const RICH_PULL_REQUEST = commandCenterPullRequest(14292);
 
+const RICH_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Order',
+    question: 'Keep the order open between attempts?',
+    options: [
+      {
+        label: 'Keep it open',
+        description: 'The customer sees "processing" until the last attempt.',
+      },
+      {
+        label: 'Cancel and reopen',
+        description:
+          'Each failed attempt cancels the order and opens a new one.',
+      },
+    ],
+  },
+];
+
+const RICH_DECLINED_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Alerts',
+    question: 'Page the on-call engineer when an order is parked?',
+    options: [
+      { label: 'Page them', description: 'A parked order wakes someone up.' },
+      {
+        label: 'Morning digest',
+        description: 'Parked orders wait for the day.',
+      },
+    ],
+  },
+];
+
 const RICH_USER_MESSAGE = [
   'Add **retry with backoff** to the payment webhook, then get it ready to ship.',
   '',
@@ -2779,9 +2811,10 @@ function writeRichThread(
   rmSync(artifacts, { recursive: true, force: true });
   writeScreenshotFile(attachments, RICH_THREAD_ATTACHMENT);
   const screenshot = writeScreenshotFile(attachments, 'stand-sign-in.png');
-  writeRichPage(join(artifacts, RICH_THREAD_ARTIFACT));
+  const pageKey = mintToken();
+  writeRichPage(join(artifacts, RICH_THREAD_ARTIFACT), pageKey);
 
-  const items = richThreadItems(runId, screenshot);
+  const items = richThreadItems(runId, screenshot, pageKey);
   writeChat(em, {
     id: 'stand-rich-thread',
     runId,
@@ -2804,16 +2837,17 @@ function writeRichThread(
 }
 
 /** A page as the artifact store keeps it: its first version and the key that opens it. */
-function writeRichPage(dir: string): void {
+function writeRichPage(dir: string, key: string): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'v1.html'), RICH_PAGE);
-  writeFileSync(
-    join(dir, 'meta.json'),
-    JSON.stringify({ key: randomUUID(), version: 1 }),
-  );
+  writeFileSync(join(dir, 'meta.json'), JSON.stringify({ key, version: 1 }));
 }
 
-function richThreadItems(runId: string, screenshot: string): SeedItem[] {
+function richThreadItems(
+  runId: string,
+  screenshot: string,
+  pageKey: string,
+): SeedItem[] {
   const rows: SeedItem[] = [];
   const add = (...more: SeedItem[]): number => {
     const seq = rows.length + 1;
@@ -2868,21 +2902,6 @@ function richThreadItems(runId: string, screenshot: string): SeedItem[] {
       id: 'rich-shell-watch',
       workId: 'w_rich-shell-watch',
     }),
-    lead('report_findings', {
-      summary: 'Two places charge without a key.',
-      findings: [
-        {
-          file: 'src/payments/webhook.ts',
-          line: 42,
-          summary: 'The charge has no idempotency key.',
-        },
-        {
-          file: 'src/payments/refund.ts',
-          line: 17,
-          summary: 'The refund retries with a fresh key.',
-        },
-      ],
-    }),
     lead('approval_request', {
       id: 'rich-plan',
       toolName: HOST_PLAN_TOOL,
@@ -2906,15 +2925,28 @@ function richThreadItems(runId: string, screenshot: string): SeedItem[] {
     lead('approval_verdict', { id: 'rich-plan', nodeId: 'lead', allow: true }),
     lead('approval_request', {
       id: 'rich-question',
-      toolName: 'AskUserQuestion',
+      toolName: HOST_QUESTION_TOOL,
       nodeId: 'lead',
-      input: askUserInput('Keep the order open between attempts?'),
+      input: hostQuestionCardInput(null, RICH_QUESTIONS),
+      questions: hostCardQuestions(RICH_QUESTIONS),
     }),
     lead('approval_verdict', {
       id: 'rich-question',
       nodeId: 'lead',
       allow: true,
-      answer: 'Yes',
+      answer: 'Keep it open',
+    }),
+    lead('approval_request', {
+      id: 'rich-question-declined',
+      toolName: HOST_QUESTION_TOOL,
+      nodeId: 'lead',
+      input: hostQuestionCardInput(null, RICH_DECLINED_QUESTIONS),
+      questions: hostCardQuestions(RICH_DECLINED_QUESTIONS),
+    }),
+    lead('approval_verdict', {
+      id: 'rich-question-declined',
+      nodeId: 'lead',
+      allow: false,
     }),
     lead('stage_change', {
       action: 'complete',
@@ -3004,6 +3036,7 @@ function richThreadItems(runId: string, screenshot: string): SeedItem[] {
       version: 1,
       title: 'Release plan 4.12',
       summary: 'Who does what before 4.12.0 reaches stable',
+      key: pageKey,
     }),
     lead('turn_cancelled', usage(0.12, 2)),
     leadTurn('cancelled'),

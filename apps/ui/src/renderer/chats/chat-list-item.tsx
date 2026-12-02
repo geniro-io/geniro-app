@@ -696,20 +696,23 @@ export const ChatListItem = memo(function ChatListItem({
           </HoverPopover>
         ) : null}
         {editing ? null : (
-          <span className="relative flex shrink-0 items-center justify-end">
+          <span className="grid shrink-0 items-center justify-items-end">
             {isWorkingRunStatus(status) ? (
-              <span aria-hidden="true" className="min-w-[24px]" />
+              <span
+                aria-hidden="true"
+                className="col-start-1 row-start-1 min-w-[24px]"
+              />
             ) : (
               <time
                 dateTime={lastActivityAt}
                 title={runDatesTitle({ lastActivityAt, createdAt, archivedAt })}
-                className="text-[11.5px] whitespace-nowrap text-hint tabular-nums transition-opacity duration-fast ease-standard group-hover:opacity-0 group-focus-within:opacity-0 max-sm:group-hover:opacity-100 pointer-coarse:group-hover:opacity-100">
+                className="col-start-1 row-start-1 text-[11.5px] whitespace-nowrap text-hint tabular-nums transition-opacity duration-fast ease-standard group-hover:opacity-0 group-focus-within:opacity-0 max-sm:group-hover:opacity-100 pointer-coarse:group-hover:opacity-100">
                 {formatRelativeTime(lastActivityAt)}
               </time>
             )}
             <span
               data-slot="chat-row-actions"
-              className="absolute right-0 flex items-center gap-[2px] opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 max-sm:static max-sm:ml-[4px] max-sm:opacity-100 pointer-coarse:static pointer-coarse:ml-[4px] pointer-coarse:opacity-100">
+              className="col-start-1 row-start-1 flex items-center gap-[2px] opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-within:opacity-100 max-sm:col-start-2 max-sm:ml-[4px] max-sm:opacity-100 pointer-coarse:col-start-2 pointer-coarse:ml-[4px] pointer-coarse:opacity-100">
               {!archived && onArchive ? (
                 <Button
                   type="button"

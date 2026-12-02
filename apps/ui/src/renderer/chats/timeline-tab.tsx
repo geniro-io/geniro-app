@@ -45,7 +45,7 @@ function goalsPhrase(goals: readonly RunGoal[]): string {
 }
 
 /** What the timeline chip says it holds: the stage the run is on, then its goals. */
-export function progressLabel(
+export function timelineLabel(
   goals: readonly RunGoal[],
   stages: StageProgress | null,
 ): string {
@@ -62,7 +62,7 @@ export function progressLabel(
  * something to read or the user can add a goal, so a thread with none still
  * offers the way to set them.
  */
-export function ProgressChip({
+export function TimelineChip({
   goals,
   stages,
   onOpen,
@@ -81,12 +81,12 @@ export function ProgressChip({
     return null;
   }
   const figure = goalsFigure(goals.goals);
-  const label = progressLabel(goals.goals, progress);
+  const label = timelineLabel(goals.goals, progress);
   const invitesGoals = goals.goals.length === 0 && goals.actions !== undefined;
   return (
     <button
       type="button"
-      data-slot="progress-chip"
+      data-slot="timeline-chip"
       aria-label={label}
       title={label}
       onClick={onOpen}
@@ -105,7 +105,7 @@ export function ProgressChip({
             />
           )}
           <span
-            data-slot="progress-stage-figure"
+            data-slot="timeline-stage-figure"
             className="text-muted-foreground tabular-nums">
             {progress.position.index}/{progress.position.total}
           </span>
@@ -116,13 +116,13 @@ export function ProgressChip({
       )}
       {figure === null ? null : (
         <span
-          data-slot="progress-goals-figure"
+          data-slot="timeline-goals-figure"
           className="text-muted-foreground tabular-nums">
           {figure}
         </span>
       )}
       {invitesGoals ? (
-        <span data-slot="progress-set-goals" className="text-muted-foreground">
+        <span data-slot="timeline-set-goals" className="text-muted-foreground">
           Set goals
         </span>
       ) : null}

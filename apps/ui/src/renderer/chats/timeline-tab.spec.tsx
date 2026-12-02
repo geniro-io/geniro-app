@@ -9,7 +9,7 @@ import type { RunGoals } from './goals-section';
 import { stageTimeAgo } from './stage-entry';
 import type { RunStages } from './stages-section';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
-import { ProgressChip, TimelineTab } from './timeline-tab';
+import { TimelineChip, TimelineTab } from './timeline-tab';
 import type { ChatTimelineState } from './use-chat-timeline';
 
 (
@@ -118,20 +118,20 @@ describe('stageTimeAgo', () => {
   });
 });
 
-describe('ProgressChip', () => {
+describe('TimelineChip', () => {
   const chip = (): HTMLButtonElement | null =>
-    container.querySelector<HTMLButtonElement>('[data-slot="progress-chip"]');
+    container.querySelector<HTMLButtonElement>('[data-slot="timeline-chip"]');
   const figure = (slot: string): string | null =>
     chip()?.querySelector(`[data-slot="${slot}"]`)?.textContent ?? null;
 
   it('draws nothing for a read-only thread with no stages, goals or outcome', () => {
-    render(<ProgressChip goals={noGoals()} stages={null} onOpen={() => {}} />);
+    render(<TimelineChip goals={noGoals()} stages={null} onOpen={() => {}} />);
     expect(chip()).toBeNull();
   });
 
   it('stands on a chat with no goals yet, so the user can set them', () => {
     render(
-      <ProgressChip
+      <TimelineChip
         goals={noGoals({ actions: actions() })}
         stages={undefined}
         onOpen={() => {}}
@@ -144,7 +144,7 @@ describe('ProgressChip', () => {
 
   it('invites goals beside a team run’s stage, and never on a read-only thread', () => {
     render(
-      <ProgressChip
+      <TimelineChip
         goals={noGoals({ actions: actions() })}
         stages={progress()}
         onOpen={() => {}}
@@ -153,7 +153,7 @@ describe('ProgressChip', () => {
     expect(chip()?.textContent).toBe('2/4Set goals');
     act(() =>
       root?.render(
-        <ProgressChip
+        <TimelineChip
           goals={noGoals()}
           stages={progress()}
           onOpen={() => {}}
@@ -165,14 +165,14 @@ describe('ProgressChip', () => {
 
   it('shows the stage position and, once there are goals, how many were achieved', () => {
     render(
-      <ProgressChip
+      <TimelineChip
         goals={someGoals()}
         stages={progress()}
         onOpen={() => {}}
       />,
     );
-    expect(figure('progress-stage-figure')).toBe('2/4');
-    expect(figure('progress-goals-figure')).toBe('1/2');
+    expect(figure('timeline-stage-figure')).toBe('2/4');
+    expect(figure('timeline-goals-figure')).toBe('1/2');
     expect(chip()?.getAttribute('aria-label')).toBe(
       'Timeline · Stage 2 of 4: Review · Goals 1/2 achieved',
     );
@@ -183,19 +183,19 @@ describe('ProgressChip', () => {
 
   it('takes the stage figure from the position, not from the stages it lists', () => {
     render(
-      <ProgressChip
+      <TimelineChip
         goals={noGoals()}
         stages={progress({ position: { index: 3, total: 9 } })}
         onOpen={() => {}}
       />,
     );
-    expect(figure('progress-stage-figure')).toBe('3/9');
-    expect(figure('progress-goals-figure')).toBeNull();
+    expect(figure('timeline-stage-figure')).toBe('3/9');
+    expect(figure('timeline-goals-figure')).toBeNull();
   });
 
   it('says a finished run is done', () => {
     render(
-      <ProgressChip
+      <TimelineChip
         goals={noGoals()}
         stages={progress({ current: null, position: { index: 4, total: 4 } })}
         onOpen={() => {}}
@@ -208,7 +208,7 @@ describe('ProgressChip', () => {
 
   it('opens the popup on a press', () => {
     const onOpen = vi.fn();
-    render(<ProgressChip goals={someGoals()} stages={null} onOpen={onOpen} />);
+    render(<TimelineChip goals={someGoals()} stages={null} onOpen={onOpen} />);
     act(() => chip()?.click());
     expect(onOpen).toHaveBeenCalledTimes(1);
   });

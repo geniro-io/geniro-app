@@ -1626,7 +1626,7 @@ describe('Chats — room for the inspector', () => {
     expect(readThreadFlag('r1', AGENTS_PANEL_COLLAPSED_FLAG)).not.toBe(true);
 
     await clickEl(
-      container.querySelector<HTMLElement>('[data-slot="progress-chip"]')!,
+      container.querySelector<HTMLElement>('[data-slot="timeline-chip"]')!,
     );
     expect(
       document.querySelector(
@@ -1979,7 +1979,7 @@ describe('Chats — searching one conversation', () => {
       )?.dataset.tab;
 
     const chip = container.querySelector<HTMLButtonElement>(
-      '[data-slot="progress-chip"]',
+      '[data-slot="timeline-chip"]',
     );
     expect(chip).not.toBe(null);
     await act(async () => {
@@ -11174,7 +11174,7 @@ describe('Chats queued messages', () => {
     );
   });
 
-  it('an archived chat’s ring offers no Compact now', async () => {
+  it('an archived chat draws no composer, so no ring offers Compact now', async () => {
     api.listChats.mockResolvedValue([
       {
         ...run1,

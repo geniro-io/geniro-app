@@ -432,7 +432,7 @@ import {
   useThreadFlag,
   writeThreadFlag,
 } from './thread-ui-memory';
-import { ProgressChip } from './timeline-tab';
+import { TimelineChip } from './timeline-tab';
 import { CallActivityUnit, TranscriptEntryView } from './transcript-entry';
 import {
   type CallBlockEntry,
@@ -10390,7 +10390,7 @@ export function Chats({
             live={activeRunStatus === 'running'}
           />
           {runGoals === undefined ? null : (
-            <ProgressChip
+            <TimelineChip
               goals={runGoals}
               stages={activeRun?.stages}
               onOpen={openProgressTimeline}
@@ -12356,10 +12356,7 @@ export function Chats({
                                         side="top"
                                         layout="full"
                                         compaction={{
-                                          onCompactNow:
-                                            activeRun.archivedAt === null
-                                              ? compactNow
-                                              : undefined,
+                                          onCompactNow: compactNow,
                                           last: lastCompaction,
                                         }}
                                       />

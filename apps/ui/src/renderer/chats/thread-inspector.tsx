@@ -5,7 +5,7 @@ import { SideSheet } from '../components/side-sheet';
 import { TabStrip, type TabStripTab } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
-import { AgentsTab } from './agents-panel';
+import { AgentsTab, ThreadPullRequestsSection } from './agents-panel';
 import { NotesBody } from './notes-dialog';
 import { TimelineTab } from './timeline-tab';
 
@@ -33,6 +33,8 @@ export interface ThreadInspectorProps {
   onClose: () => void;
   agents: ComponentProps<typeof AgentsTab>;
   timeline: ComponentProps<typeof TimelineTab>;
+  /** The thread's pull requests with their outcome history, over the timeline. */
+  pullRequests: ComponentProps<typeof ThreadPullRequestsSection>;
   notes: ComponentProps<typeof NotesBody>;
 }
 
@@ -50,6 +52,7 @@ function InspectorBody({
   tab,
   agents,
   timeline,
+  pullRequests,
   notes,
 }: Omit<
   ThreadInspectorProps,
@@ -65,6 +68,9 @@ function InspectorBody({
       data-slot="thread-inspector-tab"
       data-tab={tab}
       className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
+      {tab === 'timeline' && pullRequests.results.length > 0 ? (
+        <ThreadPullRequestsSection {...pullRequests} />
+      ) : null}
       {tab === 'timeline' ? <TimelineTab {...timeline} /> : null}
       {tab === 'notes' ? <NotesBody {...notes} /> : null}
     </div>
@@ -83,6 +89,7 @@ export function ThreadInspector({
   onClose,
   agents,
   timeline,
+  pullRequests,
   notes,
 }: ThreadInspectorProps): React.JSX.Element {
   const counts: Partial<Record<InspectorTab, number>> = {
@@ -105,6 +112,7 @@ export function ThreadInspector({
       tab={tab}
       agents={agents}
       timeline={timeline}
+      pullRequests={pullRequests}
       notes={notes}
     />
   );

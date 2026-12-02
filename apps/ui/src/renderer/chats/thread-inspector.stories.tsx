@@ -620,6 +620,7 @@ function DeskInspector({
           agentName: (memberId) => NAMES[memberId] ?? memberId,
           timeline: { timeline: TIMELINE, inProgress: false, onJump: () => {} },
         }}
+        pullRequests={{ results: [], outcomes: [] }}
         notes={{
           threadNotes: {
             runId: 'run-notes',

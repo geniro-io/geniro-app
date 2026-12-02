@@ -519,6 +519,7 @@ import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
+import { useRunOutcomes } from './use-run-outcomes';
 import { useRunProcesses } from './use-run-processes';
 import { useRunState } from './use-run-state';
 import { useRunTeamNotes } from './use-run-team-notes';
@@ -7811,6 +7812,26 @@ export function Chats({
     [jumpToSeq, inspectorPlacement, toggleInspector],
   );
   /**
+   * The newest outcome the open run's pull-request list carries — the outcome
+   * history's one refresh trigger, moved by every announce of a written outcome.
+   */
+  const latestOutcomeSeq = useMemo(
+    () =>
+      (activeRunPullRequests ?? []).reduce(
+        (newest, row) => Math.max(newest, row.outcome?.seq ?? 0),
+        0,
+      ),
+    [activeRunPullRequests],
+  );
+  /** Every outcome the open run recorded per pull request — a team run's only. */
+  const { pullRequests: pullRequestOutcomes } = useRunOutcomes(
+    chatApi,
+    activeRun?.teamId !== null && activeRun?.teamId !== undefined
+      ? activeRunId
+      : null,
+    latestOutcomeSeq,
+  );
+  /**
    * The run's team notes, read from the daemon — a team run's only. Re-read
    * when a note arrives: a note is append-only, so that is the only way the
    * list moves.
@@ -12507,6 +12528,10 @@ export function Chats({
                             inProgress: isWorkingRunStatus(activeRunStatus),
                             onJump: jumpFromProgress,
                           },
+                        }}
+                        pullRequests={{
+                          results: openedByActiveThread,
+                          outcomes: pullRequestOutcomes,
                         }}
                         notes={{
                           threadNotes: {

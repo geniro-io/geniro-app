@@ -7390,9 +7390,7 @@ describe('Chats team runs', () => {
     await pickMenuRow(container, targetTrigger(container), 'Review team');
 
     await clickEl(targetTrigger(container));
-    expect(container.textContent).toContain(
-      'The first message goes to Reviewer.',
-    );
+    expect(container.textContent).toContain('First message → Reviewer');
   });
 
   it('routes Stop on a team run to the team cancel endpoint', async () => {

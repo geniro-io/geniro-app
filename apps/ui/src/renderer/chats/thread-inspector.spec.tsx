@@ -67,6 +67,7 @@ function inspector(
       agentName: () => 'Agent',
       timeline: { timeline: READ_TIMELINE, inProgress: false, onJump: vi.fn() },
     },
+    pullRequests: { results: [], outcomes: [] },
     notes: { threadNotes: null, teamNotes: [], agentName: () => 'Agent' },
     ...over,
   };
@@ -214,5 +215,41 @@ describe('ThreadInspector tabs', () => {
     )?.parentElement;
 
     expect(row?.textContent).toContain('Refund flow');
+  });
+});
+
+describe('the Timeline tab’s pull requests', () => {
+  const PULL_REQUEST = {
+    ref: {
+      owner: 'acme',
+      repo: 'platform',
+      number: 87,
+      url: 'https://github.com/acme/platform/pull/87',
+    },
+    pullRequest: null,
+  };
+
+  it('lists the thread’s pull requests above the timeline', () => {
+    const el = render(
+      inspector({
+        tab: 'timeline',
+        pullRequests: { results: [PULL_REQUEST], outcomes: [] },
+      }),
+    );
+    const body = el.querySelector('[data-slot="thread-inspector-tab"]');
+    expect(body?.textContent).toContain('Pull requests');
+    expect(body?.textContent).toContain('87');
+    const section = Array.from(body?.children ?? []);
+    const timelineAt = section.findIndex(
+      (child) => child.getAttribute('data-slot') === 'timeline-tab',
+    );
+    expect(timelineAt).toBeGreaterThan(0);
+  });
+
+  it('draws no pull-request section for a thread that opened none', () => {
+    const el = render(inspector({ tab: 'timeline' }));
+    expect(
+      el.querySelector('[data-slot="thread-inspector-tab"]')?.textContent,
+    ).not.toContain('Pull requests');
   });
 });

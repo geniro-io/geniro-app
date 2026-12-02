@@ -18313,6 +18313,29 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       ]);
     });
 
+    it('shows the last waiting question once the last one, on screen, is answered', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'hi'),
+        askedWith(1, 'req-a', [{ header: 'A', question: 'First?' }]),
+        askedWith(2, 'req-b', [{ header: 'B', question: 'Second?' }]),
+        askedWith(3, 'req-c', [{ header: 'C', question: 'Third?' }]),
+      ]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      expect(shownCard(container).textContent).toContain('Third?');
+
+      await act(async () => {
+        emitItem(answered(4, 'req-c'));
+      });
+
+      expect(shownCard(container).textContent).toContain('Second?');
+      expect(dockTabs(container).map((tab) => tab.textContent)).toEqual([
+        'A',
+        'B',
+      ]);
+    });
+
     it('stands the open block, its row and its card, on one tonal panel darker than the chat, and drops it once folded', async () => {
       api.listRunItems.mockResolvedValue([
         msg(0, 'user', 'hi'),

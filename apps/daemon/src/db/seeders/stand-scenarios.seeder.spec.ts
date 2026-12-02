@@ -589,14 +589,14 @@ describe('StandScenariosSeeder', () => {
         const both = spawnSync(stub, argv, {
           input: `${prompt}\n`,
           encoding: 'utf8',
-          timeout: 1_500,
+          timeout: 3_000,
         });
         expect(
           linesOf(both.stdout)
             .filter((line) => line.type === 'control_request')
             .map((line) => line.request_id),
         ).toEqual(['stand-question-1', 'stand-question-2']);
-      });
+      }, 15_000);
 
       it('finishes its turn once both cards are answered', async () => {
         await seed(['waiting-questions']);

@@ -127,7 +127,6 @@ import {
   CHAT_AGENT_KEY,
   computeAgentActivity,
   displayStatus,
-  formatTokens,
   MAIN_THREAD_ID,
   subagentThreadsByAgent,
   threadsOf,
@@ -291,7 +290,6 @@ import {
   waitingNoteOf,
 } from './pinned-requests';
 import { PluginBlocks } from './plugin-blocks';
-import { ProgressChip } from './timeline-tab';
 import { PromptCacheNotice } from './prompt-cache-notice';
 import {
   type ArtifactAnswersStore,
@@ -434,6 +432,7 @@ import {
   useThreadFlag,
   writeThreadFlag,
 } from './thread-ui-memory';
+import { ProgressChip } from './timeline-tab';
 import { CallActivityUnit, TranscriptEntryView } from './transcript-entry';
 import {
   type CallBlockEntry,
@@ -520,7 +519,6 @@ import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
-import { useRunOutcomes } from './use-run-outcomes';
 import { useRunProcesses } from './use-run-processes';
 import { useRunState } from './use-run-state';
 import { useRunTeamNotes } from './use-run-team-notes';
@@ -621,7 +619,6 @@ function progressSummaryOf(goals: RunGoals | undefined): string | null {
   ).length;
   return `${achieved} of ${goals.goals.length} goals`;
 }
-
 
 function terminalColorOf(tone: string | null): ProfileColor | null {
   const index =
@@ -7810,26 +7807,6 @@ export function Chats({
     [jumpToSeq, inspectorPlacement, toggleInspector],
   );
   /**
-   * The newest outcome the open run's pull-request list carries — the outcome
-   * history's one refresh trigger, moved by every announce of a written outcome.
-   */
-  const latestOutcomeSeq = useMemo(
-    () =>
-      (activeRunPullRequests ?? []).reduce(
-        (newest, row) => Math.max(newest, row.outcome?.seq ?? 0),
-        0,
-      ),
-    [activeRunPullRequests],
-  );
-  /** Every outcome the open run recorded per pull request — a team run's only. */
-  const { pullRequests: pullRequestOutcomes } = useRunOutcomes(
-    chatApi,
-    activeRun?.teamId !== null && activeRun?.teamId !== undefined
-      ? activeRunId
-      : null,
-    latestOutcomeSeq,
-  );
-  /**
    * The run's team notes, read from the daemon — a team run's only. Re-read
    * when a note arrives: a note is append-only, so that is the only way the
    * list moves.
@@ -12394,151 +12371,151 @@ export function Chats({
                     ) : null}
 
                     {inspectorOpen && activeRun && runGoals !== undefined ? (
-                          <ThreadInspector
-                            key={activeRun.id}
-                            tab={inspectorTab}
-                            onTabChange={openInspector}
-                            placement={inspectorPlacement}
-                            title={runLabel(activeRun, teamNames)}
-                            onClose={() => toggleInspector(false)}
-                            agents={{
-                              agents,
-                              departedMembers: activeRun.departedMembers,
-                              nodes: nodeMeta,
-                              artifacts,
-                              publishedArtifacts,
-                              workflows: runWorkflows,
-                              onRevealWorkflow: revealWorkflow,
-                              timeline: timelinePanel,
-                              tasksByAgent,
-                              shellsByAgent,
-                              workByAgent,
-                              openTurns: openTurnsShown,
-                              onOpenShell: setOpenShell,
-                              onKillShell: handleKillShell,
-                              leftRunningOf: sidePanelLive.shellsLeftRunning,
-                              pluginBlocks: (
-                                <PluginBlocks
-                                  blocks={pluginBlocks}
-                                  api={apis.plugins}
-                                  runId={activeRun.id}
-                                  onAsk={(text) =>
-                                    setInput((current) =>
-                                      appendDraft(current, text),
-                                    )
-                                  }
-                                  onOpenSettings={
-                                    onOpenSettings
-                                      ? () => onOpenSettings('plugins')
-                                      : undefined
-                                  }
-                                />
-                              ),
-                              terminalReasons,
-                              metricsRunId: activeRun.id,
-                              metricsByNode: Boolean(activeRun.teamId),
-                              waterfall: runWaterfall,
-                              waterfallSubtitle: runLabel(activeRun, teamNames),
-                              processes: runProcesses,
-                              onPopupChange: setPanelPopup,
-                              popupRequest: agentsPopupRequestShown,
-                              onPopupRequestHandled: () => {
-                                setAgentsPopupRequest(null);
-                                onProcessesOpened?.();
-                              },
-                              mcpByScope: mcp.byScope,
-                              mcpLoading: mcp.loading,
-                              onRefreshMcp: mcp.refresh,
-                              onSetMcpEnabled: mcp.setEnabled,
-                              onAddMcpPluginServer: mcp.addPluginServer,
-                              mcpConfigActionsFor: (scope) =>
-                                mcpConfigActions(agentsApi, scope),
-                              onSignInMcp: (scope, server) => {
-                                void signInToMcpServer(scope, server);
-                              },
-                              mcpSigningIn:
-                                login.starting?.server ??
-                                login.login?.server ??
-                                null,
-                              mcpLoginServer:
-                                login.login?.server ??
-                                (login.error !== null
-                                  ? (login.errorTarget?.server ?? null)
-                                  : null),
-                              mcpLoginPanel:
-                                login.login && login.login.server !== null ? (
-                                  <CliLoginProgress
-                                    session={login.login.session}
-                                    onSubmitCode={(code) =>
-                                      void login.submitCode(code)
-                                    }
-                                    onCancel={() => void login.cancel()}
-                                    onDismiss={login.dismiss}
-                                    error={login.error}
-                                    variant="inline"
-                                    scope="server"
-                                  />
-                                ) : login.error !== null &&
-                                  login.errorTarget?.server !== null &&
-                                  login.errorTarget?.server !== undefined ? (
-                                  <ErrorBanner
-                                    message={login.error}
-                                    onDismiss={login.dismiss}
-                                  />
-                                ) : null,
-                              mcpToggleError: mcp.toggleError,
-                              onDismissMcpToggleError: mcp.dismissToggleError,
-                              onMcpOpenChange: (open) =>
-                                setMcpOpenRunId(open ? activeRun.id : null),
-                              onOpenAgentTerminal:
-                                onOpenAgentTerminal === undefined
-                                  ? undefined
-                                  : openAgentTerminal,
-                              workFolder: activeRun.cwd,
-                              onOpenThread: (agent, thread) =>
-                                void openThreadTerminal(agent, thread),
-                              onOpenSubagent: openSubagentById,
-                              onMessageMember: messageMember,
-                              activityByAgent,
-                              onResolveHandoff: resolveHandoff,
-                              onSetPoolMember: activeRun.teamId
-                                ? setOwnPoolMember
-                                : undefined,
-                            }}
-                            timeline={{
-                              goals: runGoals,
-                              stages: activeRun.stages
-                                ? {
-                                    progress: activeRun.stages,
-                                    definitions: runStageDefinitions,
-                                    archived: activeRun.archivedAt !== null,
-                                    onMove: (moveTeamRunStageDto) =>
-                                      teamApi.moveTeamRunStage({
-                                        runId: activeRun.id,
-                                        moveTeamRunStageDto,
-                                      }),
-                                  }
-                                : undefined,
-                              agentName: shelfAgentName,
-                              timeline: {
-                                timeline,
-                                inProgress: isWorkingRunStatus(activeRunStatus),
-                                onJump: jumpFromProgress,
-                              },
-                            }}
-                            notes={{
-                              threadNotes: {
-                                runId: activeRun.id,
-                                value: activeRun.notes,
-                                onSave: (text) =>
-                                  handleSetRunNotes(activeRun.id, text),
-                              },
-                              teamNotes,
-                              agentName: shelfAgentName,
-                              initialSelected: notesSelected,
-                              onJump: jumpToSeq,
-                            }}
-                          />
+                      <ThreadInspector
+                        key={activeRun.id}
+                        tab={inspectorTab}
+                        onTabChange={openInspector}
+                        placement={inspectorPlacement}
+                        title={runLabel(activeRun, teamNames)}
+                        onClose={() => toggleInspector(false)}
+                        agents={{
+                          agents,
+                          departedMembers: activeRun.departedMembers,
+                          nodes: nodeMeta,
+                          artifacts,
+                          publishedArtifacts,
+                          workflows: runWorkflows,
+                          onRevealWorkflow: revealWorkflow,
+                          timeline: timelinePanel,
+                          tasksByAgent,
+                          shellsByAgent,
+                          workByAgent,
+                          openTurns: openTurnsShown,
+                          onOpenShell: setOpenShell,
+                          onKillShell: handleKillShell,
+                          leftRunningOf: sidePanelLive.shellsLeftRunning,
+                          pluginBlocks: (
+                            <PluginBlocks
+                              blocks={pluginBlocks}
+                              api={apis.plugins}
+                              runId={activeRun.id}
+                              onAsk={(text) =>
+                                setInput((current) =>
+                                  appendDraft(current, text),
+                                )
+                              }
+                              onOpenSettings={
+                                onOpenSettings
+                                  ? () => onOpenSettings('plugins')
+                                  : undefined
+                              }
+                            />
+                          ),
+                          terminalReasons,
+                          metricsRunId: activeRun.id,
+                          metricsByNode: Boolean(activeRun.teamId),
+                          waterfall: runWaterfall,
+                          waterfallSubtitle: runLabel(activeRun, teamNames),
+                          processes: runProcesses,
+                          onPopupChange: setPanelPopup,
+                          popupRequest: agentsPopupRequestShown,
+                          onPopupRequestHandled: () => {
+                            setAgentsPopupRequest(null);
+                            onProcessesOpened?.();
+                          },
+                          mcpByScope: mcp.byScope,
+                          mcpLoading: mcp.loading,
+                          onRefreshMcp: mcp.refresh,
+                          onSetMcpEnabled: mcp.setEnabled,
+                          onAddMcpPluginServer: mcp.addPluginServer,
+                          mcpConfigActionsFor: (scope) =>
+                            mcpConfigActions(agentsApi, scope),
+                          onSignInMcp: (scope, server) => {
+                            void signInToMcpServer(scope, server);
+                          },
+                          mcpSigningIn:
+                            login.starting?.server ??
+                            login.login?.server ??
+                            null,
+                          mcpLoginServer:
+                            login.login?.server ??
+                            (login.error !== null
+                              ? (login.errorTarget?.server ?? null)
+                              : null),
+                          mcpLoginPanel:
+                            login.login && login.login.server !== null ? (
+                              <CliLoginProgress
+                                session={login.login.session}
+                                onSubmitCode={(code) =>
+                                  void login.submitCode(code)
+                                }
+                                onCancel={() => void login.cancel()}
+                                onDismiss={login.dismiss}
+                                error={login.error}
+                                variant="inline"
+                                scope="server"
+                              />
+                            ) : login.error !== null &&
+                              login.errorTarget?.server !== null &&
+                              login.errorTarget?.server !== undefined ? (
+                              <ErrorBanner
+                                message={login.error}
+                                onDismiss={login.dismiss}
+                              />
+                            ) : null,
+                          mcpToggleError: mcp.toggleError,
+                          onDismissMcpToggleError: mcp.dismissToggleError,
+                          onMcpOpenChange: (open) =>
+                            setMcpOpenRunId(open ? activeRun.id : null),
+                          onOpenAgentTerminal:
+                            onOpenAgentTerminal === undefined
+                              ? undefined
+                              : openAgentTerminal,
+                          workFolder: activeRun.cwd,
+                          onOpenThread: (agent, thread) =>
+                            void openThreadTerminal(agent, thread),
+                          onOpenSubagent: openSubagentById,
+                          onMessageMember: messageMember,
+                          activityByAgent,
+                          onResolveHandoff: resolveHandoff,
+                          onSetPoolMember: activeRun.teamId
+                            ? setOwnPoolMember
+                            : undefined,
+                        }}
+                        timeline={{
+                          goals: runGoals,
+                          stages: activeRun.stages
+                            ? {
+                                progress: activeRun.stages,
+                                definitions: runStageDefinitions,
+                                archived: activeRun.archivedAt !== null,
+                                onMove: (moveTeamRunStageDto) =>
+                                  teamApi.moveTeamRunStage({
+                                    runId: activeRun.id,
+                                    moveTeamRunStageDto,
+                                  }),
+                              }
+                            : undefined,
+                          agentName: shelfAgentName,
+                          timeline: {
+                            timeline,
+                            inProgress: isWorkingRunStatus(activeRunStatus),
+                            onJump: jumpFromProgress,
+                          },
+                        }}
+                        notes={{
+                          threadNotes: {
+                            runId: activeRun.id,
+                            value: activeRun.notes,
+                            onSave: (text) =>
+                              handleSetRunNotes(activeRun.id, text),
+                          },
+                          teamNotes,
+                          agentName: shelfAgentName,
+                          initialSelected: notesSelected,
+                          onJump: jumpToSeq,
+                        }}
+                      />
                     ) : null}
 
                     <Dialog

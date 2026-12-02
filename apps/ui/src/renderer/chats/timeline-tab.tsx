@@ -282,7 +282,10 @@ export function TimelineTab({
     stages === undefined
   ) {
     return (
-      <div data-slot="timeline-tab" data-view="timeline" className="flex flex-col gap-[14px]">
+      <div
+        data-slot="timeline-tab"
+        data-view="timeline"
+        className="flex flex-col gap-[14px]">
         {goals.actions === undefined ? null : (
           <section
             aria-label="Goals"
@@ -292,7 +295,11 @@ export function TimelineTab({
               No goals yet. Add the outcomes this thread must reach, each one
               you can check.
             </p>
-            <GoalsList goals={goals.goals} actions={goals.actions} nameOf={agentName} />
+            <GoalsList
+              goals={goals.goals}
+              actions={goals.actions}
+              nameOf={agentName}
+            />
           </section>
         )}
         {events}
@@ -301,14 +308,21 @@ export function TimelineTab({
   }
 
   return (
-    <div data-slot="timeline-tab" data-view={shown} className="flex flex-col gap-[14px]">
+    <div
+      data-slot="timeline-tab"
+      data-view={shown}
+      className="flex flex-col gap-[14px]">
       <TimelineSummary goals={goals} stages={progress} />
       <SegmentedControl<TimelineView>
         ariaLabel="Timeline views"
         size="sm"
         className="self-start"
         options={[
-          { id: 'timeline', label: 'Timeline', icon: <History aria-hidden="true" /> },
+          {
+            id: 'timeline',
+            label: 'Timeline',
+            icon: <History aria-hidden="true" />,
+          },
           { id: 'goals', label: 'Goals', icon: <Target aria-hidden="true" /> },
           ...(stages === undefined
             ? []
@@ -329,11 +343,19 @@ export function TimelineTab({
           aria-label="Goals"
           data-slot="timeline-goals"
           className={cn('flex flex-col')}>
-          <GoalsList goals={goals.goals} actions={goals.actions} nameOf={agentName} />
+          <GoalsList
+            goals={goals.goals}
+            actions={goals.actions}
+            nameOf={agentName}
+          />
         </section>
       ) : null}
       {shown === 'stages' && stages !== undefined ? (
-        <StagesSection variant="inspector" stages={stages} agentName={agentName} />
+        <StagesSection
+          variant="inspector"
+          stages={stages}
+          agentName={agentName}
+        />
       ) : null}
     </div>
   );

@@ -1,10 +1,4 @@
-import {
-  ChevronLeft,
-  History,
-  NotebookPen,
-  UsersRound,
-  X,
-} from 'lucide-react';
+import { ChevronLeft, History, NotebookPen, UsersRound, X } from 'lucide-react';
 import type { ComponentProps } from 'react';
 
 import { SideSheet } from '../components/side-sheet';

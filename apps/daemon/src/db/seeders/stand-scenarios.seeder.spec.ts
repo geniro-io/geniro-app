@@ -170,6 +170,7 @@ describe('standScenariosFrom', () => {
   it('reads all as every scenario', () => {
     expect(standScenariosFrom('all')).toEqual([
       'waiting-question',
+      'waiting-questions',
       'long-transcript',
       'waterfall-figures',
       'large-team-transcript',
@@ -188,7 +189,7 @@ describe('standScenariosFrom', () => {
 
   it('refuses an unknown name and names the known ones', () => {
     expect(() => standScenariosFrom('waiting-questoin')).toThrow(
-      /"waiting-questoin"[\s\S]*waiting-question, long-transcript/,
+      /"waiting-questoin"[\s\S]*waiting-question, waiting-questions, long-transcript/,
     );
   });
 });
@@ -479,6 +480,143 @@ describe('StandScenariosSeeder', () => {
       expect(manager.commandCenter).toBe(true);
       const kinds = (await itemsOf(MANAGER)).map((item) => item.kind);
       expect(kinds).not.toContain('approval_request');
+    });
+  });
+
+  describe('waiting-questions', () => {
+    const QUESTIONS_THREAD = `${PREFIX}questions-thread`;
+    const QUESTIONS_TEAM_RUN = `${PREFIX}questions-team-run`;
+
+    const openCards = async (runId: string) =>
+      (await itemsOf(runId))
+        .filter((row) => row.kind === 'approval_request')
+        .map((row) => {
+          const payload = JSON.parse(row.payload) as {
+            questions: { header: string | null }[];
+          };
+          return {
+            memberId: row.memberId,
+            headers: payload.questions.map((question) => question.header),
+          };
+        });
+
+    it('leaves two question cards waiting in a chat and one for each of two team members, none answered', async () => {
+      await seed(['waiting-questions']);
+
+      expect(await openCards(QUESTIONS_THREAD)).toEqual([
+        { memberId: null, headers: ['Tone', 'Audience'] },
+        { memberId: null, headers: ['Version'] },
+      ]);
+      expect(await openCards(QUESTIONS_TEAM_RUN)).toEqual([
+        { memberId: 'lead', headers: ['Scope'] },
+        { memberId: 'reviewer', headers: ['Owner'] },
+      ]);
+      for (const runId of [QUESTIONS_THREAD, QUESTIONS_TEAM_RUN]) {
+        expect((await itemsOf(runId)).map((row) => row.kind)).not.toContain(
+          'approval_verdict',
+        );
+      }
+      const team = await db.em
+        .fork()
+        .findOneOrFail(Run, { id: QUESTIONS_TEAM_RUN });
+      expect(
+        readTeamSnapshot(team.teamSnapshot)?.members.map(
+          (member) => member.name,
+        ),
+      ).toEqual(['Lead', 'Reviewer']);
+    });
+
+    describe('the stub claude on the questions prompt', () => {
+      const argv = [
+        '-p',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--input-format',
+        'stream-json',
+      ];
+      const prompt = JSON.stringify({
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [{ type: 'text', text: 'stand:ask-questions' }],
+        },
+      });
+      const answer = (requestId: string) =>
+        JSON.stringify({
+          type: 'control_response',
+          response: {
+            subtype: 'success',
+            request_id: requestId,
+            response: { behavior: 'allow', updatedInput: {} },
+          },
+        });
+      const linesOf = (stdout: string) =>
+        stdout
+          .trim()
+          .split('\n')
+          .map(
+            (line) =>
+              JSON.parse(line) as {
+                type: string;
+                request_id?: string;
+                request?: { subtype: string; tool_name: string };
+              },
+          );
+
+      it('asks one question card at once, and the second only once ask-next exists', async () => {
+        await seed(['waiting-questions']);
+        const stub = join(userDataRoot, 'stand-cli', 'claude');
+
+        const first = spawnSync(stub, argv, {
+          input: `${prompt}\n`,
+          encoding: 'utf8',
+          timeout: 1_500,
+        });
+        const firstAsks = linesOf(first.stdout).filter(
+          (line) => line.type === 'control_request',
+        );
+        expect(firstAsks.map((line) => line.request_id)).toEqual([
+          'stand-question-1',
+        ]);
+        expect(firstAsks[0]!.request).toMatchObject({
+          subtype: 'can_use_tool',
+          tool_name: 'AskUserQuestion',
+        });
+
+        mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+        writeFileSync(join(userDataRoot, 'working-threads', 'ask-next'), '');
+        const both = spawnSync(stub, argv, {
+          input: `${prompt}\n`,
+          encoding: 'utf8',
+          timeout: 1_500,
+        });
+        expect(
+          linesOf(both.stdout)
+            .filter((line) => line.type === 'control_request')
+            .map((line) => line.request_id),
+        ).toEqual(['stand-question-1', 'stand-question-2']);
+      });
+
+      it('finishes its turn once both cards are answered', async () => {
+        await seed(['waiting-questions']);
+        const stub = join(userDataRoot, 'stand-cli', 'claude');
+
+        const answered = spawnSync(stub, argv, {
+          input: [
+            prompt,
+            answer('stand-question-1'),
+            answer('stand-question-2'),
+          ].join('\n'),
+          encoding: 'utf8',
+          timeout: 20_000,
+        });
+
+        expect(answered.status).toBe(0);
+        expect(linesOf(answered.stdout).at(-1)).toMatchObject({
+          type: 'result',
+        });
+      });
     });
   });
 

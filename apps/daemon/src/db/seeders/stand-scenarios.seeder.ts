@@ -106,6 +106,7 @@ const STAND_RUN_ROWS = {
 
 export const STAND_SCENARIO_NAMES = [
   'waiting-question',
+  'waiting-questions',
   'long-transcript',
   'waterfall-figures',
   'large-team-transcript',
@@ -307,6 +308,7 @@ type Scenario = (em: EntityManager, cwd: string, userDataDir: string) => void;
 
 const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'waiting-question': writeWaitingQuestion,
+  'waiting-questions': writeWaitingQuestions,
   'long-transcript': writeLongTranscript,
   'waterfall-figures': writeWaterfallFigures,
   'large-team-transcript': writeLargeTeamTranscript,
@@ -426,6 +428,164 @@ function waitingQuestionExtra(requestId: string): { pendingQuestion: string } {
       questions: WAITING_QUESTIONS,
     }),
   };
+}
+
+const RELEASE_TONE_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Tone',
+    question: 'How should the 2.4 release notes sound?',
+    options: [
+      { label: 'Plain', description: 'Short sentences, what changed and why.' },
+      {
+        label: 'Friendly',
+        description: 'A warmer opening line for each part.',
+      },
+    ],
+  },
+  {
+    header: 'Audience',
+    question: 'Who reads them first?',
+    options: [
+      { label: 'Users', description: 'Lead with what they will notice.' },
+      { label: 'Maintainers', description: 'Lead with the internal changes.' },
+    ],
+  },
+];
+
+const RELEASE_VERSION_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Version',
+    question: 'Is this release 2.4.0 or 2.4.1?',
+    options: [
+      { label: '2.4.0', description: 'The features ship in this one.' },
+      { label: '2.4.1', description: 'Only fixes since 2.4.0.' },
+    ],
+  },
+];
+
+const BILLING_SCOPE_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Scope',
+    question: 'Should the cache cover invoices as well as receipts?',
+    options: [
+      { label: 'Receipts only', description: 'The smaller change.' },
+      { label: 'Both', description: 'One cache for every billing document.' },
+    ],
+  },
+];
+
+const BILLING_OWNER_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Owner',
+    question: 'Who approves the cache lifetime before it ships?',
+    options: [
+      { label: 'Billing team', description: 'They own the invoice flow.' },
+      { label: 'Platform team', description: 'They own the cache service.' },
+    ],
+  },
+];
+
+const QUESTIONS_TEAM_ID = 'stand-questions-team';
+
+const QUESTIONS_TEAM = TeamSchema.parse({
+  name: 'Billing pair',
+  mode: 'lead',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Plans the change and answers the user',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'reviewer',
+      name: 'Reviewer',
+      role: 'Checks the change before it ships',
+      agent: 'claude',
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
+function waitingCard(
+  id: string,
+  questions: HostQuestion[],
+  memberId: string | null = null,
+): SeedItem {
+  return {
+    kind: 'approval_request',
+    memberId,
+    payload: {
+      id,
+      toolName: 'AskUserQuestion',
+      ...(memberId === null ? {} : { nodeId: memberId }),
+      input: { questions },
+      questions: hostCardQuestions(questions),
+    },
+  };
+}
+
+/**
+ * Several questions waiting at once, for the dock's tabs: a chat whose agent
+ * asked two cards (the first of two questions), and a team run whose two
+ * members each hold one. Drawn only: no turn holds them, so their answers have
+ * nowhere to go — the stub claude's `STAND_QUESTIONS_PROMPT` gives live ones.
+ */
+function writeWaitingQuestions(
+  em: EntityManager,
+  cwd: string,
+  userDataDir: string,
+): void {
+  writeChat(em, {
+    id: 'stand-questions-thread',
+    title: 'Release notes — two questions waiting',
+    minutesAgo: 4,
+    cwd,
+    items: [
+      say('Write the release notes for 2.4.'),
+      reply('Before I write them I need a few answers.'),
+      waitingCard(fixtureId('stand-questions-tone'), RELEASE_TONE_QUESTIONS),
+      waitingCard(
+        fixtureId('stand-questions-version'),
+        RELEASE_VERSION_QUESTIONS,
+      ),
+    ],
+  });
+  writeChat(em, {
+    id: 'stand-questions-team-run',
+    title: 'Billing cache — two agents asking',
+    minutesAgo: 3,
+    cwd,
+    team: {
+      teamId: QUESTIONS_TEAM_ID,
+      snapshot: teamSnapshotOf(QUESTIONS_TEAM),
+      members: [
+        { id: 'lead', agentKind: AgentKind.Claude },
+        { id: 'reviewer', agentKind: AgentKind.Claude },
+      ],
+    },
+    items: [
+      say('Add a cache in front of the billing documents.'),
+      {
+        ...reply('Two of us need an answer before we go on.'),
+        memberId: 'lead',
+      },
+      waitingCard(
+        fixtureId('stand-questions-scope'),
+        BILLING_SCOPE_QUESTIONS,
+        'lead',
+      ),
+      waitingCard(
+        fixtureId('stand-questions-owner'),
+        BILLING_OWNER_QUESTIONS,
+        'reviewer',
+      ),
+    ],
+  });
+  setStandCliPath(userDataDir, 'claude', writeWorkingClaudeStub(userDataDir));
 }
 
 /** A real public pull request: the renderer resolves it through `gh`, so an invented one would draw the fallback. */
@@ -998,9 +1158,13 @@ const WORKING_THREADS_DIR = 'working-threads';
 /**
  * claude as a stand stub: it answers the desktop's and the daemon's probes, and
  * for a prompt it reports one running Bash call until the release file exists,
- * then a finished turn. A prompt of {@link STAND_TERMINALS_PROMPT} first
+ then a finished turn. A prompt of {@link STAND_TERMINALS_PROMPT} first
  * launches three long commands in the background, announced the way the CLI
- * announces one (`system/task_started`), so the agent works with terminals out. It never reaches a model or the network. Every spawn is
+ * announces one (`system/task_started`), so the agent works with terminals out.
+ * A prompt of {@link STAND_QUESTIONS_PROMPT} instead asks one question card at
+ * once and a second once `ask-next` exists beside the release file, so a stand
+ * shows a question arriving while another is being answered. It never reaches a
+ * model or the network. Every spawn is
  * logged with its argv, so a stand shows which binary a thread ran.
  */
 /**
@@ -1037,6 +1201,9 @@ const STOP_FILE = __STOP_FILE__;
 const LOG_FILE = __LOG_FILE__;
 const TERMINALS_PROMPT = __TERMINALS_PROMPT__;
 const BACKGROUND_COMMANDS = __BACKGROUND_COMMANDS__;
+const QUESTIONS_PROMPT = __QUESTIONS_PROMPT__;
+const ASK_NEXT_FILE = __ASK_NEXT_FILE__;
+const STAND_QUESTIONS = __STAND_QUESTIONS__;
 const SESSION_ID = randomUUID();
 const argv = process.argv.slice(2);
 appendFileSync(LOG_FILE, JSON.stringify({ argv0: process.argv0, script: process.argv[1], argv: argv, pid: process.pid }) + '\\n');
@@ -1076,12 +1243,45 @@ if (argv.includes('--version')) {
       finish();
     }, 500);
   };
+  const answered = new Set();
+  const ask = (index) => {
+    const toolUseId = 'toolu_stand_q' + (index + 1);
+    const input = { questions: STAND_QUESTIONS[index] };
+    send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_q' + (index + 1), type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'tool_use', id: toolUseId, name: 'AskUserQuestion', input: input }], stop_reason: 'tool_use', stop_sequence: null, usage: usage } });
+    send({ type: 'control_request', request_id: 'stand-question-' + (index + 1), request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: input, tool_use_id: toolUseId, requires_user_interaction: true } });
+  };
+  const askQuestions = () => {
+    send({ type: 'system', subtype: 'init', session_id: SESSION_ID, cwd: process.cwd(), model: 'stand-stub', tools: ['AskUserQuestion'], mcp_servers: [], permissionMode: 'default', apiKeySource: 'none', claude_code_version: '2.1.325' });
+    send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_q0', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'I need your answers before I start.' }], stop_reason: null, stop_sequence: null, usage: usage } });
+    ask(0);
+    let askedNext = false;
+    const timer = setInterval(() => {
+      if (existsSync(STOP_FILE) || answered.size === STAND_QUESTIONS.length) {
+        clearInterval(timer);
+        send({ type: 'assistant', session_id: SESSION_ID, parent_tool_use_id: null, message: { id: 'msg_stand_q9', type: 'message', role: 'assistant', model: 'stand-stub', content: [{ type: 'text', text: 'Thanks, that is all I needed.' }], stop_reason: 'end_turn', stop_sequence: null, usage: usage } });
+        send({ type: 'result', subtype: 'success', is_error: false, session_id: SESSION_ID, result: 'done', num_turns: 1, duration_ms: 0, total_cost_usd: 0, usage: usage, permission_denials: [] });
+        finish();
+      } else if (existsSync(ASK_NEXT_FILE) && !askedNext) {
+        askedNext = true;
+        ask(1);
+      }
+    }, 500);
+  };
   const reader = createInterface({ input: process.stdin });
   reader.on('line', (line) => {
     let message;
     try {
       message = JSON.parse(line);
     } catch {
+      return;
+    }
+    if (message.type === 'control_response') {
+      const id = message.response && message.response.request_id;
+      const index = typeof id === 'string' ? Number(id.replace('stand-question-', '')) - 1 : -1;
+      if (index >= 0 && !answered.has(index)) {
+        answered.add(index);
+        send({ type: 'user', session_id: SESSION_ID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_stand_q' + (index + 1), content: 'answered', is_error: false }] } });
+      }
       return;
     }
     if (message.type === 'control_request') {
@@ -1092,7 +1292,11 @@ if (argv.includes('--version')) {
     }
     if (message.type === 'user' && !turnStarted) {
       turnStarted = true;
-      runTurn(JSON.stringify(message).includes(TERMINALS_PROMPT));
+      if (JSON.stringify(message).includes(QUESTIONS_PROMPT)) {
+        askQuestions();
+      } else {
+        runTurn(JSON.stringify(message).includes(TERMINALS_PROMPT));
+      }
     }
   });
   reader.on('close', () => {
@@ -1100,6 +1304,12 @@ if (argv.includes('--version')) {
   });
 }
 `;
+
+/**
+ * The message that makes the stand's stub claude ask its two question cards:
+ * the second once `<profile>/working-threads/ask-next` exists.
+ */
+export const STAND_QUESTIONS_PROMPT = 'stand:ask-questions';
 
 /** Writes the working-threads claude stub into the profile and returns its path. */
 function writeWorkingClaudeStub(userDataDir: string): string {
@@ -1117,6 +1327,16 @@ function writeWorkingClaudeStub(userDataDir: string): string {
       .replace(
         '__BACKGROUND_COMMANDS__',
         JSON.stringify(STAND_BACKGROUND_COMMANDS),
+      )
+      .replace('__QUESTIONS_PROMPT__', JSON.stringify(STAND_QUESTIONS_PROMPT))
+      .replace(
+        '__ASK_NEXT_FILE__',
+        JSON.stringify(join(userDataDir, WORKING_THREADS_DIR, 'ask-next')),
+      )
+      .replace(
+        '__STAND_QUESTIONS__',
+        JSON.stringify([WAITING_QUESTIONS, BILLING_OWNER_QUESTIONS]),
+      ),
       ),
   );
   chmodSync(path, 0o755);

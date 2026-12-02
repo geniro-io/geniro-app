@@ -381,7 +381,12 @@ export function WhoChip({
   ];
 
   return (
-    <span className={cn('relative inline-flex', className)}>
+    <span
+      className={cn(
+        'relative inline-flex',
+        modelText === null && 'shrink-0',
+        className,
+      )}>
       <button
         ref={triggerRef}
         type="button"
@@ -397,7 +402,7 @@ export function WhoChip({
         }
         className={cn(
           chipVariants({ interactive: true, look, tone: 'active' }),
-          'min-w-0 shrink',
+          modelText !== null && 'shrink',
         )}
         onClick={() => setOpen((current) => !current)}>
         {glyph}

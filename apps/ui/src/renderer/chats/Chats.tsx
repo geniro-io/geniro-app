@@ -12395,7 +12395,7 @@ export function Chats({
                                         wfNodes.triggers[0]!.name
                                       }
                                     />
-                                    <Chip>
+                                    <Chip className="shrink">
                                       <Zap />
                                       <span className="max-w-52 truncate">
                                         {`${wfNodes.triggers[0]!.name} · ${wfNodes.triggers[0]!.trigger}`}

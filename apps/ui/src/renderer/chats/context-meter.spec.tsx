@@ -362,11 +362,11 @@ describe('the composer ring figures', () => {
   });
 });
 
-describe('the composer ring on a narrow phone', () => {
-  it('draws the ring alone under 375px, and carries the figures in its title', () => {
+describe('the composer ring on a phone', () => {
+  it('draws the ring alone at phone width, and carries the figures in its title', () => {
     const original = window.matchMedia;
     window.matchMedia = (query: string) => ({
-      matches: query === '(max-width: 374px)',
+      matches: query === '(max-width: 639px)',
       media: query,
       onchange: null,
       addEventListener: () => {},

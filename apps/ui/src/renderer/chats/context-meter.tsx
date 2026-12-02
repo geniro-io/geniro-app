@@ -6,7 +6,7 @@ import { HoverPopover } from '../components/hover-popover';
 import { ProgressRing } from '../components/ui/progress-ring';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { useMediaQuery } from '../components/use-media-query';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import {
   CONTEXT_ESTIMATE_NOTE,
   costEstimateNote,
@@ -566,8 +566,8 @@ export function ContextMeter({
   layout?: ContextPanelLayout;
   className?: string;
 }): React.JSX.Element | null {
-  // The figures keep their own width: the composer row gives the room to its model chip.
-  const narrow = useMediaQuery('(max-width: 374px)');
+  // The figures keep their own width beside the model chip; a phone's composer row has no room for them.
+  const narrow = useNarrowViewport();
   const showFigures = withFigures && !narrow;
   const className = cn(withFigures && 'shrink-0', callerClassName);
   // The model's OWN window, or NOTHING. A window of 0 is rejected here, not

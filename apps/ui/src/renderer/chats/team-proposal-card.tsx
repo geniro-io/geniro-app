@@ -52,13 +52,8 @@ import {
 import { HazardAck, HazardWarning, useHazardGate } from './text-hazard-gate';
 import { useThreadFlag } from './thread-ui-memory';
 import { useOneShotVerdict } from './use-one-shot-verdict';
-import { PHONE_BUTTON_CLASS } from './verdict-footer';
-import { AnsweredReceipt } from './verdict-footer';
-import {
-  useVerdictNote,
-  VerdictNoteEcho,
-  VerdictNoteField,
-} from './verdict-note';
+import { CardVerdict, PHONE_BUTTON_CLASS } from './verdict-footer';
+import { useVerdictNote, VerdictNoteField } from './verdict-note';
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -145,8 +140,8 @@ function savedText(proposal: ParsedLibraryProposal, slug: string): string {
     project === null ? null : `${project.projectName}’s instructions`,
   ].filter((part): part is string => part !== null);
   return diff?.identical === true && saved.length > 0
-    ? `✓ Saved ${joinedChanges(saved)}`
-    : `✓ Saved as “${slug}”`;
+    ? `Saved ${joinedChanges(saved)}`
+    : `Saved as “${slug}”`;
 }
 
 /** The props every team card takes, whatever its mode. */
@@ -154,7 +149,7 @@ interface TeamProposalCardProps {
   proposal: ParsedTeamProposal;
   /** Who proposes the change, as the card names it; absent, "Agent". */
   requester?: string | null;
-  /** The verdict row's time, drawn on the receipt. */
+  /** The verdict row's time, drawn on its verdict. */
   verdictTime?: string | null;
   /** null while pending; the user's decision once the verdict item arrived. */
   verdict: boolean | null;
@@ -279,7 +274,7 @@ function LibraryTeamCard({
     </>
   );
 
-  const frame = (
+  return (
     <TranscriptCard
       role="group"
       aria-labelledby={titleId}
@@ -402,14 +397,22 @@ function LibraryTeamCard({
             approveLabel="Approve"
           />
         ) : (
-          <div aria-live="polite" className="flex flex-col gap-1.5">
-            {!verdict ? (
-              <p className="m-0 text-xs text-destructive">✗ Declined</p>
-            ) : outcome?.kind === 'saved' ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="m-0 text-xs text-success">
-                  {savedText(proposal, outcome.slug)}
-                </p>
+          <CardVerdict
+            outcome={verdict && outcome?.kind !== 'not-saved'}
+            verb={verdict ? 'You approved' : 'You declined'}
+            detail={
+              !verdict
+                ? null
+                : outcome?.kind === 'saved'
+                  ? savedText(proposal, outcome.slug)
+                  : outcome?.kind === 'not-saved'
+                    ? 'Not saved'
+                    : null
+            }
+            time={verdictTime}
+            note={note}>
+            {verdict && outcome?.kind === 'saved' ? (
+              <div className="flex flex-wrap items-center gap-2 empty:hidden">
                 {savedProject !== null ? (
                   onOpenProject ? (
                     <Button
@@ -432,39 +435,17 @@ function LibraryTeamCard({
                   </Button>
                 ) : null}
               </div>
-            ) : outcome?.kind === 'not-saved' ? (
-              <>
-                <p className="m-0 text-xs text-destructive">✗ Not saved</p>
-                <p
-                  data-slot="team-not-saved"
-                  className="m-0 rounded-md bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive">
-                  {notSavedText(outcome.cause, proposal)}
-                </p>
-              </>
-            ) : (
-              <p className="m-0 text-xs text-success">✓ Approved</p>
-            )}
-            <VerdictNoteEcho note={note} />
-          </div>
+            ) : verdict && outcome?.kind === 'not-saved' ? (
+              <p
+                data-slot="team-not-saved"
+                className="m-0 rounded-md bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive">
+                {notSavedText(outcome.cause, proposal)}
+              </p>
+            ) : null}
+          </CardVerdict>
         )}
       </div>
     </TranscriptCard>
-  );
-  if (verdict === null) {
-    return frame;
-  }
-  return (
-    <AnsweredReceipt
-      outcome={verdict}
-      verb={verdict ? 'You approved' : 'You declined'}
-      time={verdictTime}
-      detail={
-        outcome?.kind === 'saved' && diff?.identical !== true
-          ? `${team.name} · saved as ${outcome.slug}`
-          : team.name
-      }>
-      {frame}
-    </AnsweredReceipt>
   );
 }
 
@@ -663,27 +644,24 @@ const RUN_ROW_ORDER: Record<RunChange['op'], number> = {
   remove: 2,
 };
 
-/** What a settled run card says of its approval, in the user's terms. */
+/** What a settled run card says of its approval, in the user's terms, and why it failed when it did. */
 function runOutcomeLine(outcome: ProposalOutcome | null): {
-  text: string;
-  failed: boolean;
+  text: string | null;
+  failure: string | null;
 } {
   if (outcome?.kind === 'started') {
-    return { text: '✓ Team started', failed: false };
+    return { text: 'Team started', failure: null };
   }
   if (outcome?.kind === 'not-started') {
-    return {
-      text: '✗ Not started: ' + outcome.causes.join('; '),
-      failed: true,
-    };
+    return { text: 'Not started', failure: outcome.causes.join('; ') };
   }
   if (outcome?.kind === 'changed') {
-    return { text: '✓ Applied', failed: false };
+    return { text: 'Applied', failure: null };
   }
   if (outcome?.kind === 'not-changed') {
-    return { text: '✗ Not applied: ' + outcome.reason, failed: true };
+    return { text: 'Not applied', failure: outcome.reason };
   }
-  return { text: '✓ Approved', failed: false };
+  return { text: null, failure: null };
 }
 
 /**
@@ -725,10 +703,6 @@ function RunTeamCard({
   );
   const queueHold = proposal.mode === 'run-start' && queued > 0;
   const outcomeLine = runOutcomeLine(outcome);
-  const what =
-    proposal.mode === 'run-start'
-      ? 'Run a team in this chat'
-      : 'Change the running team';
   const rowOf = (
     key: string,
     props: Omit<
@@ -745,7 +719,7 @@ function RunTeamCard({
     />
   );
 
-  const frame = (
+  return (
     <TranscriptCard
       role="group"
       aria-labelledby={titleId}
@@ -929,37 +903,22 @@ function RunTeamCard({
             }
           />
         ) : (
-          <div aria-live="polite" className="flex flex-col gap-1.5">
-            {verdict ? (
+          <CardVerdict
+            outcome={verdict && outcomeLine.failure === null}
+            verb={verdict ? 'You approved' : 'You declined'}
+            detail={verdict ? outcomeLine.text : null}
+            time={verdictTime}
+            note={note}>
+            {verdict && outcomeLine.failure !== null ? (
               <p
                 data-slot="run-team-outcome"
-                className={cn(
-                  'm-0 text-xs',
-                  outcomeLine.failed
-                    ? 'rounded-md bg-destructive-soft px-2.5 py-1.5 text-destructive'
-                    : 'text-success',
-                )}>
-                {outcomeLine.text}
+                className="m-0 rounded-md bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive">
+                {outcomeLine.failure}
               </p>
-            ) : (
-              <p className="m-0 text-xs text-destructive">✗ Declined</p>
-            )}
-            <VerdictNoteEcho note={note} />
-          </div>
+            ) : null}
+          </CardVerdict>
         )}
       </div>
     </TranscriptCard>
-  );
-  if (verdict === null) {
-    return frame;
-  }
-  return (
-    <AnsweredReceipt
-      outcome={verdict}
-      verb={verdict ? 'You approved' : 'You declined'}
-      time={verdictTime}
-      detail={what}>
-      {frame}
-    </AnsweredReceipt>
   );
 }

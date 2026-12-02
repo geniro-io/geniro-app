@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { openReceipt } from '../__tests__/receipt';
+import { verdictOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
@@ -200,12 +200,19 @@ describe('PlanCard', () => {
     const el = render(
       card({ verdict: false, answer: 'leave the parser alone' }),
     );
-    openReceipt(el);
-    expect(el.textContent).toContain('rejected');
-    expect(el.textContent).toContain('leave the parser alone');
+    expect(verdictOf(el).dataset.outcome).toBe('no');
+    expect(verdictOf(el).textContent).toContain('You declined');
+    expect(verdictOf(el).textContent).toContain('leave the parser alone');
     // The plan stays on screen: the rest of the conversation refers back to it.
     expect(el.textContent).toContain('Reproduce it');
     expect(el.querySelector('textarea')).toBeNull();
+  });
+
+  it('keeps a settled plan drawn whole, its steps on screen, with no receipt to open', () => {
+    const el = render(card({ verdict: true }));
+    expect(el.textContent).toContain('Reproduce it');
+    expect(el.textContent).toContain('Replace the sleep with a wait-for');
+    expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
   });
 
   it('says so when the turn ended before an answer', () => {

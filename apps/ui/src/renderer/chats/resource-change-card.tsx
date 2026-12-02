@@ -450,21 +450,12 @@ export function resourceIconOf(card: ResourceCard): React.JSX.Element {
   return <Icon aria-hidden="true" />;
 }
 
-/** The receipt's verb for a settled card: a delete declined is a kept thing. */
+/** The verdict's verb for a settled card: a delete declined is a kept thing. */
 export function resourceVerbOf(card: ResourceCard, approved: boolean): string {
   if (approved) {
     return 'You approved';
   }
   return card.action === 'delete' ? 'You kept' : 'You declined';
-}
-
-/** The receipt's detail: the reason when the write was not saved, else what the card was about. */
-export function resourceReceiptDetailOf(
-  card: ResourceCard,
-  notSaved: boolean,
-  answer: string | null,
-): string {
-  return notSaved && answer !== null ? answer : card.summary;
 }
 
 /** Whether a settings card's Apply is withheld here: a phone cannot write a field only the Mac sets. */

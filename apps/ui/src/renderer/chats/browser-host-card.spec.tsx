@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { openReceipt } from '../__tests__/receipt';
+import { verdictOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import {
@@ -171,10 +171,27 @@ describe('the new-host card', () => {
         />,
       ),
     );
-    openReceipt(container!);
-    expect(container.textContent).toContain('✓ approved');
-    expect(container.textContent).toContain('Allow for this session');
+    expect(verdictOf(container!).dataset.outcome).toBe('yes');
+    expect(verdictOf(container!).textContent).toContain('You approved');
+    expect(verdictOf(container!).textContent).toContain(
+      'Allow for this session',
+    );
     expect(container!.querySelectorAll('[data-slot="button"]')).toHaveLength(0);
+  });
+
+  it('keeps a settled host request drawn whole, with no receipt to open', () => {
+    act(() =>
+      root.render(
+        <BrowserHostCard
+          request={REQUEST}
+          verdict
+          verdictOption="Allow for this session"
+          onRespond={vi.fn()}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain('staging.acme.dev');
+    expect(container.querySelector('[data-slot="receipt"] button')).toBeNull();
   });
 
   it('holds both approving buttons behind a hazard acknowledgement', () => {

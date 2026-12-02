@@ -964,7 +964,7 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
   }
 
   it('renders exactly once — the row is dropped while the QUESTION card is loaded', () => {
-    // The card's own settled line ("✓ answered — Blue") is the one the user
+    // The card's own verdict ("You answered", then "Blue") is the one the user
     // reads; this row would print the same answer directly beneath it.
     expect(
       renderVerdict(
@@ -975,7 +975,7 @@ describe('approval_verdict row — suppressed only when its card is on screen', 
   });
 
   it('renders exactly once — the row is dropped while the PERMISSION card is loaded', () => {
-    // The card's other branch ("✓ approved") duplicates just as hard. Pinned
+    // The permission card's verdict ("You approved") duplicates just as hard. Pinned
     // separately because the two settled blocks live at different places in
     // approval-card.tsx and a presence check that missed one would pass the
     // question case while still doubling every permission.

@@ -229,6 +229,16 @@ describe('TimelineTab', () => {
       />,
     );
 
+  const pressView = (label: string): void => {
+    [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Timeline views"] button',
+      ),
+    ]
+      .find((button) => button.textContent?.trim() === label)
+      ?.click();
+  };
+
   it('lists the goals and says how the thread ended', () => {
     open(
       someGoals({
@@ -248,15 +258,7 @@ describe('TimelineTab', () => {
       document.querySelector('[data-slot="thread-outcome-summary"]')
         ?.textContent,
     ).toBe('one goal left');
-    act(() => {
-      [
-        ...document.querySelectorAll<HTMLButtonElement>(
-          '[aria-label="Timeline views"] button',
-        ),
-      ]
-        .find((button) => button.textContent?.trim() === 'Goals')
-        ?.click();
-    });
+    act(() => pressView('Goals'));
     expect(
       [...document.querySelectorAll('[data-goal-id]')].map(
         (row) => (row as HTMLElement).dataset.goalId,
@@ -379,6 +381,100 @@ describe('TimelineTab', () => {
 
   it('leaves the Stages view out of a run without stages', () => {
     expect(viewLabels(undefined)).toEqual(['Timeline', 'Goals']);
+  });
+
+  it('draws the current stage with a segmented bar and the next stage in the Stages view', () => {
+    render(
+      <TimelineTab
+        goals={someGoals()}
+        stages={{
+          progress: {
+            rev: 1,
+            current: 'b',
+            position: { index: 2, total: 3 },
+            stages: [
+              { id: 'a', title: 'Plan', status: 'done', next: ['b'] },
+              { id: 'b', title: 'Build', status: 'current', next: ['c'] },
+              { id: 'c', title: 'Review', status: 'pending', next: [] },
+            ],
+          },
+          definitions: [
+            { id: 'b', title: 'Build', goal: 'g', responsible: ['k'] },
+            { id: 'c', title: 'Review', goal: 'g', responsible: ['m'] },
+          ],
+          archived: false,
+        }}
+        agentName={(id) => (id === 'k' ? 'Kenji' : 'Mira')}
+        timeline={{
+          timeline: READ_TIMELINE,
+          inProgress: false,
+          onJump: () => {},
+        }}
+      />,
+    );
+    act(() => pressView('Stages'));
+    const section = document.querySelector('section[aria-label="Stage"]')!;
+    expect(section.querySelector('h3')?.textContent).toContain('2 of 3');
+    expect(section.textContent).toContain('Build · Kenji');
+    expect(section.textContent).toContain('Next: Review · Mira');
+    expect(
+      [...section.querySelectorAll('[data-slot="stage-bar"] i')].map((bar) =>
+        bar.getAttribute('data-status'),
+      ),
+    ).toEqual(['done', 'current', 'pending']);
+  });
+
+  it('switches to the Goals view when a goal row is pressed', () => {
+    render(
+      <TimelineTab
+        goals={someGoals()}
+        stages={undefined}
+        agentName={() => 'Agent'}
+        timeline={{
+          timeline: {
+            ...READ_TIMELINE,
+            events: [
+              {
+                id: 'goal:ship',
+                kind: 'goal',
+                seq: null,
+                at: new Date(2026, 10, 30, 15, 44).toISOString(),
+                memberId: null,
+                text: 'ship',
+                detail: null,
+                url: null,
+                open: null,
+              },
+            ],
+          },
+          inProgress: false,
+          onJump: () => {},
+        }}
+      />,
+    );
+    act(() => {
+      [...document.querySelectorAll<HTMLButtonElement>('button')]
+        .find((button) => button.textContent === 'Everything')
+        ?.click();
+    });
+    const tab = (): string | null =>
+      document
+        .querySelector('[data-slot="timeline-tab"]')
+        ?.getAttribute('data-view') ?? null;
+    expect(tab()).toBe('timeline');
+
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[data-kind="goal"] button')
+        ?.click(),
+    );
+
+    expect(tab()).toBe('goals');
+    expect(
+      [...document.querySelectorAll<HTMLElement>('[data-goal-id]')].map(
+        (row) => row.dataset.goalId,
+      ),
+    ).toEqual(['g1', 'g2']);
   });
 
   it('adds a goal through the user’s own route', async () => {

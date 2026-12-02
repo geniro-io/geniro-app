@@ -40,14 +40,17 @@ const TEAM: Team = {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-function render(load: TeamLoad): HTMLDivElement {
+function render(
+  load: TeamLoad,
+  summary: typeof SUMMARY = SUMMARY,
+): HTMLDivElement {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => {
     root!.render(
       <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
-        <TeamPreviewPane summary={SUMMARY} load={load} />
+        <TeamPreviewPane summary={summary} load={load} />
       </AgentIdentityContext.Provider>,
     );
   });
@@ -92,18 +95,41 @@ describe('TeamPreviewPane', () => {
     expect(el.textContent).toContain('Plan→Ship');
   });
 
-  it("draws the member's model, or the default model in words, at the right of its row", () => {
+  it("draws the member's model, or the default model in words", () => {
     const el = render({ status: 'ready', team: TEAM });
     expect(el.textContent).toContain('Claude · default model');
     expect(el.textContent).toContain('Claude · claude-sonnet-5');
   });
 
   it("draws a skeleton at the members' size while the team loads", () => {
-    const el = render({ status: 'loading' });
+    const el = render({ status: 'loading' }, { ...SUMMARY, memberCount: 4 });
     expect(
-      el.querySelectorAll('[data-slot="skeleton"]').length,
-    ).toBeGreaterThan(0);
+      el.querySelectorAll('[data-slot="team-preview-member-skeleton"]'),
+    ).toHaveLength(4);
     expect(el.textContent).not.toContain('PM');
+  });
+
+  it('caps the member skeleton at six rows', () => {
+    const el = render({ status: 'loading' }, { ...SUMMARY, memberCount: 9 });
+    expect(
+      el.querySelectorAll('[data-slot="team-preview-member-skeleton"]'),
+    ).toHaveLength(6);
+  });
+
+  it('shows six members of a larger team and says how many more there are', () => {
+    const members: Team['members'] = Array.from({ length: 8 }, (_, index) => ({
+      id: `m${index + 1}`,
+      name: `Member ${index + 1}`,
+      agent: 'claude',
+      approval: 'acceptEdits' as const,
+    }));
+    const el = render({ status: 'ready', team: { ...TEAM, members } });
+    expect(el.textContent?.match(/Member \d/g)).toHaveLength(6);
+    expect(el.textContent).toContain('Member 6');
+    expect(el.textContent).not.toContain('Member 7');
+    expect(
+      el.querySelector('[data-slot="team-preview-more-members"]')?.textContent,
+    ).toContain('+2 more');
   });
 
   it('keeps the member count when the team cannot be read', () => {

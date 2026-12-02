@@ -23,6 +23,7 @@ import { DiffFigures } from '../components/diff-figures';
 import { ErrorText } from '../components/error-text';
 import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
+import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import type { AgentThread } from './agent-activity';
@@ -67,6 +68,30 @@ import { shelfThreadPullRequests } from './use-thread-pull-requests';
 import { WorkflowChip, workflowShellStatus } from './workflow-block';
 
 /**
+ * The shelf is one line high, so a focus ring drawn outside a chip is cut at
+ * its top and bottom; a chip's open panel keeps its own rings.
+ */
+const SHELF_FOCUS_INSIDE_CLASS =
+  '[&_:focus-visible:not([data-slot=popover-panel]_*)]:ring-inset [&_:focus-visible:not([data-slot=popover-panel]_*)]:outline-offset-[-2px]';
+
+/**
+ * A browser scrolls a focused element into view only when none of it is
+ * visible, so a chip cut at an edge stayed cut when the keyboard reached it.
+ * A chip's open panel is a DOM child of the shelf but stands outside it.
+ */
+function revealFocusedChip(event: React.FocusEvent<HTMLDivElement>): void {
+  const chip: EventTarget = event.target;
+  if (
+    !(chip instanceof HTMLElement) ||
+    !chip.matches(':focus-visible') ||
+    chip.closest(POPOVER_PANEL_SELECTOR) !== null
+  ) {
+    return;
+  }
+  chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+/**
  * The row of small cards directly above the composer.
  *
  * ONE LINE, always. What sits here is whatever the thread has produced that the
@@ -77,7 +102,9 @@ import { WorkflowChip, workflowShellStatus } from './workflow-block';
  * wrapped would push the textarea down by however much the thread happened to
  * produce, so each KIND of thing is one short chip — one pull request shows
  * itself, several are one chip with the list behind it, and the agent's
- * buttons likewise. On a phone the row scrolls sideways instead.
+ * buttons likewise. When the chips do not fit, the row scrolls sideways instead
+ * of squeezing them, at any width, and a chip the keyboard reaches is scrolled
+ * whole into view.
  *
  * The chips stay SEPARATE, with gaps — a row of distinct readings, each its own
  * object; the whole row joined into one segmented bar was rejected.
@@ -115,8 +142,10 @@ export function ComposerShelf({
   return (
     <div
       data-slot="composer-shelf"
+      onFocus={revealFocusedChip}
       className={cn(
-        'flex min-h-7 items-center gap-1.5 overflow-clip px-1 max-sm:overflow-x-auto max-sm:overscroll-x-contain max-sm:[scrollbar-width:none] max-sm:*:shrink-0',
+        'flex min-h-7 scroll-px-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain px-1 [scrollbar-width:none] *:shrink-0',
+        SHELF_FOCUS_INSIDE_CLASS,
         inline && '-mx-2 min-w-0 flex-1 [&:not(:has(>:not(:empty)))]:hidden',
       )}>
       {children}

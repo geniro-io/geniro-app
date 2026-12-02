@@ -314,6 +314,29 @@ export const RelayLeadOnTheShelf: Story = {
   ),
 };
 
+/** A shelf narrowed to an iPad column with the browser open: its chips do not fit, so it scrolls sideways. */
+export const ChipsScrollOnANarrowShelf: Story = {
+  render: (args) => (
+    <div className="w-[320px] bg-background p-5">
+      <ComposerShelf
+        status={
+          <>
+            <TeamNotesChip {...args} />
+            <TaskListChip done={2} total={6} tasks={tasks} live={false} />
+            <TimelineChip goals={goals} stages={stages} onOpen={() => {}} />
+          </>
+        }>
+        <ThreadProjectChip project={{ id: 'p-billing', name: 'Billing' }} />
+        <FolderChangesChip
+          summary={{ files: 3, added: 26, removed: 1 }}
+          onOpen={() => {}}
+        />
+        <ThreadPullRequestChips results={[pullRequest]} />
+      </ComposerShelf>
+    </div>
+  ),
+};
+
 const WAITING: WaitingMessageDto[] = [
   {
     id: 'w1',

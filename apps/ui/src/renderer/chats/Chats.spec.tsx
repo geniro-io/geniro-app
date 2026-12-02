@@ -18313,7 +18313,6 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       ]);
     });
 
-
     it('stands the open block, its row and its card, on one tonal panel darker than the chat, and drops it once folded', async () => {
       api.listRunItems.mockResolvedValue([
         msg(0, 'user', 'hi'),

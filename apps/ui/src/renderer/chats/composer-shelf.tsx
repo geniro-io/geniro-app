@@ -4,6 +4,7 @@ import {
   GitCompare,
   GitPullRequest,
   Mail,
+  MessageSquare,
   NotebookPen,
   UserRoundCheck,
   Workflow as WorkflowIcon,
@@ -62,6 +63,7 @@ import { TeamNoteKindBadge } from './team-note-kind';
 import { waitingMessageReasonWords } from './thread-message-payload';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
+import { unsentCommentsPhrase } from './use-review-comments';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
 import { WorkflowChip, workflowShellStatus } from './workflow-block';
 
@@ -266,20 +268,24 @@ export function ResetWakeChip({
 export function FolderChangesChip({
   summary,
   truncated = false,
+  unsentComments = 0,
   onOpen,
 }: {
   summary: ChangesSummary | null;
   /** More files changed than were read, so every figure here is a floor. */
   truncated?: boolean;
+  /** Review comments written on these changes and not sent to the agent yet. */
+  unsentComments?: number;
   onOpen: () => void;
 }): React.JSX.Element | null {
   if (summary === null || summary.files === 0) {
     return null;
   }
   const noun = summary.files === 1 ? 'file' : 'files';
-  const label = truncated
-    ? `More than ${summary.files} files changed since this chat started, and the line counts cover only those — open the list`
-    : `${summary.files} ${noun} changed since this chat started — open the list`;
+  const changed = truncated
+    ? `More than ${summary.files} files changed since this chat started, and the line counts cover only those`
+    : `${summary.files} ${noun} changed since this chat started`;
+  const label = `${changed}${unsentComments > 0 ? `, ${unsentCommentsPhrase(unsentComments)}` : ''} — open the list`;
   return (
     <button
       type="button"
@@ -298,6 +304,17 @@ export function FolderChangesChip({
         removed={summary.removed}
         className="text-[11px]"
       />
+      {unsentComments > 0 ? (
+        <span
+          data-slot="folder-changes-unsent"
+          className="flex items-center gap-[3px] tabular-nums">
+          <MessageSquare
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-attention"
+          />
+          {unsentComments} not sent
+        </span>
+      ) : null}
     </button>
   );
 }

@@ -74,6 +74,7 @@ import {
   openTurnWorkedMs,
   type Span,
 } from './turn-duration';
+import { unsentCommentsPhrase } from './use-review-comments';
 import type { ThreadAnalysisMark } from './use-thread-analysis';
 import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
@@ -747,6 +748,20 @@ function SheetRow({
   );
 }
 
+/** The phone sheet's Changes value: the changed files, then the comments not sent. */
+function changesValue(
+  changesCount: number | null,
+  unsentComments: number,
+): string | null {
+  const parts = [
+    changesCount === null
+      ? null
+      : `${changesCount} ${changesCount === 1 ? 'file' : 'files'}`,
+    unsentComments > 0 ? unsentCommentsPhrase(unsentComments) : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length === 0 ? null : parts.join(' · ');
+}
+
 /**
  * The open transcript's header — ONE 46px row. On the LEFT the thread's title
  * (the part that truncates first) and one status pill; on the RIGHT where the
@@ -783,6 +798,7 @@ export function ChatHeader({
   members = EMPTY_MEMBERS,
   onOpenAgents,
   changesCount = null,
+  unsentComments = 0,
   onOpenChanges,
   browserOpen = false,
   onToggleBrowser,
@@ -863,6 +879,8 @@ export function ChatHeader({
   onOpenAgents?: () => void;
   /** The phone sheet's Changes value: the changed files; null shows none. */
   changesCount?: number | null;
+  /** Review comments not sent to the agent yet, added to the Changes value. */
+  unsentComments?: number;
   /** The phone sheet's Changes row: the review screen. */
   onOpenChanges?: () => void;
   browserOpen?: boolean;
@@ -1055,10 +1073,7 @@ export function ChatHeader({
     {
       icon: FileDiff,
       label: 'Changes',
-      value:
-        changesCount === null
-          ? null
-          : `${changesCount} ${changesCount === 1 ? 'file' : 'files'}`,
+      value: changesValue(changesCount, unsentComments),
       run: onOpenChanges,
     },
     {

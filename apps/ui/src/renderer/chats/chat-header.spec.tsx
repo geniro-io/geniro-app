@@ -938,6 +938,31 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
     expect(rows.some((row) => row.includes('Context'))).toBe(false);
   });
 
+  it('adds the comments not sent to the phone sheet Changes row', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        changesCount={3}
+        unsentComments={1}
+        onOpenChanges={vi.fn()}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>('li > button'),
+    ].map((row) => row.textContent ?? '');
+    expect(rows.find((row) => row.includes('Changes'))).toContain(
+      '3 files · 1 comment not sent',
+    );
+  });
+
   it('draws no Changes button in the desktop header, whatever the count', () => {
     const el = render(
       <ChatHeader

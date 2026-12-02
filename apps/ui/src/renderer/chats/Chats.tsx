@@ -517,7 +517,7 @@ import type { TaskReader } from './use-live-task';
 import { type QueueSendTerms, useMessageQueue } from './use-message-queue';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
-import { useReviewComments } from './use-review-comments';
+import { unsentCommentCount, useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
 import { useRunOutcomes } from './use-run-outcomes';
 import { useRunProcesses } from './use-run-processes';
@@ -8077,6 +8077,10 @@ export function Chats({
           followUpDelivery({ ...activeFacts, queued: false }).action ===
             'queue',
   });
+  const unsentComments = useMemo(
+    () => unsentCommentCount(review.comments),
+    [review.comments],
+  );
   /**
    * The open turn as a CHAT header (and each agent's figure) should measure it:
    * the hold counted as a parked stretch, exactly like an approval card's wait.
@@ -10441,6 +10445,7 @@ export function Chats({
         <FolderChangesChip
           summary={chatChanges.summary}
           truncated={chatChanges.truncated}
+          unsentComments={unsentComments}
           onOpen={openChatChanges}
         />
       ) : null}
@@ -11526,6 +11531,7 @@ export function Chats({
                             }))}
                             onOpenAgents={() => openInspector('agents')}
                             changesCount={chatChanges.summary?.files ?? null}
+                            unsentComments={unsentComments}
                             onOpenChanges={openChatChanges}
                             inspectorOpen={inspectorOpen}
                             onTogglePanel={() =>

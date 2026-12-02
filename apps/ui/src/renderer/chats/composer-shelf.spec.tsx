@@ -225,6 +225,42 @@ describe('FolderChangesChip', () => {
     expect(chip.getAttribute('aria-label')).toContain('More than 500 files');
     expect(chip.getAttribute('title')).toContain('line counts cover only');
   });
+
+  it('counts the review comments not sent yet, in the figure and in its name', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          summary={summary}
+          unsentComments={2}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(
+      chip.querySelector('[data-slot="folder-changes-unsent"]')?.textContent,
+    ).toBe('2 not sent');
+    expect(chip.getAttribute('aria-label')).toBe(
+      '500 files changed since this chat started, 2 comments not sent — open the list',
+    );
+  });
+
+  it('draws no unsent count while every comment is sent', () => {
+    const chip = chipOf(
+      mount(
+        <FolderChangesChip
+          summary={summary}
+          unsentComments={0}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+
+    expect(
+      chip.querySelector('[data-slot="folder-changes-unsent"]'),
+    ).toBeNull();
+    expect(chip.getAttribute('aria-label')).not.toContain('not sent');
+  });
 });
 
 describe('RunningMonitorChips', () => {

@@ -333,6 +333,23 @@ describe('PluginBlockSection', () => {
     expect(document.body.textContent).toContain('Review plugin Weather');
   });
 
+  it('does not run a never-approved block, says it is not approved yet, and Review reads the file', async () => {
+    const api = fakeApi();
+    renderBlock(blockOf({ state: 'unapproved' }), api);
+    await flush();
+
+    expect(api.runPlugin).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(
+      'Plugin not approved yet · not run',
+    );
+    expect(container.textContent).not.toContain('Plugin file changed');
+
+    click(buttonNamed('Review'));
+    await flush();
+
+    expect(api.readPlugin).toHaveBeenCalledWith({ slug: 'weather' });
+  });
+
   it('refreshes forced from the refresh button', async () => {
     const api = fakeApi();
     renderBlock(blockOf({ view: TITLE_VIEW }), api);

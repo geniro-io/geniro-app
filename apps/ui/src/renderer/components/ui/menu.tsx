@@ -3,7 +3,7 @@ import * as React from 'react';
 
 import type { ProfileColor } from '../../../shared/contracts';
 import { useReportOverlayOpen } from '../browser-occlusion';
-import { pointOf, usePointerGrace } from '../use-pointer-grace';
+import { pointOf, useRowHoverGrace } from '../use-pointer-grace';
 import { counterZoomStyle } from './css-zoom';
 import { closeOnFrameFocus } from './frame-focus';
 import { Kbd } from './kbd';
@@ -351,11 +351,8 @@ export function Menu({
   const submenuTriggerRef = React.useRef<HTMLElement | null>(null);
   /** What the open row's `aria-controls` points at — one panel at a time. */
   const submenuPanelId = React.useId();
-  const grace = usePointerGrace();
-  const pendingRow = React.useRef<{ value: string; apply: () => void } | null>(
-    null,
-  );
-  React.useEffect(() => grace.stop, [submenuFor, grace.stop]);
+  const hover = useRowHoverGrace();
+  React.useEffect(() => hover.stop, [submenuFor, hover.stop]);
   /**
    * The `fixed` box for `anchor="viewport"`, measured off the trigger — null in
    * ancestor mode, where the placement is a class rather than a measurement.
@@ -902,31 +899,22 @@ export function Menu({
                       )}
                       onMouseEnter={(event) => {
                         const row = event.currentTarget;
-                        if (
-                          item.value !== submenuFor &&
-                          grace.covers(pointOf(event))
-                        ) {
-                          pendingRow.current = {
-                            value: item.value,
-                            apply: () => hoverRow(index, item, row),
-                          };
-                          return;
-                        }
-                        grace.stop();
-                        hoverRow(index, item, row);
+                        hover.enterRow(
+                          pointOf(event),
+                          item.value,
+                          submenuFor,
+                          () => hoverRow(index, item, row),
+                        );
                       }}
-                      onMouseLeave={(event) => {
-                        if (item.value === submenuFor) {
-                          pendingRow.current = null;
-                          grace.start(
-                            event.nativeEvent,
-                            document.getElementById(submenuPanelId),
-                            () => pendingRow.current?.apply(),
-                          );
-                        } else if (pendingRow.current?.value === item.value) {
-                          pendingRow.current = null;
-                        }
-                      }}
+                      onMouseLeave={(event) =>
+                        hover.leaveRow(
+                          event.nativeEvent,
+                          item.value,
+                          submenuFor,
+                          document.getElementById(submenuPanelId),
+                          () => undefined,
+                        )
+                      }
                       onClick={(event) => {
                         submenuTriggerRef.current = event.currentTarget;
                         commit(item);

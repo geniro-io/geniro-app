@@ -323,9 +323,11 @@ export function PluginBlockSection({
               <span>
                 {block.state === 'invalid'
                   ? 'Plugin file does not read · not run'
-                  : 'Plugin file changed · not run since'}
+                  : block.state === 'unapproved'
+                    ? 'Plugin not approved yet · not run'
+                    : 'Plugin file changed · not run since'}
               </span>
-              {block.state === 'changed' ? (
+              {block.state === 'changed' || block.state === 'unapproved' ? (
                 <Button
                   type="button"
                   size="sm"

@@ -169,3 +169,83 @@ export function usePointerGrace(): PointerGrace {
 
   return useMemo(() => ({ start, covers, stop }), [start, covers, stop]);
 }
+
+export interface RowHoverGrace {
+  /** The pointer entered row `key`: `activate` runs now, or once the open row's grace lapses if the pointer is still on its way to that panel. */
+  enterRow: (
+    point: Point,
+    key: string,
+    openKey: string | null,
+    activate: () => void,
+  ) => void;
+  /** The pointer left row `key`: only the open row starts the grace, with its panel. */
+  leaveRow: (
+    exit: PointerExit,
+    key: string,
+    openKey: string | null,
+    panel: Element | null,
+    onLapse: () => void,
+  ) => void;
+  stop: () => void;
+}
+
+/**
+ * The hover rule of a list whose rows open a second level beside them: a row
+ * entered on the way to the open level waits until that way is left, and only
+ * the open row's own leave starts the grace.
+ */
+export function useRowHoverGrace(): RowHoverGrace {
+  const grace = usePointerGrace();
+  const parked = useRef<{ key: string; activate: () => void } | null>(null);
+
+  const enterRow = useLatestCallback(
+    (
+      point: Point,
+      key: string,
+      openKey: string | null,
+      activate: () => void,
+    ): void => {
+      if (key !== openKey && grace.covers(point)) {
+        parked.current = { key, activate };
+        return;
+      }
+      parked.current = null;
+      grace.stop();
+      activate();
+    },
+    [grace],
+  );
+
+  const leaveRow = useLatestCallback(
+    (
+      exit: PointerExit,
+      key: string,
+      openKey: string | null,
+      panel: Element | null,
+      onLapse: () => void,
+    ): void => {
+      if (key !== openKey) {
+        if (parked.current?.key === key) {
+          parked.current = null;
+        }
+        return;
+      }
+      parked.current = null;
+      grace.start(exit, panel, () => {
+        const next = parked.current;
+        parked.current = null;
+        if (next === null) {
+          onLapse();
+        } else {
+          next.activate();
+        }
+      });
+    },
+    [grace],
+  );
+
+  return useMemo(
+    () => ({ enterRow, leaveRow, stop: grace.stop }),
+    [enterRow, leaveRow, grace.stop],
+  );
+}

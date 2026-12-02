@@ -6,7 +6,6 @@ import {
   Mail,
   MessageSquare,
   NotebookPen,
-  UserRoundCheck,
   Workflow as WorkflowIcon,
 } from 'lucide-react';
 import { useContext, useState } from 'react';
@@ -749,35 +748,6 @@ export function ThreadProjectChip({
         className="size-3 shrink-0 text-muted-foreground"
       />
       <span className="min-w-0 truncate text-foreground">{project.name}</span>
-    </span>
-  );
-}
-
-/**
- * Who a relay team run's messages go to now — the lead of its current stage.
- * A reading, not a control: the daemon moves it with each hand-off.
- */
-export function LeadChip({
-  name,
-}: {
-  name: string | null;
-}): React.JSX.Element | null {
-  if (name === null) {
-    return null;
-  }
-  return (
-    <span
-      data-slot="lead-chip"
-      title={`Your messages go to ${name}, who leads the current stage`}
-      className={cn(SHELF_CHIP_CLASS, 'max-w-[14rem]')}>
-      <UserRoundCheck
-        aria-hidden="true"
-        className="size-3 shrink-0 text-primary"
-      />
-      <span className="shrink-0 text-muted-foreground">Now leading:</span>
-      <span className="min-w-0 truncate font-medium text-foreground">
-        {name}
-      </span>
     </span>
   );
 }

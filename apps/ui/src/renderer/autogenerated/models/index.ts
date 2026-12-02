@@ -13605,6 +13605,7 @@ export interface PluginBlock {
  */
 export const PluginBlockStateEnum = {
     Approved: 'approved',
+    Unapproved: 'unapproved',
     Changed: 'changed',
     Invalid: 'invalid'
 } as const;
@@ -13704,6 +13705,7 @@ export interface PluginDetailDto {
  */
 export const PluginDetailDtoStateEnum = {
     Approved: 'approved',
+    Unapproved: 'unapproved',
     Changed: 'changed',
     Invalid: 'invalid'
 } as const;
@@ -13971,6 +13973,7 @@ export interface PluginSummary {
  */
 export const PluginSummaryStateEnum = {
     Approved: 'approved',
+    Unapproved: 'unapproved',
     Changed: 'changed',
     Invalid: 'invalid'
 } as const;

@@ -245,6 +245,23 @@ describe('PluginsSettings', () => {
     expect(row('fine').querySelector('[data-slot="attention-bar"]')).toBeNull();
   });
 
+  it('says a never-approved plugin is not approved yet, never changed, and offers Review', async () => {
+    api.listPlugins.mockResolvedValue({
+      plugins: [aPlugin({ slug: 'fresh', name: 'Fresh', state: 'unapproved' })],
+    });
+    await mount();
+
+    expect(row('fresh').textContent).toContain('Not approved yet');
+    expect(row('fresh').textContent).not.toContain(
+      'Changed since you approved it',
+    );
+    expect(
+      [...row('fresh').querySelectorAll('button')].some(
+        (button) => button.textContent === 'Review…',
+      ),
+    ).toBe(true);
+  });
+
   it('lists what runs first, then what is off, then what waits for approval, then an unreadable file', async () => {
     api.listPlugins.mockResolvedValue({
       plugins: [

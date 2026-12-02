@@ -53,8 +53,8 @@ export function TranscriptCardHeader({
   title: React.ReactNode;
   /**
    * Labels drawn after the title on the same line (a thread's pull request,
-   * board card and project). In the gallery they give way before the title,
-   * down to what their own labels keep, so the thread stays readable.
+   * board card and project). In the gallery the title keeps its width up to
+   * half the row and the labels give way, so the thread stays readable.
    */
   chips?: React.ReactNode;
   meta?: React.ReactNode;
@@ -82,7 +82,7 @@ export function TranscriptCardHeader({
       <RowText
         className={cn(
           'font-medium',
-          gallery && 'max-sm:flex-1 max-sm:basis-0',
+          gallery && 'max-sm:flex-1 max-sm:basis-0 sm:max-w-1/2 sm:shrink-0',
         )}>
         {title}
       </RowText>
@@ -91,7 +91,7 @@ export function TranscriptCardHeader({
           data-slot="transcript-card-chips"
           className={cn(
             'flex min-w-0 shrink items-center gap-1.5',
-            gallery && 'min-w-auto shrink-[999] max-sm:basis-full',
+            gallery && 'max-sm:basis-full',
           )}>
           {chips}
         </span>

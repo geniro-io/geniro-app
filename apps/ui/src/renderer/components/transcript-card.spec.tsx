@@ -103,24 +103,22 @@ describe('TranscriptCardHeader', () => {
       header.querySelector('[data-slot="test-chip"]')!.parentElement!.className,
     ).not.toContain('max-sm:basis-full');
     expect(
-      header.querySelector('[data-slot="transcript-card-chips"]')!.className,
-    ).not.toContain('shrink-[999]');
+      header.querySelector('[data-slot="row-text"]')!.className,
+    ).not.toContain('sm:shrink-0');
   });
 
-  it('lets the gallery chips give way before the title, but not below what their labels keep', () => {
+  it('keeps the gallery title whole up to half the row, so the labels give way before it', () => {
     const header = headerOf(
       <CardLayoutProvider value="gallery">
         <TranscriptCardHeader title="Title" chips={chips} />
       </CardLayoutProvider>,
     );
-    const chipsBox = header.querySelector<HTMLElement>(
-      '[data-slot="transcript-card-chips"]',
-    )!;
-    expect(chipsBox.className).toContain('shrink-[999]');
-    expect(chipsBox.className).toContain('min-w-auto');
+    const title = header.querySelector('[data-slot="row-text"]')!;
+    expect(title.className).toContain('sm:shrink-0');
+    expect(title.className).toContain('sm:max-w-1/2');
     expect(
-      header.querySelector('[data-slot="row-text"]')!.className,
-    ).not.toContain('shrink-');
+      header.querySelector('[data-slot="transcript-card-chips"]')!.className,
+    ).toContain('min-w-0');
   });
 
   it('lets the gallery title row wrap on a phone, the title on line one and the chips under it', () => {

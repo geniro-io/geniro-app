@@ -424,11 +424,13 @@ export function splitSeedList(list) {
         (name) =>
           name !== LIVE_SCENARIO &&
           name !== TERMINALS_SCENARIO &&
+          name !== SUBAGENTS_SCENARIO &&
           name !== 'fixtures',
       )
       .join(','),
     live: names.includes(LIVE_SCENARIO) || names.includes('all'),
     terminals: names.includes(TERMINALS_SCENARIO),
+    subagents: names.includes(SUBAGENTS_SCENARIO),
   };
 }
 
@@ -441,10 +443,29 @@ export const LIVE_SCENARIO = 'working-threads';
 export const TERMINALS_SCENARIO = 'working-terminals';
 
 /**
+ * Two live threads of the command-center seed's stub claude that play
+ * sub-agents: they need that stub, so they never reach a model.
+ */
+export const SUBAGENTS_SCENARIO = 'working-subagents';
+
+/**
  * The message that makes the stub claude launch its background commands
  * (twin: `STAND_TERMINALS_PROMPT` in the daemon's `stand-scenarios.seeder.ts`).
  */
 export const STAND_TERMINALS_PROMPT = 'stand:background-terminals';
+
+/**
+ * The message that makes the stub claude play a thread with sub-agents (twin:
+ * `STAND_SUBAGENTS_PROMPT` in the daemon's `stand-scenarios.seeder.ts`).
+ */
+export const STAND_SUBAGENTS_PROMPT = 'stand:subagents';
+
+/**
+ * The message that makes the stub claude launch one background sub-agent and
+ * end its turn (twin: `STAND_BACKGROUND_SUBAGENT_PROMPT` in the daemon's
+ * `stand-scenarios.seeder.ts`).
+ */
+export const STAND_BACKGROUND_SUBAGENT_PROMPT = 'stand:background-subagent';
 
 export function sameProcess(table, proc) {
   const now = table.get(proc.pid);

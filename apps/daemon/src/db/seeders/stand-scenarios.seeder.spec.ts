@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -83,6 +83,8 @@ import mikroOrmConfig from '../mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../sqlite.driver';
 import {
   RICH_THREAD_RUN_ID,
+  STAND_BACKGROUND_SUBAGENT_PROMPT,
+  STAND_SUBAGENTS_PROMPT,
   STAND_TERMINALS_PROMPT,
   type StandScenarioName,
   standScenariosFrom,
@@ -1291,6 +1293,219 @@ describe('StandScenariosSeeder', () => {
 
     expect(await standRunIds()).toEqual(runIds);
     expect((await itemsOf(LONG)).map((row) => row.kind)).toEqual(kinds);
+  });
+
+  describe('the stub claude with sub-agents', () => {
+    type Line = Record<string, unknown>;
+    type Block = { type?: string; text?: string; tool_use_id?: string };
+    const argv = [
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--input-format',
+      'stream-json',
+    ];
+
+    const userText = (text: string): string =>
+      `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })}\n`;
+    const blocksOf = (line: Line): Block[] => {
+      const content = (line.message as { content?: unknown } | undefined)
+        ?.content;
+      return Array.isArray(content) ? (content as Block[]) : [];
+    };
+    const resultsOf = (lines: Line[]) =>
+      lines.filter((line) => line.type === 'result');
+    const toolResultFor = (line: Line, toolUseId: unknown) =>
+      blocksOf(line).some(
+        (block) =>
+          block.type === 'tool_result' && block.tool_use_id === toolUseId,
+      );
+    const subResultCount = (lines: Line[]) =>
+      lines.filter(
+        (line) =>
+          typeof line.parent_tool_use_id === 'string' &&
+          blocksOf(line).some((block) => block.type === 'tool_result'),
+      ).length;
+
+    /** Starts the stub with its stdin open and collects every line it prints. */
+    function openStub(stub: string) {
+      const child = spawn(stub, argv, { stdio: ['pipe', 'pipe', 'pipe'] });
+      const lines: Line[] = [];
+      const invalid: string[] = [];
+      let pending = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => {
+        const parts = (pending + chunk).split('\n');
+        pending = parts.pop() ?? '';
+        for (const part of parts) {
+          try {
+            lines.push(JSON.parse(part) as Line);
+          } catch {
+            invalid.push(part);
+          }
+        }
+      });
+      const exit = new Promise<number | null>((resolve) => {
+        child.on('exit', (code) => resolve(code));
+      });
+      return { child, lines, invalid, exit };
+    }
+
+    async function until(done: () => boolean, label: string): Promise<void> {
+      const deadline = Date.now() + 15_000;
+      while (!done()) {
+        if (Date.now() > deadline) {
+          throw new Error(`timed out waiting for ${label}`);
+        }
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      }
+    }
+
+    it('holds a message sent mid-turn until the synchronous sub-agents return, then answers it', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const releaseFile = join(userDataRoot, 'working-threads', 'release');
+      const stream = openStub(stub);
+      stream.child.stdin.write(userText(STAND_SUBAGENTS_PROMPT));
+      await until(
+        () => subResultCount(stream.lines) >= 5,
+        'the five sub-agents to finish their first step',
+      );
+      stream.child.stdin.write(userText('Also check the release notes'));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
+      expect(stream.lines.some((line) => line.isReplay === true)).toBe(false);
+      expect(resultsOf(stream.lines)).toHaveLength(0);
+
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(releaseFile, '');
+      await until(
+        () => resultsOf(stream.lines).length === 1,
+        'the turn to finish',
+      );
+      stream.child.stdin.end();
+      expect(await stream.exit).toBe(0);
+      expect(stream.invalid).toEqual([]);
+
+      expect(
+        stream.lines
+          .filter((line) => line.subtype === 'task_started')
+          .map((line) => line.is_backgrounded),
+      ).toEqual([false, false, false, false, true]);
+      const echoAt = stream.lines.findIndex((line) => line.isReplay === true);
+      const syncIds = stream.lines
+        .filter(
+          (line) =>
+            line.subtype === 'task_started' && line.is_backgrounded === false,
+        )
+        .map((line) => line.tool_use_id);
+      expect(syncIds).toHaveLength(4);
+      for (const id of syncIds) {
+        const at = stream.lines.findIndex(
+          (line) => line.parent_tool_use_id === null && toolResultFor(line, id),
+        );
+        expect(at).toBeGreaterThan(-1);
+        expect(at).toBeLessThan(echoAt);
+      }
+      const lastCompletion = stream.lines.reduce(
+        (last, line, index) =>
+          line.subtype === 'task_notification' && line.status === 'completed'
+            ? index
+            : last,
+        -1,
+      );
+      expect(lastCompletion).toBeLessThan(echoAt);
+      expect(stream.lines[echoAt]?.message).toEqual({
+        role: 'user',
+        content: [{ type: 'text', text: 'Also check the release notes' }],
+      });
+      expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
+        'Got it — Also check the release notes',
+      ]);
+      const subLines = stream.lines.filter(
+        (line) =>
+          line.type === 'assistant' &&
+          typeof line.parent_tool_use_id === 'string',
+      );
+      expect(subLines.length).toBeGreaterThan(0);
+      for (const line of subLines) {
+        const message = line.message as {
+          model: string;
+          usage: {
+            input_tokens: number;
+            output_tokens: number;
+            cache_creation_input_tokens: number;
+            cache_read_input_tokens: number;
+          };
+        };
+        expect(message.model).toBe('stand-stub-haiku');
+        expect(
+          message.usage.input_tokens +
+            message.usage.output_tokens +
+            message.usage.cache_creation_input_tokens +
+            message.usage.cache_read_input_tokens,
+        ).toBeGreaterThan(0);
+      }
+    }, 20_000);
+
+    it('echoes a message sent while a background sub-agent runs at once, and answers it', async () => {
+      await seed(['command-center']);
+      const stub = join(userDataRoot, 'stand-cli', 'claude');
+      const releaseFile = join(userDataRoot, 'working-threads', 'release');
+      const stream = openStub(stub);
+      stream.child.stdin.write(userText(STAND_BACKGROUND_SUBAGENT_PROMPT));
+      await until(
+        () =>
+          resultsOf(stream.lines).length === 1 &&
+          stream.lines.some(
+            (line) =>
+              line.type === 'assistant' &&
+              typeof line.parent_tool_use_id === 'string',
+          ),
+        'the launch turn to end with its sub-agent started',
+      );
+      stream.child.stdin.write(userText('Also list the changelog'));
+      await until(
+        () => resultsOf(stream.lines).length === 2,
+        'the answer to the message sent mid-turn',
+      );
+      expect(
+        stream.lines.find((line) => line.isReplay === true)?.message,
+      ).toEqual({
+        role: 'user',
+        content: [{ type: 'text', text: 'Also list the changelog' }],
+      });
+      expect(resultsOf(stream.lines).map((line) => line.result)).toEqual([
+        'Launched it in the background.',
+        'Got it — Also list the changelog',
+      ]);
+      expect(subResultCount(stream.lines)).toBe(0);
+
+      mkdirSync(join(userDataRoot, 'working-threads'), { recursive: true });
+      writeFileSync(releaseFile, '');
+      await until(
+        () => resultsOf(stream.lines).length === 3,
+        'the continuation after the sub-agent',
+      );
+      stream.child.stdin.end();
+      expect(await stream.exit).toBe(0);
+      expect(stream.invalid).toEqual([]);
+
+      const started = stream.lines.find(
+        (line) => line.subtype === 'task_started',
+      );
+      expect(started?.is_backgrounded).toBe(true);
+      const last = resultsOf(stream.lines).at(-1);
+      expect(last?.result).toBe('The docs index is done.');
+      expect(last?.origin).toEqual({
+        kind: 'task-notification',
+        producer: 'session-task',
+      });
+    }, 20_000);
   });
 
   describe('waterfall-figures', () => {

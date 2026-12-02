@@ -24,14 +24,6 @@ const execFileAsync = promisify(execFile);
 const CLI_TIMEOUT_MS = 15_000;
 
 /**
- * How many pull requests one GraphQL query asks about, by alias, on either host. GitHub counts
- * a pull request's figures on first ask, which measured past
- * {@link CLI_TIMEOUT_MS} for 24 old ones at once, and a timed-out query costs
- * every pull request in it.
- */
-const PULL_REQUESTS_PER_QUERY = 10;
-
-/**
  * How many distinct REPOSITORIES one resolve may ask about.
  *
  * Each is a round trip to its host, so the bound is on repositories rather than
@@ -52,7 +44,6 @@ export interface ProviderContext {
    * Never throws; a failed run still carries whatever it printed.
    */
   run: (args: readonly string[]) => Promise<CliResult>;
-  perQuery: number;
 }
 
 export interface ProviderAnswer {
@@ -179,7 +170,7 @@ export async function readPullRequestsByRef(
     const answers = await provider
       .read(
         live.map((at) => parsed[at] as ParsedPullRequestRef),
-        { run: cliRunner(binary), perQuery: PULL_REQUESTS_PER_QUERY },
+        { run: cliRunner(binary) },
       )
       .catch((): ProviderAnswer[] => []);
     live.forEach((at, index) => {

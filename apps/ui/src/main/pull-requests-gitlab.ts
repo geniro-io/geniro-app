@@ -12,12 +12,35 @@ import type {
   PullRequestProvider,
 } from './pull-requests';
 
-const MERGE_REQUEST_FIELDS =
-  'iid title state draft webUrl sourceBranch targetBranch diffHeadSha updatedAt mergedAt author { username } sourceProject { fullPath }';
+/**
+ * GitLab refuses a whole query whose complexity passes this for a signed-in user
+ * (`AUTHENTICATED_MAX_COMPLEXITY` in its `gitlab_schema.rb`); glab always asks signed in.
+ */
+const COMPLEXITY_LIMIT = 250;
+
+interface FieldSet {
+  selection: string;
+  /** What one alias selecting these adds to a query's complexity, measured on gitlab.com; a changed selection is measured again. */
+  complexity: number;
+}
+
+const MERGE_REQUEST_FIELDS: FieldSet = {
+  selection:
+    'iid title state draft webUrl sourceBranch targetBranch diffHeadSha updatedAt mergedAt author { username } sourceProject { fullPath }',
+  complexity: 21,
+};
 
 /** Selected apart because an older GitLab lacks them; their absence costs size and checks alone. */
-const OPTIONAL_FIELDS =
-  'headPipeline { status } diffStatsSummary { additions deletions fileCount }';
+const OPTIONAL_FIELDS: FieldSet = {
+  selection:
+    'headPipeline { status } diffStatsSummary { additions deletions fileCount }',
+  complexity: 7,
+};
+
+const MERGE_REQUESTS_PER_QUERY = Math.floor(
+  COMPLEXITY_LIMIT /
+    (MERGE_REQUEST_FIELDS.complexity + OPTIONAL_FIELDS.complexity),
+);
 
 const MERGE_REQUEST_STATES: Record<string, PullRequestState> = {
   opened: 'open',
@@ -172,8 +195,8 @@ interface QueryTarget {
 /** Paths and iids ride as variables, never in the query text, so nothing an agent wrote is ever parsed as GraphQL. */
 function mergeRequestsQuery(count: number, withOptional: boolean): string {
   const selection = withOptional
-    ? `${MERGE_REQUEST_FIELDS} ${OPTIONAL_FIELDS}`
-    : MERGE_REQUEST_FIELDS;
+    ? `${MERGE_REQUEST_FIELDS.selection} ${OPTIONAL_FIELDS.selection}`
+    : MERGE_REQUEST_FIELDS.selection;
   const declared = Array.from(
     { length: count },
     (_, at) => `$p${at}: ID!, $i${at}: String!`,
@@ -209,11 +232,11 @@ function readAnswer(stdout: string): Answer {
 async function readHost(
   host: string,
   targets: readonly QueryTarget[],
-  { run, perQuery }: ProviderContext,
+  { run }: ProviderContext,
 ): Promise<ProviderAnswer[]> {
   const answers: ProviderAnswer[] = [];
-  for (let at = 0; at < targets.length; at += perQuery) {
-    const chunk = targets.slice(at, at + perQuery);
+  for (let at = 0; at < targets.length; at += MERGE_REQUESTS_PER_QUERY) {
+    const chunk = targets.slice(at, at + MERGE_REQUESTS_PER_QUERY);
     const ask = (withOptional: boolean): Promise<string> =>
       run([
         'api',

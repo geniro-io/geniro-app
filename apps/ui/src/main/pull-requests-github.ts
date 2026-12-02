@@ -183,6 +183,13 @@ function pullRequestsQuery(numbers: readonly number[]): string {
 /** What `gh` prints when no account is signed in; a signed-in `gh` never says any of it. */
 const SIGNED_OUT = /gh auth login|not logged in|authentication/iu;
 
+/**
+ * GitHub counts a pull request's figures on first ask, which measured past the
+ * CLI timeout for 24 old ones at once, and a timed-out query costs every pull
+ * request in it.
+ */
+const PULL_REQUESTS_PER_QUERY = 10;
+
 const signedOutAccess: PullRequestAccess = {
   reason: 'signed-out',
   cli: 'gh',
@@ -198,7 +205,7 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     host: GITHUB_HOST,
     command: ['brew', 'install', 'gh'],
   }),
-  async read(refs, { run, perQuery }) {
+  async read(refs, { run }) {
     const byRepo = new Map<
       string,
       { owner: string; name: string; numbers: Set<number> }
@@ -223,12 +230,16 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     // repositories would otherwise open six at once on the first paint.
     for (const [repo, group] of byRepo) {
       const numbers = [...group.numbers];
-      for (let at = 0; at < numbers.length && !signedOut; at += perQuery) {
+      for (
+        let at = 0;
+        at < numbers.length && !signedOut;
+        at += PULL_REQUESTS_PER_QUERY
+      ) {
         const result = await run([
           'api',
           'graphql',
           '-f',
-          `query=${pullRequestsQuery(numbers.slice(at, at + perQuery))}`,
+          `query=${pullRequestsQuery(numbers.slice(at, at + PULL_REQUESTS_PER_QUERY))}`,
           '-f',
           `owner=${group.owner}`,
           '-f',

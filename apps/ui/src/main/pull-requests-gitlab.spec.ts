@@ -405,6 +405,49 @@ cat "${join(binDir, 'plain.json')}"
     expect(results[0]?.access).toBeUndefined();
   });
 
+  it('keeps pipeline and size for every merge request when one host has more than a query can carry', async () => {
+    installGlabShim(authStatus([{ host: HOST, state: 'success' }]), '');
+    for (let count = 1; count <= 12; count += 1) {
+      writeFileSync(
+        join(binDir, `answer-${count}.json`),
+        answerOf(
+          Array.from({ length: count }, (_, at) => mergeRequest(at + 1)),
+        ),
+      );
+    }
+    writeFileSync(
+      join(binDir, 'glab'),
+      `#!/bin/sh
+printf '%s\\n' "$*" >> "${argsLog}"
+if [ "$1" = "auth" ]; then cat "${join(binDir, 'auth.json')}"; exit 0; fi
+count=$(printf '%s' "$*" | grep -o 'mergeRequest(iid' | wc -l | tr -d ' ')
+case "$*" in
+  *headPipeline*) cost=28;;
+  *) cost=21;;
+esac
+if [ $((count * cost)) -gt 250 ]; then
+  echo '{"errors":[{"message":"Query has complexity of '$((count * cost))', which exceeds max complexity of 250"}]}'
+  exit 1
+fi
+cat "${binDir}/answer-$count.json"
+`,
+      { mode: 0o755 },
+    );
+
+    const results = await readPullRequestsByRef(
+      Array.from({ length: 10 }, (_, at) => ref('group/web', at + 1)),
+    );
+
+    const api = glabCalls().filter((call) => call.startsWith('api '));
+    expect(api.every((call) => call.includes('headPipeline'))).toBe(true);
+    expect(results.map((row) => row.pullRequest?.added)).toEqual(
+      Array.from({ length: 10 }, () => 5),
+    );
+    expect(results.map((row) => row.pullRequest?.checks)).toEqual(
+      Array.from({ length: 10 }, () => 'passing'),
+    );
+  });
+
   it.each([
     ['opened', 'open'],
     ['locked', 'open'],

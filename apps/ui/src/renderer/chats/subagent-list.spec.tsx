@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { subagentBlock as block } from '../__tests__/subagent-block-fixture';
 import type { AgentThread } from './agent-activity';
-import { SubagentRows } from './subagent-list';
+import {
+  orderSubagentThreads,
+  SubagentRow,
+  SubagentRows,
+} from './subagent-list';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 
 (
@@ -115,7 +120,7 @@ describe('SubagentRows', () => {
     expect(fold(el)?.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('shows them when the fold is opened, in the order they were given', () => {
+  it('shows them when the fold is opened, the running one first and the finished ones in the order given', () => {
     // The finished rows are hidden, never dropped, and the panel's own grouping
     // survives inside each block — a reader who knows the cards reads the
     // popover the same way.
@@ -237,5 +242,124 @@ describe('SubagentRows', () => {
     click(fold(el)!);
     click(el.querySelector('[data-slot="subagent-row"] button')!);
     expect(opened).toEqual(['toolu_9']);
+  });
+
+  it('draws the figures a finished delegate measured, in its row', () => {
+    const el = render(
+      <ul>
+        <SubagentRow
+          thread={thread({
+            status: 'completed',
+            subagent: block({
+              kind: 'Explore',
+              model: 'haiku',
+              durationMs: 65_000,
+              inputTokens: 1000,
+              outputTokens: 200,
+              cumulative: true,
+              durableToolCalls: 3,
+              costUsd: 0.0123,
+            }),
+          })}
+        />
+      </ul>,
+    );
+
+    // Each figure's slot holds its own separator dot ahead of the text.
+    const figure = (slot: string) =>
+      el.querySelector(`[data-slot="${slot}"]`)?.textContent?.replace(/^·/, '');
+    expect(el.querySelector('[data-slot="subagent-row-facts"]')).not.toBeNull();
+    expect(figure('subagent-row-kind')).toBe('Explore');
+    expect(figure('subagent-row-model')).toBe('haiku');
+    expect(figure('subagent-row-elapsed')).toBe('1m 5s');
+    expect(figure('subagent-row-tokens')).toBe('1.2k tokens');
+    expect(figure('subagent-row-tools')).toBe('3 tools');
+    expect(figure('subagent-row-cost')).toBe('≈$0.01');
+  });
+
+  it('draws no facts line for a delegate no figure was measured for', () => {
+    const el = render(
+      <ul>
+        <SubagentRow
+          thread={thread({ status: 'completed', subagent: block() })}
+        />
+      </ul>,
+    );
+
+    expect(el.querySelector('[data-slot="subagent-row-facts"]')).toBeNull();
+  });
+
+  describe('a running delegate’s clock', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('counts from its launch, not from a measured duration it has not reached', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-04T00:02:00.000Z'));
+      const el = render(
+        <ul>
+          <SubagentRow
+            thread={thread({
+              status: 'running',
+              subagent: block({
+                createdAt: '2026-08-04T00:00:00.000Z',
+                durationMs: 65_000,
+              }),
+            })}
+          />
+        </ul>,
+      );
+
+      expect(
+        el.querySelector('[data-slot="subagent-row-elapsed"]')?.textContent,
+      ).toBe('2m 0s');
+    });
+  });
+
+  describe('the order of one thread’s sub-agents', () => {
+    const launched = (at: string) => block({ createdAt: at });
+
+    it('puts a running one first, unfinished ones next, finished ones last', () => {
+      const ordered = orderSubagentThreads([
+        thread({ id: 'done', label: 'done', status: 'completed' }),
+        thread({ id: 'lost', label: 'lost', status: 'untracked' }),
+        thread({ id: 'live', label: 'live', status: 'running' }),
+      ]);
+
+      expect(ordered.map((t) => t.label)).toEqual(['live', 'lost', 'done']);
+    });
+
+    it('keeps launch order inside each group, and the given order where two launched together', () => {
+      const ordered = orderSubagentThreads([
+        thread({
+          id: 'late',
+          label: 'late',
+          subagent: launched('2026-08-04T00:02:00.000Z'),
+        }),
+        thread({
+          id: 'early',
+          label: 'early',
+          subagent: launched('2026-08-04T00:01:00.000Z'),
+        }),
+        thread({
+          id: 'tie-a',
+          label: 'tie-a',
+          subagent: launched('2026-08-04T00:03:00.000Z'),
+        }),
+        thread({
+          id: 'tie-b',
+          label: 'tie-b',
+          subagent: launched('2026-08-04T00:03:00.000Z'),
+        }),
+      ]);
+
+      expect(ordered.map((t) => t.label)).toEqual([
+        'early',
+        'late',
+        'tie-a',
+        'tie-b',
+      ]);
+    });
   });
 });

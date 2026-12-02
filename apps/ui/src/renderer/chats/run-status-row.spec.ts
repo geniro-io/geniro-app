@@ -39,6 +39,18 @@ describe('runStatusRowFields', () => {
     });
   });
 
+  it('writes no hold for a running announce that names no count', () => {
+    expect(runStatusRowFields(announce({ status: 'running' }))).toEqual({
+      status: 'running',
+    });
+  });
+
+  it('writes the count and the unit a hold names', () => {
+    expect(
+      runStatusRowFields(announce({ holdingFor: 1, holdingUnit: 'subagent' })),
+    ).toEqual({ holdingFor: 1, holdingUnit: 'subagent' });
+  });
+
   it('writes both clocks from the one timestamp', () => {
     expect(
       runStatusRowFields(announce({ at: '2026-10-09T10:00:00.000Z' })),

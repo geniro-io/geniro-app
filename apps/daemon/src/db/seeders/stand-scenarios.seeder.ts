@@ -532,7 +532,7 @@ function waitingCard(
  * Several questions waiting at once, for the dock's tabs: a chat whose agent
  * asked two cards (the first of two questions), and a team run whose two
  * members each hold one. Drawn only: no turn holds them, so their answers have
- * nowhere to go — the stub claude's `STAND_QUESTIONS_PROMPT` gives live ones.
+ * nowhere to go — the stub claude's `questions` prompt (`STAND_STUB_PROMPTS`) gives live ones.
  */
 function writeWaitingQuestions(
   em: EntityManager,
@@ -1156,22 +1156,15 @@ function setStandCliPath(
 const WORKING_THREADS_DIR = 'working-threads';
 
 /**
- * claude as a stand stub: it answers the desktop's and the daemon's probes, and
- * for a prompt it reports one running Bash call until the release file exists,
- then a finished turn. A prompt of {@link STAND_TERMINALS_PROMPT} first
- * launches three long commands in the background, announced the way the CLI
- * announces one (`system/task_started`), so the agent works with terminals out.
- * A prompt of {@link STAND_QUESTIONS_PROMPT} instead asks one question card at
- * once and a second once `ask-next` exists beside the release file, so a stand
- * shows a question arriving while another is being answered. It never reaches a
- * model or the network. Every spawn is
- * logged with its argv, so a stand shows which binary a thread ran.
+ * The stub claude's prompts, one row each: a user message carrying one of them
+ * starts that behaviour in the stub (its `BEHAVIOURS`); any other message gets a
+ * plain turn. A new prompt is one entry here and one behaviour there. The
+ * `terminals` prompt has a twin in `scripts/stand/lib.mjs`.
  */
-/**
- * The message that makes the stub launch its background commands (twin:
- * `STAND_TERMINALS_PROMPT` in `scripts/stand/lib.mjs`).
- */
-export const STAND_TERMINALS_PROMPT = 'stand:background-terminals';
+export const STAND_STUB_PROMPTS = {
+  terminals: 'stand:background-terminals',
+  questions: 'stand:ask-questions',
+} as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
 const STAND_BACKGROUND_COMMANDS = [
@@ -1192,6 +1185,18 @@ const STAND_BACKGROUND_COMMANDS = [
   },
 ];
 
+/**
+ * claude as a stand stub: it answers the desktop's and the daemon's probes, and
+ * for a plain prompt it reports one running Bash call until the release file
+ * exists, then a finished turn. The prompts in {@link STAND_STUB_PROMPTS} start
+ * other behaviours: `terminals` launches three long commands in the background,
+ * announced the way the CLI announces one (`system/task_started`), so the agent
+ * works with terminals out; `questions` asks one question card at once and a
+ * second once `ask-next` exists beside the release file, so a stand shows a
+ * question arriving while another is being answered. It never reaches a model
+ * or the network. Every spawn is logged with its argv, so a stand shows which
+ * binary a thread ran.
+ */
 const WORKING_CLAUDE_STUB = `#!/usr/bin/env node
 'use strict';
 const { appendFileSync, existsSync } = require('node:fs');
@@ -1199,9 +1204,8 @@ const { createInterface } = require('node:readline');
 const { randomUUID } = require('node:crypto');
 const STOP_FILE = __STOP_FILE__;
 const LOG_FILE = __LOG_FILE__;
-const TERMINALS_PROMPT = __TERMINALS_PROMPT__;
+const PROMPTS = __STUB_PROMPTS__;
 const BACKGROUND_COMMANDS = __BACKGROUND_COMMANDS__;
-const QUESTIONS_PROMPT = __QUESTIONS_PROMPT__;
 const ASK_NEXT_FILE = __ASK_NEXT_FILE__;
 const STAND_QUESTIONS = __STAND_QUESTIONS__;
 const SESSION_ID = randomUUID();
@@ -1267,6 +1271,10 @@ if (argv.includes('--version')) {
       }
     }, 500);
   };
+  const BEHAVIOURS = {
+    terminals: () => runTurn(true),
+    questions: askQuestions,
+  };
   const reader = createInterface({ input: process.stdin });
   reader.on('line', (line) => {
     let message;
@@ -1292,11 +1300,9 @@ if (argv.includes('--version')) {
     }
     if (message.type === 'user' && !turnStarted) {
       turnStarted = true;
-      if (JSON.stringify(message).includes(QUESTIONS_PROMPT)) {
-        askQuestions();
-      } else {
-        runTurn(JSON.stringify(message).includes(TERMINALS_PROMPT));
-      }
+      const text = JSON.stringify(message);
+      const behaviour = Object.keys(PROMPTS).find((name) => text.includes(PROMPTS[name]));
+      if (behaviour) BEHAVIOURS[behaviour](); else runTurn(false);
     }
   });
   reader.on('close', () => {
@@ -1304,12 +1310,6 @@ if (argv.includes('--version')) {
   });
 }
 `;
-
-/**
- * The message that makes the stand's stub claude ask its two question cards:
- * the second once `<profile>/working-threads/ask-next` exists.
- */
-export const STAND_QUESTIONS_PROMPT = 'stand:ask-questions';
 
 /** Writes the working-threads claude stub into the profile and returns its path. */
 function writeWorkingClaudeStub(userDataDir: string): string {
@@ -1323,12 +1323,11 @@ function writeWorkingClaudeStub(userDataDir: string): string {
       JSON.stringify(join(userDataDir, WORKING_THREADS_DIR, 'release')),
     )
       .replace('__LOG_FILE__', JSON.stringify(join(dir, 'invocations.log')))
-      .replace('__TERMINALS_PROMPT__', JSON.stringify(STAND_TERMINALS_PROMPT))
+      .replace('__STUB_PROMPTS__', JSON.stringify(STAND_STUB_PROMPTS))
       .replace(
         '__BACKGROUND_COMMANDS__',
         JSON.stringify(STAND_BACKGROUND_COMMANDS),
       )
-      .replace('__QUESTIONS_PROMPT__', JSON.stringify(STAND_QUESTIONS_PROMPT))
       .replace(
         '__ASK_NEXT_FILE__',
         JSON.stringify(join(userDataDir, WORKING_THREADS_DIR, 'ask-next')),
@@ -1336,7 +1335,6 @@ function writeWorkingClaudeStub(userDataDir: string): string {
       .replace(
         '__STAND_QUESTIONS__',
         JSON.stringify([WAITING_QUESTIONS, BILLING_OWNER_QUESTIONS]),
-      ),
       ),
   );
   chmodSync(path, 0o755);

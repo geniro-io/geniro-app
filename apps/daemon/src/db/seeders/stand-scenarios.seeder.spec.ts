@@ -83,7 +83,7 @@ import mikroOrmConfig from '../mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../sqlite.driver';
 import {
   RICH_THREAD_RUN_ID,
-  STAND_TERMINALS_PROMPT,
+  STAND_STUB_PROMPTS,
   type StandScenarioName,
   standScenariosFrom,
   StandScenariosSeeder,
@@ -1349,7 +1349,7 @@ describe('StandScenariosSeeder', () => {
               type: 'user',
               message: {
                 role: 'user',
-                content: [{ type: 'text', text: STAND_TERMINALS_PROMPT }],
+                content: [{ type: 'text', text: STAND_STUB_PROMPTS.terminals }],
               },
             }) + '\n',
           encoding: 'utf8',

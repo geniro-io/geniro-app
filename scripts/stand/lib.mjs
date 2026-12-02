@@ -442,7 +442,7 @@ export const TERMINALS_SCENARIO = 'working-terminals';
 
 /**
  * The message that makes the stub claude launch its background commands
- * (twin: `STAND_TERMINALS_PROMPT` in the daemon's `stand-scenarios.seeder.ts`).
+ * (twin: `STAND_STUB_PROMPTS.terminals` in the daemon's `stand-scenarios.seeder.ts`).
  */
 export const STAND_TERMINALS_PROMPT = 'stand:background-terminals';
 

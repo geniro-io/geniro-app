@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { dueDateView, shortAge } from './due-date';
+import { ageWords, dueDateView } from './due-date';
 
 /** A local-time instant, so the tests read in the same frame the code works in. */
 const at = (iso: string): Date => new Date(iso);
@@ -61,32 +61,26 @@ describe('dueDateView', () => {
   });
 });
 
-describe('shortAge', () => {
-  const now = new Date('2026-09-30T12:00:00');
+describe('ageWords', () => {
+  const now = new Date('2026-09-30T12:00:00').getTime();
 
-  it('says minutes, hours and days, then the date once it is a week old', () => {
-    expect(shortAge(new Date('2026-09-30T11:22:00').toISOString(), now)).toBe(
-      '38m',
+  it('reads after "Created": an age with "ago", then "on" a date once it is a week old', () => {
+    expect(ageWords(new Date('2026-09-30T11:22:00').toISOString(), now)).toBe(
+      '38m ago',
     );
-    expect(shortAge(new Date('2026-09-30T07:00:00').toISOString(), now)).toBe(
-      '5h',
+    expect(ageWords(new Date('2026-09-29T18:00:00').toISOString(), now)).toBe(
+      '18h ago',
     );
-    expect(shortAge(new Date('2026-09-28T12:00:00').toISOString(), now)).toBe(
-      '2d',
+    expect(ageWords(new Date('2026-09-28T12:00:00').toISOString(), now)).toBe(
+      '2d ago',
     );
-    expect(shortAge(new Date('2026-09-01T12:00:00').toISOString(), now)).toBe(
-      'Sep 1',
+    expect(ageWords(new Date('2026-09-01T12:00:00').toISOString(), now)).toBe(
+      'on Sep 1',
     );
   });
 
-  it('says now for a card made this minute, or a time ahead of the clock', () => {
-    expect(shortAge(now.toISOString(), now)).toBe('now');
-    expect(shortAge(new Date('2026-09-30T13:00:00').toISOString(), now)).toBe(
-      'now',
-    );
-  });
-
-  it('is null for a time that does not parse', () => {
-    expect(shortAge('soon', now)).toBeNull();
+  it('says just now within the minute, and nothing for a time that does not parse', () => {
+    expect(ageWords(new Date(now).toISOString(), now)).toBe('just now');
+    expect(ageWords('soon', now)).toBe('');
   });
 });

@@ -370,20 +370,20 @@ Page `redesign-step-7` (file `step-7-tasks.html`, screenshots `shots/step-7/`, c
 
 ### Kept
 
-Six statuses and six columns; drag and the keyboard moves (Alt + arrows); the project picker in the header with the runner, the autopilot and the running readout beside it; the task opens beside the board or in a popup; the report, pull requests and the follow-up live on the card; the autopilot states its own reasons in words (cannot start, stopped itself, waits on the usage limit) and keeps the unattended-run warning; optimistic card edits and the staged files of New task are behaviour, not drawn.
+Six statuses and six columns; drag and the keyboard moves (Alt + arrows); the project picker in the header with the runner, the autopilot and the running readout beside it; the task opens beside the board or in a popup; the report and pull requests live on the card (the follow-up field was dropped on 2026-12-02, see the follow-up below); the autopilot states its own reasons in words (cannot start, stopped itself, waits on the usage limit) and keeps the unattended-run warning; optimistic card edits and the staged files of New task are behaviour, not drawn.
 
 ### Proposal (direction A, the shared page skeleton)
 
 - Header (46px): the project name as the picker, then quiet chips — who runs (team avatars and name), "Autopilot · <intake column>", "N running" — and at the right Labels and the primary New task. Attention states of a chip (autopilot stopped, nobody chosen to run) use the attention text colour, no border.
 - Board: frameless columns of a fixed 236px (the board scrolls sideways; a fade marks the cut); column head — status glyph, name, count, a quiet "+"; the intake note as one quiet line under the head; "Drop here" as a neutral outlined slot; "Load 20 more" as a quiet button.
 - Card (about 96–120px): a tonal surface without a border. Row 1 — identifier (mono) and, at the right, one state mark (Working with the spinner / Question for you / Report ready / Can't start / Merged / Failed). Title up to two lines. An optional stage line (name, a thin bar, n/total). One meta row without chip borders — a three-bar priority glyph (urgent as a red alert glyph), labels as a colour dot and name, due (overdue in the danger text colour), the pull request number. Footer — who runs (team avatars or the agent) and a relative time. States: at rest, overdue and cannot start, working, question (the straight inset attention bar), report ready, all stages done, merged, failed (danger-tinted surface), selected (a tone and a neutral 1px ring — never the accent), on the every-project board (project dot and name beside the identifier), long title with many labels, dragging with its slot.
-- Task panel (420px, the member-sheet anatomy; a popup from its menu): head — identifier, the status as a picker chip, the main action (Run task / Follow the agent / Open thread), the ⋯ menu (Open in a popup, Delete task), close; title; one line of facts (who · worked · cost, or created · updated); two tabs. **Task** — Description, the properties block (Priority, Due, Labels, Files), "Runs as" (agent or team and folder, saying whether it comes from the project or the task). **Result** — Pull requests rows, the Report (or the Failed block), and the follow-up field docked at the bottom; while the agent works it shows a working banner and the current stage, and the follow-up field waits. A card with a report opens on Result.
+- Task panel (420px, the member-sheet anatomy; a popup from its menu): head — identifier, the status as a picker chip, the main action (Run task / Follow the agent / Open thread), the ⋯ menu (Open in a popup, Delete task), close; title; one line of facts (who · worked · cost, or created · updated); two tabs. **Task** — Description, the properties block (Priority, Due, Labels, Files), "Runs as" (agent or team and folder, saying whether it comes from the project or the task). **Result** — Pull requests rows, the Report (or the Failed block); while the agent works it shows a working banner and the current stage. Superseded on 2026-12-02 (follow-up below): no follow-up field, and the panel always opens on Task.
 - New task: a composer-like dialog — title, description, then one row of property chips (status, priority, due, labels, attach) and a "Runs as <team> in <folder> · from the project" line; the project named in the footer beside Cancel / Add task. Full screen on a phone.
 - Run task: who, where ("its own worktree") and the optional note. Delete confirm says what stays (the thread in Chats).
 - Popovers: project picker (colour dot, folder, Open project page, New project…); Runs as; Autopilot on (warning line, Intake column, Runs at once, the cannot-start list with a fixing button), stopped and waiting variants with the daemon's wording and one button.
 - Label instructions: rows (label, first line, scope) and the editor in the same dialog.
 - Empty and loading: "No projects yet" with the one primary button; a new project's board keeps its columns and one hint; loading draws skeleton cards of the final size.
-- Phone: one column at a time with the statuses as a chip strip (counts included), a status line (running, autopilot), full-width cards, the tab bar; the task as a full-screen page with the same two tabs, Run task as a full-width button or the follow-up field docked at the bottom.
+- Phone: one column at a time with the statuses as a chip strip (counts included), a status line (running, autopilot), full-width cards, the tab bar; the task as a full-screen page with the same two tabs, Run task as a full-width button docked at the bottom.
 - Tablet: the board with three columns in view; the task panel as a 404px overlay; dialogs centred.
 
 ### Decisions
@@ -400,6 +400,16 @@ Six statuses and six columns; drag and the keyboard moves (Alt + arrows); the pr
 | `notes` | Free text | | | see below |
 
 **User note on step 7 (2026-11-29):** "давай эту надпись как-то по-другому сделаем" — with a photo of the intake column head and the caption line under it ("Autopilot starts tasks here"). The caption line is rejected (it also pushed that column's first card lower than its neighbours). Redrawn on the step-8 page as decision `intake-mark`: a mark inside the column head row, so every column head keeps one height.
+
+### Follow-up 2026-12-02 — the Tasks page, reviewed on the stand (user decisions)
+
+- **New task** stands in the header on every board, the every-project board included; there the dialog's first chip picks the project (the first project until a pick). Every column head keeps its "+", which preselects that column.
+- A card's footer says which time it shows: "Created 18h ago" (the panel's own wording; "on Nov 20" once a week old), the exact moment in its tooltip. The meta row is drawn only when it holds something, so a bare card has no gap under its title.
+- The task panel has no follow-up field: Open thread / Follow the agent is where to write to the agent. The panel always opens on **Task**; the **Result** tab carries the work's state mark (the working spinner, the done check, the failed mark).
+- **Delete task** is offered while an agent works too; the confirm then says the agent is stopped first (the card's worktree goes with it) and its button is "Stop the agent and delete".
+- Pull requests on the Result tab are the chat panel's own link rows, with no filled block around them.
+- The autopilot popover says who runs the project's cards ("Runs as") and links to the project's Settings tab to change it.
+- Every dropdown stays inside the window: it keeps its side when it fits, flips to the side with more room, and otherwise scrolls within the room it has.
 
 ## Step 8 — Projects (decided 2026-11-29)
 

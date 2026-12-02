@@ -1,7 +1,9 @@
+import { Folder } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import {
   type CreateTaskDto,
+  type ProjectDto,
   type TaskFile,
   TaskPriority,
   TaskStatus,
@@ -16,6 +18,7 @@ import { Dialog } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Popover } from '../components/ui/popover';
+import { Select } from '../components/ui/select';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { TaskAttachments } from './task-attachments';
 import {
@@ -52,6 +55,18 @@ export interface NewTaskAttachments {
   uploads: readonly File[];
 }
 
+/** A draft's run fields left to the project, as a blank draft has them. */
+const INHERIT_RUN_CONFIG = {
+  folder: null,
+  agentKind: null,
+  teamSlug: null,
+  model: null,
+  effort: null,
+  modelParameters: {},
+  approval: null,
+  configDir: null,
+} satisfies Partial<TaskFieldsValue>;
+
 /**
  * A blank card, in the status of the column whose + was pressed.
  *
@@ -65,14 +80,7 @@ function blankDraft(status: string): TaskFieldsValue {
     priority: TaskPriority.None,
     dueDate: null,
     labels: [],
-    folder: null,
-    agentKind: null,
-    teamSlug: null,
-    model: null,
-    effort: null,
-    modelParameters: {},
-    approval: null,
-    configDir: null,
+    ...INHERIT_RUN_CONFIG,
   };
 }
 
@@ -111,6 +119,7 @@ export function NewTaskDialog({
   projectName = null,
   knownLabels = [],
   context,
+  projectChoice,
 }: {
   open: boolean;
   onClose: () => void;
@@ -122,6 +131,15 @@ export function NewTaskDialog({
   knownLabels?: readonly string[];
   /** The project's defaults and the vocabularies, as the panel builds them. */
   context: TaskFieldsContext;
+  /**
+   * The projects the card may land in, offered as a Project chip — given on
+   * the every-project board, where no one project is open.
+   */
+  projectChoice?: {
+    projects: readonly Pick<ProjectDto, 'id' | 'name'>[];
+    projectId: string;
+    onChange: (projectId: string) => void;
+  };
 }): React.JSX.Element {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -278,6 +296,41 @@ export function NewTaskDialog({
         </div>
 
         <TaskPropertyChips
+          leading={
+            projectChoice === undefined ? null : (
+              <Select
+                aria-label="Project"
+                variant="ghost"
+                value={projectChoice.projectId}
+                triggerLabel={
+                  <span className="flex min-w-0 items-center gap-[6px]">
+                    <Folder className="size-[14px] shrink-0" aria-hidden />
+                    <span className="max-w-[160px] truncate">
+                      {projectName ?? 'Project'}
+                    </span>
+                  </span>
+                }
+                className="rounded-[14px] bg-accent text-foreground"
+                groups={[
+                  {
+                    items: projectChoice.projects.map((project) => ({
+                      value: project.id,
+                      label: project.name,
+                    })),
+                  },
+                ]}
+                onValueChange={(next) => {
+                  if (next === projectChoice.projectId) {
+                    return;
+                  }
+                  // What this card runs as and where was picked against the
+                  // other project's defaults; the new one's apply instead.
+                  patch(INHERIT_RUN_CONFIG);
+                  projectChoice.onChange(next);
+                }}
+              />
+            )
+          }
           value={draft}
           onChange={patch}
           onStatusChange={(next) => {

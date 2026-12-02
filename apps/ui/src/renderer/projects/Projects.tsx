@@ -13,7 +13,11 @@ import { createDaemonApis, describeDaemonError } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { NewProjectDialog } from '../tasks/new-project-dialog';
 import { ProjectDeleteDialog } from './project-delete-dialog';
-import { PROJECT_PAGE_COLUMN, ProjectDetail } from './project-detail';
+import {
+  PROJECT_PAGE_COLUMN,
+  ProjectDetail,
+  type ProjectTab,
+} from './project-detail';
 import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectPageSlotsContext } from './project-page-slots';
 import { LIST_UNREAD, ProjectsLibrary } from './projects-library';
@@ -28,6 +32,8 @@ const NO_IDS: ReadonlySet<string> = new Set();
 /** What a link or another screen asked the Projects screen to show: one project, or the gallery (null). */
 export interface ProjectsRequest {
   projectId: string | null;
+  /** The tab the project's page opens on; Instructions when absent. */
+  tab?: ProjectTab;
 }
 
 /**
@@ -84,6 +90,9 @@ export function Projects({
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ProjectDto | null>(null);
   const [renameOnOpen, setRenameOnOpen] = useState(false);
+  const [startTab, setStartTab] = useState<ProjectTab>(
+    request?.tab ?? 'instructions',
+  );
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedListError, setDismissedListError] = useState<string | null>(
     null,
@@ -95,6 +104,7 @@ export function Projects({
       return;
     }
     setOpenId(request.projectId);
+    setStartTab(request.tab ?? 'instructions');
     requestHandled();
   }, [request, requestHandled]);
 
@@ -228,6 +238,7 @@ export function Projects({
           queues={queues}
           onOpen={(projectId) => {
             setRenameOnOpen(false);
+            setStartTab('instructions');
             setOpenId(projectId);
           }}
           onNew={() => setCreating(true)}
@@ -239,6 +250,7 @@ export function Projects({
               className="rounded-control"
               onRename={() => {
                 setRenameOnOpen(true);
+                setStartTab('instructions');
                 setOpenId(project.id);
               }}
               onDelete={() => setDeleteTarget(project)}
@@ -318,6 +330,7 @@ export function Projects({
                   onOpenThread={onOpenThread}
                   onBack={back}
                   startRenaming={renameOnOpen}
+                  startTab={startTab}
                   onRequestDelete={setDeleteTarget}
                 />
               )}

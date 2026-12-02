@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 
 import { PhoneWidth, ThemePair } from '../__stories__/sheet';
+import { StateGlyph } from './state-mark';
 import { TabStrip, type TabStripTab } from './tab-strip';
 
 type Section = 'members' | 'stages' | 'instructions';
@@ -60,6 +61,45 @@ export const Phone: Story = {
       <PhoneWidth>
         <TabDemo />
       </PhoneWidth>
+    </ThemePair>
+  ),
+};
+
+/** A state glyph after a tab's label: the task panel's Result tab while its agent works, and once it is done. */
+export const WithMarks: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="flex flex-col gap-[12px]">
+        <TabStrip
+          tabs={[
+            { id: 'task', label: 'Task' },
+            {
+              id: 'result',
+              label: 'Result',
+              mark: <StateGlyph state="working" />,
+            },
+          ]}
+          value="task"
+          onSelect={() => {}}
+          label="Task panel"
+          idPrefix="marks-working"
+        />
+        <TabStrip
+          tabs={[
+            { id: 'task', label: 'Task' },
+            {
+              id: 'result',
+              label: 'Result',
+              count: 1,
+              mark: <StateGlyph state="completed" />,
+            },
+          ]}
+          value="result"
+          onSelect={() => {}}
+          label="Task panel"
+          idPrefix="marks-done"
+        />
+      </div>
     </ThemePair>
   ),
 };

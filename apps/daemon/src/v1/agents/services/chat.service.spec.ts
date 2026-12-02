@@ -14882,6 +14882,64 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       expect(holds.read(run.id).heldSince).toBeNull();
     });
 
+    it('writes a running status that lands during a hold with the hold it is under', async () => {
+      const { run, between, statuses } = await settledChat();
+      between({ type: 'turn_held', open: 1 });
+      await drain();
+
+      // The CLI has gone quiet, so the run reads completed; a delegate's step
+      // then restates it as running, under the hold.
+      between({
+        type: 'tool_call',
+        id: 'call-9',
+        name: 'Read',
+        input: {},
+        parentToolUseId: 'toolu_task_1',
+      });
+      await drain();
+
+      expect(statuses.at(-1)).toMatchObject({
+        runId: run.id,
+        status: 'running',
+        holdingFor: 1,
+        holdingUnit: 'subagent',
+      });
+    });
+
+    it('names a command hold as a command, and no unit once it is released', async () => {
+      const { run, between, statuses } = await settledChat();
+      between({ type: 'turn_held', open: 1, unit: 'command' });
+      await drain();
+      expect(statuses.at(-1)).toMatchObject({
+        runId: run.id,
+        status: null,
+        holdingFor: 1,
+        holdingUnit: 'command',
+      });
+
+      between({ type: 'turn_held', open: 0 });
+      await drain();
+      expect(statuses.at(-1)).toMatchObject({
+        holdingFor: 0,
+        holdingUnit: null,
+      });
+    });
+
+    it('lists a held run with the unit it waits on, and none once released', async () => {
+      const { service, run, between } = await settledChat();
+      between({ type: 'turn_held', open: 1, unit: 'command' });
+      await drain();
+      expect(
+        (await service.listChats()).find((r) => r.id === run.id),
+      ).toMatchObject({ holdingFor: 1, holdingUnit: 'command' });
+
+      between({ type: 'turn_held', open: 0 });
+      await drain();
+      expect(
+        (await service.listChats()).find((r) => r.id === run.id),
+      ).toMatchObject({ holdingFor: 0, holdingUnit: null });
+    });
+
     it('takes a hold down when the session closes under it', async () => {
       const { run, between, statuses, sessions } = await settledChat();
       between({ type: 'tool_call', id: 'call-1', name: 'Agent', input: {} });
@@ -17062,6 +17120,8 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       runId: run.id,
       status: 'running',
       activity: null,
+      holdingFor: 0,
+      holdingUnit: null,
       // Every status write says the run is parked on nothing: a settle sweeps
       // its cards first, and the only non-terminal write is a fresh turn's.
       awaiting: null,
@@ -17460,6 +17520,7 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       status: null,
       activity: 'waiting on 2 sub-agents',
       holdingFor: 2,
+      holdingUnit: 'subagent',
     });
 
     claude.emit({ type: 'turn_held', open: 1 });
@@ -17471,6 +17532,7 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     expect(statuses.at(-1)).toMatchObject({
       activity: 'waiting on 1 background command',
       holdingFor: 1,
+      holdingUnit: 'command',
     });
 
     claude.emit({ type: 'turn_held', open: 2, unit: 'command' });
@@ -17486,6 +17548,7 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       status: null,
       activity: null,
       holdingFor: 0,
+      holdingUnit: null,
     });
     claude.finish();
     await drain();
@@ -17528,7 +17591,9 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     claude.finish();
     await drain();
 
-    const release = statuses.filter((s) => s.holdingFor === 0);
+    const release = statuses.filter(
+      (s) => s.status === null && s.holdingFor === 0,
+    );
     expect(release).toHaveLength(1);
     // Cleared rather than left standing: the phrase said what the run was
     // waiting for, and it is no longer waiting for anything.
@@ -17556,7 +17621,9 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     claude.finish();
     await drain();
 
-    expect(statuses.some((s) => s.holdingFor !== undefined)).toBe(false);
+    const settle = statuses.filter((s) => s.status === 'completed');
+    expect(settle).toHaveLength(1);
+    expect(settle[0]).not.toHaveProperty('holdingFor');
   });
 
   it('counts a DETACHED command on the run, and clears it when it reports', async () => {
@@ -17851,8 +17918,8 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
 
   it('does NOT clear the parent’s activity on a SUB-AGENT’s tool result', async () => {
     // The mirror of the announce rule below: a delegate's results arrive on the
-    // same stream, and clearing on one would take down the "running Agent" that
-    // is the truth for the whole delegation.
+    // same stream, and clearing on one would take down the "waiting on 1
+    // sub-agent" that is the truth for the whole delegation.
     const { service, claude, statuses } = setup();
     const run = await service.createChat({
       agentKind: 'claude',
@@ -17872,7 +17939,7 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       parentToolUseId: 't1',
     });
     await drain();
-    expect(statuses.at(-1)?.activity).toBe('running Agent');
+    expect(statuses.at(-1)?.activity).toBe('waiting on 1 sub-agent');
     claude.finish();
     await drain();
   });
@@ -17906,13 +17973,53 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
     expect(statuses).toContainEqual({
       runId: run.id,
       status: null,
-      activity: 'running Agent',
+      activity: 'waiting on 1 sub-agent',
     });
     expect(statuses).not.toContainEqual({
       runId: run.id,
       status: null,
       activity: 'running Bash',
     });
+    claude.finish();
+    await drain();
+  });
+
+  it('says a turn waits on its sub-agents, counted, and names a tool it runs itself once a sub-agent is not the only one out', async () => {
+    const { service, claude, statuses } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    await service.sendMessage(run.id, 'go');
+    await drain();
+
+    claude.emit({ type: 'tool_call', id: 't1', name: 'Agent', input: {} });
+    await drain();
+    expect(statuses.at(-1)).toMatchObject({
+      runId: run.id,
+      status: null,
+      activity: 'waiting on 1 sub-agent',
+    });
+
+    claude.emit({ type: 'tool_call', id: 't2', name: 'Agent', input: {} });
+    await drain();
+    expect(statuses.at(-1)?.activity).toBe('waiting on 2 sub-agents');
+
+    claude.emit({ type: 'tool_call', id: 't3', name: 'Bash', input: {} });
+    await drain();
+    expect(statuses.at(-1)?.activity).toBe('running Bash');
+
+    // A sub-agent's own step is not the parent's work: it announces nothing.
+    const before = statuses.at(-1);
+    claude.emit({
+      type: 'tool_call',
+      id: 't4',
+      name: 'Read',
+      input: {},
+      parentToolUseId: 't1',
+    });
+    await drain();
+    expect(statuses.at(-1)).toBe(before);
     claude.finish();
     await drain();
   });

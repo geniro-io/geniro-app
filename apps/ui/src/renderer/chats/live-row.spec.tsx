@@ -354,6 +354,25 @@ describe('WorkingRow', () => {
     expect(container.querySelector('.live-word')).toBeNull();
   });
 
+  it('says a held turn waits on its sub-agents, counted', () => {
+    const container = render(<WorkingRow held={2} heldUnit="subagent" />);
+
+    expect(container.textContent).toContain('Waiting for 2 sub-agents');
+  });
+
+  it('says a held turn waits on its background commands, counted', () => {
+    const container = render(<WorkingRow held={1} heldUnit="command" />);
+
+    expect(container.textContent).toContain('Waiting for 1 background command');
+    expect(container.textContent).not.toContain('sub-agent');
+  });
+
+  it('says a held turn waits on background tasks when the daemon names no unit', () => {
+    const container = render(<WorkingRow held={1} heldUnit={null} />);
+
+    expect(container.textContent).toContain('Waiting for 1 background task');
+  });
+
   it('falls back to the bare state when the daemon has said nothing', () => {
     vi.setSystemTime(new Date('2026-08-04T00:00:00Z'));
     const container = render(

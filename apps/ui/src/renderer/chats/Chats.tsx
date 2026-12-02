@@ -7463,6 +7463,27 @@ export function Chats({
     () => new Set(pinnedRequests.map((request) => request.id)),
     [pinnedRequests],
   );
+  // EVERY open request's card lives above the composer, so every one of them
+  // leaves a marker in the transcript. Keyed on openness rather than on the
+  // pinned id: keying on the pin gave the SECOND open question a fully live
+  // card in the scroller, which is the failure the pin exists to end. Leaving
+  // the live card there too would put two sets of buttons over one one-shot
+  // verdict channel; leaving nothing would silently drop a row out of the
+  // conversation's order. A question placed in the feed draws its one live
+  // card there instead.
+  const approvalRequestWaitsInDock = (item: ChatItem): boolean =>
+    openRequestId(item) !== null && questionPlacements.get(item.id) !== 'feed';
+  const approvalRequestBody = useLatestCallback(
+    (item: ChatItem): React.JSX.Element =>
+      approvalRequestWaitsInDock(item) ? (
+        <MessageBubble variant="note">
+          {waitingNoteOf(item, dockedIds.has(item.id))}
+        </MessageBubble>
+      ) : (
+        <div className="w-full">{approvalCardFor(item)}</div>
+      ),
+    [approvalCardFor, openRequestId, questionPlacements, dockedIds],
+  );
   // A freshly opened thread lands on its tail in the frame that first draws
   // it — a layout effect, so no frame is painted at the top of the page.
   // Instant, not smooth: animating a scroll the user never asked for, through
@@ -10633,6 +10654,7 @@ export function Chats({
           memberTurnReading={
             activeRun?.teamId ? resolveMemberTurnReading : null
           }
+          approvalRequestBody={approvalRequestBody}
           callChannel={callChannel}
           artifactUrl={artifactUrl}
           artifactAnswers={artifactAnswers}
@@ -11964,48 +11986,25 @@ export function Chats({
                                     );
                                   }
                                   const item = entry.item;
-                                  // EVERY open request's card lives above the composer, so
-                                  // every one of them leaves a marker here. Keyed on openness
-                                  // rather than on the pinned id: keying on the pin gave the
-                                  // SECOND open question a fully live card in the scroller,
-                                  // which is the failure the pin exists to end. Leaving the
-                                  // live card here too would put two sets of buttons over one
-                                  // one-shot verdict channel; leaving nothing would silently
-                                  // drop a row out of the conversation's order. A question
-                                  // placed in the feed draws its one live card here instead.
-                                  if (
-                                    openRequestId(item) !== null &&
-                                    questionPlacements.get(item.id) !== 'feed'
-                                  ) {
-                                    return wrap(
-                                      <MessageBubble variant="note">
-                                        {waitingNoteOf(
-                                          item,
-                                          dockedIds.has(item.id),
-                                        )}
-                                      </MessageBubble>,
-                                    );
+                                  const body = approvalRequestBody(item);
+                                  if (approvalRequestWaitsInDock(item)) {
+                                    return wrap(body);
                                   }
                                   const askerName =
                                     (item.memberId
                                       ? (nodeMeta.get(item.memberId)?.name ??
                                         item.memberId)
                                       : activeRun?.agentKind) ?? 'agent';
-                                  const card = (
-                                    <div className="w-full">
-                                      {approvalCardFor(item)}
-                                    </div>
-                                  );
                                   // A solo agent's card needs no identity frame either.
                                   return wrap(
                                     soloAgent ? (
-                                      card
+                                      body
                                     ) : (
                                       <SenderRow
                                         name={askerName}
                                         colorKey={item.memberId ?? undefined}
                                         time={formatClockTime(item.createdAt)}>
-                                        {card}
+                                        {body}
                                       </SenderRow>
                                     ),
                                   );

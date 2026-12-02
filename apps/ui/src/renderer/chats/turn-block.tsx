@@ -3,6 +3,7 @@ import { memo, useContext } from 'react';
 
 import { MemberAvatar } from '../components/member-avatar';
 import { cn } from '../components/ui/utils';
+import { ApprovalRequestBodyContext } from './approval-request-body';
 import { useWorkFold } from './block-shell';
 import { CallActivityBlock, CallBlock, ContinuedBelowMark } from './call-block';
 import { ContextFigures, MemberTurnReadingContext } from './context-figures';
@@ -77,6 +78,7 @@ export const TurnBlock = memo(function TurnBlock({
   const nested = useContext(NestedThreadContext);
   const runId = useContext(ThreadUiMemoryContext);
   const readMemberTurn = useContext(MemberTurnReadingContext);
+  const approvalRequestBody = useContext(ApprovalRequestBodyContext);
   const folded = useWorkFold({
     memoryKey: `turn-block:${block.id}`,
     collapsible: true,
@@ -261,6 +263,9 @@ export const TurnBlock = memo(function TurnBlock({
           )}
         </div>
       );
+    }
+    if (item.kind === 'approval_request') {
+      return approvalRequestBody?.(item) ?? null;
     }
     return <TranscriptItem key={item.id} item={item} nodes={nodes} />;
   };

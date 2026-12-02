@@ -3009,12 +3009,13 @@ function askUserQuestionRows(spec: {
   toolId: string;
   cardId: string;
   questions: HostQuestion[];
-  answer: string;
+  /** None leaves the card waiting, its tool call unanswered. */
+  answer?: string;
 }): SeedItem[] {
   const { memberId, toolId, cardId, questions, answer } = spec;
   const asked = questions.map((entry) => entry.question).join(' ');
   const input = hostQuestionCardInput(null, questions);
-  return [
+  const request: SeedItem[] = [
     {
       kind: 'tool_call',
       memberId,
@@ -3031,6 +3032,12 @@ function askUserQuestionRows(spec: {
         questions: hostCardQuestions(questions),
       },
     },
+  ];
+  if (answer === undefined) {
+    return request;
+  }
+  return [
+    ...request,
     {
       kind: 'approval_verdict',
       memberId,
@@ -3220,7 +3227,7 @@ const RELAY_TEAM = TeamSchema.parse({
   ],
 });
 
-/** A finished relay run of three passes, each ended by the team as the executor ends one: cancelled, failed, completed. */
+/** A finished relay run of three passes, each ended by the team as the executor ends one: cancelled, failed, completed; beside it, a relay run whose reviewer waits on its question. */
 function writeRelayThread(em: EntityManager, cwd: string): void {
   const member =
     (memberId: string) =>
@@ -3357,6 +3364,56 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
     },
     extra: { currentLead: 'reviewer' },
     items: spreadOverMinutes(rows, 12),
+  });
+  writeChat(em, {
+    id: 'stand-relay-question',
+    title: 'Relay thread — a question waiting',
+    minutesAgo: 1,
+    cwd,
+    team: {
+      teamId: RELAY_TEAM_ID,
+      snapshot: teamSnapshotOf(RELAY_TEAM),
+      members: [
+        { id: 'lead', agentKind: AgentKind.Claude },
+        { id: 'reviewer', agentKind: AgentKind.Claude },
+      ],
+    },
+    extra: { currentLead: 'reviewer' },
+    items: spreadOverMinutes(
+      [
+        say('Review the refund path too.'),
+        status('reviewer', 'running'),
+        reviewer(
+          'message',
+          { text: 'Reading the refund path before I decide.' },
+          'assistant',
+        ),
+        reviewer('tool_call', {
+          id: 'relay-question-read',
+          name: 'Read',
+          input: { file_path: 'src/payments/refund.ts' },
+        }),
+        reviewer('tool_result', {
+          id: 'relay-question-read',
+          name: 'Read',
+          result: 'export async function refund(order: Order) { … }',
+          isError: false,
+        }),
+        reviewer('milestone', {
+          text: 'The refund path holds; one question is left for the user.',
+          kind: 'progress',
+          nodeId: 'reviewer',
+          conversationId: null,
+        }),
+        ...askUserQuestionRows({
+          memberId: 'reviewer',
+          toolId: 'relay-question-ask',
+          cardId: fixtureId('stand-relay-question-card'),
+          questions: RETRY_ENDING_QUESTIONS,
+        }),
+      ],
+      3,
+    ),
   });
 }
 

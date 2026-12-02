@@ -5421,11 +5421,16 @@ describe('withLiveText', () => {
       new Map([[CHAT_LIVE_KEY, live({ text: 'working on it' })]]),
     );
 
-    expect(overlaid.map((e) => e.type)).toEqual([
-      'turn-block',
-      'item',
-      'turn-block',
-    ]);
+    // The answered card stays in the agent's open block, so the live row
+    // lands after it there, where the durable reply joins the same block.
+    expect(overlaid.map((e) => e.type)).toEqual(['turn-block']);
+    const block = overlaid[0] as TurnBlockEntry;
+    expect(
+      block.entries.map((entry) =>
+        entry.type === 'item' ? entry.item.kind : entry.type,
+      ),
+    ).toEqual(['message', 'approval_verdict', 'message']);
+    expect(liveRowPayload(overlaid)).toMatchObject({ text: 'working on it' });
   });
 });
 
@@ -7678,30 +7683,114 @@ describe('one member turn cut by rows no agent owns', () => {
       (entry): entry is TurnBlockEntry => entry.type === 'turn-block',
     );
 
-  it('links the earlier part to the part the turn goes on in, which holds its end', () => {
-    const [first, last] = blocks([
-      say('Reading the draft.'),
-      item(
-        'milestone',
-        { text: 'One question left.', kind: 'progress' },
-        'rev',
+  it('keeps the member’s milestone and question card inside its open block, with the turn’s figures', () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        say('Reading the draft.'),
+        item(
+          'milestone',
+          { text: 'One question left.', kind: 'progress' },
+          'rev',
+        ),
+        item(
+          'approval_request',
+          {
+            id: 'card-1',
+            toolName: 'AskQ',
+            questions: [{ question: 'Which?' }],
+          },
+          'rev',
+        ),
+        item('approval_verdict', { id: 'card-1', allow: true }, 'rev'),
+        say('Reviewed.'),
+        end({ costUsd: 0.38, durationMs: 240_000 }),
+      ]),
+    );
+    expect(entries.map((entry) => entry.type)).toEqual(['turn-block']);
+    const block = entries[0] as TurnBlockEntry;
+    expect(
+      block.entries.map((entry) =>
+        entry.type === 'item' ? entry.item.kind : entry.type,
       ),
-      item(
-        'approval_request',
-        { id: 'card-1', toolName: 'AskQ', questions: [{ question: 'Which?' }] },
-        'rev',
-      ),
-      item('approval_verdict', { id: 'card-1', allow: true }, 'rev'),
-      say('Reviewed.'),
-      end({ costUsd: 0.38, durationMs: 240_000 }),
+    ).toEqual([
+      'message',
+      'milestone',
+      'approval_request',
+      'approval_verdict',
+      'message',
+      'turn_complete',
     ]);
-    expect(first!.continuesIn).toBe(last!.id);
-    expect(last!.continuesIn).toBeUndefined();
-    expect(turnBlockFigures(first!)).toBeNull();
-    expect(turnBlockFigures(last!)).toMatchObject({
+    expect(block.continuesIn).toBeUndefined();
+    expect(turnBlockFigures(block)).toMatchObject({
       costUsd: 0.38,
       durationMs: 240_000,
     });
+  });
+
+  it('leaves a milestone or card of another member, or of a turn with no open block, outside', () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        say('Reading the draft.'),
+        item('milestone', { text: 'Lead’s note.', kind: 'progress' }, 'lead'),
+        item(
+          'approval_request',
+          {
+            id: 'card-2',
+            toolName: 'AskQ',
+            questions: [{ question: 'Which?' }],
+          },
+          'lead',
+        ),
+      ]),
+    );
+    expect(
+      entries.map((entry) =>
+        entry.type === 'item' ? entry.item.kind : entry.type,
+      ),
+    ).toEqual(['turn-block', 'milestone', 'approval_request']);
+  });
+
+  it('leaves a call the member makes as a card of its own, which links the turn’s two parts', () => {
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        say('Asking QA.'),
+        item(
+          'call_started',
+          {
+            callId: 'call-1',
+            calleeNodeId: 'qa',
+            callerNodeId: 'rev',
+            title: 'Check',
+            message: 'Check it.',
+            mode: 'async',
+          },
+          'rev',
+        ),
+        say('Asked.'),
+      ]),
+    );
+    expect(entries.map((entry) => entry.type)).toEqual([
+      'turn-block',
+      'call-block',
+      'turn-block',
+    ]);
+    expect((entries[0] as TurnBlockEntry).continuesIn).toBe(
+      (entries[2] as TurnBlockEntry).id,
+    );
+  });
+
+  it('links the earlier part to the part the turn goes on in only when another member’s rows cut it', () => {
+    const [first, lead, last] = blocks([
+      say('Reading the draft.'),
+      say('Meanwhile, on my side.', 'lead'),
+      say('Reviewed.'),
+      end({ costUsd: 0.38, durationMs: 240_000 }),
+    ]);
+    expect(lead!.memberId).toBe('lead');
+    expect(first!.continuesIn).toBe(last!.id);
+    expect(last!.continuesIn).toBeUndefined();
+    expect(turnBlockFigures(first!)).toBeNull();
+    expect(turnBlockFigures(last!)).toMatchObject({ costUsd: 0.38 });
     expect(last!.open).toBeUndefined();
   });
 

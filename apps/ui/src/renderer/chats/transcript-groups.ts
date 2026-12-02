@@ -449,8 +449,8 @@ export interface TurnBlockEntry {
   subagentId: string | null;
   entries: TranscriptEntry[];
   /**
-   * The id of the block this agent's same turn goes on in, when a row no agent
-   * owns (a question card, a milestone, a call) cut the turn here.
+   * The id of the block this agent's same turn goes on in, when something not
+   * of that turn (another member's block, a run-level row) cut it here.
    */
   continuesIn?: string;
   /** Whether this is the newest block of its owner, with no turn end yet. */
@@ -1130,10 +1130,8 @@ function ownerOf(entry: TranscriptEntry): EntryOwner | typeof NO_OWNER {
   if (entry.type === 'call-block') {
     // A call is ALWAYS its own top-level card, never part of the caller's
     // block. The card names both sides and carries the caller's `title`, so a
-    // block around it is a second frame holding one card — REPORTED twice, as
-    // "не должно быть блока менеджера в этом случае" and "там два блока в
-    // одном, такого не должно быть". The caller's own words keep their block
-    // on either side of it.
+    // block around it is a second frame holding one card. The caller's own
+    // words keep their block on either side of it.
     return NO_OWNER;
   }
   if (entry.type === 'subagent-block') {
@@ -1198,9 +1196,31 @@ function entryCreatedAt(entry: TranscriptEntry): string {
 }
 
 /**
+ * The member whose open turn a row no agent owns still belongs to: its
+ * milestone, its question or approval card. Such a row joins that member's
+ * block while the block is open around it, and never opens one. A call stays
+ * its own card: a block around it is a second frame holding one card.
+ */
+function turnRowOwnerOf(entry: TranscriptEntry): EntryOwner | null {
+  if (entry.type !== 'item' || entry.continuedIn !== undefined) {
+    return null;
+  }
+  const item = entry.item;
+  if (
+    item.kind === 'milestone' ||
+    item.kind === 'approval_request' ||
+    item.kind === 'approval_verdict'
+  ) {
+    return { memberId: item.memberId, subagentId: subagentIdOf(item) };
+  }
+  return null;
+}
+
+/**
  * Fold consecutive same-agent entries into turn blocks. Applied by the
  * MAIN flow only (a communication card's inner content is already one
- * story); user messages, notes and approval cards break a block.
+ * story). User messages, calls and run-level rows break a block; a member's
+ * own milestone or card stays inside its open block (`turnRowOwnerOf`).
  */
 export function buildTurnBlocks(
   entries: readonly TranscriptEntry[],
@@ -1216,6 +1236,16 @@ export function buildTurnBlocks(
   for (const entry of entries) {
     const owner = ownerOf(entry);
     if (owner === NO_OWNER) {
+      const turnRowOwner = turnRowOwnerOf(entry);
+      if (
+        turnRowOwner !== null &&
+        open !== null &&
+        openOwner !== null &&
+        sameOwner(openOwner, turnRowOwner)
+      ) {
+        open.entries.push(entry);
+        continue;
+      }
       open = null;
       openOwner = null;
       const startsTurn = startsMemberTurn(entry);

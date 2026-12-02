@@ -922,7 +922,7 @@ describe('StandScenariosSeeder', () => {
       ]);
     });
 
-    it("cuts the reviewer's last turn with its milestone and question, and ends every member turn on a row carrying usage", async () => {
+    it("puts the reviewer's milestone and question inside its last turn, and ends every member turn on a row carrying usage", async () => {
       await seed(['relay-thread']);
       const rows = await itemsOf(RELAY_RUN_ID);
       const milestone = rows.findIndex(
@@ -954,6 +954,21 @@ describe('StandScenariosSeeder', () => {
       expect(
         ends.every(({ usage }) => typeof usage?.costUsd === 'number'),
       ).toBe(true);
+    });
+
+    it("writes a second relay run whose reviewer's open turn ends on its unanswered question", async () => {
+      await seed(['relay-thread']);
+      const rows = await itemsOf('seed-fixture-stand-relay-question');
+      expect(rows.map((row) => [row.kind, row.memberId])).toEqual([
+        ['message', null],
+        ['status', 'reviewer'],
+        ['message', 'reviewer'],
+        ['tool_call', 'reviewer'],
+        ['tool_result', 'reviewer'],
+        ['milestone', 'reviewer'],
+        ['tool_call', 'reviewer'],
+        ['approval_request', 'reviewer'],
+      ]);
     });
   });
 

@@ -68,7 +68,7 @@ Each area's invariants are a rule in `.claude/rules/` (table below), loaded when
 - **Seeding** (the command is in the root `AGENTS.md` → *Commands*):
   - Fills a database with chats in hard-to-reach UI states. Seeders live in `apps/daemon/src/db/seeders/`.
   - Seeds are idempotent and scoped: every fixture id starts `seed-fixture-`, and a run deletes exactly those before writing. Never `deleteAll`. Keep the `em.clear()` after that delete.
-  - Never touch runtime-owned tables (`usage_events`, `node_state`) from a seed.
+  - Runtime-owned tables (`node_state`, `usage_events`, `usage_activity`) get rows only for the seed's own fixture runs, as the live writers would write them (`writeChat`'s member rows, `replayLiveFigures`), so a stand shows what a real profile would; a seed deletes only rows keyed by a fixture run id (`clearFixtureRuns`, `STAND_RUN_ROWS`), never a row of a run it did not write.
   - It refuses a real profile (`~/Library/Application Support/Geniro`, `~/.geniro`); `GENIRO_SEED_FORCE=1` overrides.
   - It drops the previous daemon's stop note (`consumeStopCause`): the default fixtures hold a `running` chat, which a boot after a planned restart would continue with a real CLI.
   - The terminals fixture starts one detached process that appends to a log (`startLiveLog`); it stops once the seeded profile's database is gone, and after 30 minutes in any case.

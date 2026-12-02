@@ -11,7 +11,7 @@ replaces to reproduce macOS refusing it; on an older one that spec fails.
 
 ```bash
 pnpm install          # install workspace deps
-pnpm rebuild:native   # rebuild better-sqlite3 against Electron's ABI (required)
+pnpm rebuild:native   # check better-sqlite3 loads under Electron's Node (required)
 pnpm build            # build all packages + the UI (turbo → swc / electron-vite)
 pnpm dev              # launch the Electron app — spawns and supervises the daemon
 
@@ -23,8 +23,9 @@ pnpm generate:api     # regenerate the renderer's daemon client from the daemon'
 ```
 
 `pnpm rebuild:native` is required because the daemon runs under Electron's
-bundled Node, so its native `better-sqlite3` must be built for Electron's ABI,
-not the host Node ABI.
+bundled Node, so its native `better-sqlite3` must load there. It rebuilds the
+module when it ships no binary for your machine, then opens a database under
+Electron and fails loudly if that does not work.
 
 To fill a throwaway profile with demo conversations:
 `GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" pnpm --filter @geniro/daemon seed`

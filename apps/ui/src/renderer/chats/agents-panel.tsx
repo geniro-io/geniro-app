@@ -2987,8 +2987,8 @@ export function AgentsTab({
                             mcpScopeOf !== null ? (
                               <McpDialogButton
                                 title={`MCP servers — ${agent.name}`}
-                                // A solo chat's MCP servers section and its Manage
-                                // open this dialog; a plug beside them repeated it.
+                                // A solo chat opens it from its MCP servers
+                                // section's Manage.
                                 variant={soloMcp === null ? 'icon' : 'none'}
                                 open={openMcp === agent.id}
                                 // Opens on the member the newest live call runs on:

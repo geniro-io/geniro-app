@@ -62,9 +62,9 @@ export function cleanHelp(
       };
     case StorageCleanTarget.OrphanTaskFiles:
       return {
-        subject: 'Delete orphaned task folders',
-        what: 'Deletes folders of pictures whose board card no longer exists.',
-        how: 'Only folders whose card is gone and that have not changed for a while are deleted; every card on the board keeps its pictures.',
+        subject: 'Delete orphaned task files',
+        what: 'Deletes folders of pictures whose board card no longer exists, and copies in a card’s folder that the card no longer uses.',
+        how: 'Only what has not changed for a while is deleted. A file stays while its card lists it or the card’s description or report shows it, so every picture you can see on a card keeps its copy.',
         worth: 'Yes: nothing you can open uses them.',
       };
     case StorageCleanTarget.TeamBackups:

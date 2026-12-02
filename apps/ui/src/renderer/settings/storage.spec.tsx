@@ -479,6 +479,26 @@ describe('Storage', () => {
     expect(dialogText()).toContain('Delete 20 backups · 5.0 MB?');
   });
 
+  it("counts a task clean-up in items, a gone card's folder and a card's unused copy alike", async () => {
+    const withTaskFiles = usage();
+    withTaskFiles.groups.push({
+      id: 'taskFiles',
+      bytes: 3 * 1024 * 1024,
+      entries: [{ name: 'task-attachments', bytes: 3 * 1024 * 1024 }],
+      clean: [{ target: 'orphanTaskFiles', count: 3, bytes: 2 * 1024 * 1024 }],
+    });
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(withTaskFiles)),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    await act(async () => actionIn(rowNamed('Task files'), 'Delete…').click());
+    expect(dialogText()).toContain('Delete 3 orphaned items · 2.0 MB?');
+  });
+
   it('draws every bar on one scale, so the largest part fills it', async () => {
     const api = {
       getStorageUsage: vi.fn(() => Promise.resolve(usage())),
@@ -1299,6 +1319,14 @@ describe('Storage', () => {
 });
 
 describe('cleanHelp', () => {
+  it('says the task clean-up also takes copies a live card no longer uses', () => {
+    const help = cleanHelp(
+      { target: 'orphanTaskFiles', count: 3, bytes: 1024 },
+      9 * GB,
+    );
+    expect(help.what).toContain('the card no longer uses');
+  });
+
   it('advises when a compaction pays off even without a figure', () => {
     expect(
       cleanHelp({ target: 'compactDatabase', count: 0, bytes: null }, 9 * GB)

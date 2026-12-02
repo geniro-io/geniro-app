@@ -19,6 +19,7 @@ import { TaskBoardToolService } from './services/task-board-tool.service';
 import { TaskBoardVocabularyService } from './services/task-board-vocabulary.service';
 import { TaskEventBus } from './services/task-events.bus';
 import { TaskFilesService } from './services/task-files.service';
+import { TaskImageService } from './services/task-image.service';
 import { TaskMergeService } from './services/task-merge.service';
 import { TaskQueueService } from './services/task-queue.service';
 import { TaskRunsService } from './services/task-runs.service';
@@ -71,6 +72,7 @@ import { TasksService } from './services/tasks.service';
     TaskEventBus,
     TaskAttachmentService,
     TaskFilesService,
+    TaskImageService,
     TasksService,
     LabelInstructionsService,
     SaveLabelInstructionsCard,

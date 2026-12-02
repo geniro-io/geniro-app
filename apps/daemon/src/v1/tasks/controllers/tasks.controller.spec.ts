@@ -1,7 +1,7 @@
 import type { ExecutionContext } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { ForbiddenException } from '@packages/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
 import {
@@ -9,6 +9,7 @@ import {
   REMOTE_VIA_VALUE,
 } from '../../../auth/remote-marker';
 import { startTaskRunSchema } from '../dto/task-run.dto';
+import type { TaskImageService } from '../services/task-image.service';
 import { TasksController } from './tasks.controller';
 
 function guardsOf(method: keyof TasksController): unknown[] {
@@ -65,6 +66,31 @@ describe('TasksController', () => {
       });
 
       expect(parsed).toEqual({ branch: 'geniro/task-1', from: 'todo' });
+    });
+  });
+
+  describe("reading a card's picture", () => {
+    it('goes through the confined card reader', async () => {
+      const answer = {
+        path: '/tmp/shot.png',
+        mediaType: 'image/png',
+        data: '',
+      };
+      const read = vi.fn(() => Promise.resolve(answer));
+      const controller = new TasksController(
+        null as never,
+        null as never,
+        null as never,
+        { read } as unknown as TaskImageService,
+        null as never,
+        null as never,
+        null as never,
+      );
+
+      await expect(
+        controller.readImage('task-1', { path: '/tmp/shot.png' }),
+      ).resolves.toBe(answer);
+      expect(read).toHaveBeenCalledWith('task-1', '/tmp/shot.png');
     });
   });
 });

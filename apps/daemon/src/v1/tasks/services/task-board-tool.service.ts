@@ -21,7 +21,6 @@ import {
   isWithinFolders,
 } from '../../agents/utils/artifact-image-policy';
 import { isHostBoardTool } from '../../agents/utils/host-board';
-import { localMediaRoots } from '../../agents/utils/local-media-roots';
 import { writeModelParameters } from '../../agents/utils/model-parameters';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Project } from '../../projects/entity/project.entity';
@@ -63,6 +62,7 @@ import {
   BOARD_TOOLS,
   boardToolArgs,
 } from '../utils/board-tools';
+import { cardFileRoots } from '../utils/card-file-roots';
 import {
   MAX_REPORT_IMAGES,
   reportImagePaths,
@@ -1058,16 +1058,7 @@ export class TaskBoardToolService implements OnModuleInit, OnModuleDestroy {
     folderSetNow: string | null,
   ): Promise<CardCopyOutcome & { roots: readonly string[] }> {
     const run = await this.runDao.getById(runId, em);
-    const roots = [
-      ...new Set(
-        [
-          ...localMediaRoots(run?.cwd ?? null),
-          project.folder,
-          card.folder,
-          card.worktreePath,
-        ].filter((root): root is string => root !== null),
-      ),
-    ];
+    const roots = cardFileRoots(run?.cwd ?? null, project.folder, card);
     const outcome = await this.files.copyOnto(card.id, sources, roots);
     return {
       copied: outcome.copied,

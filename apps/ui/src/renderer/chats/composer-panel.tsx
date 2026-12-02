@@ -140,7 +140,19 @@ function PanelRowView({
   const pointerKind = React.useRef<string | null>(null);
   const submenu = item.submenu;
   return (
-    <div className="relative">
+    <div
+      className="relative"
+      onMouseLeave={(event) => {
+        if (pointerKind.current === 'mouse') {
+          hover.leaveRow(
+            event.nativeEvent,
+            item.key,
+            openKey,
+            event.currentTarget.querySelector(MENU_PANEL_SELECTOR),
+            onCloseSubmenu,
+          );
+        }
+      }}>
       <button
         ref={ref}
         type="button"
@@ -169,19 +181,6 @@ function PanelRowView({
               item.key,
               openKey,
               submenu === undefined ? onCloseSubmenu : onOpen,
-            );
-          }
-        }}
-        onMouseLeave={(event) => {
-          if (pointerKind.current === 'mouse') {
-            hover.leaveRow(
-              event.nativeEvent,
-              item.key,
-              openKey,
-              event.currentTarget.parentElement?.querySelector(
-                MENU_PANEL_SELECTOR,
-              ) ?? null,
-              onCloseSubmenu,
             );
           }
         }}

@@ -204,6 +204,33 @@ describe('ComposerPanel rows on hover', () => {
     expect(openRows(el)).toEqual(['approval']);
   });
 
+  it('closes the open submenu once the pointer has been out of it for the grace', () => {
+    vi.useFakeTimers();
+    submenuBox();
+    const el = renderPanel();
+    const effort = rowOf(el, 'effort');
+
+    enter(effort, { x: 250, y: 100 });
+    const option = el.querySelector(
+      '[data-slot="menu-panel"] [role="option"]',
+    )!;
+    move(effort, option, { x: 400, y: 100 });
+    pointer('mousemove', document, { x: 400, y: 100 });
+    expect(openRows(el)).toEqual(['effort']);
+
+    pointer('mouseout', option, { x: 600, y: 100 }, { related: document.body });
+    act(() => {
+      vi.advanceTimersByTime(POINTER_GRACE_MS - 1);
+    });
+    expect(submenuShown(el)).toBe(true);
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(openRows(el)).toEqual([]);
+    expect(submenuShown(el)).toBe(false);
+  });
+
   it('a touch pointer opens nothing on enter, and a tap opens the row', () => {
     const el = renderPanel();
     const effort = rowOf(el, 'effort');

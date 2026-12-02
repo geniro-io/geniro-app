@@ -80,8 +80,8 @@ import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 /** The header's own width under which where, worked and cost move into the menu. */
 const NARROW_HEADER_PX = 640;
-/** The header's own width at or under which the member avatars leave it; the side panel's Agents tab lists them. */
-const MEMBERS_HEADER_MIN_PX = 480;
+/** The header's own width at or under which the avatars, the status time and the Browser and Terminal buttons leave it for the Agents tab, the status tooltip and the menu. */
+const COMPACT_HEADER_PX = 480;
 
 /**
  * The "nothing is running" default, hoisted so it is one identity: a `[]`
@@ -384,14 +384,20 @@ function capitalised(text: string): string {
 function ThreadStatusPill({
   reading,
   lastActivityAt,
+  timeInTitle = false,
 }: {
   reading: PillReading;
   lastActivityAt: string;
+  timeInTitle?: boolean;
 }): React.JSX.Element {
   const Icon = reading.icon;
+  const time = reading.settled ? formatRelativeTime(lastActivityAt) : null;
   return (
     <span
       data-slot="thread-status"
+      title={
+        timeInTitle && time !== null ? `${reading.label} · ${time}` : undefined
+      }
       className={cn(
         'inline-flex h-[22px] shrink-0 items-center gap-[6px] whitespace-nowrap text-[12px] font-medium',
         reading.ground === 'none'
@@ -411,10 +417,8 @@ function ThreadStatusPill({
         )}
       />
       {reading.label}
-      {reading.settled ? (
-        <span className="text-muted-foreground">
-          · {formatRelativeTime(lastActivityAt)}
-        </span>
+      {time !== null && !timeInTitle ? (
+        <span className="text-muted-foreground">· {time}</span>
       ) : null}
     </span>
   );
@@ -710,6 +714,7 @@ interface HeaderAction {
   hint?: string;
   disabled?: boolean;
   title?: string;
+  checked?: boolean;
 }
 
 /** One row of the phone's actions sheet: a label, its value at the right, a chevron. */
@@ -927,8 +932,7 @@ export function ChatHeader({
   const phone = useNarrowViewport();
   const [measureHeader, headerSize] = useElementSize<HTMLElement>();
   const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
-  const membersShown =
-    headerSize.width === 0 || headerSize.width > MEMBERS_HEADER_MIN_PX;
+  const compact = headerSize.width > 0 && headerSize.width <= COMPACT_HEADER_PX;
   useSecondTick(openTurns.length > 0);
   const reading = metricsReadingOf({
     settledMs: workedMs,
@@ -1023,8 +1027,28 @@ export function ChatHeader({
     { value: 'rename', label: 'Rename', icon: Pencil, run: onRename },
     { value: 'archive', label: 'Archive', icon: Archive, run: onArchive },
   ];
+  const panelActions: HeaderAction[] =
+    compact && panelShown
+      ? [
+          {
+            value: 'browser',
+            label: 'Browser',
+            icon: Globe,
+            run: onToggleBrowser,
+            checked: browserOpen,
+          },
+          {
+            value: 'terminal',
+            label: 'Terminal',
+            icon: Terminal,
+            run: onToggleTerminal,
+            checked: terminalOpen,
+          },
+        ]
+      : [];
   const actionGroups: MenuGroup[] = [];
   for (const group of [
+    panelActions,
     headerActions.slice(0, 5),
     headerActions.slice(5, 8),
     headerActions.slice(8),
@@ -1039,6 +1063,7 @@ export function ChatHeader({
         hint: action.hint,
         disabled: action.disabled,
         title: action.title,
+        checked: action.checked,
       }));
     if (items.length > 0) {
       actionGroups.push({ items });
@@ -1057,7 +1082,9 @@ export function ChatHeader({
           ...actionGroups.slice(1),
         ];
   const runMenuAction = (value: string): void => {
-    headerActions.find((action) => action.value === value)?.run?.();
+    [...panelActions, ...headerActions]
+      .find((action) => action.value === value)
+      ?.run?.();
     setMenuOpen(false);
   };
 
@@ -1200,7 +1227,11 @@ export function ChatHeader({
           <h2 className="min-w-0 truncate text-[14px] font-semibold text-foreground">
             {label}
           </h2>
-          <ThreadStatusPill reading={pill} lastActivityAt={lastActivityAt} />
+          <ThreadStatusPill
+            reading={pill}
+            lastActivityAt={lastActivityAt}
+            timeInTitle={compact}
+          />
         </div>
       )}
 
@@ -1252,10 +1283,10 @@ export function ChatHeader({
             </>
           ) : null}
           {metricsShown ? <MetricsReadout reading={reading} /> : null}
-          {surface && membersShown ? (
+          {surface && !compact ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />
           ) : null}
-          {panelShown && onToggleBrowser !== undefined ? (
+          {panelShown && !compact && onToggleBrowser !== undefined ? (
             <HeaderIconButton
               icon={Globe}
               label="Browser"
@@ -1263,7 +1294,7 @@ export function ChatHeader({
               onPress={onToggleBrowser}
             />
           ) : null}
-          {panelShown && onToggleTerminal !== undefined ? (
+          {panelShown && !compact && onToggleTerminal !== undefined ? (
             <HeaderIconButton
               icon={Terminal}
               label="Terminal"

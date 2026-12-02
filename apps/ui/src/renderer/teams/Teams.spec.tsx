@@ -647,6 +647,19 @@ const stagesCount = (): string | null =>
     '[data-slot="settings-group"][aria-label="Stages"] > header > span.tabular-nums',
   )?.textContent ?? null;
 
+/** Presses the first stage row, which opens the stages editor on that stage. */
+async function openFirstStage(): Promise<void> {
+  const row = container.querySelector<HTMLButtonElement>(
+    '[data-slot="stage-card"]',
+  );
+  if (row === null) {
+    throw new Error('no stage row');
+  }
+  await act(async () => {
+    row.click();
+  });
+}
+
 /** The names the Members list shows, in order. */
 const memberNames = (): (string | undefined)[] =>
   memberRowPresses().map((button) =>
@@ -1442,11 +1455,6 @@ describe('Teams — the team mode', () => {
       modeButtons.find((button) => button.textContent?.includes('One lead'))
         ?.disabled,
     ).toBe(false);
-    expect(
-      container
-        .querySelector('[data-slot="settings-group"][aria-label="Stages"] h2')
-        ?.getAttribute('title'),
-    ).toContain('One lead: the member that takes your first message');
 
     await act(async () => {
       relay!.click();
@@ -1454,11 +1462,32 @@ describe('Teams — the team mode', () => {
     await wait(900);
 
     expect(lastSaved().mode).toBe('relay');
-    expect(
-      container
-        .querySelector('[data-slot="settings-group"][aria-label="Stages"] h2')
-        ?.getAttribute('title'),
-    ).toContain('your messages go to whoever leads now');
+  });
+
+  it('explains One lead and Relay behind the "?" beside them', async () => {
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: teamOf({
+        stages: [
+          {
+            id: 'build',
+            title: 'Build',
+            howToWork: 'Write the change.',
+            goal: 'The change works.',
+            responsible: ['lead'],
+          },
+        ] as Team['stages'],
+      }),
+    }));
+    await openBuilder();
+
+    await press('About who leads');
+
+    const explanation = document.body.textContent ?? '';
+    expect(explanation).toContain(
+      'The member that takes your first message runs the whole job.',
+    );
+    expect(explanation).toContain('your messages go to whoever leads now.');
   });
 });
 
@@ -1856,7 +1885,7 @@ describe('Teams — a team’s stages', () => {
     expect('stages' in savedRequests()[0]!.saveTeamDto.team).toBe(false);
   });
 
-  it('counts the stages in their section, and offers to add them when there are none', async () => {
+  it('counts the stages in their section, and offers to add them from the chain when there are none', async () => {
     opens(STAGES);
     await openBuilder();
     expect(stagesCount()).toBe('2');
@@ -1865,18 +1894,27 @@ describe('Teams — a team’s stages', () => {
     await backToTeams();
     await press('Open Dev Team');
     expect(stagesCount()).toBeNull();
-    expect(
-      [...container.querySelectorAll('button')].some(
-        (button) => button.textContent?.trim() === 'Add stages',
-      ),
-    ).toBe(true);
+    expect(container.querySelector('[data-slot="add-stage"]')).not.toBeNull();
+  });
+
+  it('draws no Edit stages button: a stage row opens its editor', async () => {
+    opens(STAGES);
+    await openBuilder();
+
+    const labels = [...container.querySelectorAll('button')].map((button) =>
+      button.textContent?.trim(),
+    );
+    expect(labels).not.toContain('Edit stages');
+    expect(labels).not.toContain('Add stages');
+    await openFirstStage();
+    expect(document.querySelector('[data-slot="stage-footer"]')).not.toBeNull();
   });
 
   it('offers the team’s members as a stage’s Responsible', async () => {
     opens(STAGES);
     await openBuilder();
 
-    await press('Edit stages');
+    await openFirstStage();
     await press('Add a responsible member');
 
     expect(
@@ -1890,7 +1928,7 @@ describe('Teams — a team’s stages', () => {
     opens(STAGES);
     await openBuilder();
 
-    await press('Edit stages');
+    await openFirstStage();
     const htmlFor = [...document.querySelectorAll('label')].find(
       (label) => label.textContent === 'Title',
     )!.htmlFor;

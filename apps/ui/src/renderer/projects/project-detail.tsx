@@ -13,6 +13,7 @@ import { openSystemChat, projectChatSubject } from '../chats/system-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
 import { projectColorsOf } from '../command-center/project-colors';
 import { InlineRenameInput } from '../components/inline-rename-input';
+import { LessonsGroup, ownLessonsValue } from '../components/lessons-group';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SaveState, type SaveStateKind } from '../components/save-state';
 import { SettingsGroup } from '../components/settings-group';
@@ -41,7 +42,6 @@ import {
   type ProjectInstructionsActions,
   ProjectInstructionsForm,
 } from './project-instructions-form';
-import { ProjectLessonsCard } from './project-lessons-card';
 import { ProjectMoreMenu } from './project-more-menu';
 import { ProjectRunConfigs } from './project-run-configs';
 import { ProjectSummary } from './project-summary';
@@ -551,10 +551,13 @@ export function ProjectDetail({
               onError={onError}
             />
 
-            <ProjectLessonsCard
-              project={project}
+            <LessonsGroup
+              value={project.lessons ?? 'inherit'}
               appMode={appLessonsMode}
-              onUpdate={(patch) => void patchProject(patch)}
+              inheritsFrom="app"
+              onChange={(next) =>
+                void patchProject({ lessons: ownLessonsValue(next) })
+              }
             />
 
             <SettingsPanel>

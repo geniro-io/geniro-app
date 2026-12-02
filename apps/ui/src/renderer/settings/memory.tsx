@@ -51,6 +51,7 @@ import {
 } from '../components/memory-import-dialog';
 import { MemoryRow } from '../components/memory-row';
 import { MemorySortPanel } from '../components/memory-sort-panel';
+import { MEMORY_TYPES, memoryTypeLabel } from '../components/memory-types';
 import { type QuickFilter, QuickFilters } from '../components/quick-filters';
 import { SearchField } from '../components/search-panel';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
@@ -166,18 +167,11 @@ const TAB_EMPTY: Record<EntryTab, string> = {
   forgotten: 'Nothing is forgotten.',
 };
 
-const TYPE_LABEL: Record<MemoryEntryTypeEnum, string> = {
-  user: 'User',
-  feedback: 'Feedback',
-  project: 'Project',
-  reference: 'Reference',
-};
-
 const TYPE_FILTERS = [
   { value: ANY_TYPE, label: 'Any type' },
-  ...Object.values(MemoryEntryTypeEnum).map((type) => ({
+  ...MEMORY_TYPES.map((type) => ({
     value: type,
-    label: TYPE_LABEL[type],
+    label: memoryTypeLabel(type),
   })),
 ];
 

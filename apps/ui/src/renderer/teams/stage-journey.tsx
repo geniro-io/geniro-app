@@ -167,9 +167,56 @@ function StageOwners({
   );
 }
 
+/**
+ * The chain's geometry, kept together because each value depends on the
+ * others: a row is padded 12px and its badge is 22px, so the badge centre and
+ * the rail sit at x 22–23; RAIL_SPLIT is the badge centre's y on a card's path
+ * row and on a stage-list row; a branch's elbow runs from the rail to the
+ * badge at the end of a 44px node column, at the stage-list row's centre.
+ */
+const RAIL_X = 'left-[22px]';
+const RAIL_SPLIT = {
+  path: { above: 'h-[18px]', below: 'top-[18px]' },
+  row: { above: 'h-[20px]', below: 'top-[20px]' },
+} as const;
+const NODE_COLUMN = 'w-[44px]';
+const BRANCH_ELBOW = 'top-[20px] left-[23px] w-[11px]';
+
 /** One row of the stage list: a press, a tint on hover, its centre line shared. */
 const ROW =
-  'flex min-h-row w-full min-w-0 flex-col gap-y-[4px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline disabled:opacity-60';
+  'relative flex min-h-row w-full min-w-0 flex-col gap-y-[4px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline disabled:opacity-60';
+
+/**
+ * A row's place on the chain: its badge on the rail, or — for one of a
+ * stage's alternatives — off the rail on a short elbow, so a fork reads as a
+ * branch that joins the chain again at the next stage.
+ */
+function ChainNode({
+  branch = false,
+  children,
+}: {
+  branch?: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot="chain-node"
+      className={cn(
+        'flex shrink-0 items-center',
+        NODE_COLUMN,
+        branch ? 'justify-end' : 'justify-start',
+      )}>
+      {branch ? (
+        <span
+          aria-hidden="true"
+          data-slot="stage-branch"
+          className={cn('absolute h-px bg-border', BRANCH_ELBOW)}
+        />
+      ) : null}
+      {children}
+    </span>
+  );
+}
 
 /** The stage's own row: its number, title, who answers for it, its goal and where it goes next. */
 export function StageCard({
@@ -203,15 +250,19 @@ export function StageCard({
       aria-label={`${stagePlaceLabel(placed, columnCount)}: ${stageTitle(stage)}${hasError ? ', has an error' : ''}`}
       className={ROW}
       onClick={onOpen}>
+      <PathRail first={false} last={false} split="row" />
       <span className={rowVariants({ gap: 3 })}>
-        <StageNumber
-          className={
-            hasError
-              ? 'bg-destructive-soft text-destructive'
-              : 'bg-accent text-muted-foreground'
-          }>
-          {shortNumber(placed)}
-        </StageNumber>
+        <ChainNode branch={placed.branches > 1}>
+          <StageNumber
+            className={cn(
+              'relative z-[1]',
+              hasError
+                ? 'bg-destructive-soft text-destructive'
+                : 'bg-accent text-muted-foreground',
+            )}>
+            {shortNumber(placed)}
+          </StageNumber>
+        </ChainNode>
         <span className="w-[120px] min-w-0 shrink truncate text-[13px] font-medium">
           {stageTitle(stage)}
         </span>
@@ -235,7 +286,7 @@ export function StageCard({
         </span>
       </span>
       {hasWarning ? (
-        <span className="text-[12px] text-attention">
+        <span className="pl-[56px] text-[12px] text-attention">
           A responsible member is no longer in the team
         </span>
       ) : null}
@@ -254,6 +305,7 @@ export function EntryCard({
   onPick,
   disabled = false,
   nextLabel,
+  last = false,
 }: {
   members: readonly JourneyMember[];
   memberId: string | null;
@@ -261,6 +313,8 @@ export function EntryCard({
   disabled?: boolean;
   /** Where the first message goes next, e.g. "→ 1 Plan"; absent draws nothing. */
   nextLabel?: string;
+  /** Nothing follows on the chain, so the rail stops at this row's badge. */
+  last?: boolean;
 }): React.JSX.Element {
   const errorId = useId();
   const [open, setOpen] = useState(false);
@@ -286,46 +340,50 @@ export function EntryCard({
         disabled={disabled}
         className={ROW}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
-        <span className="flex w-[124px] shrink-0 items-center gap-[6px] text-[13px] font-medium">
-          <Zap
-            aria-hidden="true"
-            className="size-[14px] shrink-0 text-primary"
-          />
-          First message
-        </span>
-        {handler === null ? (
-          <span
-            id={errorId}
-            className="min-w-0 flex-1 truncate text-[12.5px] text-destructive">
-            Choose who receives the first message
+        <PathRail first last={last} split="row" />
+        <span className={rowVariants({ gap: 3 })}>
+          <ChainNode>
+            <StageNumber className="relative z-[1] bg-accent text-primary">
+              <Zap aria-hidden="true" className="size-[12px]" />
+            </StageNumber>
+          </ChainNode>
+          <span className="w-[120px] min-w-0 shrink truncate text-[13px] font-medium">
+            First message
           </span>
-        ) : (
-          <>
-            <span className="flex shrink-0 items-center gap-[8px]">
-              <MemberAvatar
-                name={handler.name}
-                avatar={handler.avatar}
-                colorKey={handler.id}
-                size={20}
-              />
-              <span className="max-w-[160px] truncate text-[13px] font-medium">
-                {handler.name}
+          {handler === null ? (
+            <span
+              id={errorId}
+              className="min-w-0 flex-1 truncate text-[12.5px] text-destructive">
+              Choose who receives the first message
+            </span>
+          ) : (
+            <>
+              <span className="flex w-[150px] min-w-0 shrink items-center gap-[8px]">
+                <MemberAvatar
+                  name={handler.name}
+                  avatar={handler.avatar}
+                  colorKey={handler.id}
+                  size={20}
+                />
+                <span className="min-w-0 truncate text-[13px] font-medium">
+                  {handler.name}
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="size-[14px] shrink-0 text-hint"
+                />
               </span>
-              <ChevronDown
-                aria-hidden="true"
-                className="size-[14px] shrink-0 text-hint"
-              />
+              <span className="hidden min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground sm:block">
+                Receives what the user writes and starts the run
+              </span>
+            </>
+          )}
+          {nextLabel === undefined ? null : (
+            <span className="ml-auto min-w-0 shrink truncate text-[12px] whitespace-nowrap text-hint tabular-nums">
+              {nextLabel}
             </span>
-            <span className="hidden min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground sm:block">
-              Receives what the user writes and starts the run
-            </span>
-          </>
-        )}
-        {nextLabel === undefined ? null : (
-          <span className="shrink-0 text-[12px] whitespace-nowrap text-hint tabular-nums">
-            {nextLabel}
-          </span>
-        )}
+          )}
+        </span>
       </button>
       <Menu
         open={open}
@@ -361,9 +419,10 @@ export function EntryCard({
 }
 
 /**
- * The stages as one block of rows: the first-message row, then every stage in
+ * The stages as one chain of rows: the first-message row, then every stage in
  * journey order with its number, responsible members, goal and where it goes
- * next, then "Add stage". Nothing is boxed and no arrow stands between rows.
+ * next, then "Add stage" — each row's badge on one rail, a fork's alternatives
+ * branching off it. Nothing is boxed and no arrow stands between rows.
  */
 export function StageJourney({
   stages,
@@ -401,7 +460,7 @@ export function StageJourney({
   );
   return (
     <div data-slot="stage-journey" className="flex flex-col">
-      <SettingsList aria-label="Stages" className="overflow-hidden">
+      <SettingsList aria-label="Stages" className="divide-y-0 overflow-hidden">
         <li className="flex">
           <EntryCard
             members={members}
@@ -432,8 +491,15 @@ export function StageJourney({
             data-slot="add-stage"
             className={cn(ROW, 'text-[13px] text-muted-foreground')}
             onClick={onAddStage}>
-            <Plus aria-hidden="true" className="size-[14px]" />
-            Add stage
+            <PathRail first={false} last split="row" />
+            <span className={rowVariants({ gap: 3 })}>
+              <ChainNode>
+                <StageNumber className="relative z-[1] border border-dashed border-border bg-card text-muted-foreground">
+                  <Plus aria-hidden="true" className="size-[12px]" />
+                </StageNumber>
+              </ChainNode>
+              Add stage
+            </span>
           </button>
         </li>
       </SettingsList>
@@ -465,22 +531,34 @@ const PATH_ROW =
 function PathRail({
   first,
   last,
+  split = 'path',
 }: {
   first: boolean;
   last: boolean;
+  split?: keyof typeof RAIL_SPLIT;
 }): React.JSX.Element {
   return (
     <>
       {first ? null : (
         <span
           aria-hidden="true"
-          className="absolute top-0 left-[22px] h-[18px] w-px bg-border"
+          data-slot="stage-rail"
+          className={cn(
+            'absolute top-0 w-px bg-border',
+            RAIL_X,
+            RAIL_SPLIT[split].above,
+          )}
         />
       )}
       {last ? null : (
         <span
           aria-hidden="true"
-          className="absolute top-[18px] bottom-0 left-[22px] w-px bg-border"
+          data-slot="stage-rail"
+          className={cn(
+            'absolute bottom-0 w-px bg-border',
+            RAIL_X,
+            RAIL_SPLIT[split].below,
+          )}
         />
       )}
     </>

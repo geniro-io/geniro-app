@@ -269,7 +269,7 @@ describe('MemoryImportDialog', () => {
   it('imports only the ticked notes with the type and scope chosen for each', () => {
     const onImport = vi.fn();
     const el = render({ onImport });
-    pick(el, 'row-1', 0, 'User');
+    pick(el, 'row-1', 0, 'About you');
     pick(el, 'row-1', 1, 'Website');
     act(() => tick(el, 'row-2').click());
     act(() => importButton(el).click());
@@ -292,7 +292,7 @@ describe('MemoryImportDialog', () => {
 
   it('resets ticks and choices when a new preview arrives', () => {
     const el = render();
-    pick(el, 'row-1', 0, 'User');
+    pick(el, 'row-1', 0, 'About you');
     act(() => button(el, 'Untick all').click());
     const next: MemoryImportPreviewDto = {
       rows: [

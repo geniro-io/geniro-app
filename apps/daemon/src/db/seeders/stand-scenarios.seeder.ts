@@ -2995,8 +2995,10 @@ function richThreadItems(
       severity: 'info',
     }),
     lead('system', {
-      message: 'The staging database answered slowly; a read took 9 seconds.',
+      message:
+        'The staging database answered slowly; the read was retried and went through.',
       severity: 'warning',
+      caption: 'retried',
     }),
     lead(
       'message',

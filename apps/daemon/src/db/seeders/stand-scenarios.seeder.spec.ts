@@ -853,7 +853,7 @@ describe('StandScenariosSeeder', () => {
       ).toBe(1);
     });
 
-    it('replaces the thread on a second seed, and a seed without it removes it', async () => {
+    it('replaces the thread on a second seed, and a seed without it removes its rows and its files', async () => {
       await seed(['rich-thread']);
       const first = (await itemsOf(RICH_THREAD_RUN_ID)).length;
       await seed(['rich-thread']);
@@ -861,6 +861,11 @@ describe('StandScenariosSeeder', () => {
       await seed(['long-transcript']);
       expect(await db.em.fork().count(Run, { id: RICH_THREAD_RUN_ID })).toBe(0);
       expect(await itemsOf(RICH_THREAD_RUN_ID)).toHaveLength(0);
+      for (const store of ['attachments', 'artifacts']) {
+        expect(existsSync(join(userDataRoot, store, RICH_THREAD_RUN_ID))).toBe(
+          false,
+        );
+      }
     });
   });
 

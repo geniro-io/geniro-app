@@ -187,6 +187,12 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     });
     const cwd = seedCwd();
     const userDataDir = context.userDataDir ?? environment.userDataDir;
+    for (const store of ['attachments', 'artifacts']) {
+      rmSync(join(userDataDir, store, RICH_THREAD_RUN_ID), {
+        recursive: true,
+        force: true,
+      });
+    }
     for (const name of context.scenarios) {
       SCENARIOS[name](em, cwd, userDataDir);
     }
@@ -2807,8 +2813,6 @@ function writeRichThread(
   const runId = RICH_THREAD_RUN_ID;
   const attachments = join(userDataDir, 'attachments', runId);
   const artifacts = join(userDataDir, 'artifacts', runId);
-  rmSync(attachments, { recursive: true, force: true });
-  rmSync(artifacts, { recursive: true, force: true });
   writeScreenshotFile(attachments, RICH_THREAD_ATTACHMENT);
   const screenshot = writeScreenshotFile(attachments, 'stand-sign-in.png');
   const pageKey = mintToken();

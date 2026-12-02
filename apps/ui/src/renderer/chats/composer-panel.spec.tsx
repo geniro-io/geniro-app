@@ -1,0 +1,219 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { POINTER_GRACE_MS } from '../components/use-pointer-grace';
+import { ComposerPanel, type PanelPane } from './composer-panel';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const submenu = (label: string) => ({
+  groups: [{ items: [{ value: `${label}-one`, label: `${label} one` }] }],
+  onSelect: () => undefined,
+});
+
+const PANES: PanelPane[] = [
+  {
+    width: 248,
+    sections: [
+      {
+        items: [
+          { key: 'model', label: 'Model', submenu: submenu('Model') },
+          { key: 'effort', label: 'Effort', submenu: submenu('Effort') },
+          { key: 'approval', label: 'Approval', submenu: submenu('Approval') },
+          { key: 'plain', label: 'Plain' },
+        ],
+      },
+    ],
+  },
+];
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+function renderPanel(): HTMLDivElement {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  const trigger = document.createElement('button');
+  document.body.appendChild(trigger);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
+      <ComposerPanel
+        open
+        onClose={() => undefined}
+        triggerRef={{ current: trigger }}
+        label="Composer"
+        panes={PANES}
+      />,
+    );
+  });
+  return container;
+}
+
+afterEach(() => {
+  act(() => {
+    root?.unmount();
+  });
+  container?.remove();
+  root = null;
+  container = null;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const rowOf = (el: HTMLElement, key: string): HTMLButtonElement =>
+  el.querySelector<HTMLButtonElement>(
+    `[data-slot="composer-panel-row"][data-key="${key}"]`,
+  )!;
+
+const openRows = (el: HTMLElement): string[] =>
+  [...el.querySelectorAll<HTMLElement>('[data-slot="composer-panel-row"]')]
+    .filter((row) => row.getAttribute('aria-expanded') === 'true')
+    .map((row) => row.dataset.key ?? '');
+
+const submenuShown = (el: HTMLElement): boolean =>
+  el.querySelector('[data-slot="menu-panel"]') !== null;
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** A pointer event as the browser sends it: its type, target, related element and pointer type. */
+function pointer(
+  type: 'pointerover' | 'pointerout' | 'mouseover' | 'mouseout' | 'mousemove',
+  target: EventTarget,
+  at: Point,
+  options: { related?: Element | null; pointerType?: string } = {},
+): void {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    clientX: at.x,
+    clientY: at.y,
+    relatedTarget: options.related ?? null,
+  });
+  Object.defineProperty(event, 'pointerType', {
+    value: options.pointerType ?? 'mouse',
+  });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
+
+/** The pointer enters `el` from outside the list, as a browser reports it. */
+function enter(el: Element, at: Point, pointerType = 'mouse'): void {
+  pointer('pointerover', el, at, { pointerType });
+  pointer('mouseover', el, at, { pointerType });
+}
+
+/**
+ * The pointer leaves `from` and enters `to`, in the order a browser reports it:
+ * the entered row's pointer event comes before the left row's mouse leave.
+ */
+function move(from: Element, to: Element, at: Point): void {
+  pointer('pointerover', to, at, { related: from });
+  pointer('pointerout', from, at, { related: to });
+  pointer('mouseout', from, at, { related: to });
+  pointer('mouseover', to, at, { related: from });
+}
+
+/** Holds the submenu's box still, so a diagonal move has a panel to aim at. */
+function submenuBox(): void {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: Element): DOMRect {
+      const box =
+        this.getAttribute('data-slot') === 'menu-panel'
+          ? { top: 0, bottom: 300, left: 300, right: 500 }
+          : { top: 0, bottom: 0, left: 0, right: 0 };
+      return {
+        ...box,
+        height: box.bottom - box.top,
+        width: box.right - box.left,
+        toJSON: () => ({}),
+      } as DOMRect;
+    },
+  );
+}
+
+describe('ComposerPanel rows on hover', () => {
+  it("opens each row's submenu as the pointer moves down the rows, with no click", () => {
+    const el = renderPanel();
+    const model = rowOf(el, 'model');
+    const effort = rowOf(el, 'effort');
+    const approval = rowOf(el, 'approval');
+
+    enter(model, { x: 900, y: 570 });
+    expect(openRows(el)).toEqual(['model']);
+
+    move(model, effort, { x: 900, y: 600 });
+    expect(openRows(el)).toEqual(['effort']);
+
+    move(effort, approval, { x: 900, y: 630 });
+    expect(openRows(el)).toEqual(['approval']);
+  });
+
+  it('a row without a submenu closes the open one when the pointer enters it', () => {
+    const el = renderPanel();
+    const model = rowOf(el, 'model');
+    const plain = rowOf(el, 'plain');
+
+    enter(model, { x: 900, y: 570 });
+    move(model, plain, { x: 900, y: 660 });
+    expect(openRows(el)).toEqual([]);
+  });
+
+  it('keeps an open submenu while a diagonal move crosses another row toward it', () => {
+    vi.useFakeTimers();
+    submenuBox();
+    const el = renderPanel();
+    const effort = rowOf(el, 'effort');
+    const approval = rowOf(el, 'approval');
+    const leaveAt = { x: 250, y: 100 };
+
+    enter(effort, leaveAt);
+    expect(openRows(el)).toEqual(['effort']);
+    expect(submenuShown(el)).toBe(true);
+
+    move(effort, approval, leaveAt);
+    expect(openRows(el)).toEqual(['effort']);
+
+    pointer('mousemove', document, { x: 400, y: 100 });
+    expect(openRows(el)).toEqual(['effort']);
+    expect(submenuShown(el)).toBe(true);
+  });
+
+  it('applies the row the pointer crossed once the grace lapses without it reaching the submenu', () => {
+    vi.useFakeTimers();
+    submenuBox();
+    const el = renderPanel();
+    const effort = rowOf(el, 'effort');
+    const approval = rowOf(el, 'approval');
+    const leaveAt = { x: 250, y: 100 };
+
+    enter(effort, leaveAt);
+    move(effort, approval, leaveAt);
+    expect(openRows(el)).toEqual(['effort']);
+
+    act(() => {
+      vi.advanceTimersByTime(POINTER_GRACE_MS);
+    });
+    expect(openRows(el)).toEqual(['approval']);
+  });
+
+  it('a touch pointer opens nothing on enter, and a tap opens the row', () => {
+    const el = renderPanel();
+    const effort = rowOf(el, 'effort');
+
+    enter(effort, { x: 900, y: 600 }, 'touch');
+    expect(openRows(el)).toEqual([]);
+
+    act(() => {
+      effort.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(openRows(el)).toEqual(['effort']);
+  });
+});

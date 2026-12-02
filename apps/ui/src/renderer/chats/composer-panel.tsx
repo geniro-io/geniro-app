@@ -12,7 +12,11 @@ import { Popover } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { usePointerGrace } from '../components/use-pointer-grace';
+import {
+  pointOf,
+  type RowHoverGrace,
+  useRowHoverGrace,
+} from '../components/use-pointer-grace';
 
 /**
  * One row of a composer panel: a choice made here, or a level it opens.
@@ -115,6 +119,8 @@ const ROW_CLASS = cn(
 function PanelRowView({
   item,
   open,
+  openKey,
+  hover,
   onOpen,
   onCloseSubmenu,
   onPicked,
@@ -122,25 +128,19 @@ function PanelRowView({
   item: PanelItem;
   /** Whether this row's second level is showing. */
   open: boolean;
+  /** The row whose second level is showing, across the whole panel. */
+  openKey: string | null;
+  hover: RowHoverGrace;
   onOpen: () => void;
   onCloseSubmenu: () => void;
   /** A value was picked somewhere in this row's levels, or the row committed. */
   onPicked: () => void;
 }): React.JSX.Element {
   const ref = React.useRef<HTMLButtonElement | null>(null);
-  const grace = usePointerGrace();
+  const pointerKind = React.useRef<string | null>(null);
   const submenu = item.submenu;
   return (
-    <div
-      className="relative"
-      onMouseEnter={grace.stop}
-      onMouseLeave={(event) =>
-        grace.start(
-          event.nativeEvent,
-          event.currentTarget.querySelector(MENU_PANEL_SELECTOR),
-          onCloseSubmenu,
-        )
-      }>
+    <div className="relative">
       <button
         ref={ref}
         type="button"
@@ -158,12 +158,33 @@ function PanelRowView({
           item.subLabel !== undefined && 'py-[5px]',
         )}
         onPointerEnter={(event) => {
+          pointerKind.current = event.pointerType;
           item.onActiveChange?.(true);
-          if (submenu !== undefined && event.pointerType === 'mouse') {
-            onOpen();
-          }
         }}
         onPointerLeave={() => item.onActiveChange?.(false)}
+        onMouseEnter={(event) => {
+          if (pointerKind.current === 'mouse') {
+            hover.enterRow(
+              pointOf(event),
+              item.key,
+              openKey,
+              submenu === undefined ? onCloseSubmenu : onOpen,
+            );
+          }
+        }}
+        onMouseLeave={(event) => {
+          if (pointerKind.current === 'mouse') {
+            hover.leaveRow(
+              event.nativeEvent,
+              item.key,
+              openKey,
+              event.currentTarget.parentElement?.querySelector(
+                MENU_PANEL_SELECTOR,
+              ) ?? null,
+              onCloseSubmenu,
+            );
+          }
+        }}
         onFocus={() => item.onActiveChange?.(true)}
         onBlur={() => item.onActiveChange?.(false)}
         onKeyDown={(event) => {
@@ -291,6 +312,7 @@ export function ComposerPanel({
     { title: string; sections: PanelSection[] }[]
   >([]);
   const body = React.useRef<HTMLDivElement | null>(null);
+  const hover = useRowHoverGrace();
 
   React.useEffect(() => {
     if (!open) {
@@ -330,6 +352,8 @@ export function ComposerPanel({
         key={item.key}
         item={item}
         open={false}
+        openKey={null}
+        hover={hover}
         onOpen={() => {
           const sub = item.submenu;
           if (sub !== undefined) {
@@ -389,6 +413,8 @@ export function ComposerPanel({
       key={item.key}
       item={item}
       open={activeKey === item.key}
+      openKey={activeKey}
+      hover={hover}
       onOpen={() => setActiveKey(item.key)}
       onCloseSubmenu={() => setActiveKey(null)}
       onPicked={onClose}

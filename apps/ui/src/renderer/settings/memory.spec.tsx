@@ -1059,7 +1059,7 @@ describe('Memory', () => {
       )!.set!.call(note, 'Two reviewers per change');
       note.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await press(form.querySelectorAll<HTMLElement>('[data-menu-trigger]')[1]!);
+    await press(form.querySelectorAll<HTMLElement>('[data-menu-trigger]')[0]!);
     const option = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
     ].find((candidate) => candidate.textContent?.trim() === 'Review crew')!;

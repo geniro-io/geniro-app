@@ -8,6 +8,7 @@ import type {
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { MemoryRow } from '../components/memory-row';
+import { memoryTypeLabel } from '../components/memory-types';
 import { sentence } from '../components/recommendations-card';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -42,13 +43,6 @@ function tokens(n: number): string {
     ? `about ${Math.round(n / 1000).toLocaleString('en-US')}k tokens in`
     : `about ${n.toLocaleString('en-US')} tokens in`;
 }
-
-const TYPE_LABEL: Record<MemoryEntry['type'], string> = {
-  project: 'Project',
-  reference: 'Reference',
-  feedback: 'Feedback',
-  user: 'User',
-};
 
 type Scope = Pick<MemoryEntry, 'projectId' | 'teamSlug'>;
 
@@ -133,7 +127,7 @@ function MergeForm({
     ).values(),
   ];
   const typeItems = [...new Set(sources.map((entry) => entry.type))].map(
-    (value) => ({ value, label: TYPE_LABEL[value] }),
+    (value) => ({ value, label: memoryTypeLabel(value) }),
   );
   const save = async (): Promise<void> => {
     setError(null);

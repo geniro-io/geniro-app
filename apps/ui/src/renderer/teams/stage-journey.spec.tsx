@@ -113,6 +113,67 @@ describe('StageJourney', () => {
     expect(onAddStage).toHaveBeenCalledTimes(1);
   });
 
+  it('lays the first-message row out as one line: label, member, what it does and where it goes', () => {
+    draw();
+    const entry = container.querySelector<HTMLElement>(
+      '[data-slot="entry-card"]',
+    )!;
+    const lines = [...entry.children].filter(
+      (child) => child.getAttribute('data-slot') !== 'stage-rail',
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.textContent).toBe(
+      'First messageAAdaReceives what the user writes and starts the run→ 1 Plan',
+    );
+  });
+
+  it('puts Add stage’s plus on the same line as its label', () => {
+    draw();
+    const add = container.querySelector<HTMLElement>(
+      '[data-slot="add-stage"]',
+    )!;
+    const lines = [...add.children].filter(
+      (child) => child.getAttribute('data-slot') !== 'stage-rail',
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.querySelector('svg')).not.toBeNull();
+    expect(lines[0]!.textContent).toBe('Add stage');
+  });
+
+  it('joins every row on one rail, from the first message down to Add stage', () => {
+    draw();
+    const rails = (row: Element): number =>
+      row.querySelectorAll(':scope > [data-slot="stage-rail"]').length;
+    expect(rails(container.querySelector('[data-slot="entry-card"]')!)).toBe(1);
+    expect(rails(stageRow('plan'))).toBe(2);
+    expect(rails(stageRow('build'))).toBe(2);
+    expect(rails(container.querySelector('[data-slot="add-stage"]')!)).toBe(1);
+  });
+
+  it('branches a fork’s alternatives off the rail and keeps the stages around them on it', () => {
+    draw({
+      stages: [
+        {
+          id: 'plan',
+          title: 'Plan',
+          goal: 'Planned',
+          next: ['feature', 'fix'],
+        },
+        { id: 'feature', title: 'Feature', goal: 'Built', next: ['review'] },
+        { id: 'fix', title: 'Fix', goal: 'Fixed', next: ['review'] },
+        { id: 'review', title: 'Review', goal: 'Signed off', next: [] },
+      ],
+    });
+    const branched = (id: string): boolean =>
+      stageRow(id).querySelector('[data-slot="stage-branch"]') !== null;
+    expect(['plan', 'feature', 'fix', 'review'].map(branched)).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+  });
+
   it('names the missing first-message member as the one thing to choose', () => {
     draw({ triggerMemberId: null });
     const entry = container.querySelector('[data-slot="entry-card"]');

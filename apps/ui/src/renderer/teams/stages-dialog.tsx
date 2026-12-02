@@ -24,11 +24,11 @@ import { Expand } from '../components/ui/expand';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Menu } from '../components/ui/menu';
-import { SegmentedControl } from '../components/ui/segmented-control';
 import { Switch } from '../components/ui/switch';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { AddChipMenu, ChipIconButton } from './chip-list';
+import { LeadModeControl } from './lead-mode-control';
 import { memberLabels, ResponsiblePick } from './member-pick';
 import { StageJourney } from './stage-journey';
 import {
@@ -98,11 +98,6 @@ const ISSUE_FIELD: Record<StageIssue['code'], FormField | null> = {
   STAGE_NEXT_DUPLICATE: 'next',
   STAGE_CYCLE: 'next',
 };
-
-const LEAD_MODES: readonly { id: TeamMode; label: string }[] = [
-  { id: 'lead', label: 'One lead' },
-  { id: 'relay', label: 'Relay' },
-];
 
 export function StagesDialog({
   open,
@@ -554,12 +549,7 @@ export function StagesDialog({
             data-slot="stage-footer"
             className="flex items-center gap-[8px] border-t border-border px-[14px] py-[10px]">
             {mode === undefined || onModeChange === undefined ? null : (
-              <SegmentedControl
-                ariaLabel="Who leads"
-                options={LEAD_MODES}
-                value={mode}
-                onSelect={onModeChange}
-              />
+              <LeadModeControl mode={mode} onChange={onModeChange} />
             )}
             {previewToggle}
             <Button

@@ -217,42 +217,55 @@ describe('MemoryForm', () => {
     });
   });
 
-  it('offers the four memory types and reports the chosen one', () => {
+  it('offers the four memory types, each with a line saying what it holds, and reports the chosen one', () => {
     const { el, spies } = render(VALID);
-    act(() => {
-      el.querySelectorAll<HTMLElement>('[data-menu-trigger]')[0]!.click();
-    });
+    const group = el.querySelector<HTMLElement>('[role="group"]')!;
+    const options = [...group.querySelectorAll<HTMLButtonElement>('button')];
+    expect(options.map((option) => option.getAttribute('aria-label'))).toEqual([
+      'Project',
+      'Reference',
+      'Feedback',
+      'About you',
+    ]);
     expect(
-      [...el.querySelectorAll('[role="option"]')].map((o) => o.textContent),
-    ).toEqual(['User', 'Feedback', 'Project', 'Reference']);
-    act(() => {
-      el.querySelectorAll<HTMLElement>('[role="option"]')[2]!.click();
-    });
+      [...group.querySelectorAll('[data-slot="option-detail"]')].map(
+        (detail) => detail.textContent,
+      ),
+    ).toEqual([
+      'A fact about the work: a convention, a decision and its reason, a command that works.',
+      'Where to look: a document, a page or a system that holds the answer.',
+      'A correction or preference you gave: what the agents should or should not do.',
+      'Something about you: your role, what you know, how you like to work.',
+    ]);
+    expect(
+      options.map((option) => option.getAttribute('aria-pressed')),
+    ).toEqual(['false', 'false', 'true', 'false']);
+    act(() => options[0]!.click());
     expect(spies.latest.value.type).toBe('project');
   });
 
   it('maps Global to a null project and a project to its id', () => {
     const { el, spies } = render({ ...VALID, projectId: 'project-billing' });
-    pick(el, 1, 'Global');
+    pick(el, 0, 'Global');
     expect(spies.latest.value.projectId).toBeNull();
-    pick(el, 1, 'Website');
+    pick(el, 0, 'Website');
     expect(spies.latest.value.projectId).toBe('project-website');
   });
 
   it('files a note under a team and clears the project, and back', () => {
     const { el, spies } = render({ ...VALID, projectId: 'project-billing' });
-    pick(el, 1, 'Review crew');
+    pick(el, 0, 'Review crew');
     expect(spies.latest.value).toMatchObject({
       projectId: null,
       teamSlug: 'review-crew',
     });
-    pick(el, 1, 'Website');
+    pick(el, 0, 'Website');
     expect(spies.latest.value).toMatchObject({
       projectId: 'project-website',
       teamSlug: null,
     });
-    pick(el, 1, 'Release train');
-    pick(el, 1, 'Global');
+    pick(el, 0, 'Release train');
+    pick(el, 0, 'Global');
     expect(spies.latest.value).toMatchObject({
       projectId: null,
       teamSlug: null,
@@ -262,22 +275,27 @@ describe('MemoryForm', () => {
   it('keeps a team the library no longer lists selectable under its slug', () => {
     const { el } = render({ ...VALID, teamSlug: 'gone-team' });
     act(() => {
-      el.querySelectorAll<HTMLElement>('[data-menu-trigger]')[1]!.click();
+      el.querySelectorAll<HTMLElement>('[data-menu-trigger]')[0]!.click();
     });
     expect(
       [...el.querySelectorAll('[role="option"]')].map((o) => o.textContent),
     ).toContain('gone-team');
   });
 
-  it('shows the scope but does not let it change when locked', () => {
+  it('says a locked team scope in words, with no picker to change it', () => {
     const { el } = render(
       { ...VALID, teamSlug: 'review-crew' },
       { locked: true },
     );
+    expect(el.querySelector('[data-menu-trigger]')).toBeNull();
     expect(
-      el.querySelectorAll<HTMLButtonElement>('[data-menu-trigger]')[1]!
-        .disabled,
-    ).toBe(true);
+      el.querySelector('[data-slot="memory-scope-fixed"]')!.textContent,
+    ).toBe('This team — only Review crew’s runs read it.');
+  });
+
+  it('explains what the scope picker decides behind its "?"', () => {
+    const { el } = render(VALID);
+    expect(el.querySelector('[aria-label="About Scope"]')).not.toBeNull();
   });
 
   it('shows the error it is given', () => {

@@ -2615,9 +2615,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
       expect(buttonNamed(el, 'Decline')).toBeDefined();
     });
 
-    it('points its chevron DOWN while open — the way the pinned card folds', () => {
-      // Reported: "chevron for collapsing question should be down". The card
-      // sits above the composer, so folding it moves it DOWN.
+    it('points its chevron UP while open and DOWN while folded', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2629,9 +2627,11 @@ describe('ApprovalCard — hazardous-character warning', () => {
       const chevron = (): Element | null =>
         el.querySelector('[data-slot="question-card-chevron"]');
 
-      expect(chevron()?.getAttribute('class')).not.toContain('rotate-180');
-      click(toggleOf(el));
+      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
       expect(chevron()?.getAttribute('class')).toContain('rotate-180');
+      click(toggleOf(el));
+      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+      expect(chevron()?.getAttribute('class')).not.toContain('rotate-180');
     });
 
     it('keeps a half-typed answer across a fold — folding only hides the body', () => {

@@ -65,6 +65,12 @@ function agentHasStarted(item: { kind: string; role: string | null }): boolean {
  */
 const EARLY_NAMING_COOLDOWN_MS = 2 * 60_000;
 
+/** The title derived from a text, or null when it leaves nothing to show. */
+function derivedTitle(text: string | null): string | null {
+  const title = text === null ? '' : titleFromText(text, CHAT_TITLE_MAX_CHARS);
+  return title === '' ? null : title;
+}
+
 /** The member a team run's title is asked of, as its turn stamped it. */
 interface TitleMember {
   memberId: string;
@@ -425,17 +431,16 @@ export class ChatTitleService implements OnModuleInit {
         // executor stamps nothing — so anything already written is either this
         // derivation or the user's own rename.
         if (run.title === null) {
-          const seed = await this.itemDao.firstUserMessageText(run.id, em);
-          const derived =
-            seed === null ? null : titleFromText(seed, CHAT_TITLE_MAX_CHARS);
-          if (derived === null || derived === '') {
+          const derived = derivedTitle(
+            await this.itemDao.firstUserMessageText(run.id, em),
+          );
+          if (derived !== null) {
+            if (!(await this.runDao.retitle(runId, derived, run.title, em))) {
+              return;
+            }
+            this.bus.publishRunStatus({ runId, status: null, title: derived });
             return;
           }
-          if (!(await this.runDao.retitle(runId, derived, run.title, em))) {
-            return;
-          }
-          this.bus.publishRunStatus({ runId, status: null, title: derived });
-          return;
         }
         // The message path names an unnamed run and stops there, exactly as it
         // does for a chat one branch down: reaching the upgrade would spend the
@@ -471,9 +476,14 @@ export class ChatTitleService implements OnModuleInit {
       }
       // Narrowed above; bound to a local so the two paths need not re-check it.
       const agentKind = run.agentKind;
+      // A run whose user has said nothing in words yet (an image pasted alone)
+      // has nothing to derive from, so it goes straight to asking.
       const title =
         run.title === null
-          ? await this.resolve(run, agentKind, em)
+          ? ((await this.resolve(run, agentKind, em)) ??
+            (unnamedOnly
+              ? null
+              : await this.upgrade(run, agentKind, em, mayAsk)))
           : await this.upgrade(run, agentKind, em, mayAsk);
       if (title === null) {
         return;
@@ -495,8 +505,9 @@ export class ChatTitleService implements OnModuleInit {
   }
 
   /**
-   * The agent's own title for a run this service already named, or null when
-   * there is nothing better to write.
+   * The agent's own title for a run this service already named — or could not
+   * name, its user having said nothing in words — or null when there is
+   * nothing better to write.
    *
    * Two CLIs reach an agent-written title by opposite routes and both end here.
    * cursor names a conversation only AFTER an exchange, so the first turn's READ
@@ -540,21 +551,34 @@ export class ChatTitleService implements OnModuleInit {
     if (tried >= CHAT_TITLE_UPGRADE_TURNS) {
       return null;
     }
-    this.upgradesTried.set(run.id, tried + 1);
-    // The title must still be the one this service derived. Anything else is
-    // the user's, and a name they chose outranks the agent's.
+    // The title must still be the one this service derived — none at all for
+    // a run whose user has said nothing in words. Anything else is the user's,
+    // and a name they chose outranks the agent's.
     const opening = await this.itemDao.firstUserMessageText(run.id, em);
-    if (
-      opening === null ||
-      titleFromText(opening, CHAT_TITLE_MAX_CHARS) !== run.title
-    ) {
+    const derived = derivedTitle(opening);
+    if (derived !== run.title) {
       this.upgradesTried.set(run.id, CHAT_TITLE_UPGRADE_TURNS);
       return null;
     }
+    // Neither side has said anything in words yet: nothing to name, and no
+    // attempt is spent on it.
+    if (
+      derived === null &&
+      (await this.itemDao.firstAssistantMessageText(run.id, em)) === null
+    ) {
+      return null;
+    }
+    this.upgradesTried.set(run.id, tried + 1);
     const better =
       (readNative ? await this.readNativeTitle(run, agentKind, em) : null) ??
       (mayAsk
-        ? await this.askForTitle(run, agentKind, em, opening, teamMember)
+        ? await this.askForTitle(
+            run,
+            agentKind,
+            em,
+            derived === null ? '' : (opening ?? ''),
+            teamMember,
+          )
         : null);
     if (better === null) {
       return null;
@@ -707,13 +731,9 @@ export class ChatTitleService implements OnModuleInit {
     em: EntityManager,
   ): Promise<string | null> {
     const native = await this.readNativeTitle(run, agentKind, em);
-    const text =
-      native ?? (await this.itemDao.firstUserMessageText(run.id, em));
-    if (text === null) {
-      return null;
-    }
-    const title = titleFromText(text, CHAT_TITLE_MAX_CHARS);
-    return title === '' ? null : title;
+    return derivedTitle(
+      native ?? (await this.itemDao.firstUserMessageText(run.id, em)),
+    );
   }
 
   /**

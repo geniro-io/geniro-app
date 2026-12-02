@@ -1500,6 +1500,73 @@ describe('ItemDao (in-memory sqlite)', () => {
 
       expect(await dao.firstUserMessageText('run-a')).toBeNull();
     });
+
+    it('skips an image-only opening for the first message that says something', async () => {
+      await dao.create({
+        runId: 'run-a',
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: '', images: [{ id: 'i1' }] }),
+      });
+      await say('run-a', 1, 'user', ' \n\t ');
+      await say('run-a', 2, 'user', "Let's first plan");
+
+      expect(await dao.firstUserMessageText('run-a')).toBe("Let's first plan");
+    });
+
+    it('reads past a deleted message', async () => {
+      await say('run-a', 0, 'user', 'a message that was deleted');
+      await say('run-a', 1, 'user', 'the opening that still stands');
+      await orm.em
+        .fork()
+        .createQueryBuilder(Item)
+        .update({ deletedAt: new Date() })
+        .where({ runId: 'run-a', seq: 0 })
+        .execute();
+
+      expect(await dao.firstUserMessageText('run-a')).toBe(
+        'the opening that still stands',
+      );
+    });
+
+    it('reads past a payload that is not JSON', async () => {
+      await dao.create({
+        runId: 'run-a',
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        payload: 'not json',
+      });
+      await say('run-a', 1, 'user', 'the real opening line');
+
+      expect(await dao.firstUserMessageText('run-a')).toBe(
+        'the real opening line',
+      );
+    });
+  });
+
+  describe('lastUserMessageText', () => {
+    it('skips a trailing image-only message for the newest one that says something', async () => {
+      await dao.create({
+        runId: 'run-a',
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: 'fix the sidebar title' }),
+      });
+      await dao.create({
+        runId: 'run-a',
+        seq: 1,
+        kind: 'message',
+        role: 'user',
+        payload: JSON.stringify({ text: '', images: [{ id: 'i1' }] }),
+      });
+
+      expect(await dao.lastUserMessageText('run-a')).toBe(
+        'fix the sidebar title',
+      );
+    });
   });
 
   /**

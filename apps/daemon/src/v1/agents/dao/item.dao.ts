@@ -185,6 +185,21 @@ function payloadField<T = string | null>(
   ]);
 }
 
+/**
+ * A text with every kind of blank trimmed off, as the renderer's `String.trim`
+ * reads one (SQLite's one-argument `trim` strips spaces only); null reads as
+ * empty.
+ */
+function trimmedText(
+  eb: ExpressionBuilder<ChatTextDatabase, 'items'>,
+  text: Expression<string | null>,
+) {
+  return eb.fn<string>('trim', [
+    eb.fn<string>('coalesce', [text, eb.val('')]),
+    eb.val(' \t\n\r'),
+  ]);
+}
+
 type SpineRow = Pick<
   Item,
   'id' | 'seq' | 'kind' | 'role' | 'memberId' | 'inCall' | 'createdAt'
@@ -936,26 +951,34 @@ export class ItemDao extends BaseDao<Item> {
     return this.edgeMessageText(runId, role, 'asc', txEm);
   }
 
-  /** One end of a run's messages of one role — the oldest or the newest. */
+  /**
+   * One end of a run's messages of one role that say something — the oldest or
+   * the newest. A message with no text (an image pasted alone) is skipped.
+   */
   private async edgeMessageText(
     runId: string,
     role: 'user' | 'assistant',
     direction: 'asc' | 'desc',
     txEm?: EntityManager,
   ): Promise<string | null> {
-    const [row] = await this.getRepo(txEm).find(
-      { runId, kind: 'message', role },
-      {
-        // The same total ordering `latestMessageTextPerRun` needs, for the same
-        // reason: a transcript written before `ItemSeqAllocator` can hold two
-        // rows on one seq, so seq alone does not decide which is first — or,
-        // read the other way, which is last.
-        orderBy: { seq: direction, createdAt: direction, id: direction },
-        fields: ['payload'],
-        limit: 1,
-        disableIdentityMap: true,
-      },
-    );
+    const row = await (txEm ?? this.em.fork())
+      .getKysely<ChatTextDatabase>({ convertValues: false })
+      .selectFrom('items')
+      .select('payload')
+      .where('run_id', '=', runId)
+      .where('kind', '=', 'message')
+      .where('role', '=', role)
+      .where('deleted_at', 'is', null)
+      .where((eb) => trimmedText(eb, payloadField(eb, '$.text')), '!=', '')
+      // The same total ordering `latestMessageTextPerRun` needs, for the same
+      // reason: a transcript written before `ItemSeqAllocator` can hold two
+      // rows on one seq, so seq alone does not decide which is first — or,
+      // read the other way, which is last.
+      .orderBy('seq', direction)
+      .orderBy('created_at', direction)
+      .orderBy('id', direction)
+      .limit(1)
+      .executeTakeFirst();
     return row ? messageText(row.payload) : null;
   }
 
@@ -2272,19 +2295,14 @@ export class ItemDao extends BaseDao<Item> {
       }
       const said = pick.said;
       if (said !== undefined) {
-        // Every kind of blank, as the renderer's `String.trim` reads one: SQLite's
-        // one-argument `trim` strips spaces only.
         heads = heads.where(
           (eb) =>
-            eb.fn<string>('trim', [
-              eb.fn<string>('coalesce', [
-                said === 'name'
-                  ? payloadRef(eb, 'tool_name_lower', stamped)
-                  : payloadField<string>(eb, `$.${said}`),
-                eb.val(''),
-              ]),
-              eb.val(' \t\n\r'),
-            ]),
+            trimmedText(
+              eb,
+              said === 'name'
+                ? payloadRef(eb, 'tool_name_lower', stamped)
+                : payloadField<string>(eb, `$.${said}`),
+            ),
           '!=',
           '',
         );

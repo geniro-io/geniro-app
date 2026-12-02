@@ -3806,6 +3806,10 @@ export function Chats({
   );
 
   const openChatSearch = useLatestCallback((): void => setSearchOpen(true), []);
+  const loadTeamPreview = useLatestCallback(
+    (slug: string) => teamApi.getTeam({ slug }).then(({ team }) => team),
+    [teamApi],
+  );
   const openChatChanges = useLatestCallback((): void => {
     setReviewFocus(null);
     setChangesOpen(true);
@@ -11181,6 +11185,7 @@ export function Chats({
                                     teams={teams}
                                     cliDetections={cliDetections}
                                     onTargetChange={changeTarget}
+                                    loadTeam={loadTeamPreview}
                                     firstMessageOf={
                                       teamSlug
                                         ? (triggers.find(

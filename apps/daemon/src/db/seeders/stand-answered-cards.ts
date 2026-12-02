@@ -345,6 +345,11 @@ export function answeredCardItems(): SeedItem[] {
     verdict('answered-team-create-approved', true, {
       outcome: { kind: 'saved', slug: 'review-team' },
     }),
+    ask('answered-team-replace-approved', HOST_PROPOSE_TEAM_TOOL, TEAM_REPLACE),
+    verdict('answered-team-replace-approved', true, {
+      outcome: { kind: 'saved', slug: 'review-team' },
+      answer: 'move the reviewer to codex too',
+    }),
     ask('answered-team-replace-declined', HOST_PROPOSE_TEAM_TOOL, TEAM_REPLACE),
     verdict('answered-team-replace-declined', false, {
       answer: 'keep the reviewer on opus',

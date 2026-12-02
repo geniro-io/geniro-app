@@ -27,6 +27,7 @@ import {
   modelSettingsPick,
   modelSettingsRows,
   type ModelSettingsSelectProps,
+  optionLabel,
 } from './model-settings-select';
 import { isTargetRefused, type TargetTeam } from './target-select';
 import { type TeamLoad, TeamPreviewPane } from './team-preview-pane';
@@ -214,10 +215,6 @@ export function WhoChip({
   }
 
   const modelRows = settings === undefined ? [] : modelSettingsRows(settings);
-  const modelEntry =
-    settings === undefined
-      ? undefined
-      : settings.models.find((entry) => entry.id === settings.model);
   const teamName =
     chosenTeamSlug === null
       ? null
@@ -236,7 +233,13 @@ export function WhoChip({
       ? null
       : settings.model === null
         ? 'default model'
-        : (modelEntry?.label ?? settings.model));
+        : optionLabel(settings.models, settings.model));
+  const effortText =
+    settings === undefined ||
+    settings.effort === null ||
+    settings.efforts.length === 0
+      ? null
+      : optionLabel(settings.efforts, settings.effort);
   const whoText =
     who ??
     teamName ??
@@ -404,6 +407,14 @@ export function WhoChip({
             )}>
             {modelText}
           </span>
+          {effortText === null ? null : (
+            <>
+              <span className="text-hint">·</span>
+              <span className="min-w-0 truncate shrink-[100]">
+                {effortText}
+              </span>
+            </>
+          )}
         </span>
       )}
     </>

@@ -198,14 +198,14 @@ const row = (el: HTMLElement, key: string): HTMLButtonElement =>
 const teamPane = (el: HTMLElement): HTMLElement =>
   el.querySelector<HTMLElement>('[data-slot="team-preview"]')!;
 
+const hiddenBy = (el: HTMLElement, cls: string): string =>
+  [...chip(el).children]
+    .filter((node) => node.classList.contains(cls))
+    .map((node) => node.textContent ?? '')
+    .join(' ');
+
 describe('WhoChip', () => {
   it('in a one-line composer drops the model, and below sm the name too, keeping the glyph', () => {
-    const hiddenBy = (el: HTMLElement, cls: string): string =>
-      [...chip(el).children]
-        .filter((node) => node.classList.contains(cls))
-        .map((node) => node.textContent ?? '')
-        .join(' ');
-
     const full = render({ defaultOpen: false });
     expect(hiddenBy(full, 'hidden')).toBe('');
     expect(hiddenBy(full, 'max-sm:hidden')).toBe('');
@@ -216,6 +216,76 @@ describe('WhoChip', () => {
     expect(hiddenBy(line, 'hidden')).toContain('default model');
     expect(hiddenBy(line, 'max-sm:hidden')).toContain('Claude');
     expect(chip(line).querySelector('svg')).not.toBeNull();
+  });
+
+  it('shows the picked effort after the model, by its label from the list', () => {
+    const el = render({
+      defaultOpen: false,
+      settings: {
+        ...settings(),
+        model: 'claude-opus-5',
+        efforts: [
+          { id: 'high', label: 'High' },
+          { id: 'xhigh', label: 'Extra high' },
+        ],
+        effort: 'xhigh',
+      },
+    });
+    expect(chip(el).textContent).toContain('Opus 5·Extra high');
+  });
+
+  it('names a stored effort the list does not hold by its id', () => {
+    const el = render({
+      defaultOpen: false,
+      settings: {
+        ...settings(),
+        model: 'claude-opus-5',
+        efforts: [{ id: 'high', label: 'High' }],
+        effort: 'max',
+      },
+    });
+    expect(chip(el).textContent).toContain('Opus 5·max');
+  });
+
+  it('shows no effort while it is the default, or the model offers none', () => {
+    const unset = render({
+      defaultOpen: false,
+      settings: {
+        ...settings(),
+        model: 'claude-opus-5',
+        efforts: [{ id: 'high', label: 'High' }],
+        effort: null,
+      },
+    });
+    expect(chip(unset).textContent).toMatch(/Opus 5$/);
+    act(() => root?.unmount());
+    container?.remove();
+
+    const noList = render({
+      defaultOpen: false,
+      settings: {
+        ...settings(),
+        model: 'claude-opus-5',
+        efforts: [],
+        effort: 'high',
+      },
+    });
+    expect(chip(noList).textContent).toMatch(/Opus 5$/);
+  });
+
+  it('hides the picked effort with the model in a one-line composer', () => {
+    const line = render({
+      defaultOpen: false,
+      oneLine: true,
+      settings: {
+        ...settings(),
+        model: 'claude-opus-5',
+        efforts: [{ id: 'high', label: 'High' }],
+        effort: 'high',
+      },
+    });
+    expect(hiddenBy(line, 'hidden')).toContain('Opus 5');
+    expect(hiddenBy(line, 'hidden')).toContain('High');
   });
 
   it('reads who answers and the model, the default model in words', () => {

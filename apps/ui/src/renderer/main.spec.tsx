@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
+  onWindowFullScreen: vi.fn(() => () => undefined),
   browserWindowApp: vi.fn(() => () => null),
   App: function MockApp() {
     return null;
@@ -53,8 +54,11 @@ beforeEach(() => {
     unmount: vi.fn(),
   }));
   vi.stubGlobal('geniro', undefined);
+  mocks.onWindowFullScreen.mockClear();
+  document.documentElement.style.removeProperty('--window-controls-inset');
   (window as unknown as { geniro: unknown }).geniro = {
     getSettings: mocks.getSettings,
+    onWindowFullScreen: mocks.onWindowFullScreen,
   };
 });
 
@@ -124,6 +128,29 @@ describe('renderer entry', () => {
     });
     expect(render).toHaveBeenCalledOnce();
     expect(containsType(render.mock.calls[0]?.[0], mocks.App)).toBe(false);
+  });
+
+  it('keeps overlays clear of the window buttons in the app window only, not in the pop-out browser', async () => {
+    stubMatchMedia(false);
+    mocks.getSettings.mockReturnValue(new Promise(() => {}));
+    window.location.hash = '#browser-window?run=run-1&title=Fix+the+build';
+    await import('./main');
+    expect(mocks.onWindowFullScreen).not.toHaveBeenCalled();
+    expect(
+      document.documentElement.style.getPropertyValue(
+        '--window-controls-inset',
+      ),
+    ).toBe('');
+
+    vi.resetModules();
+    window.location.hash = '#chats/run-1';
+    await import('./main');
+    expect(mocks.onWindowFullScreen).toHaveBeenCalledOnce();
+    expect(
+      document.documentElement.style.getPropertyValue(
+        '--window-controls-inset',
+      ),
+    ).not.toBe('');
   });
 
   it('renders the app, not the pop-out browser, on an app route', async () => {

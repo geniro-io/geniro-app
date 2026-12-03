@@ -20,5 +20,6 @@
 
 - A second press on the fast actions button closes its menu
 - Processes and Where the run went open from the thread menu without opening the side panel
+- A long thread title on a Command Center card ends with an ellipsis instead of running under its buttons
 - Team notes line up their author, time and buttons with the note's text
 - With a question pinned above it, a typed message now gets the message box's full width

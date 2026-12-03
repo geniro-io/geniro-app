@@ -44,8 +44,12 @@ vi.mock('../remote/remote-session', async (importOriginal) => {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-/** Mount the panel as the thread shows it. */
+/** Mount the panel as the thread shows it, unmounting the one before so no clock outlives its test. */
 function render(element: React.ReactElement): HTMLDivElement {
+  act(() => {
+    root?.unmount();
+  });
+  container?.remove();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -106,6 +110,7 @@ afterEach(() => {
   root = null;
   container = null;
   localStorage.clear();
+  expect(document.body.childElementCount).toBe(0);
 });
 
 function click(el: Element | null): void {

@@ -15,7 +15,6 @@ import {
   applySettingsDeepPatch,
   DEFAULT_SETTINGS,
   type GeniroApi,
-  type SearchModelState,
   type Settings,
   type SettingsDeepPatch,
 } from '../../shared/contracts';
@@ -27,7 +26,6 @@ import { INSTRUCTIONS_SETTINGS } from '../settings/catalog/instructions';
 import { KNOWLEDGE_SETTINGS } from '../settings/catalog/knowledge';
 import { MEMORY_SETTINGS } from '../settings/catalog/memory';
 import { REMOTE_ACCESS_SETTINGS } from '../settings/catalog/remote-access';
-import { SEARCH_SETTINGS } from '../settings/catalog/search';
 import { SHARING_SETTINGS } from '../settings/catalog/sharing';
 import { THEME_OPTIONS } from '../theme/theme-choice';
 import { OnboardingSettings } from './onboarding-settings';
@@ -41,14 +39,11 @@ const GROUPS = [
   {
     title: 'Memory and learning',
     entries: [
-      MEMORY_SETTINGS.sharedMemory,
       MEMORY_SETTINGS.agentNotes,
-      MEMORY_SETTINGS.nativeMemoryOff,
       KNOWLEDGE_SETTINGS.agentKnowledge,
       MEMORY_SETTINGS.reflections,
     ],
   },
-  { title: 'Search', entries: [SEARCH_SETTINGS.searchByMeaning] },
   {
     title: 'While agents work',
     entries: [
@@ -194,20 +189,6 @@ async function pickOption(
   await click(option);
 }
 
-function searchState(
-  overrides: Partial<SearchModelState> = {},
-): SearchModelState {
-  return {
-    phase: 'off',
-    receivedBytes: 0,
-    totalBytes: 0,
-    reason: null,
-    systemVersion: null,
-    modelBytes: 0,
-    ...overrides,
-  };
-}
-
 function remoteState(
   overrides: Partial<RemoteAccessState> = {},
 ): RemoteAccessState {
@@ -265,7 +246,7 @@ afterEach(async () => {
 });
 
 describe('OnboardingSettings', () => {
-  it('shows the 17 settings in seven groups, each under its catalog label', async () => {
+  it('shows the 14 settings in six groups, each under its catalog label', async () => {
     await mount();
 
     const groups = [
@@ -292,12 +273,12 @@ describe('OnboardingSettings', () => {
     });
     expect(
       container.querySelectorAll('[data-slot="onboarding-setting"]'),
-    ).toHaveLength(17);
+    ).toHaveLength(14);
   });
 
   it('Why? opens the catalog hint under its row', async () => {
     await mount();
-    const row = rowOf(MEMORY_SETTINGS.sharedMemory.id);
+    const row = rowOf(KNOWLEDGE_SETTINGS.agentKnowledge.id);
     const why = buttonIn(row, 'Why?')!;
     const expand = row.querySelector('[data-slot="expand"]');
     expect(expand?.getAttribute('data-state')).toBe('closed');
@@ -307,38 +288,20 @@ describe('OnboardingSettings', () => {
     expect(why.getAttribute('aria-expanded')).toBe('true');
     expect(expand?.getAttribute('data-state')).toBe('open');
     expect(expand?.textContent).toContain(
-      MEMORY_SETTINGS.sharedMemory.hint.split('\n\n')[0],
+      KNOWLEDGE_SETTINGS.agentKnowledge.hint.split('\n\n')[0],
     );
   });
 
-  it("Shared memory off disables Agent notes and Each CLI's own memory off, and on brings them back", async () => {
+  it('disables Agent notes while shared memory is off, on the Settings step', async () => {
+    settings = {
+      ...settings,
+      memory: { ...settings.memory, enabled: false },
+    };
     await mount();
 
-    await click(switchById('onboarding-memory-enabled'));
-    expect(patchSettings).toHaveBeenLastCalledWith({
-      memory: { enabled: false },
-    });
-    for (const entry of [
-      MEMORY_SETTINGS.agentNotes,
-      MEMORY_SETTINGS.nativeMemoryOff,
-    ]) {
-      const controls = controlsOf(entry.id);
-      expect(controls.length).toBeGreaterThan(0);
-      expect(controls.every((control) => control.disabled)).toBe(true);
-    }
-
-    await click(switchById('onboarding-memory-enabled'));
-    expect(patchSettings).toHaveBeenLastCalledWith({
-      memory: { enabled: true },
-    });
-    for (const entry of [
-      MEMORY_SETTINGS.agentNotes,
-      MEMORY_SETTINGS.nativeMemoryOff,
-    ]) {
-      expect(controlsOf(entry.id).some((control) => control.disabled)).toBe(
-        false,
-      );
-    }
+    const controls = controlsOf(MEMORY_SETTINGS.agentNotes.id);
+    expect(controls.length).toBeGreaterThan(0);
+    expect(controls.every((control) => control.disabled)).toBe(true);
   });
 
   it('sends each switch its own patch through enqueue to patchSettings', async () => {
@@ -351,7 +314,6 @@ describe('OnboardingSettings', () => {
       ['onboarding-agents-share', { sharing: { agentsMayShare: true } }],
       ['onboarding-check-updates', { checkForUpdates: false }],
       ['onboarding-remote-access', { remoteAccessEnabled: true }],
-      ['onboarding-memory-native-off', { memory: { nativeMemoryOff: true } }],
     ];
 
     for (const [id, patch] of cases) {
@@ -375,65 +337,6 @@ describe('OnboardingSettings', () => {
     expect(updateSettings).toHaveBeenCalledWith({ theme: next.id });
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect(patchSettings).not.toHaveBeenCalled();
-  });
-
-  it('switches search by meaning through setSearchByMeaning, never the settings patch', async () => {
-    const setSearchByMeaning = vi.fn(() =>
-      Promise.resolve(searchState({ phase: 'downloading' })),
-    );
-    install({ setSearchByMeaning });
-    await mount();
-
-    await click(switchById('onboarding-search-enabled'));
-
-    expect(setSearchByMeaning).toHaveBeenCalledWith(true);
-    expect(patchSettings).not.toHaveBeenCalled();
-  });
-
-  it('shows a download with its progress, and Cancel stops it', async () => {
-    const cancelSearchModelDownload = vi.fn(() =>
-      Promise.resolve(searchState({ phase: 'off' })),
-    );
-    install({
-      getSearchModelState: () =>
-        Promise.resolve(
-          searchState({
-            phase: 'downloading',
-            receivedBytes: 5_000_000,
-            totalBytes: 50_000_000,
-          }),
-        ),
-      cancelSearchModelDownload,
-    });
-    await mount();
-    const row = rowOf(SEARCH_SETTINGS.searchByMeaning.id);
-
-    expect(row.textContent).toContain(
-      'Downloading the search model · 5 of 50 MB',
-    );
-    expect(
-      switchById('onboarding-search-enabled').getAttribute('aria-checked'),
-    ).toBe('true');
-
-    await click(buttonIn(row, 'Cancel')!);
-
-    expect(cancelSearchModelDownload).toHaveBeenCalledTimes(1);
-    expect(buttonIn(row, 'Cancel')).toBeUndefined();
-  });
-
-  it('shows the macOS 14 note and a disabled switch where search by meaning is unsupported', async () => {
-    install({
-      getSearchModelState: () =>
-        Promise.resolve(
-          searchState({ phase: 'unsupported', systemVersion: '13.6' }),
-        ),
-    });
-    await mount();
-
-    expect(rowOf(SEARCH_SETTINGS.searchByMeaning.id).textContent).toContain(
-      'Needs macOS 14 or later. This Mac runs macOS 13.6 — search keeps matching words.',
-    );
-    expect(switchById('onboarding-search-enabled').disabled).toBe(true);
   });
 
   it('shows the reason the listener could not start under Remote access', async () => {

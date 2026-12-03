@@ -619,9 +619,10 @@ describe('AgentsTab', () => {
       configDir: '/p/codex',
     });
     const slot = el.querySelector('[data-slot="pool-slot"]')!;
-    expect(slot.querySelector('[data-slot="model-price"]')?.textContent).toBe(
-      '$2 / $10',
-    );
+    expect(
+      el.querySelector('[data-slot="agent-model"] [data-slot="model-price"]')
+        ?.textContent,
+    ).toBe('$2 / $10');
     act(() => {
       slot.querySelector<HTMLButtonElement>('[data-menu-trigger]')!.click();
     });
@@ -3351,7 +3352,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     ]);
   });
 
-  it('opens the ONE instance at work by default, without counts on its summary', () => {
+  it('folds the ONE instance at work until its chevron is pressed, and counts nothing on its open summary', () => {
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}
@@ -3370,6 +3371,11 @@ describe('AgentsTab — the instances of a called agent', () => {
       />,
     );
     const live = block(el, 'call-1')!;
+    expect(live.querySelector('[data-slot="agent-instance-body"]')).toBeNull();
+    expect(
+      live.querySelector('[data-slot="agent-instance-counts"]'),
+    ).not.toBeNull();
+    click(live.querySelector('button[aria-expanded="false"]'));
     expect(
       live.querySelector('[data-slot="agent-instance-body"]'),
     ).not.toBeNull();
@@ -3431,6 +3437,143 @@ describe('AgentsTab — the instances of a called agent', () => {
       bare.querySelector('[data-slot="agent-instance-latest"]')
         ?.firstElementChild?.textContent,
     ).toBe('completed');
+  });
+
+  it('draws the ONE instance without a caption, and without worked time or cost on its summary the card figures already state', () => {
+    const settled = {
+      closedMs: 7_600,
+      runningSince: null,
+      parkedMs: 0,
+      parkedSince: null,
+      openCards: [],
+      throughSeq: 1,
+    };
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[
+          {
+            ...engineer,
+            threads: [
+              call('call-0', 'Explore the repo', 'completed', {
+                clocks: [settled],
+                spentUsd: 0.42,
+              }),
+            ],
+          },
+        ]}
+        onOpenThread={vi.fn()}
+      />,
+    );
+    expect(
+      el.querySelector('[data-slot="agent-instances-caption"]'),
+    ).toBeNull();
+    const instance = block(el, 'call-0')!;
+    expect(
+      instance.querySelector('[data-slot="agent-instance-worked"]'),
+    ).toBeNull();
+    expect(
+      instance.querySelector('[data-slot="agent-instance-latest"]')
+        ?.textContent,
+    ).not.toContain('$0.42');
+  });
+
+  it('keeps each instance’s own worked time and cost on its summary when the card holds several', () => {
+    const settled = {
+      closedMs: 7_600,
+      runningSince: null,
+      parkedMs: 0,
+      parkedSince: null,
+      openCards: [],
+      throughSeq: 1,
+    };
+    const el = panel({
+      ...engineer,
+      threads: [
+        call('call-0', 'Explore the repo', 'completed', {
+          clocks: [settled],
+          spentUsd: 0.42,
+        }),
+        call('call-1', 'Build the parser', 'completed', {
+          clocks: [settled],
+          spentUsd: 0.42,
+        }),
+      ],
+    });
+    expect(
+      el.querySelector('[data-slot="agent-instances-caption"]'),
+    ).not.toBeNull();
+    for (const id of ['call-0', 'call-1']) {
+      const instance = block(el, id)!;
+      expect(
+        instance.querySelector('[data-slot="agent-instance-worked"]')
+          ?.textContent,
+      ).toBe('7.6s');
+      expect(
+        instance.querySelector('[data-slot="agent-instance-latest"]')
+          ?.textContent,
+      ).toContain('$0.42');
+    }
+  });
+
+  it('sets the lines below the head on the head’s inset, with no inner padding on their rows', () => {
+    const insets = (node: Element): string[] =>
+      [...node.classList].filter((name) => /^px-/.test(name));
+    const flat = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[{ ...engineer, threads: [mainThread] }]}
+        shellsByAgent={
+          new Map([[engineer.id, [shell('s1', 'pnpm test', null)]]])
+        }
+        onOpenThread={vi.fn()}
+      />,
+    );
+    const head = flat.querySelector('[data-slot="agent-head"]')!;
+    const sections = flat.querySelector(
+      '[data-slot="agent-conversation-sections"]',
+    )!;
+    expect(insets(head)).toEqual(['px-3']);
+    expect(insets(sections)).toEqual(['px-3']);
+
+    const el = panel();
+    expect(insets(el.querySelector('[data-slot="agent-instances"]')!)).toEqual([
+      'px-3',
+    ]);
+    expect(
+      insets(el.querySelector('[data-slot="agent-instances-caption"]')!),
+    ).toEqual([]);
+    openAllInstances(el);
+    expect(
+      insets(
+        block(el, 'call-1')!.querySelector(
+          '[data-slot="agent-instance-body"]',
+        )!,
+      ),
+    ).toEqual([]);
+  });
+
+  it('sets the fold row of a long instance list on the same inset as the list', () => {
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[
+          {
+            ...engineer,
+            threads: [0, 1, 2, 3, 4, 5].map((index) =>
+              call(`call-${index}`, `Task ${index}`, 'completed'),
+            ),
+          },
+        ]}
+        onOpenThread={vi.fn()}
+        onOpenSubagent={vi.fn()}
+      />,
+    );
+    const more = el.querySelector('[data-slot="agent-instances-more"]');
+    expect(more).not.toBeNull();
+    expect([...more!.classList].filter((name) => /^px-/.test(name))).toEqual(
+      [],
+    );
   });
 
   it('draws a brief without its markdown markers, and folds back from the bottom of the open body', () => {
@@ -3561,11 +3704,14 @@ describe('AgentsTab — the instances of a called agent', () => {
     };
     const el = render(<div />);
     renderWith(call('call-1', 'Build the parser', 'running'));
-    // Live, so open by default — then shut by the reader.
-    click(block(el, 'call-1')!.querySelector('button[aria-expanded]'));
+    // Folded by default — then opened by the reader.
     expect(
       block(el, 'call-1')!.querySelector('[data-slot="agent-instance-body"]'),
     ).toBeNull();
+    click(block(el, 'call-1')!.querySelector('button[aria-expanded]'));
+    expect(
+      block(el, 'call-1')!.querySelector('[data-slot="agent-instance-body"]'),
+    ).not.toBeNull();
 
     renderWith(
       call('call-2', 'Carry on', 'running', { callIds: ['call-1', 'call-2'] }),
@@ -3573,7 +3719,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     expect(block(el, 'call-2')).not.toBeNull();
     expect(
       block(el, 'call-2')!.querySelector('[data-slot="agent-instance-body"]'),
-    ).toBeNull();
+    ).not.toBeNull();
   });
 
   it('keeps the FLAT shape for an agent that has never been called', () => {
@@ -3874,6 +4020,98 @@ describe('AgentsTab — controls and card layout', () => {
     expect(el.querySelector('[data-slot="agent-spend"]')?.textContent).toBe(
       '$0.50',
     );
+  });
+
+  it('draws a pickable pool’s slot picker inside its model line, flush with the name, with the one price and no second row', async () => {
+    const getModelPrice = vi.fn(() =>
+      Promise.resolve({
+        pricedAs: null,
+        price: {
+          input: 2,
+          output: 10,
+          cacheRead: null,
+          cacheWrite: null,
+          tiers: [],
+        },
+      }),
+    );
+    const el = render(
+      <AgentsApiContext.Provider
+        value={{ getModelPrice } as unknown as DaemonApis['agents']}>
+        <AgentsTab
+          terminalReasons={TERMINALS}
+          agents={[
+            {
+              ...agents[1]!,
+              model: 'opus',
+              pool: [
+                { agent: 'codex', model: 'gpt-6.1-sol', configDir: '/p/codex' },
+              ],
+              ownPool: { member: 2, pinned: false, next: null },
+            },
+          ]}
+          onOpenThread={vi.fn()}
+          onSetPoolMember={vi.fn()}
+        />
+      </AgentsApiContext.Provider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const card = el.querySelector(CARD_SELECTOR)!;
+    const line = card.querySelector('[data-slot="agent-model"]')!;
+    expect(card.querySelectorAll('[data-slot="pool-slot"]')).toHaveLength(1);
+    expect(line.querySelector('[data-slot="pool-slot"]')).not.toBeNull();
+    expect(
+      line.querySelector('[data-slot="pool-slot-label"]')?.textContent,
+    ).toMatch(/^Slot 2 of 2 · .+ · gpt-6\.1-sol$/);
+    expect(
+      line.querySelector('[data-menu-trigger]')?.classList.contains('px-0'),
+    ).toBe(true);
+    expect(card.querySelectorAll('[data-slot="model-price"]')).toHaveLength(1);
+    expect(line.querySelectorAll('[data-slot="model-price"]')).toHaveLength(1);
+  });
+
+  it('prices a pickable pool slot by the model its picker names, not by the model of the last turn', async () => {
+    const rates = (input: number, output: number) => ({
+      pricedAs: null,
+      price: { input, output, cacheRead: null, cacheWrite: null, tiers: [] },
+    });
+    const getModelPrice = vi.fn(({ model }: { model: string }) =>
+      Promise.resolve(model === 'gpt-6.1-sol' ? rates(2, 10) : rates(9, 45)),
+    );
+    const el = render(
+      <AgentsApiContext.Provider
+        value={{ getModelPrice } as unknown as DaemonApis['agents']}>
+        <AgentsTab
+          terminalReasons={TERMINALS}
+          agents={[
+            {
+              ...agents[1]!,
+              model: 'opus',
+              pool: [
+                { agent: 'codex', model: 'gpt-6.1-sol', configDir: '/p/codex' },
+              ],
+              ownPool: { member: 2, pinned: false, next: null },
+            },
+          ]}
+          onOpenThread={vi.fn()}
+          onSetPoolMember={vi.fn()}
+        />
+      </AgentsApiContext.Provider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(getModelPrice).toHaveBeenCalledWith({
+      agent: 'codex',
+      model: 'gpt-6.1-sol',
+      configDir: '/p/codex',
+    });
+    expect(
+      el.querySelector('[data-slot="agent-model"] [data-slot="model-price"]')
+        ?.textContent,
+    ).toBe('$2 / $10');
   });
 
   it('marks a pool member by its CLI’s glyph, the name kept for a reader', () => {

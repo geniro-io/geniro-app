@@ -1,5 +1,3 @@
-import type { BrowserWindow } from 'electron';
-
 import type {
   NotificationActivation,
   RunNotification,
@@ -10,6 +8,7 @@ import {
   SEARCH_MODEL_FAILURE_SENTENCES,
   type SearchModelFailureReason,
 } from '../../shared/search-model';
+import { type PresentedWindow, raiseWindow } from '../headless';
 import { electronNotifier, type Notifier, type PostedBanner } from './notifier';
 
 /**
@@ -31,12 +30,6 @@ import { electronNotifier, type Notifier, type PostedBanner } from './notifier';
  * instance and hands it the sender's window.
  */
 
-/** The slice of BrowserWindow a click acts on — the spec's seam. */
-export type NotificationWindow = Pick<
-  BrowserWindow,
-  'isDestroyed' | 'isMinimized' | 'restore' | 'show' | 'focus'
->;
-
 /**
  * How long a test banner waits for the platform to say what became of it, and
  * how often it checks.
@@ -50,7 +43,7 @@ const OUTCOME_POLL_MS = 50;
 /** Where a clicked banner leads: a window to raise and a renderer to tell. */
 export interface NotificationTarget {
   /** Null when the sender has no window — the banner still reports. */
-  window: NotificationWindow | null;
+  window: PresentedWindow | null;
   /** Tell the renderer where the user clicked through to. */
   onActivate(activation: NotificationActivation): void;
 }
@@ -292,15 +285,8 @@ export class NotificationService {
     activation: NotificationActivation,
     target: NotificationTarget,
   ): void {
-    const { window } = target;
-    if (window && !window.isDestroyed()) {
-      // `restore` first: on macOS `show`/`focus` on a minimized window raise it
-      // without un-minimizing, so the user gets a Dock bounce and no window.
-      if (window.isMinimized()) {
-        window.restore();
-      }
-      window.show();
-      window.focus();
+    if (target.window) {
+      raiseWindow(target.window);
     }
     // Outside the window guard on purpose: whether the run can still be
     // delivered is the callback's own question, and it is the only side that

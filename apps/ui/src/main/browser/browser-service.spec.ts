@@ -1,6 +1,6 @@
 import type { EventEmitter } from 'node:events';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type BrowserStateEvent, IPC } from '../../shared/contracts';
 import { AgentOp } from './browser-agent-op';
@@ -131,6 +131,8 @@ vi.mock('electron', async () => {
     isVisible = (): boolean => this.visible;
     isMinimized = (): boolean => this.minimized;
     getContentBounds = () => ({ x: 0, y: 0, width: 900, height: 600 });
+    show = vi.fn();
+    restore = vi.fn();
     focus = vi.fn();
     destroy = vi.fn(() => {
       this.destroyed = true;
@@ -186,6 +188,7 @@ vi.mock('./browser-sessions', async (importOriginal) => ({
 
 import { BrowserWindow } from 'electron';
 
+import { setHeadless } from '../headless';
 import { BrowserService, resolveAddress } from './browser-service';
 
 const newWindow = (): FakeWindow =>
@@ -568,13 +571,36 @@ describe('BrowserService', () => {
     await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
     service.popOut('run-1', 'Fix the build');
     const popout = h.windows[1] as FakeWindow & {
+      show: ReturnType<typeof vi.fn>;
       focus: ReturnType<typeof vi.fn>;
     };
 
     service.popOut('run-1', 'Fix the build');
 
     expect(createPopout).toHaveBeenCalledTimes(1);
+    expect(popout.show).toHaveBeenCalled();
     expect(popout.focus).toHaveBeenCalled();
+  });
+
+  describe('on a headless stand', () => {
+    afterEach(() => setHeadless(false));
+
+    it('leaves the open pop-out where it is', async () => {
+      const { service, createPopout } = makeService();
+      await service.openTab('run-1', 'https://stand.test/', { openedBy: null });
+      service.popOut('run-1', 'Fix the build');
+      const popout = h.windows[1] as FakeWindow & {
+        show: ReturnType<typeof vi.fn>;
+        focus: ReturnType<typeof vi.fn>;
+      };
+      setHeadless(true);
+
+      service.popOut('run-1', 'Fix the build');
+
+      expect(createPopout).toHaveBeenCalledTimes(1);
+      expect(popout.show).not.toHaveBeenCalled();
+      expect(popout.focus).not.toHaveBeenCalled();
+    });
   });
 
   it('opens a tab under the name and colour it was given', async () => {

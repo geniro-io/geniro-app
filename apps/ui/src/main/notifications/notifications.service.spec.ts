@@ -1,10 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunNotification } from '../../shared/contracts';
-import {
-  NotificationService,
-  type NotificationWindow,
-} from './notifications.service';
+import { type PresentedWindow, setHeadless } from '../headless';
+import { NotificationService } from './notifications.service';
 import type { Notifier } from './notifier';
 
 const notification: RunNotification = {
@@ -53,8 +51,8 @@ function fakeNotifier(
 }
 
 function fakeWindow(
-  overrides: Partial<NotificationWindow> = {},
-): NotificationWindow & { calls: string[] } {
+  overrides: Partial<PresentedWindow> = {},
+): PresentedWindow & { calls: string[] } {
   const calls: string[] = [];
   return {
     calls,
@@ -66,6 +64,8 @@ function fakeWindow(
     ...overrides,
   };
 }
+
+afterEach(() => setHeadless(false));
 
 describe('NotificationService', () => {
   it('posts a banner carrying the thread name and the reason', () => {
@@ -167,6 +167,23 @@ describe('NotificationService', () => {
     notifier.click();
 
     expect(window.calls).toEqual(['restore', 'show', 'focus']);
+  });
+
+  it('reports the run without raising the window on a headless stand', () => {
+    setHeadless(true);
+    const notifier = fakeNotifier();
+    const service = new NotificationService(
+      () => ({ notificationsEnabled: true }),
+      notifier,
+    );
+    const window = fakeWindow();
+    const onActivate = vi.fn();
+
+    service.post(notification, { window, onActivate });
+    notifier.click();
+
+    expect(window.calls).toEqual([]);
+    expect(onActivate).toHaveBeenCalledWith({ kind: 'run', runId: 'run-1' });
   });
 
   it('still reports the run when the window is gone by the time it is clicked', () => {

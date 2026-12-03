@@ -8,6 +8,7 @@ import {
   answerButtonsOf,
   openFold,
   openReceipt,
+  pressFold,
   verdictOf,
 } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
@@ -2254,6 +2255,7 @@ describe('ApprovalCard — Enter moves to the next question', () => {
         onRespond={vi.fn()}
       />,
     );
+    openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('yes');
     expect(verdictOf(el).textContent).toContain('You approved');
     expect(verdictOf(el).textContent).toContain('saved as revision 4');
@@ -2270,6 +2272,7 @@ describe('ApprovalCard — Enter moves to the next question', () => {
         onRespond={vi.fn()}
       />,
     );
+    openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('no');
     expect(verdictOf(el).textContent).toContain(
       'Not saved — the project has been deleted',
@@ -3514,8 +3517,8 @@ describe('ApprovalCard answer row and receipt', () => {
   });
 });
 
-describe('ApprovalCard keeps a settled card whole', () => {
-  it('draws a settled save_project_instructions change with its diff and verdict, and no receipt', () => {
+describe('ApprovalCard settles a proposed change to one line', () => {
+  it('folds a settled save_project_instructions change to its summary; one press shows its diff and verdict', () => {
     const el = render(
       <ApprovalCard
         toolName="save_project_instructions"
@@ -3526,9 +3529,23 @@ describe('ApprovalCard keeps a settled card whole', () => {
         onRespond={vi.fn()}
       />,
     );
+    expect(el.textContent).not.toContain('@@ -1 +1 @@');
+    expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).toContain('You approved');
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).toContain('saved as revision 4');
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).not.toContain('save_project_instructions');
+    pressFold(el);
     expect(el.textContent).toContain('@@ -1 +1 @@');
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
     expect(verdictOf(el).dataset.outcome).toBe('yes');
+    pressFold(el);
+    expect(el.textContent).not.toContain('@@ -1 +1 @@');
   });
 
   it('says a declined proposed change was declined, not denied', () => {
@@ -3540,6 +3557,7 @@ describe('ApprovalCard keeps a settled card whole', () => {
         onRespond={vi.fn()}
       />,
     );
+    openFold(el);
     expect(verdictOf(el).textContent).toContain('You declined');
     expect(verdictOf(el).textContent).not.toContain('You denied');
   });
@@ -3554,6 +3572,7 @@ describe('ApprovalCard keeps a settled card whole', () => {
         onRespond={vi.fn()}
       />,
     );
+    openFold(el);
     expect(verdictOf(el).textContent).toContain('You approved');
     expect(verdictOf(el).textContent).toContain('Saved');
   });

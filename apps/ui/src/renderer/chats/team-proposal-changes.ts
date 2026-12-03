@@ -140,7 +140,7 @@ const LONG_FIELDS = new Set(['instructions', 'howToWork', 'text', 'character']);
 /** A value short enough to read inline, `before → after`. */
 const INLINE_VALUE_CHARS = 60;
 
-const NOT_SET = 'not set';
+export const NOT_SET = 'not set';
 
 const MODE_WORDS: Readonly<Record<string, string>> = {
   lead: 'One lead',

@@ -6,11 +6,16 @@ import {
   TranscriptCard,
   TranscriptCardBody,
   TranscriptCardFooter,
-  TranscriptCardHeader,
   useCardLayout,
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import {
+  type CardFold,
+  SettledCardHeader,
+  settledSummary,
+  useSettledFold,
+} from './settled-fold';
 import { HazardAck, HazardWarning, useHazardGate } from './text-hazard-gate';
 import { recordOf } from './tool-result-text';
 import { useOneShotVerdict } from './use-one-shot-verdict';
@@ -63,6 +68,8 @@ export function BrowserHostCard({
   verdictOption = null,
   verdictTime = null,
   expired = false,
+  foldKey,
+  fold,
   onRespond,
 }: {
   request: BrowserHostRequest;
@@ -74,6 +81,10 @@ export function BrowserHostCard({
   verdictOption?: string | null;
   /** The turn ended before an answer — no verdict can apply anymore. */
   expired?: boolean;
+  /** Where the answered card's fold is remembered within the thread. */
+  foldKey?: string;
+  /** The fold, when the card around it owns it. */
+  fold?: CardFold;
   onRespond: (
     allow: boolean,
     answer?: string,
@@ -86,88 +97,97 @@ export function BrowserHostCard({
     `${request.memberName} ${request.host} ${request.url}`,
   );
   const gallery = useCardLayout() === 'gallery';
+  const settledFold = useSettledFold(foldKey, verdict, fold);
+  const verb = verdict ? 'You approved' : 'You denied';
   return (
     <TranscriptCard
       data-slot="browser-host-card"
       needsYou={verdict === null && !expired}>
-      <TranscriptCardHeader
+      <SettledCardHeader
+        fold={settledFold}
+        outcome={verdict === true}
+        summary={settledSummary(verb, verdictOption, request.host)}
         icon={<Globe aria-hidden="true" />}
         title={`${request.memberName} wants to open ${request.host}`}
       />
-      <TranscriptCardBody className="flex flex-col gap-[8px]">
-        <HazardWarning hazards={gate.hazards} subject="this address" />
-        <p className="m-0 text-[12px] text-muted-foreground">
-          First visit to this site in this chat. The agent will be able to read
-          and click on its pages.
-        </p>
-        <p className="m-0 min-w-0 text-[12px] break-all text-hint">
-          {request.url}
-        </p>
-      </TranscriptCardBody>
-      {expired && verdict === null ? (
-        <TranscriptCardFooter>
-          <p className="m-0 text-[12px] text-hint">
-            ⏱ expired — the turn ended before an answer
-          </p>
-        </TranscriptCardFooter>
-      ) : sending ? (
-        <TranscriptCardFooter>
-          <p className="m-0 text-[12px] text-hint">Sending…</p>
-        </TranscriptCardFooter>
-      ) : verdict === null ? (
-        <TranscriptCardFooter className="flex-col items-stretch">
-          {gate.hazards.gates ? (
-            <div className="flex">
-              <HazardAck
-                id={gate.ackId}
-                checked={gate.acknowledged}
-                onCheckedChange={gate.setAcknowledged}
+      {settledFold.collapsed ? null : (
+        <>
+          <TranscriptCardBody className="flex flex-col gap-[8px]">
+            <HazardWarning hazards={gate.hazards} subject="this address" />
+            <p className="m-0 text-[12px] text-muted-foreground">
+              First visit to this site in this chat. The agent will be able to
+              read and click on its pages.
+            </p>
+            <p className="m-0 min-w-0 text-[12px] break-all text-hint">
+              {request.url}
+            </p>
+          </TranscriptCardBody>
+          {expired && verdict === null ? (
+            <TranscriptCardFooter>
+              <p className="m-0 text-[12px] text-hint">
+                ⏱ expired — the turn ended before an answer
+              </p>
+            </TranscriptCardFooter>
+          ) : sending ? (
+            <TranscriptCardFooter>
+              <p className="m-0 text-[12px] text-hint">Sending…</p>
+            </TranscriptCardFooter>
+          ) : verdict === null ? (
+            <TranscriptCardFooter className="flex-col items-stretch">
+              {gate.hazards.gates ? (
+                <div className="flex">
+                  <HazardAck
+                    id={gate.ackId}
+                    checked={gate.acknowledged}
+                    onCheckedChange={gate.setAcknowledged}
+                  />
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-[8px]">
+                <Button
+                  type="button"
+                  className={cn(
+                    PHONE_BUTTON_CLASS,
+                    gallery && GALLERY_ACTION_CLASS,
+                  )}
+                  disabled={gate.blocksApprove}
+                  onClick={() => respond(true)}>
+                  Approve
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className={cn(
+                    PHONE_BUTTON_CLASS,
+                    gallery && GALLERY_ACTION_CLASS,
+                  )}
+                  title="Lets this agent open any address in this chat until Geniro quits"
+                  disabled={gate.blocksApprove}
+                  onClick={() =>
+                    respond(true, undefined, undefined, SESSION_OPTION_ID)
+                  }>
+                  Allow for this session
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
+                  onClick={() => respond(false)}>
+                  Deny
+                </Button>
+              </div>
+            </TranscriptCardFooter>
+          ) : (
+            <TranscriptCardFooter className="flex-col items-stretch">
+              <CardVerdict
+                outcome={verdict}
+                verb={verb}
+                detail={verdictOption}
+                time={verdictTime}
               />
-            </div>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-[8px]">
-            <Button
-              type="button"
-              className={cn(
-                PHONE_BUTTON_CLASS,
-                gallery && GALLERY_ACTION_CLASS,
-              )}
-              disabled={gate.blocksApprove}
-              onClick={() => respond(true)}>
-              Approve
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              className={cn(
-                PHONE_BUTTON_CLASS,
-                gallery && GALLERY_ACTION_CLASS,
-              )}
-              title="Lets this agent open any address in this chat until Geniro quits"
-              disabled={gate.blocksApprove}
-              onClick={() =>
-                respond(true, undefined, undefined, SESSION_OPTION_ID)
-              }>
-              Allow for this session
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
-              onClick={() => respond(false)}>
-              Deny
-            </Button>
-          </div>
-        </TranscriptCardFooter>
-      ) : (
-        <TranscriptCardFooter className="flex-col items-stretch">
-          <CardVerdict
-            outcome={verdict}
-            verb={verdict ? 'You approved' : 'You denied'}
-            detail={verdictOption}
-            time={verdictTime}
-          />
-        </TranscriptCardFooter>
+            </TranscriptCardFooter>
+          )}
+        </>
       )}
     </TranscriptCard>
   );

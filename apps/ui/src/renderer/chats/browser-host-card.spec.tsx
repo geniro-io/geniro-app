@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { verdictOf } from '../__tests__/receipt';
+import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import {
@@ -171,6 +171,7 @@ describe('the new-host card', () => {
         />,
       ),
     );
+    openFold(container!);
     expect(verdictOf(container!).dataset.outcome).toBe('yes');
     expect(verdictOf(container!).textContent).toContain('You approved');
     expect(verdictOf(container!).textContent).toContain(
@@ -179,7 +180,7 @@ describe('the new-host card', () => {
     expect(container!.querySelectorAll('[data-slot="button"]')).toHaveLength(0);
   });
 
-  it('keeps a settled host request drawn whole, with no receipt to open', () => {
+  it('folds a settled host request to its summary; one press opens its address and verdict', () => {
     act(() =>
       root.render(
         <BrowserHostCard
@@ -190,8 +191,19 @@ describe('the new-host card', () => {
         />,
       ),
     );
-    expect(container.textContent).toContain('staging.acme.dev');
+    const summary = container.querySelector(
+      '[data-slot="settled-card-summary"]',
+    );
+    expect(summary?.textContent).toContain('You approved');
+    expect(summary?.textContent).toContain('staging.acme.dev');
+    expect(summary?.textContent).toContain('Allow for this session');
+    expect(container.textContent).not.toContain(REQUEST.url);
+    pressFold(container);
+    expect(container.textContent).toContain(REQUEST.url);
     expect(container.querySelector('[data-slot="receipt"] button')).toBeNull();
+    expect(verdictOf(container).textContent).toContain('You approved');
+    pressFold(container);
+    expect(container.textContent).not.toContain(REQUEST.url);
   });
 
   it('holds both approving buttons behind a hazard acknowledgement', () => {

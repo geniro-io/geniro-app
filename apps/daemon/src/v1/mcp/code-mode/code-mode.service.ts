@@ -78,7 +78,10 @@ interface ScriptCall {
   handedBack: boolean;
   /** Stops the script itself; the calls it made go on unless `innerStop` trips. */
   stopScript: AbortController;
-  /** Set once the hand-back time passed: the next call that waits hands back at once. */
+  /**
+   * Set once the hand-back time passed: the script's next call of any kind
+   * hands back at once, since whether it would wait is known only after it ran.
+   */
   deadlinePassed: boolean;
 }
 

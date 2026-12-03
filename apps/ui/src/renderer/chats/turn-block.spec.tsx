@@ -776,17 +776,23 @@ describe('a turn end the run owns', () => {
   });
 });
 
-describe('a member block’s own figures and a turn cut in two', () => {
+describe('a turn block draws no figures line, and a turn cut in two', () => {
   function renderRows(
     rows: ChatItem[],
     reading: ((memberId: string) => MemberTurnReading | null) | null = null,
+    soloAgent = false,
   ): void {
     const entries = buildTurnBlocks(groupTranscript(rows));
     act(() => {
       root.render(
         <MemberTurnReadingContext.Provider value={reading}>
           {entries.map((entry, index) => (
-            <TranscriptEntryView key={index} entry={entry} nodes={NODES} />
+            <TranscriptEntryView
+              key={index}
+              entry={entry}
+              nodes={NODES}
+              soloAgent={soloAgent}
+            />
           ))}
         </MemberTurnReadingContext.Provider>,
       );
@@ -800,33 +806,19 @@ describe('a member block’s own figures and a turn cut in two', () => {
     contextTokens: 96_400,
     contextWindowTokens: 200_000,
   };
-  const figures = (): Element | null =>
-    container.querySelector(
-      '[data-role="turn-block"] [data-slot="turn-block-header"] [data-slot="turn-figures"]',
-    );
+  const figuresLine = (): Element | null =>
+    container.querySelector('[data-slot="turn-figures"]');
 
-  it('states a finished turn’s length, context and spend in its header', () => {
+  it('draws no figures line for a finished team turn, though its last row carries the usage', () => {
     renderRows([
       say('Reviewed.'),
       item('turn_complete', { usage, stopReason: 'end_turn' }, 'fox'),
     ]);
-    expect(
-      figures()?.querySelector('[data-slot="turn-figures-duration"]')
-        ?.textContent,
-    ).toBe('4m 0s');
-    expect(
-      figures()?.querySelector('[data-slot="turn-figures-tokens"]')
-        ?.textContent,
-    ).toBe('96.4k / 200k');
-    expect(
-      figures()?.querySelector('[data-slot="turn-figures-cost"]')?.textContent,
-    ).toBe('$0.38');
-    expect(
-      figures()?.querySelector('[data-slot="turn-figures-context"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[data-role="turn-block"]')).not.toBeNull();
+    expect(figuresLine()).toBeNull();
   });
 
-  it('states a failed turn’s figures from the error it ended on', () => {
+  it('draws no figures line for a failed team turn either', () => {
     renderRows([
       say('Opening the draft.'),
       item(
@@ -842,12 +834,11 @@ describe('a member block’s own figures and a turn cut in two', () => {
         'fox',
       ),
     ]);
-    expect(
-      figures()?.querySelector('[data-slot="turn-figures-cost"]')?.textContent,
-    ).toBe('$0.06');
+    expect(container.querySelector('[data-role="turn-block"]')).not.toBeNull();
+    expect(figuresLine()).toBeNull();
   });
 
-  it('reads a running turn from the member’s live reading, and states nothing a reading does not hold', () => {
+  it('draws no figures line for a running team turn, even when the member’s live reading holds its context', () => {
     renderRows([say('Working on it.')], (memberId) =>
       memberId === 'fox'
         ? {
@@ -858,18 +849,23 @@ describe('a member block’s own figures and a turn cut in two', () => {
           }
         : null,
     );
-    expect(
-      figures()?.querySelector('[data-slot="turn-figures-tokens"]')
-        ?.textContent,
-    ).toBe('50k / 200k');
-    expect(
-      figures()?.querySelector('[data-slot="turn-figures-cost"]'),
-    ).toBeNull();
+    expect(container.querySelector('[data-role="turn-block"]')).not.toBeNull();
+    expect(figuresLine()).toBeNull();
+  });
 
-    act(() => root.unmount());
-    root = createRoot(container);
-    renderRows([say('Working on it.')], () => null);
-    expect(figures()).toBeNull();
+  it('draws no figures line for a solo turn', () => {
+    renderRows(
+      [
+        say('Reviewed.'),
+        item('turn_complete', { usage, stopReason: 'end_turn' }, 'fox'),
+      ],
+      null,
+      true,
+    );
+    expect(
+      container.querySelector('[data-role="turn-block"][data-solo="true"]'),
+    ).not.toBeNull();
+    expect(figuresLine()).toBeNull();
   });
 
   it('folds the earlier part of a turn another member cut, says it continues below, and opens on a press', () => {
@@ -893,8 +889,7 @@ describe('a member block’s own figures and a turn cut in two', () => {
       earlier!.querySelector('[data-slot="turn-block-continued-where"]')
         ?.textContent,
     ).toBe('continued below');
-    expect(earlier!.querySelector('[data-slot="turn-figures"]')).toBeNull();
-    expect(later!.querySelector('[data-slot="turn-figures"]')).not.toBeNull();
+    expect(figuresLine()).toBeNull();
 
     act(() =>
       earlier!
@@ -952,12 +947,10 @@ describe('a member block’s own figures and a turn cut in two', () => {
     expect(
       block.querySelector('[data-slot="turn-block-continued-where"]'),
     ).toBeNull();
-    expect(block.querySelectorAll('[data-slot="turn-figures"]')).toHaveLength(
-      1,
-    );
+    expect(figuresLine()).toBeNull();
   });
 
-  it('lets a long name give way only after the preview, and keeps the figures on the header’s one line', () => {
+  it('lets a long name give way only after the preview, on the header’s one line', () => {
     renderRows([
       say('Reading the draft against the plan.'),
       item('message', { text: 'Meanwhile, my part.' }, 'writer', 'assistant'),
@@ -972,9 +965,5 @@ describe('a member block’s own figures and a turn cut in two', () => {
     expect(preview?.className).toContain('flex-1');
     const header = later!.querySelector('[data-slot="turn-block-header"]');
     expect(header?.className).not.toContain('flex-wrap');
-    expect(
-      header?.querySelector('[data-slot="turn-figures"]')?.parentElement
-        ?.className,
-    ).toContain('shrink-0');
   });
 });

@@ -29,6 +29,14 @@ export const CARD_CLASS: Record<ComposerLook, string> = {
   line: 'flex flex-wrap items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[6px] shadow-[0_0_0_1px_var(--border)]',
 };
 
+/** A composer card's ring while its field holds the focus. */
+export const CARD_FOCUS_CLASS =
+  'transition-shadow duration-fast ease-standard has-[textarea:focus]:shadow-[0_0_0_1px_var(--ring)]';
+
+/** A composer field drawn bare inside its card, which carries the look. */
+export const FIELD_RESET_CLASS =
+  'rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:border-0 focus-visible:ring-0';
+
 export const FIELD_CLASS: Record<ComposerLook, string> = {
   start: 'min-h-[52px] text-[14px]/[21px]',
   thread: 'min-h-[44px] text-[14px]/[21px]',
@@ -70,7 +78,7 @@ export function MessageComposer({
     ...textareaProps,
     className: cn(
       COMPOSER_TEXTAREA_GROWTH,
-      'rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:border-0 focus-visible:ring-0',
+      FIELD_RESET_CLASS,
       FIELD_CLASS[look],
       textareaProps.className,
     ),
@@ -157,7 +165,7 @@ export function MessageComposer({
         data-slot="composer-card"
         data-look={look}
         className={cn(
-          'transition-shadow duration-fast ease-standard has-[textarea:focus]:shadow-[0_0_0_1px_var(--ring)]',
+          CARD_FOCUS_CLASS,
           CARD_CLASS[look],
           dragging && 'hidden',
         )}>

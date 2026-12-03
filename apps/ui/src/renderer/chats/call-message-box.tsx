@@ -14,7 +14,12 @@ import { cn } from '../components/ui/utils';
 import { AttachmentStrip } from './attachment-strip';
 import { COMPOSER_TEXTAREA_GROWTH } from './composer-card';
 import { isComposerSendKey } from './composer-keys';
-import { CARD_CLASS, FIELD_CLASS } from './message-composer';
+import {
+  CARD_CLASS,
+  CARD_FOCUS_CLASS,
+  FIELD_CLASS,
+  FIELD_RESET_CLASS,
+} from './message-composer';
 import { insertPastedFilePaths } from './paste-file-paths';
 import { QueuedStrip } from './queued-strip';
 import { SendButton } from './send-button';
@@ -201,10 +206,7 @@ export function CallMessagePanel({
       <div
         data-slot="call-message-box"
         title={refusal ?? hint}
-        className={cn(
-          'transition-shadow duration-fast ease-standard has-[textarea:focus]:shadow-[0_0_0_1px_var(--ring)]',
-          CARD_CLASS.line,
-        )}>
+        className={cn(CARD_FOCUS_CLASS, CARD_CLASS.line)}>
         <Textarea
           ref={field}
           rows={1}
@@ -214,7 +216,7 @@ export function CallMessagePanel({
           disabled={running && refusal !== null}
           className={cn(
             COMPOSER_TEXTAREA_GROWTH,
-            'rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:border-0 focus-visible:ring-0',
+            FIELD_RESET_CLASS,
             FIELD_CLASS.line,
           )}
           onChange={(event) => setText(event.target.value)}

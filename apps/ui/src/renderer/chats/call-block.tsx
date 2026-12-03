@@ -516,11 +516,6 @@ function useCallReadings(block: CallBlockEntry, callee: string): CallReadings {
 }
 
 /**
- * The foot of a call's conversation: the message box for its callee, and the
- * tool count and figures. One component for the card and the agent's popup, so
- * the two never state a call differently.
- */
-/**
  * A call's message field with its figures under it, shared by the card's open
  * row and the whole-conversation popup. The figures stay when there is no field.
  */
@@ -554,6 +549,11 @@ function CallMessageFooter({
   );
 }
 
+/**
+ * The foot of a call's conversation: the message box for its callee, and the
+ * tool count and figures. One component for the card and the agent's popup, so
+ * the two never state a call differently.
+ */
 function CallFooterRow({
   block,
   callee,

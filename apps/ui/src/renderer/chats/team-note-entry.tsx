@@ -49,7 +49,9 @@ export function TeamNoteEntry({
         superseded && !selected && 'opacity-60',
       )}>
       <TeamNoteKindBadge kind={note.kind} />
-      <div data-slot="team-note-body" className="col-start-2 flex min-w-0 flex-col gap-1">
+      <div
+        data-slot="team-note-body"
+        className="col-start-2 flex min-w-0 flex-col gap-1">
         <MarkdownContent
           content={note.text}
           className={cn(
@@ -59,59 +61,59 @@ export function TeamNoteEntry({
           )}
         />
         <button
-        type="button"
-        onClick={() => onSelect(note.seq)}
-        aria-expanded={selected}
-        aria-label={`${note.kind} note by ${author}`}
-        className="-mx-1 flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[12px] text-hint focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-        <span className="truncate">{author}</span>
-        <span aria-hidden>·</span>
-        <time
-          dateTime={note.createdAt}
-          title={formatDateTime(note.createdAt)}
-          className="shrink-0 whitespace-nowrap tabular-nums">
-          {formatClockTime(note.createdAt)}
-        </time>
-        {superseded ? (
-          <span title="A newer note replaces this one" className="shrink-0">
-            superseded
-          </span>
-        ) : null}
+          type="button"
+          onClick={() => onSelect(note.seq)}
+          aria-expanded={selected}
+          aria-label={`${note.kind} note by ${author}`}
+          className="-mx-1 flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[12px] text-hint focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          <span className="truncate">{author}</span>
+          <span aria-hidden>·</span>
+          <time
+            dateTime={note.createdAt}
+            title={formatDateTime(note.createdAt)}
+            className="shrink-0 whitespace-nowrap tabular-nums">
+            {formatClockTime(note.createdAt)}
+          </time>
+          {superseded ? (
+            <span title="A newer note replaces this one" className="shrink-0">
+              superseded
+            </span>
+          ) : null}
         </button>
         {selected ? (
-        <div
-          data-slot="team-note-actions"
-          className="flex flex-wrap items-center gap-1">
-          {onJump === undefined ? null : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onJump(note.seq)}>
-              <ArrowUpRight />
-              Open in chat
-            </Button>
-          )}
-          {newer === null ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onSelect(newer)}>
-              Show the newer note
-            </Button>
-          )}
-          {earlier === null ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onSelect(earlier)}>
-              Show the note it replaces
-            </Button>
-          )}
-        </div>
-      ) : null}
+          <div
+            data-slot="team-note-actions"
+            className="flex flex-wrap items-center gap-1">
+            {onJump === undefined ? null : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onJump(note.seq)}>
+                <ArrowUpRight />
+                Open in chat
+              </Button>
+            )}
+            {newer === null ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onSelect(newer)}>
+                Show the newer note
+              </Button>
+            )}
+            {earlier === null ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onSelect(earlier)}>
+                Show the note it replaces
+              </Button>
+            )}
+          </div>
+        ) : null}
       </div>
     </li>
   );

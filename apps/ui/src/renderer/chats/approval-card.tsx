@@ -549,6 +549,18 @@ function startsCollapsed(press: boolean | null, verdict: boolean | null) {
   return press ?? verdict !== null;
 }
 
+/**
+ * Where a question card's fold press is kept: a press made while it waited is
+ * kept apart from one made after the answer, so an answered card starts folded
+ * whatever the reader did before answering.
+ */
+function questionFoldKey(
+  key: string | undefined,
+  verdict: boolean | null,
+): string | undefined {
+  return key === undefined || verdict === null ? key : `${key}:answered`;
+}
+
 function QuestionCard({
   questions,
   requester,
@@ -614,7 +626,7 @@ function QuestionCard({
     settled card starts folded; the reader's own press overrides that.
   */
   const [foldPress, setFoldPress] = useThreadOverride(
-    fold === undefined ? memoryKey : undefined,
+    fold === undefined ? questionFoldKey(memoryKey, verdict) : undefined,
   );
   const cardId = useId();
   const secretHintId = `${cardId}-secret-hint`;
@@ -2133,7 +2145,9 @@ function RelayedRequestCard({
               : firstLineOf(plainMarkdownText(first.question)),
         };
   const [press, setPress] = useThreadOverride(
-    asksQuestion ? questionMemoryKey(requestId) : undefined,
+    asksQuestion
+      ? questionFoldKey(questionMemoryKey(requestId), verdict)
+      : undefined,
   );
   const known = useThreadIdentity(relay.threadRunId);
   const fold: QuestionFold | undefined = asksQuestion

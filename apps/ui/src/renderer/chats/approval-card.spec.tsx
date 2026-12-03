@@ -2784,7 +2784,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
       ).toBe('✓ answered · Blue');
     });
 
-    it('a card the user folded and reopened while pending stays open once answered', () => {
+    it('a card the user folded and reopened while pending folds once answered, and a press after the answer opens it', () => {
       const el = render(
         <ApprovalCard
           toolName="AskUserQuestion"
@@ -2809,6 +2809,8 @@ describe('ApprovalCard — hazardous-character warning', () => {
           />,
         );
       });
+      expect(toggleOf(el).getAttribute('aria-expanded')).toBe('false');
+      click(toggleOf(el));
       expect(toggleOf(el).getAttribute('aria-expanded')).toBe('true');
       expect(verdictOf(el).dataset.outcome).toBe('yes');
     });

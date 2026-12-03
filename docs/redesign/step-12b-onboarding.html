@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geniro redesign · step 12b · onboarding</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0}
+.pg{--bg0:#e9e9e9;--bg1:#f2f2f2;--bg2:#fcfcfc;--bg3:#ffffff;--bg4:#e9e9e9;--line:rgba(0,0,0,.1);--tx:#171717;--tx2:#616161;--tx3:#949494;--ac:#171717;--ac-ink:#ffffff;--ok:#0f8546;--att:#a2671f;--bad:#d6304f;--info:#0b78b8;--vio:#5b3fd0;
+ --font:Inter,-apple-system,system-ui,"Segoe UI",sans-serif;
+ background:var(--bg0);color:var(--tx);font-family:var(--font);font-size:14px;line-height:1.5;min-height:100vh}
+.pg[data-th=dark]{--bg0:#0d0d0d;--bg1:#131313;--bg2:#181818;--bg3:#212121;--bg4:#2a2a2a;--line:rgba(255,255,255,.08);--tx:#ededed;--tx2:#a1a1a1;--tx3:#707070;--ac:#f2f2f2;--ac-ink:#141414;--ok:#1fb46a;--att:#e0aa68;--bad:#f0506e;--info:#4ab3f4;--vio:#8468e8}
+.wrap{max-width:1120px;margin:0 auto;padding:24px 16px 64px}
+.eyebrow{font-size:12.5px;color:var(--tx2);margin-bottom:4px}
+.title{font-size:24px;line-height:1.25;margin:0 0 8px;font-weight:600;letter-spacing:-.01em}
+.lead{color:var(--tx2);max-width:74ch;margin:0 0 16px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:0 0 8px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;background:var(--bg2);max-width:100%;flex-wrap:wrap}
+.seg button{all:unset;box-sizing:border-box;cursor:pointer;padding:5px 12px;border-radius:7px;font-size:13px;font-weight:500;color:var(--tx2);white-space:nowrap}
+.seg button:hover{color:var(--tx)}
+.seg button[aria-pressed=true]{background:var(--bg3);color:var(--tx);box-shadow:0 0 0 1px var(--line)}
+.seg button:focus-visible{outline:2px solid var(--info);outline-offset:1px}
+.cap{font-size:12.5px;color:var(--tx2);margin:0}
+.frame-sec{margin-top:36px}
+.frame-sec h2{font-size:18px;font-weight:600;margin:0 0 4px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 0}
+.pf{position:relative;container-type:inline-size;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--bg2);color:var(--tx);font-family:var(--font);font-size:13px;line-height:1.45;margin:8px 0 6px}
+.pf.narrow{max-width:600px}
+.pf-tb{height:28px;background:var(--bg0);display:flex;align-items:center;gap:7px;padding:0 12px;border-bottom:1px solid var(--line)}
+.pf-tb i{width:11px;height:11px;border-radius:50%;display:block;background:#ff5f57}.pf-tb i+i{background:#febc2e}.pf-tb i+i+i{background:#28c840}
+.pf-tb span{margin-left:auto;font-size:11px;color:var(--tx3)}
+.pf-b{display:flex;flex-direction:column;height:600px}
+.pf-rail{background:var(--bg1);border-bottom:1px solid var(--line);flex:none}
+.pf-logo{display:none;padding:16px 16px 12px}
+.pf-logo b{font-size:17px;letter-spacing:-.02em}.pf-logo p{margin:8px 0 0;font-size:12px;color:var(--tx3)}
+.pf-nav{display:flex;gap:4px;padding:6px;overflow-x:auto}
+.pf-sb{display:flex;gap:9px;align-items:flex-start;text-align:left;border:0;background:transparent;color:inherit;font:inherit;padding:7px 9px;border-radius:8px;cursor:pointer;min-width:0;flex:none}
+.pf-sb[aria-current=step]{background:var(--bg4)}
+.pf-num{flex:none;width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;border:1.5px solid var(--tx3);color:var(--tx2)}
+.pf-sb[aria-current=step] .pf-num{background:var(--ac);color:var(--ac-ink);border-color:var(--ac)}
+.pf-sb.done .pf-num{background:var(--bg4);border-color:var(--bg4);color:var(--ok)}
+.pf-sl{display:flex;flex-direction:column;min-width:0}
+.pf-sl b{font-weight:500;font-size:13px;white-space:nowrap}
+.pf-sl small{display:none;font-size:12px;color:var(--tx3);white-space:nowrap}
+.pf-foot{display:none;margin-top:auto;padding:16px;font-size:12px}
+.pf-foot b{display:block;font-weight:500}.pf-foot span{color:var(--tx3)}
+.pf-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.pf-head{height:46px;flex:none;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 20px}
+.pf-head b{font-size:13px;white-space:nowrap}
+.pf-segs{display:flex;gap:4px}.pf-segs i{display:block;width:22px;height:3px;border-radius:9px;background:var(--bg4)}.pf-segs i.on{background:var(--tx)}
+.pf-head span:last-child{color:var(--tx3);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-scroll{flex:1;overflow:auto;min-height:0}
+.pf-colm{max-width:680px;margin:0 auto;padding:24px 20px}
+.pf-h1{font-size:22px;font-weight:600;line-height:1.25;margin:0 0 6px;letter-spacing:-.01em}
+.pf-lead{color:var(--tx2);font-size:13.5px;margin:0 0 16px}
+.pf-act{height:56px;flex:none;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 20px;gap:8px}
+.pbtn{font:inherit;font-size:13px;height:28px;padding:0 11px;border-radius:7px;border:0;background:var(--bg4);color:var(--tx);cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pbtn.pri{background:var(--ac);color:var(--ac-ink)}
+.pbtn.gh{background:transparent}
+.pbtn:disabled{opacity:.45;cursor:default}
+.pbtn:focus-visible{outline:2px solid var(--info);outline-offset:2px}
+.pcard{background:var(--bg3);border-radius:10px;overflow:hidden}
+.prow{display:flex;align-items:center;gap:10px;padding:9px 14px;min-height:44px;width:100%}
+.prow+.prow{border-top:1px solid var(--line)}
+.pico{flex:none;width:28px;height:28px;border-radius:7px;background:var(--bg4);display:inline-flex;align-items:center;justify-content:center;color:var(--tx2);font-size:13px}
+.pmut{color:var(--tx2)}.phint{color:var(--tx3)}
+.pdot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.pg-t{font-size:13px;font-weight:600;margin:18px 0 6px}
+.psw{flex:none;width:30px;height:18px;border-radius:9px;background:var(--bg4);position:relative;border:0;cursor:pointer;padding:0}
+.psw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--bg3);box-shadow:0 1px 2px rgba(0,0,0,.3);transition:left .12s}
+.psw[aria-checked=true]{background:var(--ac)}.psw[aria-checked=true]::after{left:14px}
+.pseg{display:inline-flex;background:var(--bg4);border-radius:7px;padding:2px;flex:none}
+.pseg button{font:inherit;font-size:12px;border:0;background:transparent;color:var(--tx2);padding:3px 8px;border-radius:5px;cursor:pointer;white-space:nowrap}
+.pseg button[aria-pressed=true]{background:var(--bg3);color:var(--tx)}
+.ptxt{flex:1;min-width:0}
+.ptxt b{font-weight:500;display:block}
+.ptxt small{display:block;color:var(--tx2);font-size:12.5px}
+.pwhy{font:inherit;font-size:12px;color:var(--tx3);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted;margin-left:8px}
+.pwhytext{font-size:12.5px;color:var(--tx2);padding:0 14px 10px 52px;margin-top:-4px;white-space:pre-line}
+.pwarn{font-size:12px;color:var(--att)}
+.pinput{font:inherit;font-size:13px;height:28px;border-radius:7px;border:0;background:var(--bg4);color:var(--tx);padding:0 8px;width:160px}
+.pnote{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--tx3);margin:12px 0 0}
+.pempty{padding:40px 16px;text-align:center;color:var(--tx3)}
+.pempty b{display:block;color:var(--tx);font-size:14px;margin-bottom:4px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:16px}
+.facts .pmut{font-size:12.5px}
+.pick{width:100%;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer;background:transparent}
+.pick.on{background:var(--bg4)}
+.pickbody{padding:0 14px 12px 52px;background:var(--bg4)}
+.pickl{font-size:12.5px;font-weight:500;margin-bottom:4px}
+.pickhint{font-size:12px;margin-top:4px}
+.tour{display:flex;flex-direction:column;gap:12px}
+.tlist{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+.titem{display:flex;gap:8px;align-items:center;border:0;background:transparent;color:inherit;font:inherit;padding:6px 9px;border-radius:8px;cursor:pointer;text-align:left;flex:none}
+.titem[aria-current=true]{background:var(--bg4)}
+.titem .pico{width:24px;height:24px;font-size:12px}
+.titem.seen .pico{color:var(--ok)}
+.tstage{flex:1;min-width:0}
+.tscene{background:var(--bg3);border-radius:10px;height:230px;position:relative;overflow:hidden;padding:12px;font-size:12px}
+.tinfo h4{margin:12px 0 4px;font-size:15px}
+.tinfo p{margin:0 0 6px;color:var(--tx2);font-size:13px}
+.ex{font-size:12.5px;color:var(--tx);background:var(--bg4);border-radius:7px;padding:6px 9px;margin:6px 0}
+.tbar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;flex-wrap:wrap}
+.where{font-size:12px;color:var(--tx3)}
+.sc [data-at]{opacity:0;transform:translateY(4px);transition:opacity .25s,transform .25s}
+.sc [data-at].on{opacity:1;transform:none}
+.sc .ln{display:flex;align-items:center;gap:6px;margin:5px 0}
+.sc .bub{background:var(--bg4);border-radius:9px;padding:6px 9px;display:inline-block;max-width:80%}
+.sc .me{justify-content:flex-end}
+.sc .chip{display:inline-flex;align-items:center;gap:5px;background:var(--bg4);border-radius:6px;padding:2px 7px;font-size:11.5px;white-space:nowrap}
+.sc .ok{color:var(--ok)}.sc .info{color:var(--info)}.sc .att{color:var(--att)}.sc .bad{color:var(--bad)}
+.sc .box{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+.sc .spin{display:inline-block;width:9px;height:9px;border-radius:50%;border:2px solid var(--info);border-right-color:transparent;animation:pspin 1s linear infinite}
+@keyframes pspin{to{transform:rotate(360deg)}}
+.sc .av{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;font-size:10px;font-weight:600;color:#fff;flex:none}
+.sc .attbar{width:3px;align-self:stretch;border-radius:2px;background:var(--att)}
+.sc .board{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;height:150px;position:relative;margin-top:6px}
+.sc .colh{font-size:11px;color:var(--tx2);padding:2px 4px}
+.sc .colb{background:var(--bg2);border-radius:7px}
+.sc .mv{position:absolute;top:24px;left:0;width:calc(25% - 5px);transition:left .5s ease}
+.sc .mv.c2{left:25%}.sc .mv.c3{left:50%}.sc .mv.c4{left:75%}
+.sc .press{transition:background .2s}.sc .press.on2{background:var(--ac);color:var(--ac-ink)}
+.sc .tick::before{content:"☐ "}.sc .tick.on2::before{content:"☑ ";color:var(--ok)}
+@container (max-width:759px){
+ .pf-b{height:680px}
+ .pf-colm{padding:16px}
+ .tinfo h4{margin:8px 0 2px}
+ .tinfo p{margin:0 0 4px}
+ .ex{margin:4px 0}
+ .tbar{margin-top:6px}
+}
+@container (min-width:760px){
+ .pf-b{flex-direction:row}
+ .pf-rail{width:248px;border-bottom:0;border-right:1px solid var(--line);display:flex;flex-direction:column}
+ .pf-logo,.pf-foot{display:block}
+ .pf-nav{flex-direction:column;gap:2px;padding:0 8px;overflow:visible}
+ .pf-sl small{display:block}
+ .tour{flex-direction:row}
+ .tlist{flex-direction:column;width:176px;flex:none;overflow:visible}
+}
+@media (prefers-reduced-motion:reduce){.sc [data-at]{transition:none}.sc .mv{transition:none}.sc .spin{animation:none}.psw::after{transition:none}}
+</style>
+</head>
+<body>
+<main class="pg" id="pg" data-th="dark">
+<div class="wrap">
+<div class="eyebrow">Geniro redesign · step 12b</div>
+<h1 class="title">Onboarding: six steps, the feature tour and the settings step</h1>
+<p class="lead">The approved onboarding, drawn at the app's sizes and tokens, with synthetic data only: the six steps, the feature tour and the Geniro guide window. Decisions and their reasons are in docs/redesign/spec.md, Step 12b.</p>
+<div class="bar"><div class="seg" role="group" aria-label="Theme"><button type="button" data-setth="dark" aria-pressed="true">Dark</button><button type="button" data-setth="light" aria-pressed="false">Light</button></div><span class="cap">Each frame has its own Wide and Narrow switch.</span></div>
+<section class="frame-sec">
+<h2>1 · What is Geniro</h2>
+<p class="cap">Step 1 of 6. Continue leads to the tour.</p>
+<div class="ctl"><span class="seg" role="group" aria-label="Width of this frame"><button type="button" data-for="f-intro" data-width="wide" aria-pressed="true">Wide</button><button type="button" data-for="f-intro" data-width="narrow" aria-pressed="false">Narrow</button></span></div>
+<div class="pf" id="f-intro" data-start="intro"></div>
+</section>
+<section class="frame-sec">
+<h2>2 · What you can do — the tour</h2>
+<p class="cap">Step 2 of 6. Each scene plays once; Replay plays it again; And more is a static card.</p>
+<div class="ctl"><span class="seg" role="group" aria-label="Width of this frame"><button type="button" data-for="f-tour" data-width="wide" aria-pressed="true">Wide</button><button type="button" data-for="f-tour" data-width="narrow" aria-pressed="false">Narrow</button></span></div>
+<div class="pf" id="f-tour" data-start="tour"></div>
+</section>
+<section class="frame-sec">
+<h2>3 · Agents</h2>
+<p class="cap">Step 3 of 6. Body as approved in step 12.</p>
+<div class="ctl"><span class="seg" role="group" aria-label="Width of this frame"><button type="button" data-for="f-agents" data-width="wide" aria-pressed="true">Wide</button><button type="button" data-for="f-agents" data-width="narrow" aria-pressed="false">Narrow</button></span></div>
+<div class="pf" id="f-agents" data-start="agents"></div>
+</section>
+<section class="frame-sec">
+<h2>4 · Profiles</h2>
+<p class="cap">Step 4 of 6. Body as approved in step 12.</p>
+<div class="ctl"><span class="seg" role="group" aria-label="Width of this frame"><button type="button" data-for="f-profiles" data-width="wide" aria-pressed="true">Wide</button><button type="button" data-for="f-profiles" data-width="narrow" aria-pressed="false">Narrow</button></span></div>
+<div class="pf" id="f-profiles" data-start="profiles"></div>
+</section>
+<section class="frame-sec">
+<h2>5 · Settings</h2>
+<p class="cap">Step 5 of 6. 17 settings in seven groups; Why? opens the text from Settings.</p>
+<div class="ctl"><span class="seg" role="group" aria-label="Width of this frame"><button type="button" data-for="f-settings" data-width="wide" aria-pressed="true">Wide</button><button type="button" data-for="f-settings" data-width="narrow" aria-pressed="false">Narrow</button></span></div>
+<div class="pf" id="f-settings" data-start="settings"></div>
+</section>
+<section class="frame-sec">
+<h2>6 · Where to start</h2>
+<p class="cap">Step 6 of 6. The tour line points to Help → Geniro guide.</p>
+<div class="ctl"><span class="seg" role="group" aria-label="Width of this frame"><button type="button" data-for="f-start" data-width="wide" aria-pressed="true">Wide</button><button type="button" data-for="f-start" data-width="narrow" aria-pressed="false">Narrow</button></span></div>
+<div class="pf" id="f-start" data-start="start"></div>
+</section>
+<section class="frame-sec">
+<h2>7 · Geniro guide window</h2>
+<p class="cap">Opened from Help → Geniro guide. Close guide or Escape closes it.</p>
+<div class="ctl"><span class="seg" role="group" aria-label="Width of this frame"><button type="button" data-for="f-guide" data-width="wide" aria-pressed="true">Wide</button><button type="button" data-for="f-guide" data-width="narrow" aria-pressed="false">Narrow</button></span></div>
+<div class="pf" id="f-guide" data-start="guide"></div>
+</section>
+</div>
+</main>
+<script>window.__DATA={"scenes":{"chats":"\u003cdiv class=\"sc\">\n\u003cdiv class=\"ln\" style=\"justify-content:space-between\">\u003cb>Add dark mode\u003c/b>\u003cspan class=\"chip\">Claude Code · sonnet\u003c/span>\u003c/div>\n\u003cdiv class=\"ln me\" data-at=\"0\">\u003cspan class=\"bub\">Add a dark mode toggle to Settings\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"500\">\u003cspan class=\"spin\">\u003c/span>\u003cspan class=\"pmut\">Thinking · reading the settings page\u003c/span>\u003c/div>\n\u003cdiv class=\"box\" data-at=\"1100\">\u003cdiv class=\"tick\" data-c2=\"1700\">Find the settings page\u003c/div>\u003cdiv class=\"tick\" data-c2=\"2300\">Add the toggle and its style\u003c/div>\u003cdiv class=\"tick\" data-c2=\"2900\">Run the tests\u003c/div>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"3300\">\u003cspan class=\"chip\">3 files · \u003cspan class=\"ok\">+42\u003c/span> \u003cspan class=\"bad\">−8\u003c/span>\u003c/span>\u003cspan class=\"chip\">Review changes\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"3800\">\u003cspan class=\"ok\">●\u003c/span>\u003cspan>Done. The toggle is in Settings → General; the tests pass.\u003c/span>\u003c/div>\n\u003c/div>","agents":"\u003cdiv class=\"sc\">\n\u003cdiv class=\"box\" style=\"padding:0\">\n\u003cdiv class=\"prow\">\u003cspan class=\"pico\">C\u003c/span>\u003cb>Claude Code\u003c/b>\u003cspan style=\"margin-left:auto\">\u003cspan class=\"pdot\" style=\"background:var(--ok)\">\u003c/span>Ready\u003c/span>\u003c/div>\n\u003cdiv class=\"prow\">\u003cspan class=\"pico\">▣\u003c/span>\u003cb>Cursor Agent\u003c/b>\u003cspan style=\"margin-left:auto\" class=\"att\" data-at=\"0\">\u003cspan class=\"pdot\" style=\"background:var(--att)\">\u003c/span>Not signed in\u003c/span>\u003c/div>\n\u003cdiv class=\"prow\">\u003cspan class=\"pico\">‹›\u003c/span>\u003cb>Codex\u003c/b>\u003cspan style=\"margin-left:auto\">\u003cspan class=\"bad\">\u003cspan class=\"pdot\" style=\"background:var(--bad)\">\u003c/span>Not installed\u003c/span>\u003c/span>\u003c/div>\n\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"700\">\u003cspan class=\"chip\">Install Codex\u003c/span>\u003cspan class=\"spin\">\u003c/span>\u003cspan class=\"pmut\">Installing… then Ready\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"1500\">\u003cspan class=\"chip\">Sign in to Cursor\u003c/span>\u003cspan class=\"ok\">✓ Ready\u003c/span>\u003c/div>\n\u003cdiv class=\"box\" data-at=\"2300\">\u003cb>Reviewer\u003c/b> · agent pool: \u003cspan class=\"chip\">1 Claude · work\u003c/span> \u003cspan class=\"chip\">2 Claude · personal\u003c/span> \u003cspan class=\"chip\">3 Codex\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"3200\">\u003cspan class=\"att\">●\u003c/span>\u003cspan>Slot 1 hit its usage limit — slot 2 takes over, the work goes on.\u003c/span>\u003c/div>\n\u003c/div>","teams":"\u003cdiv class=\"sc\">\n\u003cdiv class=\"ln\">\u003cspan class=\"chip\">Team · Plan, build, review\u003c/span>\u003cspan class=\"pmut\">You: ship the CSV export\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"300\">\u003cspan class=\"av\" style=\"background:#0b78b8\">B\u003c/span>\u003cb>Builder\u003c/b>\u003cspan class=\"pmut\">leads · takes your message\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"900\" style=\"padding-left:22px\">\u003cspan class=\"info\">↳\u003c/span>\u003cspan class=\"av\" style=\"background:#5b3fd0\">P\u003c/span>\u003cb>Planner\u003c/b>\u003cspan class=\"pmut\">call: “plan the export”\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"1700\" style=\"padding-left:22px\">\u003cspan class=\"ok\">✓\u003c/span>\u003cspan class=\"pmut\">Planner answered: 4 steps\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"2300\">\u003cspan class=\"spin\">\u003c/span>\u003cspan class=\"pmut\">Builder works · 3 files changed\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"3000\" style=\"padding-left:22px\">\u003cspan class=\"info\">↳\u003c/span>\u003cspan class=\"av\" style=\"background:#0f8546\">R\u003c/span>\u003cb>Reviewer\u003c/b>\u003cspan class=\"pmut\">call: “review the change”\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"3800\" style=\"padding-left:22px\">\u003cspan class=\"ok\">✓\u003c/span>\u003cspan class=\"pmut\">1 finding — Builder fixed it\u003c/span>\u003c/div>\n\u003c/div>","dynamic":"\u003cdiv class=\"sc\">\n\u003cdiv class=\"ln\" style=\"justify-content:space-between\">\u003cb>Billing fix\u003c/b>\u003cspan class=\"chip\" data-at=\"2600\">team · 4 agents\u003c/span>\u003c/div>\n\u003cdiv class=\"ln me\" data-at=\"0\">\u003cspan class=\"bub\">Have a team ship the billing fix\u003c/span>\u003c/div>\n\u003cdiv class=\"box\" data-at=\"700\">\u003cb>Team plan\u003c/b> \u003cspan class=\"pmut\">· this chat leads\u003c/span>\n\u003cdiv class=\"ln\">\u003cspan class=\"av\" style=\"background:#0b78b8\">B\u003c/span>Backend \u003cspan class=\"pmut\">· Codex · fix the rounding\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\">\u003cspan class=\"av\" style=\"background:#5b3fd0\">F\u003c/span>Frontend \u003cspan class=\"pmut\">· Cursor · show the new total\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\">\u003cspan class=\"av\" style=\"background:#0f8546\">R\u003c/span>Reviewer \u003cspan class=\"pmut\">· Claude · review both\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" style=\"justify-content:flex-end\">\u003cspan class=\"chip press\" data-c2=\"1900\">Start\u003c/span>\u003c/div>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"3200\">\u003cspan class=\"spin\">\u003c/span>\u003cspan class=\"pmut\">Backend is working · your conversation stays\u003c/span>\u003c/div>\n\u003c/div>","command":"\u003cdiv class=\"sc\">\n\u003cdiv class=\"box\" style=\"text-align:center\">\u003cb>Manager\u003c/b> \u003cspan class=\"pmut\">· Claude · runs 4 threads\u003c/span>\u003c/div>\n\u003cdiv style=\"display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px\">\n\u003cdiv class=\"box\">\u003cdiv class=\"pmut\" style=\"font-size:11px\">● Billing · 2\u003c/div>\n\u003cdiv class=\"ln\">\u003cspan class=\"spin\">\u003c/span>Fix rounding\u003c/div>\n\u003cdiv class=\"ln\" style=\"gap:6px\">\u003cspan class=\"attbar\" data-at=\"1200\">\u003c/span>\u003cspan>Export CSV\u003c/span>\u003cspan class=\"chip att\" data-at=\"1200\">Needs you\u003c/span>\u003c/div>\u003c/div>\n\u003cdiv class=\"box\">\u003cdiv class=\"pmut\" style=\"font-size:11px\">● Docs · 2\u003c/div>\n\u003cdiv class=\"ln\">\u003cspan class=\"spin\">\u003c/span>Update README\u003c/div>\n\u003cdiv class=\"ln\">\u003cspan data-at=\"3400\" class=\"ok\">✓\u003c/span>Release notes\u003c/div>\u003c/div>\n\u003c/div>\n\u003cdiv class=\"box\" data-at=\"2000\" style=\"margin-top:8px\">\u003cb>Export CSV asks:\u003c/b> Include archived rows? \u003cspan class=\"chip press\" data-c2=\"2800\">Answer: no\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"3000\">\u003cspan class=\"pmut\">Manager: “Asked billing to rebase on main.”\u003c/span>\u003c/div>\n\u003c/div>","board":"\u003cdiv class=\"sc\">\n\u003cdiv class=\"ln\">\u003cspan class=\"chip\">⚡ Autopilot\u003c/span>\u003cspan class=\"pmut\">works the queue\u003c/span>\u003c/div>\n\u003cdiv class=\"board\">\u003cdiv>\u003cdiv class=\"colh\">To do\u003c/div>\u003cdiv class=\"colb\" style=\"height:120px\">\u003c/div>\u003c/div>\u003cdiv>\u003cdiv class=\"colh\">In progress\u003c/div>\u003cdiv class=\"colb\" style=\"height:120px\">\u003c/div>\u003c/div>\u003cdiv>\u003cdiv class=\"colh\">In review\u003c/div>\u003cdiv class=\"colb\" style=\"height:120px\">\u003c/div>\u003c/div>\u003cdiv>\u003cdiv class=\"colh\">Done\u003c/div>\u003cdiv class=\"colb\" style=\"height:120px\">\u003c/div>\u003c/div>\n\u003cdiv class=\"mv box\" data-mv=\"900:c2,2100:c3,3300:c4\">\u003cb style=\"font-size:11.5px\">BIL-12\u003c/b>\u003cdiv style=\"font-size:11.5px\">Fix rounding\u003c/div>\u003cdiv class=\"pmut\" style=\"font-size:10.5px\" data-at=\"900\">own branch · worktree\u003c/div>\u003cdiv class=\"pmut\" style=\"font-size:10.5px\" data-at=\"2100\">PR #81\u003c/div>\u003cdiv class=\"ok\" style=\"font-size:10.5px\" data-at=\"3300\">merged ✓\u003c/div>\u003c/div>\n\u003c/div>\u003c/div>","memory":"\u003cdiv class=\"sc\" style=\"display:grid;grid-template-columns:1fr 1fr;gap:8px\">\n\u003cdiv class=\"box\">\u003cb>Chat · Tuesday\u003c/b>\n\u003cdiv class=\"ln\" data-at=\"300\">\u003cspan class=\"chip\">Saved memory · Use pnpm, not npm\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"1100\">\u003cspan class=\"chip\">Saved knowledge · Release checklist\u003c/span>\u003c/div>\u003c/div>\n\u003cdiv class=\"box\">\u003cb>Chat · Friday\u003c/b>\n\u003cdiv class=\"ln me\" data-at=\"2000\">\u003cspan class=\"bub\">Install the deps and cut a release\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"2700\">\u003cspan class=\"chip\">Read memory · Use pnpm\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"3200\">\u003cspan class=\"chip\">Read knowledge · Release checklist\u003c/span>\u003c/div>\n\u003cdiv class=\"ln\" data-at=\"3700\">\u003cspan class=\"ok\">✓\u003c/span>pnpm install · checklist followed\u003c/div>\u003c/div>\n\u003c/div>","improve":"\u003cdiv class=\"sc\">\n\u003cdiv class=\"box\" data-at=\"0\">\u003cb>Archive “Fix flaky login test”?\u003c/b>\u003cdiv class=\"ln\">\u003cspan class=\"tick on2\">\u003c/span>Extract lessons from this thread \u003cspan class=\"pmut\">· usually $0.04\u003c/span>\u003c/div>\u003c/div>\n\u003cdiv class=\"box\" data-at=\"1200\" style=\"margin-top:6px\">\u003cb>2 lessons saved to memory\u003c/b>\u003cdiv class=\"pmut\">Run the e2e suite twice before saying it is done.\u003c/div>\u003c/div>\n\u003cdiv class=\"box\" data-at=\"2200\" style=\"margin-top:6px\">\u003cb>Team analysis · 12 runs\u003c/b> \u003cspan class=\"pmut\">Reviewer re-reads unchanged files — 18% of the cost\u003c/span>\n\u003cdiv class=\"tick\" data-c2=\"2800\">Tell Reviewer to read only the diff\u003c/div>\u003cdiv class=\"tick\" data-c2=\"3100\">Builder: run tests before calling Reviewer\u003c/div>\n\u003cdiv class=\"ln\" style=\"justify-content:flex-end\">\u003cspan class=\"chip press\" data-c2=\"3600\">Apply selected\u003c/span>\u003c/div>\u003c/div>\n\u003c/div>","more":"\u003cdiv class=\"sc\" style=\"display:grid;grid-template-columns:1fr 1fr;gap:8px\">\n\u003cdiv class=\"box\" data-at=\"0\">\u003cb>🌐 Browser\u003c/b>\u003cdiv class=\"pmut\">Your preview stand beside the chat.\u003c/div>\u003c/div>\n\u003cdiv class=\"box\" data-at=\"300\">\u003cb>🎨 Pages and cards\u003c/b>\u003cdiv class=\"pmut\">Reports, charts, plans you can click.\u003c/div>\u003c/div>\n\u003cdiv class=\"box\" data-at=\"600\">\u003cb>📊 Stats\u003c/b>\u003cdiv class=\"pmut\">Spend, tokens, CPU and RAM per thread.\u003c/div>\u003c/div>\n\u003cdiv class=\"box\" data-at=\"900\">\u003cb>📱 Your phone\u003c/b>\u003cdiv class=\"pmut\">Follow and steer chats on Wi-Fi.\u003c/div>\u003c/div>\u003c/div>"},"features":[["chats","💬","Chats","Give one agent a task and watch it work.","Pick the agent, model and folder. Watch its thinking, its task list and the diff it writes; review the changes and comment on any line.","“Add a dark mode toggle” — the agent finds the page, edits it, runs the tests and shows the diff.","Chats"],["agents","🤖","Your agents","Claude Code, Cursor Agent and Codex, through their own CLIs.","Install and sign in from the app. Keep several accounts as profiles, and give one agent a pool of setups that takes over when one hits its limit.","Your work account runs out at 3 pm — the personal one picks up the same task.","Settings → Agents"],["teams","🧩","Teams","Several agents, each with a role.","A lead takes your message and calls the others as the work needs them. Teams are YAML files you can edit, export and share.","Planner plans, Builder builds, Reviewer checks — one message from you.","Teams"],["dynamic","✨","Team on the fly","Ask any chat for a team.","The chat proposes a team for the job; press Start and the same chat becomes that team. Nothing is saved to your library.","“Have a team ship the billing fix” → a plan with three agents → Start.","Any chat"],["command","🛰️","Command center","One manager for all your threads.","Talk to one manager in plain words; it starts, steers and archives threads. A live graph shows every thread and what waits on you.","“Ask billing and docs to rebase on main” — one sentence, two threads.","Command center"],["board","📋","Task board","A queue of tasks your agents work through.","Every card gets its own branch and worktree and runs a chat or a team. Autopilot takes the next card; a merged pull request closes it.","Twelve bug cards, Autopilot on, and you go make coffee.","Tasks"],["memory","🧠","Memory and knowledge","What agents learn stays.","Shared memory keeps notes every agent can find later; Knowledge holds the guides and checklists agents read before they work.","Tuesday’s “use pnpm” is still known on Friday.","Knowledge · Settings → Memory"],["improve","💡","Lessons and analysis","Geniro gets better with use.","Archiving a thread files lessons from what went wrong. An analysis reads a team’s runs and proposes fixes you apply with one press.","“Reviewer re-reads unchanged files” → apply the fix → cheaper runs.","Thread menu · Team page"]],"settings":[["Memory and learning",[{"k":"mem","label":"Shared memory","line":"Agents keep notes and find them in later chats.","ctl":"sw","on":true,"hint":"On: agents can save notes and look them up in later chats. Off: agents get no memory tools at all, so they neither read nor write it. Your entries stay on this Mac and you can still edit them here.","src":"memory.ts · sharedMemory"},{"k":"notes","label":"Agent notes","line":"Whether an agent’s note is saved at once or waits for you.","ctl":"seg","opts":["Saved at once","Wait for my review"],"v":0,"hint":"Saved at once: a note an agent writes is added straight away and agents can find it by searching. Wait for my review: the note is held under Waiting for review, and no agent sees it until you approve it; agents can then only add notes, not change or forget them. The same choice applies to notes made from lessons.","src":"memory.ts · agentNotes"},{"k":"native","label":"Each CLI's own memory off","line":"Agents use only this shared memory, never two notebooks.","ctl":"sw","on":false,"hint":"Some agent programs keep a notebook of their own. On: new chats ignore those and use only this shared memory, so an agent never has two notebooks that disagree. Import the old notes first so you do not lose them; a successful import turns this on for you.","src":"memory.ts · nativeMemoryOff"},{"k":"kn","label":"Agent knowledge","line":"Agents read your guides and checklists before they work.","ctl":"sw","on":true,"hint":"On: every agent, whichever program runs it, gets tools to search and read your documents, and a short index of them in its instructions. Off: agents do not know the documents exist; they stay here for you to read and edit. Turn it off if you want agents to work only from what you tell them in the chat.","src":"knowledge.ts · agentKnowledge"},{"k":"refl","label":"Reflections","line":"Archiving a chat files lessons from what went wrong.","ctl":"seg","opts":["Automatically","Off"],"v":0,"hint":"A reflection is a model reading one finished chat to find lessons. Automatically means it happens by itself whenever you archive a chat, and it uses your agent's account, so it costs a little each time. Off stops that. You can still press Reflect now on any chat.","src":"memory.ts · reflections"}]],["Search",[{"k":"sem","label":"Search by meaning","line":"Find notes, documents and chats that mean the same, in any language.","ctl":"sw","on":false,"warn":"Downloads a search model once (about 346 MB) and runs it only on this Mac.","hint":"Off: agents and the app search by words only, exactly as before. On: a note, document or chat that means the same thing is found too.","src":"search.ts · searchByMeaning"}]],["While agents work",[{"k":"notif","label":"Show system notifications","line":"A banner when an agent asks you something or finishes.","ctl":"sw","on":true,"hint":"On, macOS shows a banner when an agent asks you a question or finishes its turn; clicking the banner opens that chat. You get none for the chat you are looking at, or for a turn you stopped yourself. Off, Geniro posts nothing and you see news only when you look at the app.","src":"general.ts · notifications"},{"k":"awake","label":"Keep the Mac awake while agents work","line":"No idle sleep mid-task; a closed lid still sleeps.","ctl":"sw","on":true,"hint":"While an agent works the Mac does not go to idle sleep; while it only waits for you, it may. A command an agent left running counts as work for an hour after its last turn. The display still turns off, and closing the lid still sleeps the Mac. Off, the Mac sleeps on its usual schedule and a working agent stops until it wakes.","src":"agents.ts · preventSleep"},{"k":"res","label":"Warn about memory and disk use","line":"A warning before a runaway command or a full disk slows the Mac.","ctl":"sw","on":true,"hint":"Geniro watches how much memory each chat's processes (the agent, its tools, servers it started) take, how fast that grows, and how much memory and disk the Mac has left. Past a limit it shows a strip at the top of the window and posts a notification naming the chat, so you can stop it before the Mac slows down. Off, Geniro stops reading these figures at all.","src":"general.ts · resourceAlerts"}]],["Access and sharing",[{"k":"remote","label":"Remote access","line":"Use Geniro from your phone on the same Wi-Fi, after pairing.","ctl":"sw","on":true,"warn":"On by default today: this Mac listens for devices on your network.","hint":"Turn this on to use Geniro from your phone while this Mac is running. The Mac serves the app to devices on the same Wi-Fi, and a device has to pair first with a code shown here. Nothing goes through a Geniro server.\n\nOn: this Mac listens for devices on your network and shows a link, a QR code and a pairing code below. Off: nothing is listening, and every paired device stops working until you turn it back on. Turning it off also closes a public address.","src":"remote-access.ts · remoteAccess"},{"k":"share","label":"Let agents share pages","line":"Agents may upload a page as an encrypted link themselves.","ctl":"sw","on":false,"hint":"An encrypted link lets someone outside Geniro open a page an agent made, such as a report. Here you decide whether agents may create those links themselves. Leave it off and only you can share, with the Share button on a page.","src":"sharing.ts · agentsShare"},{"k":"upd","label":"Check for updates automatically","line":"Tells you when a new version exists; never installs by itself.","ctl":"sw","on":true,"hint":"On, Geniro asks its public release page whether a newer version exists when it starts and every few minutes after, and tells you when one does. It never installs or restarts by itself: you press Update now, then Restart now. Off, it checks only when you press Check now.","src":"general.ts · checkForUpdates"}]],["How agents answer you",[{"k":"lang","label":"Reply language","line":"Every agent answers you in this language.","ctl":"in","ph":"e.g. Russian","hint":"Agents usually answer in the language of your message. Write a language here, such as Russian, and every agent answers you in it even when the code, files and tools around it are in English. Leave it empty to let the agent choose.","src":"instructions.ts · replyLanguage"},{"k":"ci","label":"For every agent","line":"Your standing instructions, handed to every new chat.","ctl":"in","ph":"Prefer small diffs","hint":"Text you write here is handed to every agent at the start of every new chat and team run, before your first message — a good place for how you like to work (\"prefer small diffs\", \"answer briefly\").","src":"instructions.ts · customInstructions"}]]],"extra":[["Appearance",[{"k":"theme","label":"Theme","line":"Light, dark, or follow macOS.","ctl":"seg","opts":["System","Light","Dark"],"v":0,"hint":"Pick a colour theme for the whole app. System follows the light or dark appearance of macOS and switches with it, for example at sunset.","src":"general.ts · theme"}]],["Housekeeping",[{"k":"idle","label":"Keep an idle agent running for","line":"How long a finished chat keeps its agent warm.","ctl":"seg","opts":["15 min","60 min","3 h"],"v":1,"hint":"How long an agent's process, with its MCP servers, stays open after its last message. Within this time the next message starts at once and keeps its prompt cache; after it the process closes, and dev servers and similar processes its agents left running stop with it, so the next message starts them again, cold. Longer keeps chats quick but holds their memory longer; shorter frees it sooner.","src":"agents.ts · keepIdleAgent"},{"k":"arch","label":"Archived chats","line":"Delete archived chats for good after a while, or keep them.","ctl":"seg","opts":["Keep for ever","90 days"],"v":0,"hint":"Archived chats are kept until you delete them. Pick a period here and Geniro deletes each archived chat for good once it has been archived that long — its conversation, files and history. Keep for ever never deletes anything on its own. The clock starts when you archived the chat, not when you last used it.","src":"general.ts · archivedChats"}]]],"moreFeature":["more","➕","And more","Browser, pages, stats and your phone.","Open web pages beside a chat; agents publish live pages and rich cards; Stats shows spend, tokens and CPU per thread; pair your phone to follow chats from the couch.","A report your agent made opens next to the chat, and you check it from your phone.","Chats · Stats · Settings → Remote access"]};</script>
+<script>
+(function () {
+  var D = window.__DATA;
+  var Q = new URLSearchParams(location.search);
+  var RM = Q.has('still') || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var STEPS = ['intro', 'tour', 'agents', 'profiles', 'settings', 'start'];
+  var NAMES = {
+    intro: ['What is Geniro', 'A quick introduction'],
+    tour: ['What you can do', '8 features, 2 minutes'],
+    agents: ['Agents', 'Connect a coding agent'],
+    profiles: ['Profiles', 'Optional · separate setups'],
+    settings: ['Settings', 'Choose what’s on'],
+    start: ['Where to start', 'Choose where to begin']
+  };
+  var SKIP = {tour: 'Skip tour', agents: 'Set up later', profiles: 'Skip for now'};
+  var ROUTES = [
+    ['chat', '💬', 'Start a chat', 'Give one agent a task and watch it work.'],
+    ['team', '👥', 'Create a team', 'Bring several agents together, each with a role.'],
+    ['explore', '🧭', 'Explore Geniro', 'Look around first and set things up later.']
+  ];
+  var FINISH = {chat: 'Open chat', team: 'Create team', explore: 'Explore Geniro'};
+  var DEST = {
+    chat: 'Chats opens with a new chat on the chosen agent.',
+    team: 'Teams opens and builds the team.',
+    explore: 'The app opens on Chats; nothing is set up.'
+  };
+  var frames = [];
+
+  function esc(s) {
+    return String(s).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;');
+  }
+  function each(root, sel, fn) { Array.prototype.forEach.call(root.querySelectorAll(sel), fn); }
+  function feats() { return D.features.concat([D.moreFeature]); }
+  function groups() { return D.settings.concat(D.extra); }
+  function findRow(k) {
+    var out = null;
+    groups().forEach(function (g) { g[1].forEach(function (r) { if (r.k === k) out = r; }); });
+    return out;
+  }
+  function current(f, k) {
+    if (k in f.vals) return f.vals[k];
+    var r = findRow(k);
+    if (r.ctl === 'seg') return r.v;
+    if (k === 'remote') return false;
+    return !!r.on;
+  }
+
+  function Frame(el) {
+    this.el = el;
+    this.start = el.getAttribute('data-start');
+    this.guide = this.start === 'guide';
+    this.narrow = false;
+    this.feat = 0;
+    this.seen = {};
+    this.route = 'chat';
+    this.vals = {};
+    this.why = {};
+    this.timers = [];
+    this.reset();
+  }
+  Frame.prototype.reset = function () {
+    this.i = this.guide ? 1 : STEPS.indexOf(this.start);
+    this.done = false;
+    this.closed = false;
+  };
+  Frame.prototype.render = function () {
+    var f = this;
+    f.timers.forEach(clearTimeout);
+    f.timers = [];
+    f.el.className = 'pf' + (f.narrow ? ' narrow' : '');
+    var rail = '', head, body, act;
+    if (f.guide) {
+      head = '<div class="pf-head"><b>Geniro guide</b></div>';
+      if (f.closed) {
+        body = '<div class="pempty"><b>Guide closed</b>You are back in the app. Help → Geniro guide opens it again.</div>';
+        act = bar('<span></span>', '<button type="button" class="pbtn pri" data-act="restart">Open the guide again</button>');
+      } else {
+        body = tourHtml(f);
+        act = bar('<span></span>', '<button type="button" class="pbtn pri" data-act="closeguide">Close guide</button>');
+      }
+    } else {
+      rail = railHtml(f);
+      head = stepHead(f);
+      if (f.done) {
+        body = '<div class="pempty"><b>Onboarding finished</b>' + DEST[f.route] + '<br>Settings you chose are already saved.</div>';
+        act = bar('<span></span>', '<button type="button" class="pbtn pri" data-act="restart">Start over</button>');
+      } else {
+        body = stepBody(f, STEPS[f.i]);
+        act = stepActions(f, STEPS[f.i]);
+      }
+    }
+    f.el.innerHTML = '<div class="pf-tb"><i></i><i></i><i></i><span>' + (f.guide ? 'Geniro guide' : 'Geniro') + '</span></div>' +
+      '<div class="pf-b">' + rail + '<div class="pf-main">' + head +
+      '<div class="pf-scroll"><div class="pf-colm">' + body + '</div></div>' + act + '</div></div>';
+    var sc = f.el.querySelector('.tscene');
+    if (sc) play(f, sc);
+  };
+
+  function bar(left, right) {
+    return '<div class="pf-act">' + left + '<span style="display:flex;gap:8px">' + right + '</span></div>';
+  }
+  function railHtml(f) {
+    var h = '<div class="pf-rail"><div class="pf-logo"><b>Geniro</b><p>A little setup.<br>A lot you can build.</p></div><nav class="pf-nav" aria-label="Setup steps">';
+    STEPS.forEach(function (s, k) {
+      h += '<button type="button" class="pf-sb' + (k < f.i ? ' done' : '') + '" data-go="' + k + '"' + (k === f.i ? ' aria-current="step"' : '') + '>' +
+        '<span class="pf-num">' + (k < f.i ? '✓' : (k + 1)) + '</span><span class="pf-sl"><b>' + NAMES[s][0] + '</b><small>' + NAMES[s][1] + '</small></span></button>';
+    });
+    return h + '</nav><div class="pf-foot"><b>On your computer. In your control.</b><span>Nothing starts working until you send a task.</span></div></div>';
+  }
+  function stepHead(f) {
+    var segs = '';
+    STEPS.forEach(function (s, k) { segs += '<i class="' + (k <= f.i ? 'on' : '') + '"></i>'; });
+    return '<div class="pf-head"><b>Step ' + (f.i + 1) + ' of ' + STEPS.length + '</b><span class="pf-segs" aria-hidden="true">' + segs + '</span><span>' + NAMES[STEPS[f.i]][0] + '</span></div>';
+  }
+  function stepActions(f, id) {
+    var last = f.i === STEPS.length - 1;
+    var left = '<button type="button" class="pbtn gh" data-act="back"' + (f.i === 0 ? ' disabled' : '') + '>‹ Back</button>';
+    var right = '';
+    if (SKIP[id]) right += '<button type="button" class="pbtn gh" data-act="next">' + SKIP[id] + '</button>';
+    right += last
+      ? '<button type="button" class="pbtn pri" data-act="finish">' + FINISH[f.route] + ' →</button>'
+      : '<button type="button" class="pbtn pri" data-act="next">Continue →</button>';
+    return bar(left, right);
+  }
+  function h1(t, l) { return '<h1 class="pf-h1">' + t + '</h1><p class="pf-lead">' + l + '</p>'; }
+
+  function stepBody(f, id) {
+    if (id === 'intro') return intro();
+    if (id === 'tour') return h1('What you can do', 'Pick one to see it in action. Everything here runs on sample data.') + tourHtml(f);
+    if (id === 'agents') return h1('Connect your agents', 'Use the coding agents you already know. Connect one to get started, or add more later.') +
+      '<div class="pcard">' + agentRows() + '</div><p class="pnote">Installed one just now? Geniro finds it on its own. <span style="margin-left:auto">↻ Re-check</span></p>';
+    if (id === 'profiles') return h1('A setup for every side of your work', 'Use each agent’s default setup, or add profiles to keep accounts, instructions, and tools separate.') +
+      '<div class="pcard">' + profileRows() + '</div><p class="pnote">ⓘ Using one account per agent? Skip this step — profiles live in Settings → Agents too.</p>';
+    if (id === 'settings') return settingsBody(f);
+    return startBody(f);
+  }
+  function intro() {
+    var cards = [['💬', 'Chat', 'One agent, one task. The quickest start.'],
+      ['🧩', 'Team', 'Several agents with roles; a lead hands out the work.'],
+      ['📋', 'Board', 'A queue of tasks; each card gets its own branch.']];
+    var facts = [['On your Mac', 'No cloud, no account, no telemetry.'],
+      ['Your agents', 'Your subscriptions and logins, as they are.'],
+      ['You decide', 'Nothing runs until you send a task.']];
+    return h1('Your coding agents, working as a team — right on your Mac.', 'Geniro drives Claude Code, Cursor Agent and Codex through their own CLIs and your own logins. Three ways to work:') +
+      '<div class="pcard">' + cards.map(function (r) {
+        return '<div class="prow"><span class="pico">' + r[0] + '</span><span class="ptxt"><b>' + r[1] + '</b><small>' + r[2] + '</small></span></div>';
+      }).join('') + '</div>' +
+      '<div class="facts">' + facts.map(function (r) {
+        return '<div><b>' + r[0] + '</b><div class="pmut">' + r[1] + '</div></div>';
+      }).join('') + '</div>';
+  }
+  function agentRows() {
+    return [['C', 'Claude Code', '2.1.332', 'ok', 'Ready', ''],
+      ['▣', 'Cursor Agent', '2026.11.22', 'att', 'Not signed in', 'Sign in'],
+      ['‹›', 'Codex', '', 'bad', 'Not installed', 'Install']].map(function (r) {
+      var c = {ok: 'var(--ok)', att: 'var(--att)', bad: 'var(--bad)'}[r[3]];
+      return '<div class="prow"><span class="pico">' + r[0] + '</span><b>' + r[1] + '</b><span class="phint" style="font-size:12px">' + r[2] + '</span>' +
+        '<span style="margin-left:auto;white-space:nowrap"><span class="pdot" style="background:' + c + '"></span>' + r[4] + '</span>' +
+        (r[5] ? '<button type="button" class="pbtn">' + r[5] + '</button>' : '') + '</div>';
+    }).join('');
+  }
+  function profileRows() {
+    return [['C', 'Claude Code', 'Default setup + 1 profile'], ['▣', 'Cursor Agent', 'Default setup'], ['‹›', 'Codex', 'Default setup']].map(function (r) {
+      return '<div class="prow"><span class="pico">' + r[0] + '</span><b>' + r[1] + '</b><span class="phint ptxt" style="font-size:12px">' + r[2] + '</span><button type="button" class="pbtn">+ Add profile</button></div>';
+    }).join('');
+  }
+  function tourHtml(f) {
+    var F = feats();
+    if (f.feat >= F.length) f.feat = 0;
+    var cur = F[f.feat];
+    f.seen[cur[0]] = 1;
+    var items = F.map(function (x, k) {
+      return '<button type="button" class="titem' + (f.seen[x[0]] ? ' seen' : '') + '" data-feat="' + k + '"' + (k === f.feat ? ' aria-current="true"' : '') + '><span class="pico">' + x[1] + '</span><span>' + x[2] + '</span></button>';
+    }).join('');
+    var next = F[(f.feat + 1) % F.length];
+    return '<div class="tour"><div class="tlist" role="tablist" aria-label="Features">' + items + '</div>' +
+      '<div class="tstage"><div class="tscene" data-scene="' + cur[0] + '">' + D.scenes[cur[0]] + '</div>' +
+      '<div class="tinfo"><h4>' + cur[2] + ' <span class="pmut" style="font-weight:400;font-size:13px">· ' + cur[3] + '</span></h4><p>' + cur[4] + '</p><div class="ex">Example: ' + cur[5] + '</div></div>' +
+      '<div class="tbar"><span class="where">Where: ' + cur[6] + '</span><span style="display:flex;gap:6px">' +
+      '<button type="button" class="pbtn gh" data-act="replay">↺ Replay</button>' +
+      '<button type="button" class="pbtn" data-act="nextfeat">Next: ' + next[2] + ' →</button></span></div></div></div>';
+  }
+  function ctl(f, r) {
+    if (r.ctl === 'sw') return '<button type="button" class="psw" role="switch" aria-checked="' + current(f, r.k) + '" aria-label="' + esc(r.label) + '" data-sw="' + r.k + '"></button>';
+    if (r.ctl === 'seg') return '<span class="pseg">' + r.opts.map(function (o, k) {
+      return '<button type="button" data-seg="' + r.k + '" data-v="' + k + '" aria-pressed="' + (k === current(f, r.k)) + '">' + o + '</button>';
+    }).join('') + '</span>';
+    return '<input class="pinput" aria-label="' + esc(r.label) + '" placeholder="' + esc(r.ph) + '">';
+  }
+  function warnOf(f, r) {
+    if (r.k === 'remote') return current(f, 'remote') ? '' : 'Off until you turn it on.';
+    if (r.k === 'sem') return current(f, 'sem') ? 'Downloading the search model · 12% · Cancel' : r.warn;
+    return r.warn || '';
+  }
+  function settingsBody(f) {
+    var out = h1('Choose what’s on', 'These shape how agents work for you. Each starts at what most people want; change any now, or later in Settings.');
+    groups().forEach(function (g) {
+      out += '<h3 class="pg-t">' + g[0] + '</h3><div class="pcard">';
+      g[1].forEach(function (r) {
+        var dim = (r.k === 'notes' || r.k === 'native') && !current(f, 'mem');
+        var warn = warnOf(f, r);
+        out += '<div class="prow" style="' + (dim ? 'opacity:.5' : '') + '"><span class="ptxt"><b>' + r.label + '</b><small>' + r.line +
+          (warn ? ' <span class="pwarn">' + warn + '</span>' : '') + '</small><button type="button" class="pwhy" data-why="' + r.k + '" aria-expanded="' + !!f.why[r.k] + '">Why?</button></span>' + ctl(f, r) + '</div>';
+        if (f.why[r.k]) out += '<div class="pwhytext">' + esc(r.hint) + '</div>';
+      });
+      out += '</div>';
+    });
+    return out + '<p class="pnote">⚙︎ Everything here is also in Settings, with the same words.</p>';
+  }
+  function startBody(f) {
+    var out = h1('What would you like to do first?', 'Start small with a chat, assemble a team, or take a look around. Nothing runs until you send a task.') + '<div class="pcard">';
+    ROUTES.forEach(function (r) {
+      var on = f.route === r[0];
+      out += '<button type="button" class="prow pick' + (on ? ' on' : '') + '" data-route="' + r[0] + '"><span class="pico">' + r[1] + '</span>' +
+        '<span class="ptxt"><b>' + r[2] + '</b><small>' + r[3] + '</small></span><span aria-hidden="true">' + (on ? '◉' : '○') + '</span></button>';
+      if (on && r[0] === 'chat') out += '<div class="pickbody"><div class="pickl">Agent</div><span class="pbtn" style="background:var(--bg3)">Claude Code ▾</span><div class="phint pickhint">You can switch agents any time.</div></div>';
+    });
+    return out + '</div><p class="pnote"><span>✨ The tour opens again any time from Help → Geniro guide.</span></p>';
+  }
+
+  function play(f, sc) {
+    Array.prototype.forEach.call(sc.querySelectorAll('.on, .on2, .c2, .c3, .c4'), function (e) {
+      e.classList.remove('on', 'on2', 'c2', 'c3', 'c4');
+    });
+    f.timers.forEach(clearTimeout);
+    f.timers = [];
+    function at(ms, fn) { if (RM) fn(); else f.timers.push(setTimeout(fn, ms)); }
+    each(sc, '[data-at]', function (e) { at(+e.getAttribute('data-at'), function () { e.classList.add('on'); }); });
+    each(sc, '[data-c2]', function (e) { at(+e.getAttribute('data-c2'), function () { e.classList.add('on2'); }); });
+    each(sc, '[data-mv]', function (e) {
+      e.getAttribute('data-mv').split(',').forEach(function (p) {
+        p = p.split(':');
+        at(+p[0], function () { e.classList.remove('c2', 'c3', 'c4'); e.classList.add(p[1]); });
+      });
+    });
+  }
+
+  function onClick(ev) {
+    var f = this.__f;
+    var t = ev.target.closest('button');
+    if (!t || !this.contains(t)) return;
+    if (t.hasAttribute('data-go')) { f.i = +t.getAttribute('data-go'); f.done = false; }
+    else if (t.hasAttribute('data-feat')) f.feat = +t.getAttribute('data-feat');
+    else if (t.hasAttribute('data-sw')) { var k = t.getAttribute('data-sw'); f.vals[k] = !current(f, k); }
+    else if (t.hasAttribute('data-seg')) f.vals[t.getAttribute('data-seg')] = +t.getAttribute('data-v');
+    else if (t.hasAttribute('data-why')) { var w = t.getAttribute('data-why'); f.why[w] = !f.why[w]; }
+    else if (t.hasAttribute('data-route')) f.route = t.getAttribute('data-route');
+    else {
+      var a = t.getAttribute('data-act');
+      if (a === 'next') f.i = Math.min(STEPS.length - 1, f.i + 1);
+      else if (a === 'back') f.i = Math.max(0, f.i - 1);
+      else if (a === 'replay') { var sc = this.querySelector('.tscene'); if (sc) play(f, sc); return; }
+      else if (a === 'nextfeat') f.feat = (f.feat + 1) % feats().length;
+      else if (a === 'finish') f.done = true;
+      else if (a === 'closeguide') f.closed = true;
+      else if (a === 'restart') f.reset();
+      else return;
+    }
+    f.render();
+  }
+
+  function setTheme(v) {
+    document.getElementById('pg').setAttribute('data-th', v);
+    each(document, '[data-setth]', function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-setth') === v)); });
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    var th = Q.get('theme');
+    if (th === 'light' || th === 'dark') setTheme(th);
+    each(document, '.pf[data-start]', function (el) {
+      var f = new Frame(el);
+      f.narrow = Q.has('narrow');
+      el.__f = f;
+      el.addEventListener('click', onClick);
+      frames.push(f);
+      f.render();
+    });
+    each(document, '[data-width]', function (b) {
+      var f = document.getElementById(b.getAttribute('data-for')).__f;
+      b.setAttribute('aria-pressed', String((b.getAttribute('data-width') === 'narrow') === f.narrow));
+      b.addEventListener('click', function () {
+        f.narrow = b.getAttribute('data-width') === 'narrow';
+        each(document, '[data-for="' + b.getAttribute('data-for') + '"][data-width]', function (x) {
+          x.setAttribute('aria-pressed', String((x.getAttribute('data-width') === 'narrow') === f.narrow));
+        });
+        f.render();
+      });
+    });
+    each(document, '[data-setth]', function (b) {
+      b.addEventListener('click', function () { setTheme(b.getAttribute('data-setth')); });
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      frames.forEach(function (f) { if (f.guide && !f.closed) { f.closed = true; f.render(); } });
+    });
+  });
+})();
+</script>
+</body>
+</html>

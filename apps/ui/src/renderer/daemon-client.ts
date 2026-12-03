@@ -426,6 +426,11 @@ export interface RunStatusEvent {
    * readings of one English phrase can. `0` says the hold is over.
    */
   holdingFor?: number;
+  /**
+   * What {@link holdingFor} counts waits on — `RunDto.holdingUnit` — sent
+   * beside every count; absent asserts nothing.
+   */
+  holdingUnit?: RunDto['holdingUnit'];
   /** `RunDto.sessionStarted`, announced when a chat's first CLI session is recorded; absent asserts nothing. */
   sessionStarted?: boolean;
   /**
@@ -752,6 +757,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     at,
     awaiting,
     holdingFor,
+    holdingUnit,
     sessionStarted,
     awaitingCalls,
     rootsWorking,
@@ -838,6 +844,11 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     // announce says nothing about the hold and must not clear it.
     ...(typeof holdingFor === 'number' && Number.isFinite(holdingFor)
       ? { holdingFor: Math.max(0, Math.trunc(holdingFor)) }
+      : {}),
+    ...(holdingUnit === 'subagent' ||
+    holdingUnit === 'command' ||
+    holdingUnit === null
+      ? { holdingUnit }
       : {}),
     ...(typeof sessionStarted === 'boolean' ? { sessionStarted } : {}),
     // The call-runtime twin of the hold, read on identical terms and absent on

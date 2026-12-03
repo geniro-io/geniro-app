@@ -114,6 +114,7 @@ import {
 import { RunWaterfallPopup } from './run-waterfall';
 import type { ShellRun } from './shell-activity';
 import { ShellRows } from './shell-list';
+import { orderSubagents, SubagentFacts, SubagentRows } from './subagent-list';
 import { TaskCount, TaskIcon, TaskScrollRows } from './task-list';
 import { type AgentTaskRow, taskProgress } from './task-payload';
 import { useThreadFlag, useThreadFlags } from './thread-ui-memory';
@@ -726,7 +727,6 @@ function ThreadRow({
   thread,
   terminal,
   onOpenThread,
-  onOpenSubagent,
   onResolveHandoff,
 }: {
   /**
@@ -761,7 +761,6 @@ function ThreadRow({
    */
   terminal: { reason: string | null } | null;
   onOpenThread: (agent: AgentDisplay, thread: AgentThread) => void;
-  onOpenSubagent?: (subagentId: string) => void;
   onResolveHandoff?: (
     agent: AgentDisplay,
     thread: AgentThread,
@@ -783,10 +782,6 @@ function ThreadRow({
     terminal !== null &&
     thread.kind !== 'subagent' &&
     (thread.kind === 'main' || thread.sessionId !== null);
-  // What a sub-agent row offers INSTEAD: its own timeline and conversation, in
-  // a panel. Absent the callback the row is inert rather than falsely clickable.
-  const openSubagent =
-    thread.kind === 'subagent' && onOpenSubagent ? onOpenSubagent : null;
   const cells = (
     <>
       {leading}
@@ -800,27 +795,11 @@ function ThreadRow({
       ) : (
         <RunStatusIcon status={thread.status} />
       )}
-      {openSubagent ? (
-        <button
-          type="button"
-          // `text-xs font-normal` is not decoration — it is an OVERRIDE.
-          // `styles/global.css` gives every bare `button` the base 15px at
-          // medium weight, so without it this row rendered half again the size
-          // of its `Main conversation` sibling, which is a span. Screenshotted
-          // against the real stylesheet; jsdom loads no CSS, so no component
-          // test could ever have caught it.
-          className="min-w-0 flex-1 truncate rounded px-0.5 text-left text-xs font-normal transition-colors hover:text-foreground hover:underline"
-          title={`Open ${thread.label}'s timeline and conversation`}
-          onClick={() => openSubagent(thread.id)}>
-          {thread.label}
-        </button>
-      ) : (
-        <span
-          className="min-w-0 flex-1 truncate"
-          title={hoverTitle ?? thread.label}>
-          {title ?? thread.label}
-        </span>
-      )}
+      <span
+        className="min-w-0 flex-1 truncate"
+        title={hoverTitle ?? thread.label}>
+        {title ?? thread.label}
+      </span>
       {badge}
       {/*
         This CONVERSATION's own window. On the row rather than on the card
@@ -862,126 +841,6 @@ function ThreadRow({
     <div className={rowClass}>{cells}</div>
   ) : (
     <li className={rowClass}>{cells}</li>
-  );
-}
-
-/**
- * One conversation's delegates: the live ones as rows, the finished ones
- * COUNTED behind a fold that is shut by default.
- *
- * Extracted because it is now drawn in two places — directly under an agent
- * that holds one conversation, and inside each INSTANCE block of an agent that
- * has been called — and two copies of this list is how one of them comes to
- * lose the fold, which is the only thing standing between a fan-out of forty
- * finished analysts and the one live thread the reader came to watch.
- */
-function SubagentRows({
-  agent,
-  subagents,
-  terminal,
-  settledOpen,
-  onToggleSettled,
-  onOpenThread,
-  onOpenSubagent,
-  onResolveHandoff,
-  foldSettled = true,
-}: {
-  agent: AgentDisplay;
-  subagents: readonly AgentThread[];
-  terminal: { reason: string | null } | null;
-  settledOpen: boolean;
-  onToggleSettled: () => void;
-  onOpenThread: (agent: AgentDisplay, thread: AgentThread) => void;
-  onOpenSubagent?: (subagentId: string) => void;
-  onResolveHandoff?: (
-    agent: AgentDisplay,
-    thread: AgentThread,
-  ) => Promise<HandoffTargetDto>;
-  /**
-   * Whether the finished rows sit behind their own fold. Off when NOTHING is
-   * running: the section around this list is then itself the fold, shut and
-   * captioned `N finished`, so a second one inside it is a second press for the
-   * same rows.
-   */
-  foldSettled?: boolean;
-}): React.JSX.Element {
-  const live = subagents.filter((thread) => !isSettledRunStatus(thread.status));
-  const settled = subagents.filter((thread) =>
-    isSettledRunStatus(thread.status),
-  );
-  if (!foldSettled) {
-    return (
-      <ul className="m-0 flex list-none flex-col gap-0.5">
-        {subagents.map((thread) => (
-          <ThreadRow
-            key={thread.id}
-            agent={agent}
-            thread={thread}
-            terminal={terminal}
-            onOpenThread={onOpenThread}
-            onOpenSubagent={onOpenSubagent}
-            onResolveHandoff={onResolveHandoff}
-          />
-        ))}
-      </ul>
-    );
-  }
-  return (
-    <ul className="m-0 flex list-none flex-col gap-0.5">
-      {live.map((thread) => (
-        <ThreadRow
-          key={thread.id}
-          agent={agent}
-          thread={thread}
-          terminal={terminal}
-          onOpenThread={onOpenThread}
-          onOpenSubagent={onOpenSubagent}
-          onResolveHandoff={onResolveHandoff}
-        />
-      ))}
-      {settled.length > 0 ? (
-        <li className="flex flex-col">
-          <button
-            type="button"
-            aria-expanded={settledOpen}
-            onClick={onToggleSettled}
-            // `font-normal` for the same reason the row label carries it:
-            // global.css's base `button` rule would otherwise weight this
-            // heavier than the threads it is counting.
-            className="flex items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-xs font-normal text-muted-foreground transition-colors hover:text-foreground">
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                'size-3 shrink-0 transition-transform',
-                settledOpen && 'rotate-90',
-              )}
-            />
-            {/* Counted, not listed: the number is the only thing a reader
-                wants from work that is over, and it is what says the rows
-                above are the LIVE ones rather than all there ever were. */}
-            <span>
-              {settled.length} finished sub-agent
-              {settled.length === 1 ? '' : 's'}
-            </span>
-          </button>
-          {settledOpen ? (
-            <ul className="m-0 flex list-none flex-col gap-0.5 pl-4">
-              {settled.map((thread) => (
-                <ThreadRow
-                  key={thread.id}
-                  agent={agent}
-                  thread={thread}
-                  terminal={terminal}
-                  onOpenThread={onOpenThread}
-                  onOpenSubagent={onOpenSubagent}
-                  onResolveHandoff={onResolveHandoff}
-                />
-              ))}
-            </ul>
-          ) : null}
-        </li>
-      ) : null}
-    </ul>
   );
 }
 
@@ -1144,36 +1003,25 @@ function ConversationSection({
  * instance body's own open state, so folding an instance does not forget it.
  */
 function ConversationSections({
-  agent,
   subagents,
   shells,
   tasks,
   tasksLive,
-  terminal,
   settledOpen,
   onToggleSettled,
-  onOpenThread,
   onOpenSubagent,
-  onResolveHandoff,
   onOpenShell,
   onKillShell,
   leftRunningOf,
   className,
 }: {
-  agent: AgentDisplay;
   subagents: readonly AgentThread[];
   shells: readonly ShellRun[];
   tasks: readonly AgentTaskRow[];
   tasksLive: boolean;
-  terminal: { reason: string | null } | null;
   settledOpen: boolean;
   onToggleSettled: () => void;
-  onOpenThread: (agent: AgentDisplay, thread: AgentThread) => void;
   onOpenSubagent?: (subagentId: string) => void;
-  onResolveHandoff?: (
-    agent: AgentDisplay,
-    thread: AgentThread,
-  ) => Promise<HandoffTargetDto>;
   onOpenShell?: (shell: ShellRun) => void;
   onKillShell?: (shell: ShellRun) => void | Promise<void>;
   /** The commands whose call has finished — see `ShellRows`. */
@@ -1221,15 +1069,13 @@ function ConversationSections({
           open={subagentsOpen}
           onToggle={() => toggle('subagents', subagentsOpen)}>
           <SubagentRows
-            agent={agent}
-            subagents={subagents}
-            terminal={terminal}
-            settledOpen={settledOpen}
-            onToggleSettled={onToggleSettled}
-            onOpenThread={onOpenThread}
-            onOpenSubagent={onOpenSubagent}
-            onResolveHandoff={onResolveHandoff}
+            threads={subagents}
+            onOpen={onOpenSubagent}
+            fold={{ open: settledOpen, onToggle: onToggleSettled }}
             foldSettled={running > 0 || untracked > 0}
+            settledCaption={(count) =>
+              `${count} finished sub-agent${count === 1 ? '' : 's'}`
+            }
           />
         </ConversationSection>
       ) : null}
@@ -1667,17 +1513,13 @@ function InstanceBlock({
             </p>
           ) : null}
           <ConversationSections
-            agent={agent}
             subagents={instance.subagents}
             shells={instance.shells}
             tasks={instance.tasks}
             tasksLive={thread.status === 'running'}
-            terminal={terminal}
             settledOpen={settledOpen}
             onToggleSettled={onToggleSettled}
-            onOpenThread={onOpenThread}
             onOpenSubagent={onOpenSubagent}
-            onResolveHandoff={onResolveHandoff}
             onOpenShell={onOpenShell}
             onKillShell={onKillShell}
             leftRunningOf={leftRunningOf}
@@ -2624,16 +2466,19 @@ export function AgentsTab({
     </>
   );
   const working = agents.filter((agent) => agent.status === 'running').length;
-  const subagentRows = agents.flatMap((agent) => {
-    const instances = agentInstances(
-      agent,
-      shellsByAgent?.get(agent.id) ?? [],
-      tasksByAgent?.get(agent.id) ?? [],
-    );
-    return instances.some((instance) => instance.thread.kind === 'call')
-      ? []
-      : (instances[0]?.subagents ?? []).map((thread) => ({ agent, thread }));
-  });
+  const subagentRows = orderSubagents(
+    agents.flatMap((agent) => {
+      const instances = agentInstances(
+        agent,
+        shellsByAgent?.get(agent.id) ?? [],
+        tasksByAgent?.get(agent.id) ?? [],
+      );
+      return instances.some((instance) => instance.thread.kind === 'call')
+        ? []
+        : (instances[0]?.subagents ?? []).map((thread) => ({ agent, thread }));
+    }),
+    ({ thread }) => thread,
+  );
   const subagentLive = subagentRows.filter(({ thread }) =>
     subagentIsLive(thread),
   );
@@ -3068,17 +2913,13 @@ export function AgentsTab({
                     spinning delegates and seven rows was read as a bug in the
                     counting, which is what it was. */}
                     <ConversationSections
-                      agent={agent}
                       subagents={[]}
                       shells={shells}
                       tasks={tasks}
                       tasksLive={tasksLive}
-                      terminal={terminal}
                       settledOpen={settledOpen}
                       onToggleSettled={() => toggleSettled(agent.id)}
-                      onOpenThread={onOpenThread}
                       onOpenSubagent={onOpenSubagent}
-                      onResolveHandoff={onResolveHandoff}
                       onOpenShell={onOpenShell}
                       onKillShell={onKillShell}
                       leftRunningOf={leftRunningOf}
@@ -3199,6 +3040,15 @@ export function AgentsTab({
                 <InspectorRow
                   key={`${agent.id}:${thread.id}`}
                   icon={SubagentIcon}
+                  detail={
+                    thread.subagent === undefined ? null : (
+                      <SubagentFacts
+                        block={thread.subagent}
+                        running={thread.status === 'running'}
+                        className="pb-[4px] pl-[24px]"
+                      />
+                    )
+                  }
                   trailing={
                     <span
                       data-slot="untracked-status"

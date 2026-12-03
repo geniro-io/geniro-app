@@ -375,6 +375,12 @@ interface AgentThreadFields {
   promptCacheExpiresAt?: string | null;
   /** For a CALL thread: the clock of each of its calls (`call-clock.ts`). */
   clocks?: readonly CallClock[];
+  /**
+   * For a SUB-AGENT: the block it was read from — its launch time, type, model,
+   * figures and tool count, which its rows in the shelf's list and the agents
+   * panel state from the one reading the transcript's card states.
+   */
+  subagent?: SubagentBlockEntry;
 }
 
 /**
@@ -497,6 +503,7 @@ export function subagentThreadsByAgent(
         : {}),
       sessionId: null,
       callId: block.callId,
+      subagent: block,
     });
     byAgent.set(key, threads);
   }

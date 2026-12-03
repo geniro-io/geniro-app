@@ -53,12 +53,14 @@ function cardOf(
     column?: 'working' | 'waiting' | 'idle' | 'in_review' | 'done';
     awaitingReply?: boolean;
     lastAt?: number;
+    activity?: string | null;
   } = {},
 ): Parameters<typeof attentionOf>[0] {
   return {
     run: {
       status: over.status ?? 'completed',
       awaiting: over.awaiting ?? null,
+      activity: over.activity ?? null,
       lastActivityAt: new Date(over.lastAt ?? NOW - HOUR).toISOString(),
       createdAt: new Date(NOW - 30 * DAY).toISOString(),
     },
@@ -260,6 +262,22 @@ describe('statusTextOf', () => {
       ),
     ).toBe('Working');
     expect(statusTextOf(card({}), 'idle', 'quiet')).toBe('Idle');
+  });
+
+  it('says what a working thread waits on when its agent only waits, as the sidebar does', () => {
+    const working = (activity: string | null) =>
+      statusTextOf(
+        cardOf({ column: 'working', status: 'running', activity }),
+        'working',
+        'working',
+      );
+
+    expect(working('waiting on 2 sub-agents')).toBe('Waiting on 2 sub-agents');
+    expect(working('waiting on 1 background command')).toBe(
+      'Waiting on 1 background command',
+    );
+    expect(working('running Bash')).toBe('Working');
+    expect(working(null)).toBe('Working');
   });
 });
 

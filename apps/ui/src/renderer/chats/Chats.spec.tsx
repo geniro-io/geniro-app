@@ -451,6 +451,8 @@ const run1: ChatRun = {
   editsProjectId: null,
   awaiting: null,
   holdingFor: 0,
+  holdingUnit: null,
+  activity: null,
   awaitingCalls: 0,
   rootsWorking: 0,
   shellsOpen: 0,
@@ -5609,6 +5611,8 @@ describe('Chats team runs', () => {
     editsProjectId: null,
     awaiting: null,
     holdingFor: 0,
+    holdingUnit: null,
+    activity: null,
     awaitingCalls: 0,
     rootsWorking: 1,
     shellsOpen: 0,
@@ -8313,6 +8317,8 @@ describe('Chats — handing a conversation to the user', () => {
       editsProjectId: null,
       awaiting: null,
       holdingFor: 0,
+      holdingUnit: null,
+      activity: null,
       awaitingCalls: 0,
       rootsWorking: 1,
       shellsOpen: 0,
@@ -18904,10 +18910,14 @@ describe('Chats — running shells', () => {
         .querySelector('button')!
         .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    // Scoped to the chip's own panel: the agents panel's conversation
+    // sections draw the same sub-agent row, the Engineer's included.
     expect(
-      [...document.querySelectorAll('[data-slot="subagent-row"]')].map(
-        (row) => row.textContent,
-      ),
+      [
+        ...container.querySelectorAll(
+          '[data-slot="running-subagents"] [data-slot="subagent-row"]',
+        ),
+      ].map((row) => row.textContent),
     ).toEqual([expect.stringContaining('Survey the repo')]);
   });
 

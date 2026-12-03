@@ -4313,6 +4313,18 @@ export interface CommandCenterCardRun {
      */
     holdingFor: number;
     /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    holdingUnit: CommandCenterCardRunHoldingUnitEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
+    activity: string | null;
+    /**
      * Agents of this run waiting on their own calls; 0 when none is waiting
      * @type {number}
      * @memberof CommandCenterCardRun
@@ -4674,6 +4686,15 @@ export interface CommandCenterCardRun {
     promptCacheTtlReason: PromptCacheTtlReason | null;
 }
 
+
+/**
+ * @export
+ */
+export const CommandCenterCardRunHoldingUnitEnum = {
+    Subagent: 'subagent',
+    Command: 'command'
+} as const;
+export type CommandCenterCardRunHoldingUnitEnum = typeof CommandCenterCardRunHoldingUnitEnum[keyof typeof CommandCenterCardRunHoldingUnitEnum];
 
 /**
  * @export
@@ -15857,6 +15878,18 @@ export interface RunDto {
      */
     holdingFor: number;
     /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    holdingUnit: RunDtoHoldingUnitEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
+    activity: string | null;
+    /**
      * Agents of this run waiting on their own calls; 0 when none is waiting
      * @type {number}
      * @memberof RunDto
@@ -16218,6 +16251,15 @@ export interface RunDto {
     promptCacheTtlReason: PromptCacheTtlReason | null;
 }
 
+
+/**
+ * @export
+ */
+export const RunDtoHoldingUnitEnum = {
+    Subagent: 'subagent',
+    Command: 'command'
+} as const;
+export type RunDtoHoldingUnitEnum = typeof RunDtoHoldingUnitEnum[keyof typeof RunDtoHoldingUnitEnum];
 
 /**
  * @export
@@ -22664,6 +22706,18 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     holdingFor: number;
     /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    holdingUnit: ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    activity: string | null;
+    /**
      * Agents of this run waiting on their own calls; 0 when none is waiting
      * @type {number}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
@@ -23025,6 +23079,15 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
     promptCacheTtlReason: PromptCacheTtlReason | null;
 }
 
+
+/**
+ * @export
+ */
+export const ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum = {
+    Subagent: 'subagent',
+    Command: 'command'
+} as const;
+export type ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum = typeof ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum[keyof typeof ThreadOverviewDtoAnalysisAnalysisHoldingUnitEnum];
 
 /**
  * @export

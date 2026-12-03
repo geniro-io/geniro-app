@@ -224,6 +224,11 @@ import {
 } from './composer-values';
 import { AutoCompactHint, ContextMeter } from './context-meter';
 import { useContextReadings } from './context-reading';
+import {
+  conversationWorkByCall,
+  conversationWorkOf,
+} from './conversation-work';
+import type { ConversationWorkSource } from './conversation-work-chips';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { FastActionBar } from './fast-action-bar';
 import { FastActionsButton } from './fast-actions-button';
@@ -340,6 +345,7 @@ import {
 } from './run-state-readouts';
 import {
   displayRunStatus,
+  heldActivityOf,
   isSettledRunStatus,
   isWorkingRunStatus,
   type RunStatusKind,
@@ -443,6 +449,7 @@ import {
   entryStartSeq,
   groupCallActivity,
   indexCallBlocks,
+  openCallBlocks,
   resolveCallChains,
   runningCallCallees,
   type SubagentBlockEntry,
@@ -549,7 +556,8 @@ import { type WaitReading, waitReadings, waitsOnUser } from './waiting';
 import { WaitingMessagesStrip } from './waiting-messages-strip';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
-import type { WorkingAgentRow } from './working-agents';
+import { type WorkingAgentRow, workingAgentRows } from './working-agents';
+import { WorkingAgentsChip } from './working-agents-chip';
 import { WorkingThreadsCard } from './working-threads-card';
 
 /**
@@ -7358,6 +7366,7 @@ export function Chats({
             daemonOpenCalls,
             memberWaits,
             activeRun?.holdingFor ?? null,
+            activeRun?.holdingUnit ?? null,
           ),
     [
       threadOpening,
@@ -7368,6 +7377,7 @@ export function Chats({
       daemonOpenCalls,
       memberWaits,
       activeRun?.holdingFor,
+      activeRun?.holdingUnit,
     ],
   );
   useEffect(() => {
@@ -10326,6 +10336,80 @@ export function Chats({
   }, [phoneHomeSignal, phoneDetailPage, phoneBack]);
   // A chat page's own back, the way a messenger's thread has one — asked for
   // beside the tab bar, which stays on screen under it.
+  /**
+   * The team run's agents, one row per conversation, for the agents chip on
+   * the shelf. Which calls ever ran is the daemon's, over the whole run; the
+   * window only says what has moved since it read them.
+   */
+  const startedAgents = useMemo((): WorkingAgentRow[] => {
+    if (activeRun?.teamId === null || activeRun?.teamId === undefined) {
+      return [];
+    }
+    const callsById = new Map(
+      runState.calls.map((call) => [call.callId, call] as const),
+    );
+    // A card open on a page that holds its start and not its end is over by
+    // the daemon's word once every call it holds is (`callEndedPerDaemon`).
+    const open = openCallBlocks(durableEntries).filter(
+      (block) =>
+        !block.callIds.every(
+          (callId) => callEndedPerDaemon(callsById, runState, callId) !== null,
+        ),
+    );
+    return workingAgentRows({
+      calls: runState.calls,
+      chains: callChains,
+      blocks: { open, drawn: new Set(callBlockIndex.keys()) },
+      runSettled: isSettledRunStatus(activeRun.status),
+      nodes: nodeMeta,
+      clocks: callClocks,
+      departedMembers: activeRun.departedMembers,
+    });
+  }, [
+    activeRun?.teamId,
+    activeRun?.status,
+    activeRun?.departedMembers,
+    durableEntries,
+    callBlockIndex,
+    callChains,
+    nodeMeta,
+    runState,
+    callClocks,
+  ]);
+  const startedAgentsWork = useMemo((): ConversationWorkSource => {
+    const byCall = conversationWorkByCall({
+      agents,
+      shellsByAgent,
+      monitors: runState.monitors,
+      tasksByAgent,
+      notes: teamNotes,
+      actions: chatActions.actions,
+    });
+    return {
+      of: (callIds) => conversationWorkOf(byCall, callIds),
+      agentName: shelfAgentName,
+      phases: chatActions.phases,
+      onPressAction: chatActions.press,
+      onDismissAction: chatActions.dismiss,
+      onOpenNote: (seq) => openNotes(seq),
+      onOpenShell: setOpenShell,
+      onKillShell: handleKillShell,
+      onStopMonitor: handleStopMonitor,
+      onOpenSubagent: openSubagentById,
+    };
+  }, [
+    agents,
+    shellsByAgent,
+    runState.monitors,
+    tasksByAgent,
+    teamNotes,
+    chatActions,
+    shelfAgentName,
+    openNotes,
+    handleKillShell,
+    handleStopMonitor,
+    openSubagentById,
+  ]);
   // The shelf of what this thread has produced — its own row directly above
   // the composer, or, while messages are queued, the leading half of the
   // queue's header line (see the `QueuedStrip` call below). One element for
@@ -10375,6 +10459,16 @@ export function Chats({
             agentNameOf={activeRun?.teamId ? shelfAgentName : undefined}
             onStop={handleStopMonitor}
           />
+          {activeRun?.teamId ? (
+            <WorkingAgentsChip
+              rows={startedAgents}
+              runId={activeRun.id}
+              api={chatApi}
+              client={client}
+              work={startedAgentsWork}
+              onOpenConversation={(row) => setCallPopup({ row, target: null })}
+            />
+          ) : null}
           <RunningSubagentChips
             running={sidePanelLive.subagents}
             threads={sidePanelLive.subagentThreads}
@@ -10536,23 +10630,34 @@ export function Chats({
       });
     }
   }, [deliverFollowUp]);
+  // A chat's one agent also says what the run's own announces say it is doing
+  // ("waiting on 2 sub-agents"), as the thread's working line and its row do.
+  const chatRunActivity =
+    activeRun === null || activeRun.teamId
+      ? null
+      : (activities.get(activeRun.id) ??
+        (activeRun.holdingFor > 0
+          ? heldActivityOf(activeRun.holdingUnit)
+          : null));
   const activityByAgent = useMemo(() => {
     const words = new Map<string, string | null>();
     for (const agent of agents) {
       const live = liveText.get(agent.id);
       words.set(
         agent.id,
-        agent.status !== 'running' || live === undefined
+        agent.status !== 'running'
           ? null
-          : live.composingTool !== null
+          : live !== undefined && live.composingTool !== null
             ? `Using ${live.composingTool}`
-            : live.thinkingSince !== null
+            : live !== undefined && live.thinkingSince !== null
               ? 'Thinking'
-              : null,
+              : agent.id === CHAT_AGENT_KEY
+                ? chatRunActivity
+                : null,
       );
     }
     return words;
-  }, [agents, liveText]);
+  }, [agents, liveText, chatRunActivity]);
   /**
    * The composer sends to the run's own agents and cannot address one member,
    * so a member is written to through its running call's message box: its card
@@ -10877,7 +10982,12 @@ export function Chats({
                                       lastActivityAt={lastActivityOf(run)}
                                       createdAt={run.createdAt}
                                       archivedAt={run.archivedAt ?? null}
-                                      activity={activities.get(run.id) ?? null}
+                                      activity={
+                                        activities.get(run.id) ??
+                                        (run.holdingFor > 0
+                                          ? heldActivityOf(run.holdingUnit)
+                                          : null)
+                                      }
                                       awaiting={
                                         run.awaiting ??
                                         (heldRunIds.has(run.id)

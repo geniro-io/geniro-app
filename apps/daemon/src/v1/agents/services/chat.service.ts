@@ -98,6 +98,7 @@ import {
   type ReviewPayload,
   type RunAwaiting,
   type RunGroupColor,
+  type RunHoldUnit,
   type RunListPage,
   type RunPreview,
   type RunSeenWire,
@@ -845,7 +846,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * nothing else to read it off, and would put the user's next message into a
    * queue that will not drain for minutes.
    */
-  private readonly heldRuns = new Map<string, number>();
+  private readonly heldRuns = new Map<
+    string,
+    { open: number; unit: RunHoldUnit }
+  >();
   /** Main-thread tool calls of the stretch the CLI is running by itself. */
   private readonly offTurnToolCalls = new Map<string, number>();
 
@@ -1183,6 +1187,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // writing `running` is dated by its own start (`off_turn_started`).
     if (isTerminalRunStatus(status)) {
       this.holds.forget(runId);
+    } else if (announce.hold === undefined) {
+      // A `running` carries the hold it is written under, so a client never
+      // reads the status itself as the hold's end.
+      announce = { ...announce, hold: this.heldTurnOf(runId) };
     }
     const previous = this.statusWrites.get(runId) ?? Promise.resolve();
     // A failed earlier write must not prevent a later Stop from settling the run.
@@ -1229,19 +1237,30 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     runId: string,
     open: number,
     activity: string | null,
+    unit?: 'command',
   ): void {
     if (open > 0) {
-      this.heldRuns.set(runId, open);
+      this.heldRuns.set(runId, { open, unit: unit ?? 'subagent' });
     } else {
       this.heldRuns.delete(runId);
     }
     this.holds.hold(runId, open);
+    const hold = this.heldTurnOf(runId);
     this.bus.publishRunStatus({
       runId,
       status: null,
       activity,
-      holdingFor: open,
+      holdingFor: hold.open,
+      holdingUnit: hold.unit,
     });
+  }
+
+  /** The hold the run's turn stands in right now, for the wire. */
+  private heldTurnOf(runId: string): {
+    open: number;
+    unit: RunHoldUnit | null;
+  } {
+    return this.heldRuns.get(runId) ?? { open: 0, unit: null };
   }
 
   /**
@@ -3276,7 +3295,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     if (
       this.registry.has(runId) ||
       run.status === 'running' ||
-      (this.heldRuns.get(runId) ?? 0) > 0
+      (this.heldRuns.get(runId)?.open ?? 0) > 0
     ) {
       throw new ConflictException(
         'RUN_BUSY',
@@ -5042,6 +5061,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           runId,
           event.open,
           heldActivity(event.open, event.unit),
+          event.unit,
         );
       }
       return;
@@ -7228,13 +7248,23 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * and therefore the one the transcript has just shown the user — an
        * `Edit` issued alongside a slow `Bash` should not report the Bash it was
        * batched with. Null when nothing is out.
+       *
+       * When every call still out launched a sub-agent the agent waits on (the
+       * adapter's `subagents.launchToolNames`), the agent is doing nothing but
+       * waiting, and says so: "running Agent" read as work of its own.
        */
+      const launchToolNames = new Set(
+        adapter.getConfig().subagents.launchToolNames,
+      );
       const runningToolActivity = (): string | null => {
-        let latest: string | null = null;
-        for (const name of openMainTools.values()) {
-          latest = name;
+        const names = [...openMainTools.values()];
+        if (names.length === 0) {
+          return null;
         }
-        return latest === null ? null : `running ${latest}`;
+        if (names.every((name) => launchToolNames.has(name))) {
+          return heldActivity(names.length);
+        }
+        return `running ${names[names.length - 1]}`;
       };
       /**
        * What to say when the MAIN thread is not itself running a tool: either
@@ -8404,7 +8434,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // The agent has stopped talking, so nothing it was doing is still
               // true — a tool left open by a turn that ended is not running.
               openMainTools.clear();
-              this.announceRunHold(runId, event.open, idleActivity());
+              this.announceRunHold(
+                runId,
+                event.open,
+                idleActivity(),
+                event.unit,
+              );
               return;
             }
             // Above the row gate for the same reason `turn_held` is: this is
@@ -8452,12 +8487,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // keeps their rows in their own blocks; this is the one channel
               // that still leaked them upward.
               //
-              // What the badge shows instead is the `running Agent` this same
-              // branch announced when the delegating tool call started, which
-              // stands until the parent itself does something else — and
-              // "running Agent" is the truth for the whole delegation.
+              // What the badge shows instead is the phrase this same branch
+              // announced when the delegating tool call started — waiting on
+              // its sub-agents — which stands until the parent itself does
+              // something else.
               openMainTools.set(event.id, event.name);
-              this.announceActivity(runId, `running ${event.name}`);
+              this.announceActivity(runId, runningToolActivity());
             }
             if (
               event.type === 'tool_result' &&
@@ -10042,7 +10077,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       run,
       reads.preview,
       this.awaitingOf(run.id),
-      this.heldRuns.get(run.id) ?? 0,
+      this.heldRuns.get(run.id)?.open ?? 0,
       this.configDirPins.forRun(run.agentKind, run.cwd),
       this.backgroundWork.shellsOpen(run.id),
       this.backgroundWork.subagentsOut(run.id),
@@ -10052,6 +10087,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.monitors?.list(run.id).length ?? 0,
       reads.projectName,
       reads.sessionStarted,
+      this.heldRuns.get(run.id)?.unit ?? null,
+      this.bus.activityOf(run.id),
     );
   }
 

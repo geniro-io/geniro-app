@@ -1,14 +1,26 @@
 import { Bot, ChevronRight } from 'lucide-react';
 
+import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
-import type { AgentThread } from './agent-activity';
+import {
+  type AgentThread,
+  formatExactUsd,
+  formatTokens,
+} from './agent-activity';
 import { SectionLabel } from './block-shell';
+import { formatElapsed, useSecondsTick } from './live-row';
 import {
   isSettledRunStatus,
   RunStatusIcon,
   RunStatusLabel,
+  untrackedExplanation,
 } from './run-status';
+import {
+  subagentFiguresView,
+  useSubagentLiveFigures,
+} from './subagent-figures';
 import { useThreadFlag } from './thread-ui-memory';
+import { countTools, type SubagentBlockEntry } from './transcript-groups';
 
 /**
  * The delegates a thread has launched, rendered — the list behind the shelf's
@@ -39,106 +51,250 @@ export function SubagentIcon({
 }
 
 /**
- * One delegate's row: its status glyph, its name, and its status in words.
- *
- * Its own component because the list draws it in two places now — above the
- * fold and inside it — and two copies is how the settled rows would come to
- * lose the open control, or the status word, or the `data-slot` every spec
- * reads them by.
+ * Running first, then the unfinished ones that are not running (untracked,
+ * waiting), then the finished; inside each group in launch order, oldest first.
+ * The one order every list of one thread's sub-agents draws them in.
  */
-function SubagentRow({
+export function orderSubagentThreads(
+  threads: readonly AgentThread[],
+): AgentThread[] {
+  return orderSubagents(threads, (thread) => thread);
+}
+
+/** {@link orderSubagentThreads} for a list of anything that carries a sub-agent thread. */
+export function orderSubagents<T>(
+  items: readonly T[],
+  threadOf: (item: T) => AgentThread,
+): T[] {
+  const rank = (thread: AgentThread): number =>
+    thread.status === 'running' ? 0 : isSettledRunStatus(thread.status) ? 2 : 1;
+  const launchedAt = (thread: AgentThread): number | null => {
+    const at = Date.parse(thread.subagent?.createdAt ?? '');
+    return Number.isFinite(at) ? at : null;
+  };
+  return items
+    .map((item, index) => ({
+      item,
+      thread: threadOf(item),
+      index,
+      at: launchedAt(threadOf(item)),
+    }))
+    .sort((a, b) => {
+      const byRank = rank(a.thread) - rank(b.thread);
+      if (byRank !== 0) {
+        return byRank;
+      }
+      if (a.at !== null && b.at !== null && a.at !== b.at) {
+        return a.at - b.at;
+      }
+      return a.index - b.index;
+    })
+    .map((entry) => entry.item);
+}
+
+/** How long a running sub-agent has worked so far, ticking. */
+function SubagentClock({ since }: { since: number }): React.JSX.Element {
+  useSecondsTick();
+  return <>{formatElapsed(Math.max(0, Date.now() - since))}</>;
+}
+
+/**
+ * What one sub-agent's row states under its name: its type, model, how long it
+ * has worked (ticking while it runs, the CLI's own figure once it ended), the
+ * tokens its model spent, its tool calls and its cost — each only when
+ * something measured it, from the reading the transcript's card draws.
+ */
+export function SubagentFacts({
+  block,
+  running,
+  className,
+}: {
+  block: SubagentBlockEntry;
+  running: boolean;
+  /** Its indent, so it starts under the row's name. */
+  className?: string;
+}): React.JSX.Element | null {
+  const view = subagentFiguresView(block, useSubagentLiveFigures(block.id));
+  const launchedAt = Date.parse(block.createdAt);
+  const toolCount = block.durableToolCalls ?? countTools(block.entries);
+  const took =
+    !running && block.durationMs !== null && block.durationMs > 0
+      ? formatElapsed(block.durationMs)
+      : null;
+  const identity: { slot: string; text: React.ReactNode }[] = [];
+  if (block.kind !== null) {
+    identity.push({ slot: 'subagent-row-kind', text: block.kind });
+  }
+  if (block.model !== null) {
+    identity.push({ slot: 'subagent-row-model', text: block.model });
+  }
+  const parts: { slot: string; text: React.ReactNode }[] = [];
+  if (running && Number.isFinite(launchedAt)) {
+    parts.push({
+      slot: 'subagent-row-elapsed',
+      text: <SubagentClock since={launchedAt} />,
+    });
+  } else if (took !== null) {
+    parts.push({ slot: 'subagent-row-elapsed', text: took });
+  }
+  if (view.tokensProcessed !== null) {
+    parts.push({
+      slot: 'subagent-row-tokens',
+      text: `${formatTokens(view.tokensProcessed)} tokens`,
+    });
+  }
+  if (toolCount > 0) {
+    parts.push({
+      slot: 'subagent-row-tools',
+      text: `${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}`,
+    });
+  }
+  if (view.costUsd !== null) {
+    parts.push({
+      slot: 'subagent-row-cost',
+      text: `≈${formatExactUsd(view.costUsd)}`,
+    });
+  }
+  if (identity.length === 0 && parts.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      data-slot="subagent-row-facts"
+      className={cn(
+        'flex min-w-0 flex-col text-[11px] text-muted-foreground tabular-nums',
+        className,
+      )}>
+      {[identity, parts]
+        .filter((line) => line.length > 0)
+        .map((line) => (
+          <p key={line[0]!.slot} className="m-0 min-w-0 truncate">
+            {line.map((part, index) => (
+              <span key={part.slot}>
+                {index === 0 ? null : (
+                  <span aria-hidden="true" className="text-hint">
+                    {' · '}
+                  </span>
+                )}
+                <span data-slot={part.slot}>{part.text}</span>
+              </span>
+            ))}
+          </p>
+        ))}
+    </div>
+  );
+}
+
+/**
+ * One sub-agent's row: its status glyph, its name, its status in words, and
+ * under them what it is and what it has spent ({@link SubagentFacts}).
+ *
+ * The ONE row for a sub-agent wherever one thread's sub-agents are listed —
+ * the shelf chip's list and the agents panel — so the two cannot come to say
+ * different things about the same delegate.
+ */
+export function SubagentRow({
   thread,
   onOpen,
 }: {
   thread: AgentThread;
   onOpen?: (subagentId: string) => void;
 }): React.JSX.Element {
+  const untracked = thread.status === 'untracked';
   return (
     <li
       data-slot="subagent-row"
       data-subagent-status={thread.status}
-      className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <RunStatusIcon status={thread.status} />
-      {onOpen === undefined ? (
-        <span className="min-w-0 flex-1 truncate text-foreground">
-          {thread.label}
+      className="flex min-w-0 flex-col gap-[2px] rounded-md px-1 py-0.5 text-xs text-muted-foreground">
+      <Row gap={1.5}>
+        <span
+          data-slot={untracked ? 'untracked-status' : undefined}
+          className="flex w-[14px] shrink-0 justify-center"
+          title={
+            untracked
+              ? untrackedExplanation(thread.processEnded === true)
+              : undefined
+          }>
+          <RunStatusIcon status={thread.status} />
         </span>
-      ) : (
-        <button
-          type="button"
-          // `text-xs font-normal` is an OVERRIDE, not decoration:
-          // `styles/global.css` gives every bare `button` the base 15px at
-          // medium weight, so without it this row would render half again the
-          // size of the status word beside it — the same correction the agents
-          // panel's own delegate rows carry.
-          className="min-w-0 flex-1 truncate rounded text-left text-xs font-normal text-foreground transition-colors hover:underline"
-          title={`Open ${thread.label}'s timeline and conversation`}
-          onClick={() => onOpen(thread.id)}>
-          {thread.label}
-        </button>
+        {onOpen === undefined ? (
+          <RowText className="flex-1 text-foreground">{thread.label}</RowText>
+        ) : (
+          <button
+            type="button"
+            // `text-xs font-normal` is an OVERRIDE, not decoration:
+            // `styles/global.css` gives every bare `button` the base 15px at
+            // medium weight, so without it this row would render half again the
+            // size of the status word beside it.
+            className="min-w-0 flex-1 truncate rounded text-left text-xs font-normal text-foreground transition-colors hover:underline"
+            title={`Open ${thread.label}'s timeline and conversation`}
+            onClick={() => onOpen(thread.id)}>
+            {thread.label}
+          </button>
+        )}
+        <RunStatusLabel status={thread.status} className="shrink-0" />
+      </Row>
+      {thread.subagent === undefined ? null : (
+        <SubagentFacts
+          block={thread.subagent}
+          running={thread.status === 'running'}
+          className="pl-[20px]"
+        />
       )}
-      <RunStatusLabel status={thread.status} className="shrink-0" />
     </li>
   );
 }
 
 /**
  * Every delegate this thread has launched — the LIVE ones listed, the finished
- * ones counted behind a fold that is shut by default.
+ * ones counted behind a fold that is shut by default — in
+ * {@link orderSubagentThreads}' order.
  *
  * Each states its own status through the app's one status vocabulary
  * ({@link RunStatusIcon}), so a delegate that finished, one that failed and one
- * still working are told apart here exactly as they are in the agents panel.
- *
- * **The fold REPLACES a sort, and this file used to argue it could not have
- * one.** The rows arrive in the agents panel's order, which groups them under
- * the agent that launched each — right for a column of cards, wrong for one
- * flat list, because a fan-out that spawned forty and finished thirty-eight
- * buries the two live ones in the middle of a scrolling box. The panel answers
- * that by folding its settled rows away; this list answered it by sorting the
- * running ones to the top, on the reasoning that a popover cannot fold. That
- * reasoning was simply wrong — the panel is pinned and its rows already carry
- * buttons — and sorting is the weaker fix, which is what got REPORTED
- * ("completed subagents should be collapsed"): with six running and four
- * finished the box was ten rows deep and scrolling, and every row past the
- * sixth was work that is over. The two surfaces now fold the same way, which is
- * also one less thing for them to disagree about.
+ * still working are told apart the same way in the shelf and the agents panel,
+ * which both draw this list.
  *
  * SETTLED is `isSettledRunStatus`, not `status !== 'running'`: a delegate that
  * is `held`, `pending` or waiting on an answer has not finished, and hiding it
  * behind a control captioned "finished" would put the one row that cannot
  * advance without the user out of sight.
  *
- * The fold is remembered ({@link usePersistedFlag}) because the popover's panel
- * is mounted afresh on every hover — component state would forget the choice
- * between two glances at the same list, which reads as the control not working.
+ * The fold is remembered per thread (`useThreadFlag`) unless the caller owns
+ * it (`fold`): the shelf's popover is mounted afresh on every open, while the
+ * agents panel keeps one fold per conversation.
  *
- * The count in front of this list is the RUNNING ones only, and the list is all
- * of them on purpose: a chip reading `Sub-agents 2` over a box holding just two
- * rows says nothing a reader could not already see, while `2` over two spinners
- * and a fold reading `11 finished` says what the turn has been doing.
- *
- * The empty case is a SENTENCE rather than an empty box. The shelf chip that
- * draws this never appears empty — it comes and goes with the work — but the
- * rule is worth keeping in the component rather than in its caller: a panel
- * with nothing in it reads as a readout that failed to load, and the next
- * surface to hang this off a count that IS drawn at zero gets the sentence for
- * free.
+ * The empty case is a SENTENCE rather than an empty box: a panel with nothing
+ * in it reads as a readout that failed to load.
  */
 export function SubagentRows({
   threads,
   onOpen,
+  fold,
+  foldSettled = true,
+  settledCaption = (count) => `${count} finished`,
 }: {
   threads: readonly AgentThread[];
   /**
    * Show one delegate's own timeline and conversation, by the id of the tool
    * call that launched it. Absent leaves the rows as plain text — the list
-   * never invents a surface it was not given, the same rule `ShellRows` and the
-   * panel's own sub-agent rows follow.
+   * never invents a surface it was not given.
    */
   onOpen?: (subagentId: string) => void;
+  /** The fold's state when the caller keeps it; absent keeps it per thread. */
+  fold?: { open: boolean; onToggle: () => void };
+  /**
+   * Whether the finished rows sit behind their own fold. Off when the list is
+   * itself inside a fold captioned with the finished count.
+   */
+  foldSettled?: boolean;
+  /** The fold's caption for `count` finished delegates. */
+  settledCaption?: (count: number) => string;
 }): React.JSX.Element {
-  const [settledOpen, setSettledOpen] = useThreadFlag(SETTLED_OPEN_FLAG, false);
+  const [rememberedOpen, setRememberedOpen] = useThreadFlag(
+    SETTLED_OPEN_FLAG,
+    false,
+  );
   if (threads.length === 0) {
     return (
       <p className="text-[11px] text-muted-foreground">
@@ -146,8 +302,16 @@ export function SubagentRows({
       </p>
     );
   }
-  const live = threads.filter((thread) => !isSettledRunStatus(thread.status));
-  const settled = threads.filter((thread) => isSettledRunStatus(thread.status));
+  const ordered = orderSubagentThreads(threads);
+  const settledOpen = fold?.open ?? rememberedOpen;
+  const toggleSettled =
+    fold?.onToggle ?? (() => setRememberedOpen((open) => !open));
+  const live = foldSettled
+    ? ordered.filter((thread) => !isSettledRunStatus(thread.status))
+    : ordered;
+  const settled = foldSettled
+    ? ordered.filter((thread) => isSettledRunStatus(thread.status))
+    : [];
   return (
     <ul className="m-0 flex list-none flex-col gap-1 p-0">
       {live.map((thread) => (
@@ -158,11 +322,11 @@ export function SubagentRows({
           <button
             type="button"
             aria-expanded={settledOpen}
-            onClick={() => setSettledOpen((open) => !open)}
+            onClick={toggleSettled}
             // `font-normal` for the reason the row label carries it:
             // global.css's base `button` rule would otherwise weight this
             // heavier than the rows it is counting.
-            className="flex items-center gap-1.5 rounded text-left text-xs font-normal text-muted-foreground transition-colors hover:text-foreground">
+            className="flex items-center gap-1.5 rounded px-1 text-left text-xs font-normal text-muted-foreground transition-colors hover:text-foreground">
             <ChevronRight
               aria-hidden="true"
               className={cn(
@@ -170,11 +334,7 @@ export function SubagentRows({
                 settledOpen && 'rotate-90',
               )}
             />
-            {/* Counted, not listed — and the noun is left out, unlike the
-              agents panel's own copy of this control: that one sits under an
-              agent's name, while this panel hangs off a chip already reading
-              `Sub-agents`, so spelling it again states no second fact. */}
-            <span>{settled.length} finished</span>
+            <span>{settledCaption(settled.length)}</span>
           </button>
           {settledOpen ? (
             <ul className="m-0 flex list-none flex-col gap-1 p-0 pl-4">

@@ -16,7 +16,11 @@ import type { DaemonApis } from '../daemon-api';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import type { AgentDisplay, AgentThread } from './agent-activity';
 import { AgentsApiContext } from './agents-api-context';
-import { AgentsTab, ThreadPullRequestsSection } from './agents-panel';
+import {
+  AgentsTab,
+  RunPopups,
+  ThreadPullRequestsSection,
+} from './agents-panel';
 import { ArtifactShareContext } from './artifact-share';
 import type { PublishedArtifact } from './published-artifact';
 import type { WorkflowEntry } from './transcript-groups';
@@ -4136,7 +4140,7 @@ describe('AgentsTab — controls and card layout', () => {
   });
 });
 
-describe('AgentsTab — the run readouts open in popups', () => {
+describe('RunPopups — the run readouts open in popups', () => {
   const WATERFALL = { data: null, loading: true, error: null };
   const PROCESSES = {
     data: null,
@@ -4149,77 +4153,38 @@ describe('AgentsTab — the run readouts open in popups', () => {
     ['waterfall', 'reading the run…'],
     ['processes', 'reading processes…'],
   ] as const)(
-    'opens the %s popup a request asks for, and tells the owner while it is open',
+    'opens the %s popup it is asked for, and reports its close',
     (popup, text) => {
-      const onPopupChange = vi.fn();
+      const onClose = vi.fn();
       render(
-        <AgentsTab
-          terminalReasons={TERMINALS}
-          agents={agents}
-          onOpenThread={vi.fn()}
+        <RunPopups
+          popup={popup}
+          onClose={onClose}
           waterfall={WATERFALL}
           processes={PROCESSES}
-          onPopupChange={onPopupChange}
-          popupRequest={popup}
-          onPopupRequestHandled={vi.fn()}
         />,
       );
 
       const dialog = document.querySelector('[role="dialog"]');
       expect(dialog?.textContent).toContain(text);
-      expect(onPopupChange).toHaveBeenLastCalledWith(popup);
 
       click(dialog!.querySelector('button[aria-label="Close"]'));
 
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
-      // The processes read stays on while the tab is shown, popup or not.
-      expect(onPopupChange).toHaveBeenLastCalledWith('processes');
+      expect(onClose).toHaveBeenCalledTimes(1);
     },
   );
 
-  it('opens the processes popup another screen asked for, once, and says so', () => {
-    const onPopupChange = vi.fn();
-    const onPopupRequestHandled = vi.fn();
+  it('draws no popup while none is asked for', () => {
     render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        onOpenThread={vi.fn()}
+      <RunPopups
+        popup={null}
+        onClose={vi.fn()}
+        waterfall={WATERFALL}
         processes={PROCESSES}
-        onPopupChange={onPopupChange}
-        popupRequest="processes"
-        onPopupRequestHandled={onPopupRequestHandled}
       />,
     );
 
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      'reading processes…',
-    );
-    expect(onPopupChange).toHaveBeenLastCalledWith('processes');
-    expect(onPopupRequestHandled).toHaveBeenCalledTimes(1);
-  });
-
-  it('lowers the owner’s read gate when the panel goes away with a popup open', () => {
-    const onPopupChange = vi.fn();
-    render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        onOpenThread={vi.fn()}
-        processes={PROCESSES}
-        onPopupChange={onPopupChange}
-        popupRequest="processes"
-        onPopupRequestHandled={vi.fn()}
-      />,
-    );
-    expect(onPopupChange).toHaveBeenLastCalledWith('processes');
-
-    act(() => {
-      root!.unmount();
-    });
-    root = null;
-
-    expect(onPopupChange).toHaveBeenLastCalledWith(null);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });
 
@@ -4433,28 +4398,25 @@ describe('AgentsTab — the inspector blocks', () => {
     ).not.toContain('Stop all');
   });
 
-  it('holds the processes read open while the tab is shown, and shut without one', () => {
-    const onPopupChange = vi.fn();
+  it('tells the owner the Processes section is on screen while the panel is', () => {
+    const onProcessesShown = vi.fn();
     render(
       <AgentsTab
         terminalReasons={TERMINALS}
         agents={agents}
         onOpenThread={vi.fn()}
         processes={state(null)}
-        onPopupChange={onPopupChange}
+        onProcessesShown={onProcessesShown}
       />,
     );
-    expect(onPopupChange).toHaveBeenLastCalledWith('processes');
-    const quiet = vi.fn();
-    render(
-      <AgentsTab
-        terminalReasons={TERMINALS}
-        agents={agents}
-        onOpenThread={vi.fn()}
-        onPopupChange={quiet}
-      />,
-    );
-    expect(quiet).toHaveBeenLastCalledWith(null);
+    expect(onProcessesShown).toHaveBeenLastCalledWith(true);
+
+    act(() => {
+      root!.unmount();
+    });
+    root = null;
+
+    expect(onProcessesShown).toHaveBeenLastCalledWith(false);
   });
 
   it('says what the agent is doing under its model, the status word on the name’s line', () => {

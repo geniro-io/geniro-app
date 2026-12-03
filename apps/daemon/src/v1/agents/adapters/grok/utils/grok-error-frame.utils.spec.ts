@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { surfaceErrorData } from './grok-error-frame.utils';
 
 describe('surfaceErrorData', () => {
-  it('puts a string data in the message (recorded frame)', () => {
+  it('puts the refusal in the message, followed by what to do about it (recorded frame)', () => {
     expect(
       surfaceErrorData({
         jsonrpc: '2.0',
@@ -20,7 +20,26 @@ describe('surfaceErrorData', () => {
       error: {
         code: -32602,
         message:
-          "Permission Denied: Grok Build isn't available for this account yet.",
+          "Permission Denied: Grok Build isn't available for this account yet. An admin of your Cursor team has to unify the team with Grok Build first. Until then, use Cursor (legacy).",
+      },
+    });
+  });
+
+  it('puts any other string data in the message as it is (documented shape)', () => {
+    expect(
+      surfaceErrorData({
+        id: 4,
+        error: {
+          code: -32602,
+          message: 'Invalid params',
+          data: 'Permission Denied: model composer-2.5 is not in this plan.',
+        },
+      }),
+    ).toEqual({
+      id: 4,
+      error: {
+        code: -32602,
+        message: 'Permission Denied: model composer-2.5 is not in this plan.',
       },
     });
   });

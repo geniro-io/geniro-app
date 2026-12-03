@@ -10,7 +10,31 @@ import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
 import type { AgentEvent, AgentTurnInput } from '../adapter.types';
 import { ClaudeAdapter } from '../claude/claude.adapter';
 import { GrokAdapter } from './grok.adapter';
-import { GROK_ENTITLEMENT_REFUSAL } from './grok.const';
+import {
+  GROK_AUTO_COMPACT_REASON,
+  GROK_BREAKDOWN_REASON,
+  GROK_CONTEXT_WINDOWS_REASON,
+  GROK_ENTITLEMENT_FAILURE,
+  GROK_HANDOFF_REASON,
+  GROK_LIST_PRICE_REASON,
+  GROK_MCP_ALLOW_LIST_REASON,
+  GROK_MCP_APPROVE_REASON,
+  GROK_MCP_LISTING_REASON,
+  GROK_MCP_LOGIN_REASON,
+  GROK_MCP_TOGGLE_REASON,
+  GROK_ONE_SHOT_REASON,
+  GROK_PROMPT_CACHE_REASON,
+  GROK_QUESTION_DEFERRED_REASON,
+  GROK_QUESTION_TOOL_REASON,
+  GROK_REPO_INSTRUCTIONS_REASON,
+  GROK_SESSION_CARRY_REASON,
+  GROK_SESSION_SEARCH_REASON,
+  GROK_SHELL_DETACH_REASON,
+  GROK_SHELL_WAIT_REASON,
+  GROK_SUBAGENT_STEPS_REASON,
+  GROK_TOOL_CALL_UNGATED_REASON,
+  GROK_USER_INSTRUCTIONS_REASON,
+} from './grok.const';
 
 const BASE: AgentTurnInput = { prompt: 'ship it', cwd: '/repo' };
 
@@ -196,6 +220,25 @@ function fakeListing(stdout: string | null) {
   return { groupSpawnFn, calls };
 }
 
+function fakeUsage(stdout: string | null) {
+  const calls: { args: readonly string[]; env?: NodeJS.ProcessEnv }[] = [];
+  const execFileFn = ((
+    _file: string,
+    args: readonly string[],
+    opts: { env?: NodeJS.ProcessEnv },
+    done: (err: Error | null, out: string, errOut: string) => void,
+  ) => {
+    calls.push({ args, env: opts.env });
+    queueMicrotask(() =>
+      stdout === null
+        ? done(new Error('grok usage failed'), '', '')
+        : done(null, stdout, ''),
+    );
+    return { pid: 1 };
+  }) as never;
+  return { execFileFn, calls };
+}
+
 const STUBBED_ENV = [
   'GROK_HOME',
   'XAI_API_KEY',
@@ -304,6 +347,46 @@ describe('GrokAdapter turn', () => {
     expect(prompt.prompt[0]!.text.startsWith('ship it')).toBe(true);
   });
 
+  it('opens a sub-agent row for a spawn_subagent call and settles it with the call (documented shape)', () => {
+    const { child, events } = startTurn();
+    handshake(child);
+    child.stdout.emitData(
+      sessionUpdate({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'sub-1',
+        title: 'Subagent',
+        kind: 'other',
+        status: 'pending',
+        rawInput: { prompt: 'Survey the repo', description: 'Survey' },
+      }),
+    );
+    child.stdout.emitData(
+      sessionUpdate({
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'sub-1',
+        status: 'completed',
+        rawOutput: 'Survey done',
+      }),
+    );
+
+    const kinds = events.map((event) => event.type);
+    expect(events.filter((event) => event.type === 'subagent_info')).toEqual([
+      expect.objectContaining({
+        id: 'sub-1',
+        stepsUnavailableReason: GROK_SUBAGENT_STEPS_REASON,
+      }),
+    ]);
+    expect(kinds.indexOf('tool_call')).toBeLessThan(
+      kinds.indexOf('subagent_info'),
+    );
+    expect(kinds.indexOf('subagent_info')).toBeLessThan(
+      kinds.indexOf('tool_result'),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'tool_result', id: 'sub-1' }),
+    );
+  });
+
   it('carries the standard ACP plan update through the shared driver (documented shape)', () => {
     const { child, events } = startTurn();
     handshake(child);
@@ -328,7 +411,7 @@ describe('GrokAdapter turn', () => {
     });
   });
 
-  it('surfaces the data text of the entitlement refusal, not "Invalid params" (recorded frame)', async () => {
+  it('surfaces the refusal and what to do about it, not "Invalid params" (recorded frame)', async () => {
     const { child, events, handle } = startTurn();
     handshake(child);
     child.stdout.emitData(line(ENTITLEMENT_ERROR_FRAME));
@@ -336,13 +419,13 @@ describe('GrokAdapter turn', () => {
     await handle.done;
 
     const error = events.find((event) => event.type === 'error');
-    expect(error).toEqual({ type: 'error', message: GROK_ENTITLEMENT_REFUSAL });
+    expect(error).toEqual({ type: 'error', message: GROK_ENTITLEMENT_FAILURE });
     expect(JSON.stringify(events)).not.toContain('Invalid params');
   });
 
   it('classifies the entitlement refusal as the vendor service refusing (recorded frame)', () => {
     const adapter = newAdapter({ vocabularyStore: freshVocabularyStore() });
-    expect(adapter.failureFrom(GROK_ENTITLEMENT_REFUSAL)).toEqual({
+    expect(adapter.failureFrom(GROK_ENTITLEMENT_FAILURE)).toEqual({
       class: 'crashed',
       resetsAt: null,
       refusedByService: true,
@@ -649,15 +732,193 @@ describe('GrokAdapter config', () => {
     expect(config.configDir.envVar).toBe('GROK_HOME');
   });
 
-  it('declares every unmeasured feature unavailable with a reason (documented shape)', () => {
+  it('turns on what Grok Build documents a source for (documented shape)', () => {
+    expect(config.subagents).toMatchObject({
+      reports: true,
+      unavailableReason: null,
+    });
+    expect(config.shells.lateEndWakeReason).toBeNull();
+    expect(config.usage).toMatchObject({
+      unavailableReason: null,
+      planLimits: { kind: 'reads', channel: 'account' },
+      polledSpend: true,
+    });
+  });
+
+  it('keeps off exactly what Grok Build documents no source for, each with its reason (documented shape)', () => {
     expect(config.questionToolName).toBeNull();
-    expect(config.subagents.reports).toBe(false);
-    expect(config.subagents.unavailableReason).toContain('Grok Build access');
-    expect(config.usage.breakdown.kind).toBe('unavailable');
-    expect(config.usage.planLimits.kind).toBe('unavailable');
-    expect(config.usage.polledSpend).toBe(false);
-    expect(config.mcp.listingUnavailableReason).not.toBeNull();
-    expect(config.mcp.toggleUnavailableReason).not.toBeNull();
-    expect(config.handoff.kind).toBe('unavailable');
+    expect(config.hostQuestionToolReason).toBe(GROK_QUESTION_TOOL_REASON);
+    expect(config.hostQuestionDeferredReason).toBe(
+      GROK_QUESTION_DEFERRED_REASON,
+    );
+    expect(config.hostToolCallUngatedReason).toBe(
+      GROK_TOOL_CALL_UNGATED_REASON,
+    );
+    expect(config.autoCompact).toEqual({
+      kind: 'unavailable',
+      reason: GROK_AUTO_COMPACT_REASON,
+    });
+    expect(config.shells.unreportedDetachReason).toBe(GROK_SHELL_DETACH_REASON);
+    expect(config.shells.silentWaitReason).toBe(GROK_SHELL_WAIT_REASON);
+    expect(config.subagents.stepsUnavailableReason).toBe(
+      GROK_SUBAGENT_STEPS_REASON,
+    );
+    expect(config.oneShotAskUnavailableReason).toBe(GROK_ONE_SHOT_REASON);
+    expect(config.promptCacheWarmupUnavailableReason).toBe(
+      GROK_PROMPT_CACHE_REASON,
+    );
+    expect(config.contextWindowsUnavailableReason).toBe(
+      GROK_CONTEXT_WINDOWS_REASON,
+    );
+    expect(config.userInstructions).toEqual({
+      kind: 'unavailable',
+      reason: GROK_USER_INSTRUCTIONS_REASON,
+    });
+    expect(config.repoInstructions).toEqual({
+      kind: 'unavailable',
+      reason: GROK_REPO_INSTRUCTIONS_REASON,
+    });
+    expect(config.usage.listPrice).toEqual({
+      kind: 'unavailable',
+      reason: GROK_LIST_PRICE_REASON,
+    });
+    expect(config.usage.breakdown).toEqual({
+      kind: 'unavailable',
+      reason: GROK_BREAKDOWN_REASON,
+    });
+    expect(config.handoff).toEqual({
+      kind: 'unavailable',
+      reason: GROK_HANDOFF_REASON,
+    });
+    expect(config.sessions.contentSearchUnavailableReason).toBe(
+      GROK_SESSION_SEARCH_REASON,
+    );
+    expect(config.configDir.sessionCarryUnavailableReason).toBe(
+      GROK_SESSION_CARRY_REASON,
+    );
+    expect(config.mcp.listingUnavailableReason).toBe(GROK_MCP_LISTING_REASON);
+    expect(config.mcp.toggleUnavailableReason).toBe(GROK_MCP_TOGGLE_REASON);
+    expect(config.mcp.turnToggleUnavailableReason).toBe(GROK_MCP_TOGGLE_REASON);
+    expect(config.mcp.allowListUnavailableReason).toBe(
+      GROK_MCP_ALLOW_LIST_REASON,
+    );
+    expect(config.mcp.loginUnavailableReason).toBe(GROK_MCP_LOGIN_REASON);
+    expect(config.mcp.approveUnavailableReason).toBe(GROK_MCP_APPROVE_REASON);
+  });
+});
+
+describe('GrokAdapter account reads', () => {
+  const ASKED = '6f1c2b4e-0d7a-4f0e-9d7c-2a1b3c4d5e6f';
+
+  it('reads a conversation’s charges through grok usage <id>, under the profile it ran in (documented shape)', async () => {
+    const { execFileFn, calls } = fakeUsage(
+      JSON.stringify({
+        sessionId: ASKED,
+        session: { primaryModelId: 'grok-4.7' },
+        turns: [
+          {
+            turnNumber: 1,
+            turnId: 't1',
+            endedAt: '2026-12-04T10:00:00Z',
+            costUsdTicks: 150000000000,
+          },
+        ],
+      }),
+    );
+    const adapter = newAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      execFileFn,
+    });
+    await expect(
+      adapter.fetchAccountSpend({
+        startMs: 0,
+        endMs: Date.parse('2026-12-05T00:00:00Z'),
+        conversations: new Set([ASKED]),
+        configDir: '/profiles/second',
+      }),
+    ).resolves.toEqual({
+      events: [
+        {
+          conversationId: ASKED,
+          key: 't1',
+          atMs: Date.parse('2026-12-04T10:00:00Z'),
+          model: 'grok-4.7',
+          cents: 1500,
+        },
+      ],
+      complete: true,
+    });
+    expect(calls).toEqual([
+      {
+        args: ['usage', ASKED],
+        env: expect.objectContaining({ GROK_HOME: '/profiles/second' }),
+      },
+    ]);
+  });
+
+  it('answers null when grok usage fails (documented shape)', async () => {
+    const { execFileFn } = fakeUsage(null);
+    const adapter = newAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      execFileFn,
+    });
+    await expect(
+      adapter.fetchAccountSpend({
+        startMs: 0,
+        endMs: Date.now(),
+        conversations: new Set([ASKED]),
+        configDir: null,
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it('reads the plan limit from grok usage --json under the profile it runs in (documented shape)', async () => {
+    const { execFileFn, calls } = fakeUsage(
+      JSON.stringify({
+        status: 'planUsage',
+        period: 'weekly',
+        usedPercent: 42,
+        resetsAtMs: 1765000000000,
+      }),
+    );
+    const adapter = newAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      execFileFn,
+    });
+    await expect(
+      adapter.readPlanLimits({
+        live: null,
+        sessionId: null,
+        configDir: '/profiles/second',
+      }),
+    ).resolves.toEqual({
+      plan: null,
+      estimated: false,
+      windows: [
+        {
+          key: 'weekly',
+          label: 'Weekly limit',
+          percent: 42,
+          resetsAt: new Date(1765000000000).toISOString(),
+        },
+      ],
+    });
+    expect(calls).toEqual([
+      {
+        args: ['usage', '--json'],
+        env: expect.objectContaining({ GROK_HOME: '/profiles/second' }),
+      },
+    ]);
+  });
+
+  it('answers null when grok usage --json fails (documented shape)', async () => {
+    const { execFileFn } = fakeUsage(null);
+    const adapter = newAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      execFileFn,
+    });
+    await expect(
+      adapter.readPlanLimits({ live: null, sessionId: null, configDir: null }),
+    ).resolves.toBeNull();
   });
 });

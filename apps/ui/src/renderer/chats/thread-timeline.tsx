@@ -81,6 +81,7 @@ export function TimelineDensity(): React.JSX.Element {
       value={everything ? 'everything' : 'key'}
       onValueChange={(id) => setEverything(id === 'everything')}
       variant="ghost"
+      aria-label="Which events to show"
     />
   );
 }

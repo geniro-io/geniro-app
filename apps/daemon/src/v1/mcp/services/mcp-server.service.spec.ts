@@ -7569,50 +7569,50 @@ describe('goals through the MCP endpoint', () => {
     });
   });
 
-  it('moves the write to whoever leads at the call on a relay hand-off, and refuses the former lead', async () => {
-    await db.seedRun('relay-1', { teamId: 'relay-team' });
+  it('lets write only the member the sink offers the tool to at the call, and refuses one it no longer offers it to', async () => {
+    await db.seedRun('offer-1', { teamId: 'offer-team' });
     let lead = 'ada';
-    const relayWriters = new GoalWritersBroker();
+    const offerWriters = new GoalWritersBroker();
     for (const memberId of ['ada', 'bob']) {
-      relayWriters.register(
-        'relay-1',
+      offerWriters.register(
+        'offer-1',
         memberId,
-        { runId: 'relay-1' },
+        { runId: 'offer-1' },
         {
           offeredTo: (conversationId) =>
             conversationId === null && lead === memberId,
         },
       );
     }
-    const relay = new McpServerService(
-      [new GoalsTool(db.service, relayWriters)],
+    const offered = new McpServerService(
+      [new GoalsTool(db.service, offerWriters)],
       { token: 'launch', version: '9.9.9', startedAt: 0, port: 4870 },
       new HostToolResultLedger(),
       NO_TOOL_FLAGS,
     );
     const add = (member: string, text: string) =>
       callGoals(
-        relay,
+        offered,
         member,
         { action: 'add', goals: [{ text, source: 'agent' }] },
-        { runId: 'relay-1' },
+        { runId: 'offer-1' },
       );
     const texts = async (): Promise<string[]> =>
-      (await db.service.list('relay-1'))!.map((goal) => goal.text);
+      (await db.service.list('offer-1'))!.map((goal) => goal.text);
 
-    expect(await add('ada', 'plan goal')).toMatchObject({ isError: false });
-    const bobBefore = await add('bob', 'early build goal');
+    expect(await add('ada', 'first goal')).toMatchObject({ isError: false });
+    const bobBefore = await add('bob', 'early goal');
     expect(bobBefore.isError).toBe(true);
     expect(bobBefore.text).toMatch(/^Not changed: only the lead/);
-    expect(await texts()).toEqual(['plan goal']);
+    expect(await texts()).toEqual(['first goal']);
 
     lead = 'bob';
 
-    expect(await add('bob', 'build goal')).toMatchObject({ isError: false });
-    const adaAfter = await add('ada', 'late plan goal');
+    expect(await add('bob', 'second goal')).toMatchObject({ isError: false });
+    const adaAfter = await add('ada', 'late goal');
     expect(adaAfter.isError).toBe(true);
     expect(adaAfter.text).toMatch(/^Not changed: only the lead/);
-    expect(await texts()).toEqual(['plan goal', 'build goal']);
+    expect(await texts()).toEqual(['first goal', 'second goal']);
   });
 
   it('refuses the lead a write while it answers a call, and lets it list there', async () => {

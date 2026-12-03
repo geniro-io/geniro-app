@@ -927,7 +927,6 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     expect(answer.stages).toEqual([
       expect.objectContaining({ seq: 5, action: 'complete', stage: 'build' }),
     ]);
-    expect(answer.handOffs).toBe(0);
   });
 
   it('tells the analysis which part of the cost geniro priced itself', async () => {

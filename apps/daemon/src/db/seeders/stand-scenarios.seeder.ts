@@ -504,7 +504,6 @@ const QUESTIONS_TEAM_ID = 'stand-questions-team';
 
 const QUESTIONS_TEAM = TeamSchema.parse({
   name: 'Billing pair',
-  mode: 'lead',
   members: [
     {
       id: 'lead',
@@ -1031,7 +1030,6 @@ const DEV_TEAM_ID = 'stand-dev-team';
 
 const DEV_TEAM = TeamSchema.parse({
   name: 'Dev Team',
-  mode: 'lead',
   members: [
     {
       id: 'lead',
@@ -2005,7 +2003,6 @@ export const LARGE_TEAM_TRANSCRIPT = 'stand-large-team-transcript';
 
 const LARGE_TEAM = TeamSchema.parse({
   name: 'Large thread team',
-  mode: 'lead',
   members: [
     {
       id: 'lead',
@@ -2128,7 +2125,6 @@ const WATERFALL_TEAM_ID = 'stand-waterfall-team';
 
 const WATERFALL_TEAM = TeamSchema.parse({
   name: 'Figures team',
-  mode: 'lead',
   members: [
     {
       id: 'lead',
@@ -3134,7 +3130,6 @@ const RICH_TEAM_ID = 'stand-rich-team';
 
 const RICH_TEAM = TeamSchema.parse({
   name: 'Release team',
-  mode: 'lead',
   members: [
     {
       id: 'lead',
@@ -3416,7 +3411,6 @@ const RELAY_TEAM_ID = 'stand-relay-team';
 
 const RELAY_TEAM = TeamSchema.parse({
   name: 'Relay team',
-  mode: 'relay',
   members: [
     {
       id: 'lead',
@@ -3452,7 +3446,12 @@ const RELAY_TEAM = TeamSchema.parse({
   ],
 });
 
-/** A finished relay run of three passes, each ended by the team as the executor ends one: cancelled, failed, completed; beside it, a relay run whose reviewer waits on its question. */
+/**
+ * A finished run of three passes, each ended by the team as the executor ends
+ * one: cancelled, failed, completed, recorded while a team could hand a run
+ * between stage leads, so it keeps a hand-off row old chats still draw; beside
+ * it, a run whose reviewer waits on its question.
+ */
 function writeRelayThread(em: EntityManager, cwd: string): void {
   const member =
     (memberId: string) =>
@@ -3587,7 +3586,6 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
         { id: 'reviewer', agentKind: AgentKind.Claude },
       ],
     },
-    extra: { currentLead: 'reviewer' },
     items: spreadOverMinutes(rows, 12),
   });
   writeChat(em, {
@@ -3603,7 +3601,6 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
         { id: 'reviewer', agentKind: AgentKind.Claude },
       ],
     },
-    extra: { currentLead: 'reviewer' },
     items: spreadOverMinutes(
       [
         say('Review the refund path too.'),

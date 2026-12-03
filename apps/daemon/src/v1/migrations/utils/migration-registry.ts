@@ -4,6 +4,7 @@ import { workflowToTeamNames } from './m0002-workflow-to-team-names';
 import { teamLibraryFiles } from './m0003-team-library-files';
 import { teamMemberColumns } from './m0004-team-member-columns';
 import { teamShapeFiles } from './m0005-team-shape-files';
+import { teamModeKey } from './m0006-team-mode-key';
 
 /** Every migration, in the order a profile applies them. Append only. */
 export const MIGRATIONS: readonly Migration[] = [
@@ -12,4 +13,5 @@ export const MIGRATIONS: readonly Migration[] = [
   teamLibraryFiles,
   teamMemberColumns,
   teamShapeFiles,
+  teamModeKey,
 ];

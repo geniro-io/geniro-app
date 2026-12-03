@@ -181,12 +181,11 @@ describe('TeamMember.mcpDisabled', () => {
   });
 });
 
-describe('Team.mode and Team.triggers', () => {
-  it('takes lead or relay as the mode, and requires one', () => {
-    expect(parse({ mode: 'lead' }).success).toBe(true);
-    expect(parse({ mode: 'relay' }).success).toBe(true);
-    expect(parse({ mode: 'graph' }).success).toBe(false);
-    expect(parse({ mode: undefined }).success).toBe(false);
+describe('Team.triggers', () => {
+  it('strips a stored mode key instead of reading or refusing it', () => {
+    const parsed = parse({ mode: 'relay' });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty('mode');
   });
 
   it('takes a first-message trigger naming a member, and no other kind', () => {

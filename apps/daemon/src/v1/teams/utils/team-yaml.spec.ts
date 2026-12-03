@@ -90,20 +90,27 @@ function rejection(source: string): BadRequestException {
 }
 
 describe('parseTeamYaml', () => {
+  it('reads a stored mode key as absent, relay included', () => {
+    const relay = VALID_SOURCE.replace('mode: lead', 'mode: relay');
+    expect(relay).toContain('mode: relay');
+    const team = parseTeamYaml(relay);
+    expect(team).not.toHaveProperty('mode');
+    expect(team.members.map((m) => m.id)).toEqual(['coder', 'reviewer']);
+  });
+
   it('parses a valid team and fills zod defaults', () => {
     const team = parseTeamYaml(VALID_SOURCE);
     expect(team.name).toBe('review-team');
-    expect(team.mode).toBe('lead');
+    expect(team).not.toHaveProperty('mode');
     expect(team.members.map((m) => m.id)).toEqual(['coder', 'reviewer']);
     expect(team.members[0]!.approval).toBe('auto');
     expect(team.members[1]!.approval).toBe('ask');
     expect(team.triggers).toEqual([{ kind: 'first-message', member: 'coder' }]);
   });
 
-  it('defaults the mode, members, triggers and blocks of a bare file', () => {
+  it('defaults the members, triggers and blocks of a bare file', () => {
     expect(parseTeamYaml('name: bare\n')).toEqual({
       name: 'bare',
-      mode: 'lead',
       members: [],
       triggers: [],
       instructionBlocks: [],
@@ -146,7 +153,7 @@ describe('parseTeamYaml — a team written as a node graph', () => {
     expect(team.name).toBe('review-team');
     expect(team.description).toBe('Reviews changes');
     expect(team.maxActiveTurns).toBe(2);
-    expect(team.mode).toBe('lead');
+    expect(team).not.toHaveProperty('mode');
     expect(team.members).toEqual([
       member('coder', {
         name: 'Coder',
@@ -312,12 +319,14 @@ describe('serializeTeamYaml', () => {
     expect(parseTeamYaml(out).members[0]!.instructions).toBeUndefined();
   });
 
-  it('writes the mode into an existing file', () => {
-    const team = parseTeamYaml(VALID_SOURCE);
-    team.mode = 'relay';
-    const out = serializeTeamYaml(team, VALID_SOURCE);
-    expect(parseTeamYaml(out).mode).toBe('relay');
-    expect(out).toContain('# the coder writes the change');
+  it('drops a stored mode key from a file it saves over, relay included', () => {
+    const relay = VALID_SOURCE.replace('mode: lead', 'mode: relay');
+    const out = serializeTeamYaml(parseTeamYaml(relay), relay);
+    expect(out).not.toMatch(/^mode:/m);
+    expect(parseTeamYaml(out).members.map((m) => m.id)).toEqual([
+      'coder',
+      'reviewer',
+    ]);
   });
 
   it('writes maxActiveTurns into an existing file, and removes it once cleared', () => {
@@ -432,7 +441,6 @@ describe('serializeTeamYaml', () => {
     expect(Object.keys(parseTeamYaml(cleared)).sort()).toEqual([
       'instructionBlocks',
       'members',
-      'mode',
       'name',
       'triggers',
     ]);

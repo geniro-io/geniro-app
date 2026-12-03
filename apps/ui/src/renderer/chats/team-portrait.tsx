@@ -724,9 +724,6 @@ export function TeamPortrait({
           <SectionHead
             title="Stages"
             count={stages.length}
-            detail={
-              team.mode === 'relay' ? 'each stage hands the run on' : 'one lead'
-            }
             lines={<ChangeLines lines={stageLines} />}
             jumpKey="team:stages"
             flash={flashing('team:stages')}

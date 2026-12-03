@@ -65,7 +65,6 @@ const server = (name: string): unknown => ({
 
 const crew = (member: Record<string, unknown> = {}): unknown => ({
   name: 'Crew',
-  mode: 'lead',
   members: [
     {
       id: 'lead',

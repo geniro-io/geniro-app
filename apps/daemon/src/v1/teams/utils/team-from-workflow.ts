@@ -147,7 +147,6 @@ export function teamFromWorkflow(graph: LegacyTeamGraph): ConvertedTeam {
     ...(graph.maxActiveTurns !== undefined
       ? { maxActiveTurns: graph.maxActiveTurns }
       : {}),
-    mode: 'lead',
     members: agents.map(memberOf),
     triggers:
       triggerMember === undefined

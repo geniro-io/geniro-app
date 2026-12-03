@@ -501,7 +501,6 @@ const run1: ChatRun = {
   taskList: [],
   stages: null,
   resetWakes: [],
-  currentLead: null,
   goals: [],
   outcome: null,
 };
@@ -1337,7 +1336,6 @@ beforeEach(() => {
     slug: 'review-team',
     team: {
       name: 'Review team',
-      mode: 'lead',
       members: [],
       triggers: [],
       instructionBlocks: [],
@@ -5661,7 +5659,6 @@ describe('Chats team runs', () => {
     taskList: [],
     stages: null,
     resetWakes: [],
-    currentLead: null,
     goals: [],
     outcome: null,
   };
@@ -5689,7 +5686,6 @@ describe('Chats team runs', () => {
       slug: 'review-team',
       team: {
         name: 'Review team',
-        mode: 'lead',
         members: [
           { id: 'a1', name: 'Reviewer', agent: 'claude', approval: 'auto' },
         ],
@@ -7570,7 +7566,6 @@ describe('Chats team runs', () => {
       slug: 'review-team',
       team: {
         name: 'Review team',
-        mode: 'lead',
         members: [
           { id: 'a1', name: 'Reviewer', agent: 'claude', approval: 'auto' },
         ],
@@ -7676,7 +7671,6 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
       slug: 'dev-team',
       team: {
         name: 'Dev team',
-        mode: 'lead',
         members: [
           { id: 'mgr', agent: 'claude', approval: 'auto', name: 'Manager' },
           { id: 'eng', agent: 'claude', approval: 'auto', name: 'Engineer' },
@@ -7948,7 +7942,6 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
       slug: 'dev-team',
       team: {
         name: 'Dev team',
-        mode: 'lead',
         members: [
           { id: 'mgr', agent: 'claude', approval: 'auto', name: 'Manager' },
         ],
@@ -8367,7 +8360,6 @@ describe('Chats — handing a conversation to the user', () => {
       taskList: [],
       stages: null,
       resetWakes: [],
-      currentLead: null,
       goals: [],
       outcome: null,
     };
@@ -8376,7 +8368,6 @@ describe('Chats — handing a conversation to the user', () => {
       slug: 'review-team',
       team: {
         name: 'Review team',
-        mode: 'lead',
         members: [
           { id: 'agent-1', name: 'agent-1', agent: 'claude', approval: 'auto' },
         ],
@@ -13003,7 +12994,6 @@ describe('Chats run composer chips', () => {
       slug: 'review-team',
       team: {
         name: 'Review team',
-        mode: 'lead',
         members: [
           { id: 'a1', name: 'Reviewer', agent: 'claude', approval: 'auto' },
         ],
@@ -13413,7 +13403,6 @@ describe('Chats queued messages — a team run', () => {
       slug: 'review-team',
       team: {
         name: 'Review team',
-        mode: 'lead',
         members: [
           { id: 'manager', name: 'manager', agent: 'claude', approval: 'auto' },
         ],
@@ -13479,7 +13468,6 @@ describe('Chats queued messages — a team run', () => {
       slug: 'review-team',
       team: {
         name: 'Review team',
-        mode: 'lead',
         members: [
           { id: 'manager', name: 'manager', agent: 'claude', approval: 'auto' },
         ],
@@ -13557,7 +13545,6 @@ describe('Chats queued messages — a team run', () => {
       slug: 'review-team',
       team: {
         name: 'Review team',
-        mode: 'lead',
         members: [
           { id: 'manager', name: 'manager', agent: 'claude', approval: 'auto' },
         ],
@@ -13654,7 +13641,6 @@ describe('Chats queued messages — a team run', () => {
       slug: 'review-team',
       team: {
         name: 'Review team',
-        mode: 'lead',
         members: [
           { id: 'manager', name: 'manager', agent: 'claude', approval: 'auto' },
         ],
@@ -15281,7 +15267,6 @@ describe('Chats sidebar list', () => {
     ]);
     const graphWith = (name: string) => ({
       name: 'Dev team',
-      mode: 'lead',
       members: [{ id: 'eng', name, agent: 'claude', approval: 'auto' }],
       triggers: [{ kind: 'first-message', member: 'eng' }],
       instructionBlocks: [],
@@ -15332,7 +15317,6 @@ describe('Chats sidebar list', () => {
     const teamOf = (members: ReturnType<typeof member>[]) => ({
       team: {
         name: 'Dev team',
-        mode: 'lead' as const,
         members,
         triggers: [{ kind: 'first-message' as const, member: 'eng' }],
         instructionBlocks: [],
@@ -15389,7 +15373,6 @@ describe('Chats sidebar list', () => {
       slug: 'dev-team',
       team: {
         name: 'Dev team',
-        mode: 'lead',
         members: [
           { id: 'other', name: 'Other', agent: 'claude', approval: 'auto' },
         ],
@@ -15400,7 +15383,6 @@ describe('Chats sidebar list', () => {
     teamApi.getTeamRunSnapshot.mockResolvedValue({
       team: {
         name: 'Dev team',
-        mode: 'lead',
         members: [
           {
             id: 'eng',
@@ -15451,7 +15433,6 @@ describe('Chats sidebar list', () => {
       slug: 'big-team',
       team: {
         name: 'Big team',
-        mode: 'lead',
         members: [
           {
             id: 'orch',
@@ -15639,7 +15620,6 @@ describe('Chats sidebar list', () => {
       slug: 'big-team',
       team: {
         name: 'Big team',
-        mode: 'lead',
         members: [
           { id: 'w-a', name: 'Worker A', agent: 'claude', approval: 'auto' },
         ],
@@ -15741,7 +15721,6 @@ describe('Chats sidebar list', () => {
       slug: 'big-team',
       team: {
         name: 'Big team',
-        mode: 'lead',
         members: [
           { id: 'w-a', name: 'Worker A', agent: 'claude', approval: 'auto' },
         ],
@@ -15813,7 +15792,6 @@ describe('Chats sidebar list', () => {
       slug: 'big-team',
       team: {
         name: 'Big team',
-        mode: 'lead',
         members: [
           { id: 'w-a', name: 'Worker A', agent: 'claude', approval: 'auto' },
           { id: 'w-b', name: 'Worker B', agent: 'claude', approval: 'auto' },
@@ -16000,7 +15978,6 @@ describe('Chats skill autocomplete', () => {
       slug: 'review-team',
       team: {
         name: 'Review team',
-        mode: 'lead',
         members: [
           {
             id: 'coder',
@@ -16052,7 +16029,6 @@ describe('Chats skill autocomplete', () => {
     teamApi.getTeamRunSnapshot.mockResolvedValue({
       team: {
         name: 'Dev team',
-        mode: 'lead',
         members: [
           {
             id: 'manager',
@@ -16085,55 +16061,6 @@ describe('Chats skill autocomplete', () => {
     expect(container.querySelector('[role="listbox"]')?.textContent).toContain(
       '/deploy',
     );
-  });
-
-  it('asks the lead’s CLI for skills in an open relay run, and shows no lead chip after a hand-off', async () => {
-    agentsApi.listAgentSkills.mockResolvedValue(SKILLS);
-    teamApi.listTeamRuns.mockResolvedValue([
-      {
-        id: 'w1',
-        status: 'completed',
-        awaiting: null,
-        holdingFor: 0,
-        awaitingCalls: 0,
-        shellsOpen: 0,
-        subagentsOut: 0,
-        title: 'Relay run',
-        agentKind: null,
-        teamId: 'relay-team',
-        cwd: '/proj',
-        model: null,
-        createdAt: 'later',
-        updatedAt: 'later',
-        lastMessage: null,
-        currentLead: 'qa',
-      },
-    ]);
-    teamApi.getTeamRunSnapshot.mockResolvedValue({
-      team: {
-        name: 'Relay team',
-        mode: 'relay',
-        members: [
-          { id: 'manager', name: 'Manager', agent: 'claude', approval: 'auto' },
-          { id: 'qa', name: 'QA', agent: 'cursor-agent', approval: 'auto' },
-        ],
-        triggers: [{ kind: 'first-message', member: 'manager' }],
-        instructionBlocks: [],
-      },
-    });
-    const { client, emitRunStatus } = makeClient();
-    const container = await mount(client);
-    await clickRun(container, 'Relay run');
-
-    expect(agentsApi.listAgentSkills).toHaveBeenCalledWith({
-      agent: 'cursor-agent',
-      cwd: '/proj',
-    });
-
-    await act(async () => {
-      emitRunStatus({ runId: 'w1', status: null, currentLead: 'manager' });
-    });
-    expect(container.querySelector('[data-slot="lead-chip"]')).toBeNull();
   });
 });
 
@@ -18881,7 +18808,6 @@ describe('Chats — running shells', () => {
       slug: 'dev-team',
       team: {
         name: 'Dev team',
-        mode: 'lead',
         members: [
           { id: 'mgr', agent: 'claude', approval: 'auto', name: 'Manager' },
           { id: 'eng', agent: 'claude', approval: 'auto', name: 'Engineer' },
@@ -18936,7 +18862,6 @@ describe('Chats — running shells', () => {
       slug: 'dev-team',
       team: {
         name: 'Dev team',
-        mode: 'lead',
         members: [
           { id: 'mgr', agent: 'claude', approval: 'auto', name: 'Manager' },
           { id: 'eng', agent: 'claude', approval: 'auto', name: 'Engineer' },
@@ -19089,7 +19014,6 @@ describe('Chats — running shells', () => {
       slug: 'dev-team',
       team: {
         name: 'Dev team',
-        mode: 'lead',
         members: [
           { id: 'mgr', agent: 'claude', approval: 'auto', name: 'Manager' },
           { id: 'eng', agent: 'claude', approval: 'auto', name: 'Engineer' },
@@ -19204,7 +19128,6 @@ describe('Chats — running shells', () => {
         slug: 'dev-team',
         team: {
           name: 'Dev team',
-          mode: 'lead',
           members: [
             { id: 'mgr', agent: 'claude', approval: 'auto', name: 'Manager' },
             { id: 'eng', agent: 'claude', approval: 'auto', name: 'Engineer' },

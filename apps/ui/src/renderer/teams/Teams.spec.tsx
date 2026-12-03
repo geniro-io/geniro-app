@@ -56,7 +56,6 @@ const LEAD = {
 function teamOf(fields: Partial<Team> = {}): Team {
   return {
     name: 'Dev Team',
-    mode: 'lead',
     members: [{ ...LEAD }],
     triggers: [{ kind: 'first-message', member: 'lead' }],
     instructionBlocks: [],
@@ -1415,7 +1414,7 @@ describe('Teams — who handles the first message', () => {
   });
 });
 
-describe('Teams — the team mode', () => {
+describe('Teams — stages and the lead', () => {
   it('hides the lead mode while the team has no stages, saying who runs every job', async () => {
     await openBuilder();
 
@@ -1425,10 +1424,11 @@ describe('Teams — the team mode', () => {
     ).toContain('No stages yet — Lead runs every job');
   });
 
-  it('offers One lead and Relay, and saves Relay when it is picked', async () => {
+  it('shows no lead-mode control beside the stages, and a save writes no mode', async () => {
     getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
       slug,
       team: teamOf({
+        members: [{ ...LEAD }, { ...LEAD, id: 'qa', name: 'QA' }],
         stages: [
           {
             id: 'build',
@@ -1442,52 +1442,14 @@ describe('Teams — the team mode', () => {
     }));
     await openBuilder();
 
-    const modeButtons = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[aria-label="Who leads"] button',
-      ),
-    ];
-    const relay = modeButtons.find((button) =>
-      button.textContent?.includes('Relay'),
-    );
-    expect(relay?.disabled).toBe(false);
-    expect(
-      modeButtons.find((button) => button.textContent?.includes('One lead'))
-        ?.disabled,
-    ).toBe(false);
+    expect(container.querySelector('[data-slot="lead-mode"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Who leads"]')).toBeNull();
 
-    await act(async () => {
-      relay!.click();
-    });
+    await press('First message goes to Lead');
+    await pickOption('QA');
     await wait(900);
 
-    expect(lastSaved().mode).toBe('relay');
-  });
-
-  it('explains One lead and Relay behind the "?" beside them', async () => {
-    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
-      slug,
-      team: teamOf({
-        stages: [
-          {
-            id: 'build',
-            title: 'Build',
-            howToWork: 'Write the change.',
-            goal: 'The change works.',
-            responsible: ['lead'],
-          },
-        ] as Team['stages'],
-      }),
-    }));
-    await openBuilder();
-
-    await press('About who leads');
-
-    const explanation = document.body.textContent ?? '';
-    expect(explanation).toContain(
-      'The member that takes your first message runs the whole job.',
-    );
-    expect(explanation).toContain('your messages go to whoever leads now.');
+    expect(lastSaved()).not.toHaveProperty('mode');
   });
 });
 
@@ -2863,7 +2825,6 @@ describe('first team from onboarding', () => {
       createTeamDto: {
         team: {
           name: 'My first team',
-          mode: 'lead',
           members: [
             { id: 'member-1', name: 'Lead', agent: 'codex', approval: 'auto' },
           ],

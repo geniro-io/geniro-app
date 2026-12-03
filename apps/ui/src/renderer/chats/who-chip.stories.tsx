@@ -38,7 +38,6 @@ const TEAMS: TargetTeam[] = [
 const RELEASE_CREW: Team = {
   name: 'Release crew',
   description: 'Ships a release: scopes it, builds it and tags it.',
-  mode: 'lead',
   members: [
     {
       id: 'pm',

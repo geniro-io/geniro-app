@@ -24,7 +24,6 @@ const member = (id: string): Team['members'][number] => ({
 function team(fields: Partial<Team> = {}): Team {
   return {
     name: 'T',
-    mode: 'lead',
     members: [member('a'), member('b'), member('c')],
     triggers: [{ kind: 'first-message', member: 'b' }],
     instructionBlocks: [],
@@ -159,7 +158,6 @@ describe('teamFromMeta', () => {
     expect(teamFromMeta({ name: 'New', description: 'd' }, 'codex')).toEqual({
       name: 'New',
       description: 'd',
-      mode: 'lead',
       members: [
         { id: 'member-1', name: 'Lead', agent: 'codex', approval: 'auto' },
       ],

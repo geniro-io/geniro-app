@@ -126,7 +126,7 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" \
   pnpm --filter @geniro/daemon seed
 ```
 
-Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a relay run with hand-offs and the three run-level turn ends.
+Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a run recorded before Relay was removed, with its hand-off row and the three run-level turn ends.
 
 ### A local stand (macOS)
 
@@ -207,7 +207,7 @@ pnpm commit             # conventional commit via commitizen
 - Import shared packages as `@packages/*`.
 - Daemon modules and entities: `.claude/rules/daemon-module-structure.md`.
 - CLI agent adapters: `.claude/rules/agent-adapters.md`. geniro's MCP tools: `.claude/rules/mcp-tools.md`.
-- "Team" is the thing, in code, wire, storage and copy (`Team`, `TeamsApi`, `TeamStoreService`, the daemon's `v1/teams/`). A team is members (each with a public `role`, private `instructions` and an optional `character`), one first-message trigger naming a member, instruction blocks addressed to an audience, optional stages with responsible members, and a coordination mode; nothing is wired — any member may call any other. New code says "member". "Graph" and "node" survive for teams written before that (the legacy reader, `teamFromWorkflow`), the stage graph, the stored payload keys `nodeId` / `callerNodeId` / `calleeNodeId`, and the run-state code over the `node_state` table (`NodeStateDao`, `NodeStateWire`, the `runs/:runId/nodes` route). "Workflow" stays only where it is someone else's word: Claude Code's own dynamic workflows (`workflow_info`, `workflow-block.tsx`), GitHub Actions, and the readers of rows stored before the rename.
+- "Team" is the thing, in code, wire, storage and copy (`Team`, `TeamsApi`, `TeamStoreService`, the daemon's `v1/teams/`). A team is members (each with a public `role`, private `instructions` and an optional `character`), one first-message trigger naming a member, instruction blocks addressed to an audience, and optional stages with responsible members; nothing is wired — any member may call any other. New code says "member". "Graph" and "node" survive for teams written before that (the legacy reader, `teamFromWorkflow`), the stage graph, the stored payload keys `nodeId` / `callerNodeId` / `calleeNodeId`, and the run-state code over the `node_state` table (`NodeStateDao`, `NodeStateWire`, the `runs/:runId/nodes` route). "Workflow" stays only where it is someone else's word: Claude Code's own dynamic workflows (`workflow_info`, `workflow-block.tsx`), GitHub Actions, and the readers of rows stored before the rename.
 - Renderer UI follows the design system (see _Design system (renderer)_).
 
 ---

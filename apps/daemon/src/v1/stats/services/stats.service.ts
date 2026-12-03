@@ -366,10 +366,6 @@ export class StatsService {
     });
     return {
       ...started,
-      handOffs:
-        started.handOffs === null
-          ? null
-          : stages.filter((row) => row.action === 'handoff').length,
       tools: happened.tools,
       mcpServers: happened.mcpServers,
       stages: happened.stages,

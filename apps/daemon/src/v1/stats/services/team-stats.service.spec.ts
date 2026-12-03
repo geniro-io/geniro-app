@@ -381,7 +381,6 @@ describe('TeamStatsService (in-memory sqlite)', () => {
           recorded: 0,
           derived: 0,
         },
-        handOffs: null,
         tools: [],
         mcpServers: [],
         stages: [],
@@ -444,7 +443,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       });
     });
 
-    it('counts calls between members and hand-offs', async () => {
+    it('counts calls between members', async () => {
       await teamRun('r1');
       await activityDao.markMetricsMeasured('r1');
       const ledger = new MetricLedgerDao(orm.em);
@@ -506,7 +505,6 @@ describe('TeamStatsService (in-memory sqlite)', () => {
           avgMs: 3000,
         },
       ]);
-      expect(metrics.handOffs).toBe(2);
       expect(metrics.stages).toEqual([
         {
           stageId: 'build',
@@ -526,7 +524,6 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       expect(metrics.goals.measuredRuns).toBe(0);
       expect(metrics.goals.coverage).toBeNull();
       expect(metrics.goals.achievedShare).toBeNull();
-      expect(metrics.handOffs).toBeNull();
       expect(metrics.tools).toEqual([]);
     });
   });

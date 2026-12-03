@@ -31,7 +31,6 @@ const PROGRESS: StageProgress = {
 const REOPENED: Extract<StageMoveResult, { ok: true }> = {
   ok: true,
   lead: 'lead',
-  previousLead: 'lead',
   team: TEAM,
   stages: TEAM.stages!,
   progress: PROGRESS,
@@ -47,10 +46,9 @@ const REOPENED: Extract<StageMoveResult, { ok: true }> = {
 };
 
 type Note = {
-  action: 'nudge' | 'stalled' | 'handoff';
+  action: 'nudge' | 'stalled';
   stageId: string;
   rev: number;
-  lead?: string;
 };
 
 function setUp(options: {
@@ -72,13 +70,11 @@ function setUp(options: {
   notified: RunStatusEvent[];
   settled: ((runId: string) => void)[];
   setCachedRev: (rev: number) => void;
-  setCached: (cached: { rev: number; leadId: string | null }) => void;
   bumpGeneration: () => void;
   moved: ((runId: string, moved: StageMoved) => void)[];
 } {
   const moved: ((runId: string, moved: StageMoved) => void)[] = [];
   let cachedRev = (options.progress ?? PROGRESS).rev;
-  let cachedLead: string | null = 'lead';
   let generation = 0;
   const notes: Note[] = [...(options.notes ?? [])];
   const notified: RunStatusEvent[] = [];
@@ -100,13 +96,11 @@ function setUp(options: {
       options.progress === null
         ? null
         : {
-            leadId: options.noLead === true ? null : 'lead',
             stages: TEAM.stages!,
             progress: options.progress ?? PROGRESS,
           },
     cached: () => ({
       progress: { ...PROGRESS, rev: cachedRev },
-      leadId: cachedLead,
     }),
     generation: () => generation,
     isWaiting: async () => options.waiting === true,
@@ -115,28 +109,21 @@ function setUp(options: {
       moved.push(listener);
       return () => undefined;
     },
-    requestOf: async () => 'ship the feature',
     note: async (
       _runId: string,
-      action: 'nudge' | 'stalled' | 'handoff',
+      action: 'nudge' | 'stalled',
       stage: { id: string },
       rev: number,
-      _text: string,
-      lead?: string,
     ) => {
       if (options.noteRefused === true) {
         return false;
       }
-      notes.push({
-        action,
-        stageId: stage.id,
-        rev,
-        ...(lead === undefined ? {} : { lead }),
-      });
+      notes.push({ action, stageId: stage.id, rev });
       return true;
     },
   } as unknown as StageService;
   const executor = {
+    currentLead: async () => (options.noLead === true ? null : 'lead'),
     canWake: () => options.canWake === true,
     onRunSettledCompleted: (listener: (runId: string) => void) => {
       settled.push(listener);
@@ -162,10 +149,6 @@ function setUp(options: {
     settled,
     setCachedRev: (rev) => {
       cachedRev = rev;
-    },
-    setCached: (cached) => {
-      cachedRev = cached.rev;
-      cachedLead = cached.leadId;
     },
     bumpGeneration: () => {
       generation += 1;
@@ -231,7 +214,6 @@ describe('StageWakeService.userMove', () => {
         ...REOPENED,
         team: { ...TEAM, triggers: [] },
         lead: null,
-        previousLead: null,
       },
     });
     const answer = await h.service.userMove('run-1', REQUEST, 'desktop', 2);
@@ -409,134 +391,45 @@ describe('StageWakeService.onModuleInit', () => {
   });
 });
 
-describe('StageWakeService in relay mode', () => {
-  const RELAY: Team = teamOf(
-    [member('lead'), member('helper', { name: 'Helper' })],
-    {
-      mode: 'relay',
-      stages: [
-        {
-          id: 'build',
-          title: 'Build',
-          goal: 'built',
-          responsible: ['lead'],
-          next: ['review'],
-        },
-        {
-          id: 'review',
-          title: 'Review',
-          goal: 'approved',
-          responsible: ['helper'],
-        },
-      ],
-    },
-  );
-  const ON_REVIEW: StageProgress = {
-    rev: 1,
-    current: 'review',
-    position: { index: 2, total: 2 },
-    stages: [
-      {
-        id: 'build',
-        title: 'Build',
-        status: 'done',
-        next: ['review'],
-        by: { kind: 'agent', nodeId: 'lead' },
-        text: 'built it',
-        rev: 1,
-      },
-      { id: 'review', title: 'Review', status: 'current', next: [] },
-    ],
-  };
-  const COMPLETED: StageMoved = {
+describe('StageWakeService without relay hand-offs', () => {
+  const MOVED_BY_AGENT: StageMoved = {
     ok: true,
-    team: RELAY,
-    stages: RELAY.stages!,
-    progress: ON_REVIEW,
+    team: TEAM,
+    stages: TEAM.stages!,
+    progress: PROGRESS,
     resets: [],
-    lead: 'helper',
-    previousLead: 'lead',
+    lead: 'lead',
     payload: {
       action: 'complete',
       stageId: 'build',
       stageTitle: 'Build',
       text: 'built it',
-      rev: 1,
-      by: { kind: 'agent', nodeId: 'lead' },
+      rev: 3,
+      by: { kind: 'agent', nodeId: 'helper' },
     },
-    actor: { kind: 'agent', nodeId: 'lead' },
+    actor: { kind: 'agent', nodeId: 'helper' },
   };
 
-  it('wakes the stage lead, not the trigger member, in relay mode', async () => {
-    const h = setUp({ canWake: true, result: COMPLETED });
-    const answer = await h.service.userMove(
-      'run-1',
-      { action: 'complete', stage: 'build', text: 'looks done' },
-      'desktop',
-      0,
-    );
-    expect(answer).toEqual({ progress: ON_REVIEW, woke: true, hasLead: true });
-    expect(h.published).toHaveLength(1);
-    const [wake] = h.published;
-    expect(wake!.owner.memberId).toBe('helper');
-    expect(wake!.prompt).toContain(
-      'You (Helper) lead the run now, handed over from lead.',
-    );
-    expect(wake!.prompt).toContain('The user marked done the stage Build');
-    expect(wake!.prompt).toContain('- Build — done by lead: "built it"');
-    expect(wake!.row.message).toBe('Handed the run to Helper with your reason');
-    expect(h.notes).toEqual([
-      { action: 'handoff', stageId: 'review', rev: 1, lead: 'helper' },
-    ]);
-  });
-
-  it('hands the run on after an agent move that changes the lead', async () => {
+  it('does not follow an agent move: no hand-off row, nobody woken', async () => {
     const h = setUp({ canWake: true });
     h.service.onModuleInit();
-    h.moved[0]!('run-1', COMPLETED);
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-    expect(h.published.map((wake) => wake.owner.memberId)).toEqual(['helper']);
-    expect(h.notes).toEqual([
-      { action: 'handoff', stageId: 'review', rev: 1, lead: 'helper' },
-    ]);
-  });
-
-  it.each<[string, StageMoved]>([
-    ['the lead stays the same', { ...COMPLETED, previousLead: 'helper' }],
-    [
-      'the team runs in lead mode',
-      { ...COMPLETED, team: { ...RELAY, mode: 'lead' } },
-    ],
-    [
-      'the user made the move',
-      { ...COMPLETED, actor: { kind: 'user', via: 'desktop' } },
-    ],
-  ])('hands nothing on when %s', async (_why, moved) => {
-    const h = setUp({ canWake: true });
-    h.service.onModuleInit();
-    h.moved[0]!('run-1', moved);
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-    expect(h.published).toEqual([]);
+    expect(h.moved).toEqual([]);
     expect(h.notes).toEqual([]);
+    expect(h.published).toEqual([]);
+    expect(h.continued).toEqual([]);
+    expect(MOVED_BY_AGENT.actor.kind).toBe('agent');
   });
 
-  it('withdraws a held hand-off once the run moved on or another member leads', async () => {
-    const h = setUp({ canWake: true });
-    h.service.onModuleInit();
-    h.moved[0]!('run-1', COMPLETED);
-    await new Promise((resolve) => {
-      setImmediate(resolve);
+  it("wakes the trigger member with the user's move, writing no hand-off row", async () => {
+    const h = setUp({
+      canWake: true,
+      result: { ...REOPENED, lead: 'helper' },
     });
-    const [wake] = h.published;
-    h.setCached({ rev: 1, leadId: 'helper' });
-    expect(wake!.withdrawn?.()).toBe(false);
-    h.setCached({ rev: 2, leadId: 'helper' });
-    expect(wake!.withdrawn?.()).toBe(true);
-    h.setCached({ rev: 1, leadId: 'lead' });
-    expect(wake!.withdrawn?.()).toBe(true);
+    await h.service.userMove('run-1', REQUEST, 'desktop', 2);
+    expect(h.published.map((wake) => wake.owner.memberId)).toEqual(['helper']);
+    expect(h.published[0]!.prompt).toContain(
+      'The user reopened the stage Build',
+    );
+    expect(h.notes).toEqual([]);
   });
 });

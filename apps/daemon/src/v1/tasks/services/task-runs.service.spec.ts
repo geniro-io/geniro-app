@@ -191,7 +191,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     taskList: [],
     resetWakes: [],
     stages: null,
-    currentLead: null,
     goals: [],
     outcome: null,
   });

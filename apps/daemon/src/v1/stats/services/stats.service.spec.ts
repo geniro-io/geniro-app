@@ -1161,7 +1161,7 @@ describe('StatsService — tools and MCP servers in a period', () => {
     expect(metrics.goals.measuredRuns).toBe(0);
   });
 
-  it('folds the goals, outcomes and hand-offs of the threads started in the period, and leaves the others out', async () => {
+  it('folds the goals and outcomes of the threads started in the period, and leaves the others out', async () => {
     const em = orm.em.fork();
     const activity = new UsageActivityDao(em);
     const ledger = new MetricLedgerDao(em);
@@ -1195,21 +1195,6 @@ describe('StatsService — tools and MCP servers in a period', () => {
       );
     }
     await em.flush();
-    await ledger.insertStage(
-      {
-        runId: 'r-in-2',
-        seq: 4,
-        occurredAt: inside,
-        teamSlug: 'dev-team',
-        memberId: null,
-        lead: 'dev',
-        stageId: 'build',
-        action: 'handoff',
-        enteredAt: null,
-        durationMs: null,
-      },
-      em,
-    );
     await ledger.upsertThreadOutcome(
       {
         runId: 'r-in-2',
@@ -1253,6 +1238,5 @@ describe('StatsService — tools and MCP servers in a period', () => {
       recorded: 1,
       derived: 1,
     });
-    expect(metrics.handOffs).toBe(1);
   });
 });

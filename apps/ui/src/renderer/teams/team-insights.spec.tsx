@@ -31,7 +31,6 @@ const NO_METRICS: TeamStatsDto['metrics'] = {
     recorded: 0,
     derived: 0,
   },
-  handOffs: null,
   tools: [],
   mcpServers: [],
   stages: [],
@@ -203,7 +202,7 @@ describe('TeamStatsTab', () => {
     expect(parseFloat(segments[1]!.style.width)).toBeCloseTo(22.22, 1);
   });
 
-  it('shows goals achieved, hand-offs, the call list, tools and stages from the daemon', () => {
+  it('shows goals achieved, the call list, tools and stages from the daemon', () => {
     render({
       ...STATS,
       metrics: {
@@ -218,7 +217,6 @@ describe('TeamStatsTab', () => {
           measuredRuns: 1,
           coverage: 1,
         },
-        handOffs: 4,
         tools: [
           {
             tool: 'Bash',
@@ -265,7 +263,6 @@ describe('TeamStatsTab', () => {
 
     expect(figure('goals achieved').textContent).toContain('67%');
     expect(figure('goals achieved').title).toContain('2 of 3 goals');
-    expect(figure('hand-offs').textContent).toContain('4');
     const calls = container.querySelector(
       'ul[aria-label="Calls between members"]',
     );
@@ -285,11 +282,10 @@ describe('TeamStatsTab', () => {
     ).toContain('build');
   });
 
-  it('keeps unmeasured goals and hand-offs a dash', () => {
+  it('keeps unmeasured goals a dash', () => {
     render(STATS);
 
     expect(figure('goals achieved').textContent).toBe('— goals achieved');
-    expect(figure('hand-offs').textContent).toBe('— hand-offs');
   });
 
   it('marks worked time Geniro measured by the clock, on the tile and the member', () => {

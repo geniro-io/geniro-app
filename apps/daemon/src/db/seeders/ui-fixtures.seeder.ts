@@ -768,7 +768,6 @@ export function writeChat(
         | 'contextWindowTokens'
         | 'contextEstimated'
         | 'stageProgress'
-        | 'currentLead'
         | 'goals'
       >
     >;

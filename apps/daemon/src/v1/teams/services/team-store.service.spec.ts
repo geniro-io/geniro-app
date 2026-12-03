@@ -665,7 +665,6 @@ describe('TeamStoreService', () => {
         expect(imported.slug).toBe('graph-squad');
         expect(imported.team).toMatchObject({
           name: 'Graph Team',
-          mode: 'lead',
           members: [
             {
               id: 'coder',

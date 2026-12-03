@@ -48,7 +48,7 @@ import {
   MAX_STAGE_TEXT_LENGTH,
 } from '../utils/stage-text';
 import { walkableStages } from '../utils/stage-validate';
-import { currentLeadOf } from '../utils/team-roster';
+import { triggerMemberId } from '../utils/team-roster';
 import { RunTeamService } from './run-team.service';
 
 export const STAGE_COLUMN_RETRY_MS = 30_000;
@@ -56,7 +56,6 @@ export const STAGE_COLUMN_RETRY_MS = 30_000;
 export interface RunStages {
   stages: readonly TeamStage[];
   progress: StageProgress;
-  leadId: string | null;
 }
 
 @Injectable()
@@ -68,7 +67,6 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
   private readonly unsynced = new Set<string>();
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly announcedRevs = new Map<string, number>();
-  private readonly announcedLeads = new Map<string, string | null>();
   private readonly generations = new Map<string, number>();
   private readonly movedListeners = new Set<
     (runId: string, moved: StageMoved) => void
@@ -125,7 +123,6 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
       this.drop(runId);
       this.generations.delete(runId);
       this.announcedRevs.delete(runId);
-      this.announcedLeads.delete(runId);
     });
   }
 
@@ -178,12 +175,7 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
         const again = this.cache.get(runId);
         if (again !== undefined) {
           if (this.unsynced.has(runId)) {
-            await this.sync(
-              runId,
-              again.progress,
-              again.leadId,
-              this.em.fork(),
-            );
+            await this.sync(runId, again.progress, this.em.fork());
           }
           return again;
         }
@@ -201,14 +193,10 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
           return null;
         }
         const progress = foldStages(stages, await this.movesOf(runId, em));
-        const leadId = currentLeadOf(team, progress);
-        if (
-          readRunStageProgress(run.stageProgress)?.rev !== progress.rev ||
-          run.currentLead !== leadId
-        ) {
-          await this.sync(runId, progress, leadId, em);
+        if (readRunStageProgress(run.stageProgress)?.rev !== progress.rev) {
+          await this.sync(runId, progress, em);
         }
-        const loaded = { stages, progress, leadId };
+        const loaded = { stages, progress };
         if (run.archivedAt === null) {
           this.cache.set(runId, loaded);
         }
@@ -248,10 +236,9 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
       }
       const moves = await this.movesOf(runId, em);
       const before = foldStages(stages, moves);
-      const previousLead = currentLeadOf(team, before);
       const column = readRunStageProgress(run.stageProgress);
       if (column !== null && column.rev !== before.rev) {
-        await this.sync(runId, before, previousLead, em);
+        await this.sync(runId, before, em);
       }
       if (
         options.expectedRev !== undefined &&
@@ -320,9 +307,8 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
         ...moves,
         toMove(payload, row.createdAt),
       ]);
-      const lead = currentLeadOf(team, progress);
-      await this.sync(runId, progress, lead, em);
-      this.cache.set(runId, { stages, progress, leadId: lead });
+      await this.sync(runId, progress, em);
+      this.cache.set(runId, { stages, progress });
       const moved: StageMoved = {
         ok: true,
         stages,
@@ -330,8 +316,7 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
         progress,
         resets,
         payload,
-        lead,
-        previousLead,
+        lead: triggerMemberId(team),
         actor,
       };
       for (const listener of this.movedListeners) {
@@ -349,11 +334,10 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
 
   async note(
     runId: string,
-    action: 'nudge' | 'stalled' | 'handoff',
+    action: 'nudge' | 'stalled',
     stage: TeamStage,
     rev: number,
     text: string,
-    lead?: string,
   ): Promise<boolean> {
     return this.writes.run(runId, async () => {
       const em = this.em.fork();
@@ -382,7 +366,6 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
             text,
             rev,
             by: { kind: 'system' },
-            ...(lead === undefined ? {} : { lead }),
           } satisfies StageChangePayload,
         },
       );
@@ -450,23 +433,17 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
   private async sync(
     runId: string,
     progress: StageProgress,
-    lead: string | null,
     em: EntityManager,
   ): Promise<void> {
-    const stored = await this.store(runId, progress, lead, em);
-    if (
-      this.announcedRevs.get(runId) !== progress.rev ||
-      this.announcedLeads.get(runId) !== lead
-    ) {
+    const stored = await this.store(runId, progress, em);
+    if (this.announcedRevs.get(runId) !== progress.rev) {
       this.announcedRevs.set(runId, progress.rev);
-      this.announcedLeads.set(runId, lead);
       const announced = readRunStageProgress(writeRunStageProgress(progress));
       if (announced !== null) {
         this.bus.publishRunStatus({
           runId,
           status: null,
           stages: announced,
-          currentLead: lead,
         });
       }
     }
@@ -483,12 +460,7 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
         void this.writes.run(runId, async () => {
           const cached = this.cache.get(runId);
           if (cached !== undefined && this.unsynced.has(runId)) {
-            await this.sync(
-              runId,
-              cached.progress,
-              cached.leadId,
-              this.em.fork(),
-            );
+            await this.sync(runId, cached.progress, this.em.fork());
           }
         });
       }, STAGE_COLUMN_RETRY_MS);
@@ -500,17 +472,12 @@ export class StageService implements OnModuleInit, OnModuleDestroy {
   private async store(
     runId: string,
     progress: StageProgress,
-    currentLead: string | null,
     em: EntityManager,
   ): Promise<boolean> {
     const stageProgress = writeRunStageProgress(progress);
     let stored = true;
     try {
-      await this.runDao.updateWithoutActivity(
-        runId,
-        { stageProgress, currentLead },
-        em,
-      );
+      await this.runDao.updateWithoutActivity(runId, { stageProgress }, em);
     } catch (error) {
       stored = false;
       this.logger.error(

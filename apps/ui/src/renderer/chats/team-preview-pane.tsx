@@ -8,7 +8,7 @@ import { Skeleton } from '../components/ui/skeleton';
 import { cn } from '../components/ui/utils';
 import { PANEL_HEADING_CLASS } from './composer-panel';
 import type { TargetTeam } from './target-select';
-import { firstMessageMemberOf } from './team-root';
+import { rootAgentOf } from './team-root';
 
 /** A team's details as the composer's right pane holds them. */
 export type TeamLoad =
@@ -50,7 +50,7 @@ export function TeamPreviewPane({
 }
 
 function TeamDetails({ team }: { team: Team }): React.JSX.Element {
-  const firstId = firstMessageMemberOf(team);
+  const firstId = rootAgentOf(team);
   const firstName =
     team.members.find((member) => member.id === firstId)?.name ?? null;
   const stages = team.stages ?? [];

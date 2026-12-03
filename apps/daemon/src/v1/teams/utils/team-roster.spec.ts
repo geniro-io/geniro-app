@@ -2,14 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { member, teamOf } from '../__tests__/team-builders';
 import type { TeamStage } from '../teams.types';
-import { foldStages } from './stage-fold';
-import {
-  calleeMapOf,
-  calleesOf,
-  currentLeadOf,
-  leadOf,
-  possibleLeadsOf,
-} from './team-roster';
+import { calleeMapOf, calleesOf, onDemandMemberIds } from './team-roster';
 
 const MEMBERS = [
   member('ada', { name: 'Ada' }),
@@ -36,42 +29,17 @@ const STAGES: TeamStage[] = [
   { id: 'ship', title: 'Ship', goal: 'shipped' },
 ];
 
-const onBuild = () =>
-  foldStages(STAGES, [
-    {
-      action: 'complete',
-      stageId: 'plan',
-      text: 'planned it',
-      by: { kind: 'agent', nodeId: 'ada' },
-      at: '2026-11-01T10:00:00.000Z',
-    },
-  ]);
-
-describe('team leads', () => {
-  it('is the current stage’s lead in relay mode, else the previous one, else the trigger’s member', () => {
-    const relay = teamOf(MEMBERS, { mode: 'relay', stages: STAGES });
-    expect(currentLeadOf(relay, foldStages(STAGES, []))).toBe('ada');
-    expect(currentLeadOf(relay, onBuild())).toBe('bob');
-    const onShip = foldStages(STAGES, [
-      ...[
-        { stageId: 'plan', by: 'ada' },
-        { stageId: 'build', by: 'bob', next: 'ship' },
-      ].map((m) => ({
-        action: 'complete' as const,
-        stageId: m.stageId,
-        ...(m.next === undefined ? {} : { next: m.next }),
-        text: 'done',
-        by: { kind: 'agent' as const, nodeId: m.by },
-        at: '2026-11-01T10:00:00.000Z',
-      })),
-    ]);
-    expect(onShip.current).toBe('ship');
-    expect(currentLeadOf(relay, onShip)).toBe('bob');
-    expect(leadOf(relay, { current: 'ship' }, null)).toBe('ada');
-    expect(currentLeadOf(teamOf(MEMBERS, { stages: STAGES }), onBuild())).toBe(
+describe('onDemandMemberIds', () => {
+  it('is every member but the trigger’s, whatever the stages say', () => {
+    const team = teamOf(MEMBERS, { stages: STAGES });
+    expect([...onDemandMemberIds(team)].sort()).toEqual(['bob', 'cy']);
+    const triggeredByBob = teamOf(MEMBERS, {
+      triggers: [{ kind: 'first-message', member: 'bob' }],
+    });
+    expect([...onDemandMemberIds(triggeredByBob)].sort()).toEqual([
       'ada',
-    );
-    expect([...possibleLeadsOf(relay)].sort()).toEqual(['ada', 'bob', 'cy']);
+      'cy',
+    ]);
   });
 });
 

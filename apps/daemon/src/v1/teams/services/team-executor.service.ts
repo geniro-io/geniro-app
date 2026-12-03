@@ -410,12 +410,9 @@ import {
 import { resetWakePrompt } from '../utils/reset-wake-prompt';
 import { initialStageProgress } from '../utils/stage-fold';
 import { stageLabel, stageMapOf, stageNotice } from '../utils/stage-text';
-import { walkableStages } from '../utils/stage-validate';
 import {
   calleeMapOf,
   onDemandMemberIds,
-  possibleLeadsOf,
-  startingLeadOf,
   triggerMemberId,
 } from '../utils/team-roster';
 import { runTeamHashOf, teamSnapshotOf } from '../utils/team-snapshot';
@@ -547,9 +544,6 @@ export interface StartTeamRunInput {
    */
   projectId?: string | null;
 }
-
-/** How long a message waits for a relay hand-off's turn to open before it goes to the new lead anyway. */
-export const HANDOFF_START_GRACE_MS = 15_000;
 
 /**
  * What each of the team's CLIs has proved about its approval modes, keyed
@@ -1500,9 +1494,6 @@ export class TeamExecutorService
     }
   }
 
-  /** Each live pass's hook for the run's lead changing, by run. */
-  private readonly leadWatchers = new Map<string, (lead: string) => void>();
-
   /**
    * Each run's newest pass's hook for a change to its team (`changeRunTeam`),
    * kept after the pass ends, since a wake continues the lead in it. A run with
@@ -1516,20 +1507,6 @@ export class TeamExecutorService
   /** The members removed from each run's team while it ran, read off the run each pass. */
   private readonly departedMembers = new Map<string, readonly string[]>();
 
-  /**
-   * Who leads a run now — the member a message, a press and a pass go to:
-   * the trigger's member in `lead` mode, the current stage's lead in `relay`
-   * mode (`StageService` holds it with the progress).
-   */
-  private async leadNow(runId: string, team: Team): Promise<string | null> {
-    return leadIn(
-      team,
-      team.mode === 'relay'
-        ? (await this.stages?.current(runId))?.leadId
-        : undefined,
-    );
-  }
-
   onModuleInit(): void {
     // Every way a run is destroyed announces it here — this executor's own
     // delete and the archive sweep's shared teardown alike — so the per-key
@@ -1537,7 +1514,6 @@ export class TeamExecutorService
     this.bus.allDeleted().subscribe((runId) => {
       this.forgetCompactions(runId);
       this.workingRoots.delete(runId);
-      this.leadWatchers.delete(runId);
       this.liveRosters.delete(runId);
       this.departedMembers.delete(runId);
       this.disposeHostPublishers(runId);
@@ -1545,11 +1521,6 @@ export class TeamExecutorService
       // only through the shared teardown, so without this line a swept run's
       // detached commands stayed counted for the life of the daemon.
       this.backgroundWork.forget(runId);
-    });
-    this.stages?.onMoved((runId, moved) => {
-      if (moved.lead !== null) {
-        this.leadWatchers.get(runId)?.(moved.lead);
-      }
     });
     this.sessions.onClosed((key, _interrupted, _exited, cause) => {
       const closer = this.sessionClosers.get(key);
@@ -1747,7 +1718,7 @@ export class TeamExecutorService
         return;
       }
       const team = await this.runTeams.teamOf(assertTeamRun(run, runId), em);
-      const lead = await this.leadNow(runId, team);
+      const lead = triggerMemberId(team);
       if (
         !wake.owners.every(
           (owner) =>
@@ -1791,9 +1762,8 @@ export class TeamExecutorService
    * seed row — never `sendMessage`, which would write the user's row and
    * retire member cards: the lead's turn only when its own turn was cut off,
    * it owns a stopped monitor or a call of its failed, each cut-off call
-   * re-opened under its own id in its callee's session, each cut-off relay
-   * member woken in its own conversation. A conversation with no saved
-   * session gets the transcript
+   * re-opened under its own id in its callee's session. A conversation with
+   * no saved session gets the transcript
    * excerpt a pool hand-off gives a fresh one. When a pass the user started
    * is already live, the user's message continues the lead and the rest is
    * re-opened into that pass. `busy` when the run is still settling a pass.
@@ -1837,7 +1807,7 @@ export class TeamExecutorService
     }
     const run = assertTeamRun(found, runId);
     const team = await this.runTeams.teamOf(run, em);
-    const lead = await this.leadNow(runId, team);
+    const lead = triggerMemberId(team);
     const nameOf = (memberId: string): string =>
       team.members.find((member) => member.id === memberId)?.name ?? memberId;
     const monitorsOf = (
@@ -2335,7 +2305,7 @@ export class TeamExecutorService
     // say nothing: it ignores an unusable --plugin-dir silently
     // (probe-verified), which reads as "this member has no MCP servers".
     const { team, dropped } = await this.assertRunnable(effective.team);
-    const lead = startingLeadOf(team);
+    const lead = triggerMemberId(team);
 
     // Which sidebar group claims this run — by the TEAM first, which is the
     // rule a team exists for: one team runs over a dozen repositories,
@@ -2377,7 +2347,6 @@ export class TeamExecutorService
           ? JSON.stringify(effective.overlay)
           : null,
         stageProgress: initialStageProgress(effective.team),
-        currentLead: lead,
         groupId,
         status: 'running',
         agentKind: null,
@@ -2592,7 +2561,7 @@ export class TeamExecutorService
       }
       const run = assertTeamRun(found, runId);
       const team = await this.runTeams.teamOf(run, em);
-      if ((await this.leadNow(runId, team)) !== memberId) {
+      if (triggerMemberId(team) !== memberId) {
         return false;
       }
       await this.walkAgain(em, run, text, [], row);
@@ -2630,7 +2599,7 @@ export class TeamExecutorService
       return 'refused';
     }
     const run = assertTeamRun(found, runId);
-    const lead = await this.leadNow(runId, await this.runTeams.teamOf(run, em));
+    const lead = triggerMemberId(await this.runTeams.teamOf(run, em));
     if (lead === null) {
       return 'refused';
     }
@@ -2657,8 +2626,7 @@ export class TeamExecutorService
     if (found === null || found.teamId === null) {
       return null;
     }
-    const lead = await this.leadNow(
-      runId,
+    const lead = triggerMemberId(
       await this.runTeams.teamOf(assertTeamRun(found, runId), em),
     );
     return lead === null ? null : callerKey(lead, null);
@@ -2914,7 +2882,6 @@ export class TeamExecutorService
         teamOverlaySnapshot: null,
         teamDeparted: null,
         stageProgress: initialStageProgress(team),
-        currentLead: SINGLE_AGENT_NODE,
         agentKind: null,
         approval: null,
         // The chat's session ran with no team instructions, so the lead's
@@ -3265,7 +3232,7 @@ export class TeamExecutorService
     // A CALL-ONLY member that already has a row keeps it. A pass never starts
     // it, so `pending` there would promise a turn no pass gives it, and erase
     // how its last call ended.
-    const lead = await this.leadNow(run.id, team);
+    const lead = triggerMemberId(team);
     const leadTurn = restart?.leadTurn !== false;
     const hasRow = new Set(states.map((state) => state.memberId));
     for (const node of team.members) {
@@ -3925,20 +3892,17 @@ export class TeamExecutorService
     for (const dispose of this.leadCardDisposers.get(runId) ?? []) {
       dispose();
     }
-    const leads = possibleLeadsOf(team);
+    const lead = triggerMemberId(team);
     const disposers: (() => void)[] = [];
     for (const node of hostToolNodes) {
       const offeredTo = (conversationId: string | null): boolean =>
-        leads.has(node.id) &&
-        conversationId === null &&
-        ownTurnLive(node.id) &&
-        this.isLeadNow(runId, team, node.id);
+        node.id === lead && conversationId === null && ownTurnLive(node.id);
       if (this.goalWriters !== undefined) {
         disposers.push(
           this.goalWriters.register(runId, node.id, { runId }, { offeredTo }),
         );
       }
-      if (!leads.has(node.id)) {
+      if (node.id !== lead) {
         continue;
       }
       if (this.teamProposals !== undefined) {
@@ -3986,24 +3950,6 @@ export class TeamExecutorService
       }
     }
     this.leadCardDisposers.set(runId, disposers);
-  }
-
-  /**
-   * {@link leadNow}, answered synchronously for a tool listing. A relay run
-   * whose progress is not loaded yet (a restart mid-stage) offers nobody until
-   * it is, rather than the starting lead; one with no stages has no progress
-   * and is led by its starting lead.
-   */
-  private isLeadNow(runId: string, team: Team, memberId: string): boolean {
-    if (
-      team.mode !== 'relay' ||
-      this.stages === undefined ||
-      walkableStages(team) === null
-    ) {
-      return leadIn(team, undefined) === memberId;
-    }
-    const loaded = this.stages.cached(runId);
-    return loaded !== null && leadIn(team, loaded.leadId) === memberId;
   }
 
   /** Install how the lead's project card is raised (`TeamCardsService`). */
@@ -4064,15 +4010,14 @@ export class TeamExecutorService
     );
   }
 
-  /** Who leads a team run now, or null for no team run or no lead. */
+  /** Who leads a team run — its trigger's member — or null for no team run or no lead. */
   async currentLead(runId: string): Promise<string | null> {
     const em = this.em.fork();
     const run = await this.runDao.getById(runId, em);
     if (run === null || run.teamId === null) {
       return null;
     }
-    return this.leadNow(
-      runId,
+    return triggerMemberId(
       await this.runTeams.teamOf(assertTeamRun(run, runId), em),
     );
   }
@@ -5312,10 +5257,9 @@ export class TeamExecutorService
     let cwd = passCwd;
     const nodes = team.members;
     const nodesById = new Map(nodes.map((n) => [n.id, n]));
-    // What a pass starts: the run's lead as the pass begins, and only it.
-    // Every other member runs per CallBroker call or, in `relay` mode, in its
-    // own conversation once the run is handed to it — never in the settled
-    // denominator (an uncalled one settles 'skipped' at run end).
+    // What a pass starts: the run's lead, and only it. Every other member runs
+    // per CallBroker call — never in the settled denominator (an uncalled one
+    // settles 'skipped' at run end).
     const passMembers = nodes.filter(
       (n) => n.id === run.lead && run.restart?.leadTurn !== false,
     );
@@ -5488,20 +5432,10 @@ export class TeamExecutorService
      */
     const cancelledCalls = new Set<string>();
     // The run's lead — where the seed goes, and where a follow-up goes while
-    // the run is live. A relay hand-off moves it mid-pass.
+    // the run is live.
     const leadIds = new Set<string>(run.lead === null ? [] : [run.lead]);
-    /**
-     * Leads the run was just handed to, until their hand-off turn opens: a
-     * message waits (RUN_BUSY) so the brief reaches the new lead first.
-     * Bounded, so a hand-off wake that never arrives holds nothing for good.
-     */
-    const handingOver = new Map<string, ReturnType<typeof setTimeout>>();
     /** Members whose own turn is HELD for background sub-agents right now. */
     const heldOwnTurns = new Set<string>();
-    const tookOver = (memberId: string): void => {
-      clearTimeout(handingOver.get(memberId));
-      handingOver.delete(memberId);
-    };
     // Every turn the pass started counts: a message sent while the pass is
     // still under way waits for it — only CALLS run on past an idle Manager.
     // Going idle during a cancel is recorded silently: an idle announce is
@@ -10435,7 +10369,6 @@ export class TeamExecutorService
         wokenOnlyByMonitors = false;
       }
       const starting = reserveContinuation(node.id);
-      tookOver(node.id);
       if (leadIds.has(node.id)) {
         markRootWorking(node.id, true);
       }
@@ -10622,8 +10555,7 @@ export class TeamExecutorService
     /** Why nothing can be handed to the run's roots right now, or null. */
     const whyRootsNotReady = (roots: readonly TeamMember[]): string | null => {
       // A root the pass's cap has held back has no conversation to carry on yet,
-      // and its own turn is about to start from the seed. A lead the run was
-      // handed to mid-pass is no pass member: it has a turn or takes one now.
+      // and its own turn is about to start from the seed.
       if (
         roots.some(
           (root) =>
@@ -10634,15 +10566,6 @@ export class TeamExecutorService
         )
       ) {
         return 'the team is still starting';
-      }
-      const takingOver = roots.find(
-        (root) =>
-          handingOver.has(root.id) &&
-          !runningHandles.has(root.id) &&
-          !continuationHandles.has(root.id),
-      );
-      if (takingOver) {
-        return `${takingOver.name ?? takingOver.id} is taking over the run`;
       }
       // Never delivered into a compaction: on a CLI whose compaction replaces
       // the session, a message landing in it would be summarised away.
@@ -10990,45 +10913,6 @@ export class TeamExecutorService
     // every tool call after the first of them was refused by the guard.
     //
     // Every call-capable agent, not only a board task's — see `holdsEndpoint`.
-    const watchLead = (lead: string): void => {
-      if (leadIds.has(lead) || !nodesById.has(lead)) {
-        return;
-      }
-      for (const previous of leadIds) {
-        markRootWorking(previous, false);
-      }
-      leadIds.clear();
-      leadIds.add(lead);
-      if (cancelRequested || (runFinished && !reopened)) {
-        return;
-      }
-      if (
-        runningHandles.has(lead) ||
-        continuationHandles.has(lead) ||
-        startingContinuations.has(lead)
-      ) {
-        if (!heldOwnTurns.has(lead)) {
-          markRootWorking(lead, true);
-        }
-        return;
-      }
-      markRootWorking(lead, true);
-      tookOver(lead);
-      const timer = setTimeout(() => {
-        if (
-          !handingOver.delete(lead) ||
-          this.leadWatchers.get(runId) !== watchLead
-        ) {
-          return;
-        }
-        if (!continuationHandles.has(lead) && !runningHandles.has(lead)) {
-          markRootWorking(lead, false);
-        }
-      }, HANDOFF_START_GRACE_MS);
-      timer.unref();
-      handingOver.set(lead, timer);
-    };
-    this.leadWatchers.set(runId, watchLead);
     const registerMemberTools = (): void => {
       for (const node of nodes) {
         if (callCapable(node)) {
@@ -11041,17 +10925,11 @@ export class TeamExecutorService
         hostToolNodes.map((node) => node.id),
         persistItem,
       );
-      // A relay run's press goes to whoever leads at the press, so every
-      // publisher says who it is.
-      this.registerActionPublishers(
-        runId,
-        hostToolNodes,
-        team.mode === 'relay' ? new Set() : leadIds,
-      );
+      this.registerActionPublishers(runId, hostToolNodes, leadIds);
       this.registerSurfacePublishers(
         runId,
         hostToolNodes,
-        team.mode === 'relay' ? new Set() : leadIds,
+        leadIds,
         persistItem,
       );
       this.registerMonitorSinks(
@@ -11578,15 +11456,4 @@ export class TeamExecutorService
 
 function isCallMode(value: string): value is CallMode {
   return (CALL_MODES as readonly string[]).includes(value);
-}
-
-/** Who leads: the trigger's member in `lead` mode, else the stage lead the progress names or the starting lead. */
-function leadIn(
-  team: Team,
-  stageLead: string | null | undefined,
-): string | null {
-  if (team.mode !== 'relay') {
-    return triggerMemberId(team);
-  }
-  return stageLead ?? startingLeadOf(team);
 }

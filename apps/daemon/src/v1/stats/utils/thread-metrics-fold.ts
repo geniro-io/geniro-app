@@ -93,10 +93,6 @@ export function foldThreadMetrics(
               .length / measuredRuns,
     },
     outcomes,
-    handOffs:
-      measuredRuns === 0
-        ? null
-        : stages.filter((row) => row.action === 'handoff').length,
     ...toolFigures(input.toolCalls.filter((row) => runIds.has(row.runId))),
     stages: stageFigures(stages),
     calls: callFigures(input.calls.filter((row) => runIds.has(row.runId))),

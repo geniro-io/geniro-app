@@ -98,14 +98,4 @@ describe('runStatusRowFields', () => {
     expect(runStatusRowFields(announce())).not.toHaveProperty('goals');
     expect(runStatusRowFields(announce())).not.toHaveProperty('outcome');
   });
-
-  it('writes the run’s lead, a null included, and leaves it alone when absent', () => {
-    expect(runStatusRowFields(announce({ currentLead: null }))).toEqual({
-      currentLead: null,
-    });
-    expect(runStatusRowFields(announce({ currentLead: 'bob' }))).toEqual({
-      currentLead: 'bob',
-    });
-    expect(runStatusRowFields(announce())).not.toHaveProperty('currentLead');
-  });
 });

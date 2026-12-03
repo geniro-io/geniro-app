@@ -53,7 +53,6 @@ const QUESTIONS: HostQuestion[] = [
 
 const REVIEW_TEAM = TeamSchema.parse({
   name: 'Review team',
-  mode: 'lead',
   members: [
     {
       id: 'lead',

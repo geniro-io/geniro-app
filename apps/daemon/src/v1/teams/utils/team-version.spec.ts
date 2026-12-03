@@ -61,6 +61,13 @@ describe('teamVersionOf', () => {
     ).not.toHaveProperty('avatar');
   });
 
+  it('keeps the constant lead mode in the canonical form, so versions recorded with a mode keep their hash', () => {
+    expect(canonicalGraphOf(base).mode).toBe('lead');
+    expect(
+      JSON.parse(canonicalGraphJson(canonicalGraphOf(base))),
+    ).toHaveProperty('mode', 'lead');
+  });
+
   it('hashes a stage-less team as the canonical JSON without a stages key', () => {
     const json = canonicalGraphJson(canonicalGraphOf(base));
 
@@ -154,7 +161,6 @@ describe('teamVersionOf', () => {
         triggers: [{ kind: 'first-message', member: 'dev' }],
       }),
     ],
-    ['the mode', (t) => ({ ...t, mode: 'relay' })],
     [
       'a block text',
       (t) => ({
@@ -276,6 +282,20 @@ describe('teamOfCanonical', () => {
     expect(teamVersionOf(back!)).toBe(teamVersionOf(base));
   });
 
+  it('reads a row recorded with the relay mode as a team with no mode, and prints it without one', () => {
+    const recorded = JSON.stringify({
+      ...JSON.parse(canonicalGraphJson(canonicalGraphOf(base))),
+      mode: 'relay',
+    });
+
+    const back = teamOfCanonical(recorded);
+
+    expect(back).not.toBeNull();
+    expect(back).not.toHaveProperty('mode');
+    expect(teamVersionOf(back!)).toBe(teamVersionOf(base));
+    expect(canonicalGraphYaml(recorded)).not.toMatch(/^mode:/m);
+  });
+
   it('round-trips the stages in their authored order', () => {
     const staged = { ...base, stages: [...stages].reverse() };
     const back = teamOfCanonical(canonicalGraphJson(canonicalGraphOf(staged)));
@@ -299,7 +319,7 @@ describe('teamOfCanonical', () => {
   it('reads a row recorded while teams were node graphs as a converted team', () => {
     const team = teamOfCanonical(LEGACY_CANONICAL_JSON)!;
 
-    expect(team.mode).toBe('lead');
+    expect(team).not.toHaveProperty('mode');
     expect(team.maxActiveTurns).toBe(2);
     expect(team.members).toEqual([
       member('dev', { agent: 'codex', approval: 'ask' }),
@@ -324,14 +344,12 @@ describe('teamOfCanonical', () => {
 });
 
 describe('canonicalGraphYaml', () => {
-  it('prints the cap, mode, members, triggers and blocks in the file’s field order, without the name or description', () => {
+  it('prints the cap, members, triggers and blocks in the file’s field order, without the name or description', () => {
     const yaml = canonicalGraphYaml(
       canonicalGraphJson(canonicalGraphOf(base)),
     )!;
 
-    expect(yaml.startsWith('maxActiveTurns: 3\nmode: lead\nmembers:\n')).toBe(
-      true,
-    );
+    expect(yaml.startsWith('maxActiveTurns: 3\nmembers:\n')).toBe(true);
     expect(yaml).toContain('  - id: lead\n    name: Lead\n');
     expect(yaml.indexOf('triggers:\n')).toBeGreaterThan(
       yaml.indexOf('members:\n'),
@@ -360,7 +378,7 @@ describe('canonicalGraphYaml', () => {
   it('prints a node-graph row as the team it converts to', () => {
     const yaml = canonicalGraphYaml(LEGACY_CANONICAL_JSON)!;
 
-    expect(yaml).toContain('mode: lead\n');
+    expect(yaml).not.toContain('mode:');
     expect(yaml).toContain('    instructions: Plan carefully\n');
     expect(yaml).toContain('  - kind: first-message\n    member: lead\n');
     expect(yaml).not.toContain('nodes:');

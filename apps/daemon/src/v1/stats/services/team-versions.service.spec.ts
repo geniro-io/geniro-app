@@ -247,7 +247,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
         name: 'Dev Team',
         description: 'Ships things',
         maxActiveTurns: 2,
-        mode: 'lead',
         triggers: [{ kind: 'first-message', member: 'dev' }],
         instructionBlocks: [
           { id: 'style', title: 'Style', text: 'Be brief', audience: ['qa'] },
@@ -293,7 +292,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       expect(team).toMatchObject({
         name: 'Dev Team',
         description: 'Ships things',
-        mode: 'lead',
         members: older.members,
         triggers: [{ kind: 'first-message', member: 'lead' }],
         instructionBlocks: [],
@@ -324,7 +322,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       );
       const nowFaced: Team = {
         ...newer,
-        mode: 'relay',
         members: newer.members.map((one, index) =>
           index === 0
             ? { ...one, avatar: { kind: 'emoji' as const, value: '🦊' } }
@@ -337,16 +334,14 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
       await restoring.restore('dev-team', TARGET, hash);
 
       const { team } = await store.get('dev-team');
-      expect(team.mode).toBe(newer.mode);
       expect(team.members.map((one) => one.avatar)).toEqual(
         nowFaced.members.map((one) => one.avatar),
       );
     });
 
-    it('restores the mode, cap, trigger and blocks of a version over a file that differs in each', async () => {
+    it('restores the cap, trigger and blocks of a version over a file that differs in each', async () => {
       const differingFile: Team = {
         ...newer,
-        mode: 'relay',
         maxActiveTurns: undefined,
         instructionBlocks: [],
       };
@@ -369,7 +364,6 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
 
       const { team } = await store.get('dev-team');
       expect(team).toMatchObject({
-        mode: 'lead',
         maxActiveTurns: 5,
         triggers: [{ kind: 'first-message', member: 'qa' }],
         instructionBlocks: newer.instructionBlocks,

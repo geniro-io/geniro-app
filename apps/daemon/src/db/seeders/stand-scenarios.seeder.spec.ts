@@ -918,10 +918,10 @@ describe('StandScenariosSeeder', () => {
   describe('relay-thread', () => {
     const RELAY_RUN_ID = 'seed-fixture-stand-relay-thread';
 
-    it('writes a relay-mode run whose three passes end cancelled, failed and completed at run level', async () => {
+    it('writes a run whose three passes end cancelled, failed and completed at run level', async () => {
       await seed(['relay-thread']);
       const run = await db.em.fork().findOneOrFail(Run, RELAY_RUN_ID);
-      expect(readTeamSnapshot(run.teamSnapshot)?.mode).toBe('relay');
+      expect(readTeamSnapshot(run.teamSnapshot)).not.toHaveProperty('mode');
       const rows = await itemsOf(RELAY_RUN_ID);
       const endings = rows
         .filter((row) => row.kind === 'turn_complete' && row.memberId === null)

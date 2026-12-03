@@ -1401,7 +1401,6 @@ export class ThreadReaderService {
         failed: entry.failed,
         tools: [...entry.tools],
       })),
-      handOffs: stages.filter((stage) => stage.action === 'handoff').length,
       stages,
       calls: [...pairs.values()],
     };

@@ -95,7 +95,6 @@ const run1: ChatRun = {
   taskList: [],
   stages: null,
   resetWakes: [],
-  currentLead: null,
   goals: [],
   outcome: null,
 };
@@ -2164,7 +2163,6 @@ describe('useChatRun', () => {
         runId: 'r1',
         status: null,
         resetWakes: [],
-        currentLead: null,
         goals: [],
         outcome: null,
       });

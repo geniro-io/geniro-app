@@ -154,7 +154,6 @@ describe('RunTeamService', () => {
 
     expect(read).toMatchObject({
       name: 'Dev Team',
-      mode: 'lead',
       members: [
         {
           id: 'engineer',

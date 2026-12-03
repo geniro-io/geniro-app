@@ -234,7 +234,7 @@ function facedAs(member: Team['members'][number], current: Team) {
   return avatar === undefined ? rest : { ...rest, avatar };
 }
 
-/** `graph`'s members, trigger, blocks, mode, cap and stages under `current`'s name and description. */
+/** `graph`'s members, trigger, blocks, cap and stages under `current`'s name and description. */
 function restoredTeam(graph: Team, current: Team): Team {
   return {
     name: current.name,
@@ -244,7 +244,6 @@ function restoredTeam(graph: Team, current: Team): Team {
     ...(graph.maxActiveTurns === undefined
       ? {}
       : { maxActiveTurns: graph.maxActiveTurns }),
-    mode: graph.mode,
     members: graph.members.map((member) => facedAs(member, current)),
     triggers: graph.triggers,
     instructionBlocks: graph.instructionBlocks,

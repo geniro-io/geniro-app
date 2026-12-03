@@ -28,7 +28,6 @@ const NO_METRICS: TeamStatsDto['metrics'] = {
     recorded: 0,
     derived: 0,
   },
-  handOffs: null,
   tools: [],
   mcpServers: [],
   stages: [],
@@ -118,7 +117,6 @@ const MEASURED: TeamStatsDto = {
       recorded: 6,
       derived: 11,
     },
-    handOffs: 14,
     tools: [
       {
         tool: 'Bash',

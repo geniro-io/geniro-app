@@ -126,19 +126,6 @@ export function TeamStatsTab({
                   }`
             }
           />
-          <FigureWord
-            value={
-              metrics?.handOffs === null || metrics?.handOffs === undefined
-                ? null
-                : formatCount(metrics.handOffs)
-            }
-            label="hand-offs"
-            title={
-              metrics?.handOffs === null || metrics?.handOffs === undefined
-                ? undefined
-                : `over ${formatCount(goals?.measuredRuns ?? 0)} measured runs`
-            }
-          />
         </p>
       </div>
       <MetricsSection title="By member">

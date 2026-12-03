@@ -8,7 +8,6 @@ import {
 /** The team a version's diff is read against: a version carries no member the diff needs to look up. */
 const NO_TEAM: Team = {
   name: '',
-  mode: 'lead',
   members: [],
   triggers: [],
   instructionBlocks: [],

@@ -1560,8 +1560,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
 
   /**
    * Open a turn of a member's OWN conversation with `prompt`, through the
-   * pass's wake — what continues a relay member an update or a restart cut
-   * off. False when no pass is registered or it refuses the wake.
+   * pass's wake — what continues a member other than the lead that an update
+   * or a restart cut off. False when no pass is registered or it refuses the
+   * wake.
    */
   wakeOwnConversation(
     runId: string,

@@ -117,7 +117,6 @@ describe('readTeamProposal', () => {
         ...replace.team,
         members: [{ id: 'x', name: 'X', agent: 'bard', approval: 'ask' }],
       }),
-      withTeam({ ...replace.team, mode: 'swarm' }),
       withTeam({
         ...replace.team,
         triggers: [{ kind: 'manual', member: 'x' }],
@@ -732,7 +731,6 @@ describe('teamFromLegacyGraph', () => {
 
   it('names the member the trigger fed as the one that handles the first message', () => {
     expect(team.triggers).toEqual([{ kind: 'first-message', member: 'eng' }]);
-    expect(team.mode).toBe('lead');
     expect(team.description).toBe('An old graph.');
   });
 

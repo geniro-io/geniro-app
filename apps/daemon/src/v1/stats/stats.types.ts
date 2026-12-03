@@ -954,10 +954,6 @@ export const ThreadMetricsSchema = z
   .object({
     goals: GoalFiguresSchema,
     outcomes: ThreadOutcomeCountsSchema,
-    handOffs: z
-      .number()
-      .nullable()
-      .describe('stage hand-offs of the lead; null when no run was measured'),
     tools: z.array(ToolUseSchema).describe('most called first'),
     mcpServers: z.array(McpServerUseSchema).describe('most called first'),
     stages: z.array(StageFiguresSchema),

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   HOST_ARCHIVE_THREADS_TOOL,
+  HOST_RESTORE_THREADS_TOOL,
   HOST_TELL_THREADS_TOOL,
 } from '../../agents/chat.types';
 import { composeManagerBrief, type RosterBriefLine } from './manager-brief';
@@ -77,6 +78,14 @@ describe('composeManagerBrief', () => {
 
     expect(brief).toContain(
       `Archive threads with \`${HOST_ARCHIVE_THREADS_TOOL}\` only when the user asks you to in their own words`,
+    );
+  });
+
+  it('tells the manager to restore only on the user ask, by the tool wire name', () => {
+    const brief = composeManagerBrief(ROSTER);
+
+    expect(brief).toContain(
+      `Restore archived threads with \`${HOST_RESTORE_THREADS_TOOL}\` the same way: only when the user asks you to in their own words`,
     );
   });
 

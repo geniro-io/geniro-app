@@ -12,6 +12,8 @@ import {
   type NoteThreadAnswer,
   type NoteThreadInput,
   type ReadCommandCenterAnswer,
+  type RestoreThreadsAnswer,
+  type RestoreThreadsInput,
   SINGLE_AGENT_NODE,
   type TellThreadsAnswer,
   type TellThreadsInput,
@@ -38,7 +40,10 @@ import { CommandCenterStartsService } from './command-center-starts.service';
 
 type Unresolved = TellThreadsAnswer['unresolved'][number];
 
-function candidatesOf(threads: readonly NameableThread[]) {
+/** A thread on the manager's roster, which always has a handle. */
+type RosterName = NameableThread & { handle: string };
+
+function candidatesOf(threads: readonly RosterName[]) {
   return threads.map((thread) => ({
     handle: thread.handle,
     title: thread.title,
@@ -69,7 +74,7 @@ function graphThreadOf(card: CommandCenterCard) {
   };
 }
 
-function nameableOf(threads: readonly RosterThread[]): NameableThread[] {
+function nameableOf(threads: readonly RosterThread[]): RosterName[] {
   return threads.map(({ entry, run, done }) => ({
     handle: entry.handle,
     runId: entry.threadRunId,
@@ -107,6 +112,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
       note: (managerRunId, input) => this.note(managerRunId, input),
       start: (managerRunId, input) => this.starts.start(managerRunId, input),
       archive: (managerRunId, input) => this.archive(managerRunId, input),
+      restore: (managerRunId, input) => this.restore(managerRunId, input),
       read: (managerRunId) => this.read(managerRunId),
     });
   }
@@ -121,7 +127,7 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<TellThreadsAnswer> {
     await this.assertManager(managerRunId);
     const roster = await this.nameable(managerRunId);
-    const resolved: { to: string; thread: NameableThread }[] = [];
+    const resolved: { to: string; thread: RosterName }[] = [];
     const unresolved: Unresolved[] = [];
     for (const to of input.to) {
       const found = await this.resolve(to, roster);
@@ -268,8 +274,8 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         .filter(({ run }) => Boolean(run?.archivedAt))
         .map(({ entry }) => entry.threadRunId),
     );
-    let shelvedRoster: NameableThread[] | null = null;
-    const resolved: { to: string; thread: NameableThread }[] = [];
+    let shelvedRoster: RosterName[] | null = null;
+    const resolved: { to: string; thread: RosterName }[] = [];
     const unresolved: Unresolved[] = [];
     for (const to of input.threads) {
       const found = await this.resolve(to, roster, false);
@@ -277,7 +283,10 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
         resolved.push({ to, thread: found.thread });
         continue;
       }
-      shelvedRoster ??= await this.archivedFormerThreads(managerRunId, roster);
+      shelvedRoster ??= await this.archivedFormerThreads(
+        managerRunId,
+        new Set(roster.map((thread) => thread.runId)),
+      );
       const former = resolveTarget(to, shelvedRoster);
       if (former.kind === 'resolved') {
         shelved.add(former.thread.runId);
@@ -333,6 +342,109 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Bring each named archived thread back the way the sidebar does, after
+   * every name has resolved, and put it back on the roster at once — under its
+   * old handle when it had one. Nothing is started in it and nothing is sent.
+   */
+  async restore(
+    managerRunId: string,
+    input: RestoreThreadsInput,
+  ): Promise<RestoreThreadsAnswer> {
+    await this.assertManager(managerRunId);
+    const roster = await this.nameable(managerRunId);
+    const shelved = await this.everyArchivedThread(managerRunId);
+    const resolved: {
+      to: string;
+      thread: NameableThread;
+      archived: boolean;
+    }[] = [];
+    const unresolved: RestoreThreadsAnswer['unresolved'] = [];
+    for (const to of input.threads) {
+      const found = resolveTarget(to, shelved, false);
+      if (found.kind === 'resolved') {
+        resolved.push({ to, thread: found.thread, archived: true });
+        continue;
+      }
+      const active =
+        found.kind === 'unknown' ? resolveTarget(to, roster, false) : found;
+      if (active.kind === 'resolved') {
+        resolved.push({ to, thread: active.thread, archived: false });
+        continue;
+      }
+      const candidates =
+        active.kind === 'ambiguous' ? active.candidates : found.candidates;
+      unresolved.push({
+        to,
+        code:
+          active.kind === 'ambiguous' ? 'AMBIGUOUS_TARGET' : 'THREAD_NOT_FOUND',
+        candidates: candidates.map((thread) => ({
+          handle: thread.handle,
+          runId: thread.runId,
+          title: thread.title,
+        })),
+      });
+    }
+    if (unresolved.length > 0) {
+      return { restored: [], unresolved };
+    }
+    const restored: RestoreThreadsAnswer['restored'] = [];
+    const back: string[] = [];
+    const seen = new Set<string>();
+    for (const { to, thread, archived } of resolved) {
+      if (seen.has(thread.runId)) {
+        continue;
+      }
+      seen.add(thread.runId);
+      const row = {
+        to,
+        handle: thread.handle,
+        runId: thread.runId,
+        title: thread.title,
+      };
+      if (thread.runId === managerRunId) {
+        restored.push({ ...row, outcome: 'refused', code: 'OWN_RUN' });
+        continue;
+      }
+      if (!archived) {
+        restored.push({ ...row, outcome: 'not_archived', code: null });
+        continue;
+      }
+      try {
+        await this.chats.unarchive(thread.runId);
+        back.push(thread.runId);
+        restored.push({ ...row, outcome: 'restored', code: null });
+      } catch (error) {
+        restored.push({
+          ...row,
+          outcome: 'refused',
+          code:
+            error instanceof BaseException ? error.errorCode : 'RESTORE_FAILED',
+        });
+      }
+    }
+    if (back.length === 0) {
+      return { restored, unresolved: [] };
+    }
+    if (await this.roster.join(managerRunId, back, 'manager', new Date())) {
+      this.events.publishChanged(back, 'roster');
+    }
+    const handles = new Map(
+      (await this.roster.listOf(managerRunId)).map((entry) => [
+        entry.threadRunId,
+        entry.handle,
+      ]),
+    );
+    return {
+      restored: restored.map((row) =>
+        row.outcome === 'restored'
+          ? { ...row, handle: handles.get(row.runId) ?? row.handle }
+          : row,
+      ),
+      unresolved: [],
+    };
+  }
+
+  /**
    * The graph as the user sees it on the board: every active thread, the
    * roster brought in line first so each carries its handle, finished threads
    * last.
@@ -354,16 +466,15 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * The threads that left this manager's roster because they were archived —
-   * by an earlier call, or by the user from the sidebar — still nameable, so
-   * archiving one again is answered as already done rather than as unknown.
+   * by an earlier call, or by the user from the sidebar — still nameable by
+   * their old handles. `except` names roster threads to leave out.
    */
   private async archivedFormerThreads(
     managerRunId: string,
-    roster: readonly NameableThread[],
-  ): Promise<NameableThread[]> {
-    const onRoster = new Set(roster.map((thread) => thread.runId));
+    except: ReadonlySet<string>,
+  ): Promise<RosterName[]> {
     const former = (await this.roster.listOf(managerRunId)).filter(
-      (row) => !onRoster.has(row.threadRunId),
+      (row) => !except.has(row.threadRunId),
     );
     if (former.length === 0) {
       return [];
@@ -391,6 +502,48 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  /**
+   * Every archived thread a manager may restore: its former roster threads
+   * under their old handles, then every other archived chat or team run,
+   * newest archive first, with no handle. Titles are matched in memory, where
+   * case folds for every script, so only the columns that matching reads are
+   * loaded.
+   */
+  private async everyArchivedThread(
+    managerRunId: string,
+  ): Promise<NameableThread[]> {
+    const former = await this.archivedFormerThreads(managerRunId, new Set());
+    const others = await this.runDao.getAll(
+      {
+        archivedAt: { $ne: null },
+        id: { $nin: former.map((thread) => thread.runId) },
+        commandCenter: null,
+      },
+      {
+        fields: [
+          'id',
+          'title',
+          'editsTeamSlug',
+          'editsProjectId',
+          'analysisSourceRunId',
+          'analysisTeamSlug',
+          'analysisPurpose',
+        ],
+        orderBy: { archivedAt: 'desc' },
+      },
+      this.em.fork(),
+    );
+    return [
+      ...former,
+      ...others.filter(isMessageableThread).map((run) => ({
+        handle: null,
+        runId: run.id,
+        title: run.title ?? UNTITLED_THREAD,
+        done: false,
+      })),
+    ];
+  }
+
   private async assertManager(managerRunId: string): Promise<void> {
     const run = await this.runDao.getById(managerRunId, this.em.fork());
     if (run === null || run.commandCenter !== true) {
@@ -398,16 +551,16 @@ export class CommandCenterOpsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async nameable(managerRunId: string): Promise<NameableThread[]> {
+  private async nameable(managerRunId: string): Promise<RosterName[]> {
     return nameableOf(await this.managers.rosterThreads(managerRunId));
   }
 
   /** A name on the roster, or why not — `NOT_MANAGED` for a thread that exists off it. */
   private async resolve(
     name: string,
-    roster: readonly NameableThread[],
+    roster: readonly RosterName[],
     preferUnfinished = true,
-  ): Promise<{ thread: NameableThread } | Omit<Unresolved, 'to'>> {
+  ): Promise<{ thread: RosterName } | Omit<Unresolved, 'to'>> {
     const resolution = resolveTarget(name, roster, preferUnfinished);
     if (resolution.kind === 'resolved') {
       return { thread: resolution.thread };

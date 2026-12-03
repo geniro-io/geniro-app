@@ -10181,6 +10181,7 @@ export const HOST_TELL_THREADS_TOOL = 'tell_threads';
 export const HOST_NOTE_THREAD_TOOL = 'note_thread';
 export const HOST_START_THREAD_TOOL = 'start_thread';
 export const HOST_ARCHIVE_THREADS_TOOL = 'archive_threads';
+export const HOST_RESTORE_THREADS_TOOL = 'restore_threads';
 export const HOST_READ_COMMAND_CENTER_TOOL = 'read_command_center';
 
 /**
@@ -10312,6 +10313,36 @@ export interface ArchiveThreadsAnswer {
   unresolved: TellThreadsAnswer['unresolved'];
 }
 
+/** `restore_threads`' arguments. */
+export const RestoreThreadsSchema = z.object({
+  threads: z
+    .array(z.string().min(1))
+    .min(1)
+    .max(TELL_THREADS_MAX_TARGETS)
+    .describe(
+      `1 to ${TELL_THREADS_MAX_TARGETS} archived threads to restore: each its old roster handle (t3), a thread id, or a thread's exact title.`,
+    ),
+});
+export type RestoreThreadsInput = z.infer<typeof RestoreThreadsSchema>;
+
+/** What `restore_threads` did: every target handled, or nothing when any is unresolved. */
+export interface RestoreThreadsAnswer {
+  restored: {
+    to: string;
+    /** Its roster handle, or null for a thread that is not on the roster. */
+    handle: string | null;
+    runId: string;
+    title: string;
+    outcome: 'restored' | 'not_archived' | 'refused';
+    code: string | null;
+  }[];
+  unresolved: {
+    to: string;
+    code: 'AMBIGUOUS_TARGET' | 'THREAD_NOT_FOUND';
+    candidates: { handle: string | null; runId: string; title: string }[];
+  }[];
+}
+
 /** `start_thread`'s arguments. */
 export const StartThreadSchema = z.object({
   project: z
@@ -10419,6 +10450,10 @@ export interface CommandCenterOps {
     managerRunId: string,
     input: ArchiveThreadsInput,
   ): Promise<ArchiveThreadsAnswer>;
+  restore(
+    managerRunId: string,
+    input: RestoreThreadsInput,
+  ): Promise<RestoreThreadsAnswer>;
   read(managerRunId: string): Promise<ReadCommandCenterAnswer>;
 }
 

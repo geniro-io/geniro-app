@@ -43,7 +43,7 @@ describe('CommandCenterOpsService', () => {
   let publishChanged: ReturnType<typeof vi.fn>;
   let broker: CommandCenterOpsBroker;
   let roster: { rosterThreads: ReturnType<typeof vi.fn> };
-  let chats: { archive: Mock };
+  let chats: { archive: Mock; unarchive: Mock };
   let board: { board: ReturnType<typeof vi.fn> };
   let service: CommandCenterOpsService;
 
@@ -88,7 +88,15 @@ describe('CommandCenterOpsService', () => {
     events = { publishChanged } as unknown as CommandCenterEventBus;
     roster = { rosterThreads: vi.fn() };
     rosterOf(threads);
-    chats = { archive: vi.fn(() => Promise.resolve({})) };
+    chats = {
+      archive: vi.fn(() => Promise.resolve({})),
+      unarchive: vi.fn(async (runId: string) => {
+        await db.em
+          .fork()
+          .nativeUpdate(Run, { id: runId }, { archivedAt: null });
+        return {};
+      }),
+    };
     board = {
       board: vi.fn(() =>
         Promise.resolve({
@@ -847,6 +855,287 @@ describe('CommandCenterOpsService', () => {
         service.archive('chat-1', { threads: ['t1'] }),
       ).rejects.toThrow('only the command center manager may call this tool');
       expect(chats.archive).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('restore', () => {
+    const ARCHIVED_AT = new Date('2026-11-18T10:00:00.000Z');
+
+    async function rosterRow(
+      runId: string,
+    ): Promise<CommandCenterRosterEntry | null> {
+      return db.em
+        .fork()
+        .findOne(
+          CommandCenterRosterEntry,
+          { managerRunId: MANAGER, threadRunId: runId },
+          { disableIdentityMap: true },
+        );
+    }
+
+    async function archivedRun(
+      id: string,
+      title: string,
+      extra: Partial<Run> = {},
+    ): Promise<void> {
+      await db.seedRun(id, { title, archivedAt: ARCHIVED_AT, ...extra });
+    }
+
+    beforeEach(async () => {
+      await db.seedRoster(MANAGER, 'thread-1', 't1');
+      await db.seedRoster(MANAGER, 'thread-2', 't2');
+      await archivedRun('thread-3', 'Release');
+      await db.seedRoster(MANAGER, 'thread-3', 't3', { leftAt: ARCHIVED_AT });
+      await archivedRun('thread-4', 'Unsorted docs');
+    });
+
+    it.each([
+      ['its old handle', 't3'],
+      ['its title, case and spacing aside', '  release '],
+      ['its id', 'thread-3'],
+    ])(
+      'restores a thread that left the roster when archived, named by %s, back under its old handle',
+      async (_how, name) => {
+        const answer = await service.restore(MANAGER, { threads: [name] });
+
+        expect(chats.unarchive.mock.calls).toEqual([['thread-3']]);
+        expect(answer).toEqual({
+          restored: [
+            {
+              to: name,
+              handle: 't3',
+              runId: 'thread-3',
+              title: 'Release',
+              outcome: 'restored',
+              code: null,
+            },
+          ],
+          unresolved: [],
+        });
+        const row = await rosterRow('thread-3');
+        expect(row?.leftAt).toBeNull();
+        expect(row?.reason).toBe('manager');
+        expect(publishChanged).toHaveBeenCalledWith(['thread-3'], 'roster');
+      },
+    );
+
+    it('restores an archived thread that was never on the roster by its id or title, and gives it the next handle', async () => {
+      const answer = await service.restore(MANAGER, {
+        threads: ['thread-4'],
+      });
+
+      expect(chats.unarchive.mock.calls).toEqual([['thread-4']]);
+      expect(answer.restored).toEqual([
+        expect.objectContaining({
+          runId: 'thread-4',
+          handle: 't4',
+          outcome: 'restored',
+        }),
+      ]);
+      expect((await rosterRow('thread-4'))?.leftAt).toBeNull();
+    });
+
+    it('restores several threads in one call, each once, and publishes one roster change', async () => {
+      const answer = await service.restore(MANAGER, {
+        threads: ['t3', 'Unsorted docs', 'Release'],
+      });
+
+      expect(chats.unarchive.mock.calls).toEqual([['thread-3'], ['thread-4']]);
+      expect(
+        answer.restored.map((row) => [row.to, row.handle, row.outcome]),
+      ).toEqual([
+        ['t3', 't3', 'restored'],
+        ['Unsorted docs', 't4', 'restored'],
+      ]);
+      expect(publishChanged).toHaveBeenCalledTimes(1);
+      expect(publishChanged).toHaveBeenCalledWith(
+        ['thread-3', 'thread-4'],
+        'roster',
+      );
+    });
+
+    it('restores nothing when one name is unknown or ambiguous, listing candidates with their ids', async () => {
+      await archivedRun('thread-5', 'Release');
+
+      const answer = await service.restore(MANAGER, {
+        threads: ['t3', 'Release', 'nowhere'],
+      });
+
+      expect(chats.unarchive).not.toHaveBeenCalled();
+      expect(answer).toEqual({
+        restored: [],
+        unresolved: [
+          {
+            to: 'Release',
+            code: 'AMBIGUOUS_TARGET',
+            candidates: [
+              { handle: 't3', runId: 'thread-3', title: 'Release' },
+              { handle: null, runId: 'thread-5', title: 'Release' },
+            ],
+          },
+          { to: 'nowhere', code: 'THREAD_NOT_FOUND', candidates: [] },
+        ],
+      });
+      expect(publishChanged).not.toHaveBeenCalled();
+    });
+
+    it('offers the archived title containing an inexact name as a candidate instead of guessing', async () => {
+      const answer = await service.restore(MANAGER, {
+        threads: ['unsorted'],
+      });
+
+      expect(chats.unarchive).not.toHaveBeenCalled();
+      expect(answer.unresolved).toEqual([
+        {
+          to: 'unsorted',
+          code: 'THREAD_NOT_FOUND',
+          candidates: [
+            { handle: null, runId: 'thread-4', title: 'Unsorted docs' },
+          ],
+        },
+      ]);
+    });
+
+    it('answers a thread that is not archived as not_archived, changing nothing, and still restores the rest', async () => {
+      const answer = await service.restore(MANAGER, {
+        threads: ['t2', 't3'],
+      });
+
+      expect(chats.unarchive.mock.calls).toEqual([['thread-3']]);
+      expect(
+        answer.restored.map((row) => [row.to, row.handle, row.outcome]),
+      ).toEqual([
+        ['t2', 't2', 'not_archived'],
+        ['t3', 't3', 'restored'],
+      ]);
+      expect(publishChanged).toHaveBeenCalledWith(['thread-3'], 'roster');
+    });
+
+    it('cannot reach an archived builder, project, analysis or manager chat', async () => {
+      await archivedRun('builder', 'Builder', { editsTeamSlug: 'dev-team' });
+      await archivedRun('project-chat', 'Project chat', {
+        editsProjectId: 'project-1',
+      });
+      await archivedRun('analysis', 'Analysis', {
+        analysisSourceRunId: 'thread-1',
+      });
+      await archivedRun('old-manager', 'Old manager', { commandCenter: true });
+
+      const answer = await service.restore(MANAGER, {
+        threads: ['builder', 'Project chat', 'analysis', 'old-manager'],
+      });
+
+      expect(chats.unarchive).not.toHaveBeenCalled();
+      expect(answer.unresolved.map((row) => [row.to, row.code])).toEqual([
+        ['builder', 'THREAD_NOT_FOUND'],
+        ['Project chat', 'THREAD_NOT_FOUND'],
+        ['analysis', 'THREAD_NOT_FOUND'],
+        ['old-manager', 'THREAD_NOT_FOUND'],
+      ]);
+    });
+
+    it('reports a refused restore with its code, keeps that thread off the roster and restores the others', async () => {
+      chats.unarchive.mockImplementation((runId: string) =>
+        runId === 'thread-3'
+          ? Promise.reject(
+              new NotFoundException('RUN_NOT_FOUND', 'run thread-3 not found'),
+            )
+          : Promise.resolve({}),
+      );
+
+      const answer = await service.restore(MANAGER, {
+        threads: ['t3', 'thread-4'],
+      });
+
+      expect(
+        answer.restored.map((row) => [row.to, row.outcome, row.code]),
+      ).toEqual([
+        ['t3', 'refused', 'RUN_NOT_FOUND'],
+        ['thread-4', 'restored', null],
+      ]);
+      expect((await rosterRow('thread-3'))?.leftAt).not.toBeNull();
+      expect((await rosterRow('thread-4'))?.leftAt).toBeNull();
+    });
+
+    it('reports an unexpected failure as RESTORE_FAILED, and publishes nothing when nothing came back', async () => {
+      chats.unarchive.mockRejectedValue(new Error('disk full'));
+
+      const answer = await service.restore(MANAGER, { threads: ['t3'] });
+
+      expect(answer.restored).toEqual([
+        expect.objectContaining({
+          to: 't3',
+          outcome: 'refused',
+          code: 'RESTORE_FAILED',
+        }),
+      ]);
+      expect(publishChanged).not.toHaveBeenCalled();
+    });
+
+    it('keeps a name ambiguous among archived threads ambiguous even when one active thread has that title too', async () => {
+      await archivedRun('thread-5', 'Release');
+      rosterOf([
+        ...threads,
+        { handle: 't6', runId: 'thread-6', title: 'Release' },
+      ]);
+
+      const answer = await service.restore(MANAGER, { threads: ['Release'] });
+
+      expect(chats.unarchive).not.toHaveBeenCalled();
+      expect(answer.restored).toEqual([]);
+      expect(answer.unresolved).toEqual([
+        {
+          to: 'Release',
+          code: 'AMBIGUOUS_TARGET',
+          candidates: [
+            { handle: 't3', runId: 'thread-3', title: 'Release' },
+            { handle: null, runId: 'thread-5', title: 'Release' },
+          ],
+        },
+      ]);
+    });
+
+    it('names the active threads a name matching no archived thread could mean, when it fits several', async () => {
+      rosterOf([
+        ...threads,
+        { handle: 't6', runId: 'thread-6', title: 'Docs' },
+      ]);
+
+      const answer = await service.restore(MANAGER, { threads: ['Docs'] });
+
+      expect(chats.unarchive).not.toHaveBeenCalled();
+      expect(answer.unresolved).toEqual([
+        {
+          to: 'Docs',
+          code: 'AMBIGUOUS_TARGET',
+          candidates: [
+            { handle: 't2', runId: 'thread-2', title: 'Docs' },
+            { handle: 't6', runId: 'thread-6', title: 'Docs' },
+          ],
+        },
+      ]);
+    });
+
+    it("refuses to restore the manager's own run", async () => {
+      rosterOf([{ handle: 't9', runId: MANAGER, title: 'Manager' }]);
+
+      const answer = await service.restore(MANAGER, { threads: ['t9'] });
+
+      expect(chats.unarchive).not.toHaveBeenCalled();
+      expect(answer.restored).toEqual([
+        expect.objectContaining({
+          to: 't9',
+          outcome: 'refused',
+          code: 'OWN_RUN',
+        }),
+      ]);
+    });
+
+    it('refuses a call from a run that is not the manager, restoring nothing', async () => {
+      await expect(
+        service.restore('chat-1', { threads: ['t3'] }),
+      ).rejects.toThrow('only the command center manager may call this tool');
+      expect(chats.unarchive).not.toHaveBeenCalled();
     });
   });
 

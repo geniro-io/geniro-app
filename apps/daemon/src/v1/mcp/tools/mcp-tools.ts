@@ -106,6 +106,7 @@ import { ReadTeamsTool } from './read-teams/read-teams.tool';
 import { RecordOutcomeTool } from './record-outcome/record-outcome.tool';
 import { RemoveActionTool } from './remove-action/remove-action.tool';
 import { ReportRecommendationsTool } from './report-recommendations/report-recommendations.tool';
+import { RestoreThreadsTool } from './restore-threads/restore-threads.tool';
 import { RunTeamTool } from './run-team/run-team.tool';
 import { SaveGroupTool } from './save-group/save-group.tool';
 import { SaveLabelInstructionsTool } from './save-label-instructions/save-label-instructions.tool';
@@ -248,6 +249,7 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new NoteThreadTool(deps.commandCenters, deps.commandCenterOps),
     new StartThreadTool(deps.commandCenters, deps.commandCenterOps),
     new ArchiveThreadsTool(deps.commandCenters, deps.commandCenterOps),
+    new RestoreThreadsTool(deps.commandCenters, deps.commandCenterOps),
     new ReadCommandCenterTool(deps.commandCenters, deps.commandCenterOps),
     new MemorySearchTool(deps.memory),
     new MemoryReadTool(deps.memory),

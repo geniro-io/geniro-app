@@ -63,6 +63,7 @@ function ops(
     note: () => Promise.reject(new Error('unused')),
     start: () => Promise.reject(new Error('unused')),
     archive: () => Promise.reject(new Error('unused')),
+    restore: () => Promise.reject(new Error('unused')),
     read: () => Promise.resolve(GRAPH),
     ...overrides,
   });

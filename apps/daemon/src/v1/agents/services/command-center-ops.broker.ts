@@ -7,6 +7,8 @@ import type {
   NoteThreadAnswer,
   NoteThreadInput,
   ReadCommandCenterAnswer,
+  RestoreThreadsAnswer,
+  RestoreThreadsInput,
   StartThreadAnswer,
   StartThreadInput,
   TellThreadsAnswer,
@@ -70,6 +72,15 @@ export class CommandCenterOpsBroker {
   ): Promise<ArchiveThreadsAnswer | { error: string }> {
     return this.guarded('archive_threads', managerRunId, (ops) =>
       ops.archive(managerRunId, input),
+    );
+  }
+
+  restore(
+    managerRunId: string,
+    input: RestoreThreadsInput,
+  ): Promise<RestoreThreadsAnswer | { error: string }> {
+    return this.guarded('restore_threads', managerRunId, (ops) =>
+      ops.restore(managerRunId, input),
     );
   }
 

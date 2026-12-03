@@ -150,11 +150,107 @@ describe('the richer card', () => {
     ).toContain('In progress');
   });
 
-  it('keeps the description off the card — the card is compact', () => {
-    // Rejected for the card: the description line. It lives in the task panel.
-    const el = card({ description: '## Context\n\nThe cards are too thin.' });
+  it('shows the first two lines of the description as plain text under the title', () => {
+    // The clamp is the class the card owns: jsdom computes no layout, so the
+    // two-line height itself is left to the stylesheet.
+    const el = card({
+      title: 'Ship it',
+      description: '## Context\n\nThe cards are **too** thin.',
+    });
+    const preview = el.querySelector('[data-slot="task-card-description"]');
 
-    expect(el.textContent).not.toContain('The cards are too thin.');
+    expect(preview?.textContent).toBe('Context The cards are too thin.');
+    expect(preview?.className).toContain('line-clamp-2');
+    expect(el.textContent).not.toContain('##');
+    expect(el.textContent).not.toContain('**');
+  });
+
+  it('sets the preview between the title and the stage line', () => {
+    const el = card({
+      title: 'Ship it',
+      description: 'The cards are thin.',
+      stage: { index: 1, total: 2, title: 'Build' },
+    });
+    const title = [...el.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Ship it',
+    );
+    const preview = el.querySelector('[data-slot="task-card-description"]');
+    const stage = el.querySelector('[data-slot="task-stage"]');
+    const follows = (before: Node | null, after: Node | null): boolean =>
+      before !== null &&
+      after !== null &&
+      (before.compareDocumentPosition(after) &
+        Node.DOCUMENT_POSITION_FOLLOWING) !==
+        0;
+
+    expect(follows(title ?? null, preview)).toBe(true);
+    expect(follows(preview, stage)).toBe(true);
+  });
+
+  it.each([null, '![diagram](diagram.png)'])(
+    'draws no description element when the description is %s',
+    (description) => {
+      expect(
+        card({ description }).querySelector(
+          '[data-slot="task-card-description"]',
+        ),
+      ).toBeNull();
+    },
+  );
+
+  it('keeps the description out of the accessible name', () => {
+    const name =
+      card({ description: 'Words only the panel reads' }).getAttribute(
+        'aria-label',
+      ) ?? '';
+
+    expect(name).not.toContain('Words only the panel reads');
+  });
+
+  it.each([
+    [1, '1 file attached'],
+    [2, '2 files attached'],
+  ])(
+    'counts its %i attached file(s) in the footer, with a paperclip',
+    (count, title) => {
+      const files = Array.from({ length: count }, (_, i) => ({
+        id: 'f' + i,
+        name: 'file-' + i + '.md',
+        path: '/work/file-' + i + '.md',
+        bytes: 10,
+      }));
+      const el = card({ attachments: files });
+      const badge = el.querySelector('[title="' + title + '"]');
+
+      expect(badge?.textContent).toBe(String(count));
+      expect(badge?.querySelector('svg')).not.toBeNull();
+    },
+  );
+
+  it('draws no attachment count on a card without files', () => {
+    expect(
+      card({ attachments: [] }).querySelector('[title$="attached"]'),
+    ).toBeNull();
+  });
+
+  it('puts the facts, the runner and the age in ONE footer row', () => {
+    const el = card(
+      {
+        labels: ['design'],
+        teamSlug: 'core',
+        createdAt: new Date(Date.now() - 7_200_000).toISOString(),
+      },
+      { team: { name: 'Core', members: [] } },
+    );
+    const footer = el.querySelector('time')?.parentElement ?? null;
+    const meta = el.querySelector('[data-slot="task-card-meta"]');
+
+    expect(footer).not.toBeNull();
+    expect(meta?.parentElement).toBe(footer);
+    expect(el.querySelectorAll('[data-slot="task-card-meta"]')).toHaveLength(1);
+    expect(footer?.textContent).toContain('Core');
+    expect(footer?.className).toContain('flex-wrap');
+    expect(el.querySelector('time')?.className).toContain('ml-auto');
   });
 
   it('says in words which time its footer shows, the exact moment in the tooltip', () => {

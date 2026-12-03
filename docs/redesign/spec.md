@@ -414,6 +414,11 @@ Six statuses and six columns; drag and the keyboard moves (Alt + arrows); the pr
 - The autopilot popover says who runs the project's cards ("Runs as") and links to the project's Settings tab to change it.
 - Every dropdown stays inside the window: it keeps its side when it fits, flips to the side with more room, and otherwise scrolls within the room it has.
 
+### Follow-up 2026-12-03 — the card's description (user decision)
+
+- A board card shows the first two lines of its description under its title, as plain text, muted and clamped to two lines; a card with no description, or one holding only pictures, has no such line and no gap. This supersedes `tk-card` = compact's "no description line": a card with only its key, its title and "Created …" left most of its face empty.
+- A card's facts (priority, blockers, labels, due date, pull request, branch, files), who runs it and "Created …" share one footer row: the facts and the runner on the left, the age at the right edge, the row wrapping when a card holds a lot. The separate meta row above the footer is gone.
+
 ## Step 8 — Projects (decided 2026-11-29)
 
 Page `redesign-step-8` (file `step-8-projects.html`, screenshots `shots/step-8/`, current state `shots/current-step-8/`, generator `build/step8.gen.js`). Scenes: desktop gallery; desktop project page on Instructions; desktop Team tab with a member open in project mode; tablet Running tab; phone gallery, Instructions, Running, a team member in the project.

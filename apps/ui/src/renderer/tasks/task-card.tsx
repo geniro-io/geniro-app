@@ -6,6 +6,7 @@ import {
   GitBranch,
   GitPullRequest,
   MessageCircleQuestion,
+  Paperclip,
   Users,
 } from 'lucide-react';
 import { memo, useContext } from 'react';
@@ -32,6 +33,7 @@ import { type AvatarPerson, AvatarStack } from '../components/member-avatar';
 import { StateMark } from '../components/state-mark';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { descriptionPreview } from './description-preview';
 import { ageWords, dueDateView } from './due-date';
 import { PriorityGlyph } from './priority-glyph';
 import {
@@ -119,13 +121,17 @@ export const TaskCard = memo(function TaskCard({
   const pullRequest = task.pullRequests.at(-1) ?? null;
   const olderPullRequests = Math.max(task.pullRequests.length - 1, 0);
   const waitingOn = unfinishedBlockers(task.blockedBy);
+  const descriptionLine = descriptionPreview(task.description);
+  const attachedCount = task.attachments.length;
+  const attachedTitle = `${attachedCount} ${attachedCount === 1 ? 'file' : 'files'} attached`;
   const hasMeta =
     showPriority ||
     task.blockedBy.length > 0 ||
     task.labels.length > 0 ||
     due !== null ||
     pullRequest !== null ||
-    task.branch !== null;
+    task.branch !== null ||
+    attachedCount > 0;
 
   return (
     <button
@@ -159,6 +165,7 @@ export const TaskCard = memo(function TaskCard({
         pullRequest === null
           ? null
           : `pull request ${pullRequestRefOf(pullRequest).path} number ${pullRequest.number}`,
+        attachedCount === 0 ? null : attachedTitle,
         'Move between columns with Alt and the left or right arrow, and within one with Alt and up or down.',
       ]
         .filter((part) => part !== null)
@@ -205,54 +212,71 @@ export const TaskCard = memo(function TaskCard({
         {task.title}
       </span>
 
+      {descriptionLine === null ? null : (
+        <span
+          data-slot="task-card-description"
+          className="type-description mt-[4px] line-clamp-2 [overflow-wrap:anywhere] text-muted-foreground">
+          {descriptionLine}
+        </span>
+      )}
+
       {task.stage === null ? null : <TaskStageLineView stage={task.stage} />}
 
-      {hasMeta ? (
-        <span
-          data-slot="task-card-meta"
-          className="mt-[8px] flex min-h-[16px] min-w-0 flex-wrap items-center gap-x-[9px] gap-y-[5px]">
-          {showPriority ? <PriorityGlyph priority={task.priority} /> : null}
-          <TaskBlockersChip blockers={task.blockedBy} taskKey={taskKey} />
-          {task.labels.slice(0, VISIBLE_LABELS).map((label) => (
-            <TaskMetaLabel
-              key={label}
-              label={label}
-              className="max-w-[120px]"
-            />
-          ))}
-          {extra > 0 ? <TaskMetaItem>{`+${extra}`}</TaskMetaItem> : null}
-          {due === null ? null : (
-            <TaskMetaItem
-              tone={due.overdue ? 'alarm' : undefined}
-              title={
-                due.overdue ? `Overdue — due ${due.label}` : `Due ${due.label}`
-              }>
-              <CalendarDays className="size-[12px] shrink-0" aria-hidden />
-              {due.label}
-            </TaskMetaItem>
-          )}
-          {pullRequest === null ? null : (
-            <TaskMetaItem
-              title={
-                olderPullRequests === 0
-                  ? `${pullRequestRefOf(pullRequest).path}${pullRequestLabel(pullRequest)}`
-                  : `${pullRequestRefOf(pullRequest).path}${pullRequestLabel(pullRequest)} — and ${olderPullRequests} opened earlier`
-              }>
-              <GitPullRequest className="size-[12px] shrink-0" aria-hidden />
-              <span className="font-mono">{pullRequestLabel(pullRequest)}</span>
-              {olderPullRequests === 0 ? null : `+${olderPullRequests}`}
-            </TaskMetaItem>
-          )}
-          {task.branch === null ? null : (
-            <TaskMetaItem className="max-w-full" title={task.branch}>
-              <GitBranch className="size-[12px] shrink-0" aria-hidden />
-              <span className="min-w-0 truncate font-mono">{task.branch}</span>
-            </TaskMetaItem>
-          )}
-        </span>
-      ) : null}
-
-      <span className="mt-[9px] flex min-h-[20px] min-w-0 items-center gap-[6px] text-[11.5px] leading-none text-muted-foreground">
+      <span className="mt-[9px] flex min-h-[20px] min-w-0 flex-wrap items-center gap-x-[9px] gap-y-[5px] text-[11.5px] leading-none text-muted-foreground">
+        {hasMeta ? (
+          <span data-slot="task-card-meta" className="contents">
+            {showPriority ? <PriorityGlyph priority={task.priority} /> : null}
+            <TaskBlockersChip blockers={task.blockedBy} taskKey={taskKey} />
+            {task.labels.slice(0, VISIBLE_LABELS).map((label) => (
+              <TaskMetaLabel
+                key={label}
+                label={label}
+                className="max-w-[120px]"
+              />
+            ))}
+            {extra > 0 ? <TaskMetaItem>{`+${extra}`}</TaskMetaItem> : null}
+            {due === null ? null : (
+              <TaskMetaItem
+                tone={due.overdue ? 'alarm' : undefined}
+                title={
+                  due.overdue
+                    ? `Overdue — due ${due.label}`
+                    : `Due ${due.label}`
+                }>
+                <CalendarDays className="size-[12px] shrink-0" aria-hidden />
+                {due.label}
+              </TaskMetaItem>
+            )}
+            {pullRequest === null ? null : (
+              <TaskMetaItem
+                title={
+                  olderPullRequests === 0
+                    ? `${pullRequestRefOf(pullRequest).path}${pullRequestLabel(pullRequest)}`
+                    : `${pullRequestRefOf(pullRequest).path}${pullRequestLabel(pullRequest)} — and ${olderPullRequests} opened earlier`
+                }>
+                <GitPullRequest className="size-[12px] shrink-0" aria-hidden />
+                <span className="font-mono">
+                  {pullRequestLabel(pullRequest)}
+                </span>
+                {olderPullRequests === 0 ? null : `+${olderPullRequests}`}
+              </TaskMetaItem>
+            )}
+            {task.branch === null ? null : (
+              <TaskMetaItem className="max-w-full" title={task.branch}>
+                <GitBranch className="size-[12px] shrink-0" aria-hidden />
+                <span className="min-w-0 truncate font-mono">
+                  {task.branch}
+                </span>
+              </TaskMetaItem>
+            )}
+            {attachedCount === 0 ? null : (
+              <TaskMetaItem title={attachedTitle}>
+                <Paperclip className="size-[12px] shrink-0" aria-hidden />
+                {attachedCount}
+              </TaskMetaItem>
+            )}
+          </span>
+        ) : null}
         {runner === null ? null : <RunnerLabel runner={runner} />}
         {age === '' ? null : (
           <time

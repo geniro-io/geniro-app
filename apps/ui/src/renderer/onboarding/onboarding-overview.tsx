@@ -1,79 +1,69 @@
-import { MessageSquare, SlidersHorizontal, Users } from 'lucide-react';
 import { createElement } from 'react';
 
-import { MemberAvatar } from '../components/member-avatar';
+import { navItem } from '../components/nav-rail';
 import { Row, RowText } from '../components/ui/row';
-import { Tag } from '../components/ui/tag';
 
-const CONCEPTS = [
+const WAYS = [
   {
-    Icon: MessageSquare,
-    title: 'Agent',
-    description: 'Your coding assistant, run through its CLI on your computer.',
+    icon: navItem('chats').icon,
+    title: 'Chat',
+    detail: 'One agent, one task. The quickest start.',
   },
   {
-    Icon: SlidersHorizontal,
-    title: 'Profile',
-    description: 'An agent’s account, instructions and tools, kept apart.',
-  },
-  {
-    Icon: Users,
+    icon: navItem('teams').icon,
     title: 'Team',
-    description: 'Agents with clear roles that hand work to each other.',
+    detail: 'Several agents with roles; a lead hands out the work.',
+  },
+  {
+    icon: navItem('tasks').icon,
+    title: 'Board',
+    detail: 'A queue of tasks; each card gets its own branch.',
   },
 ];
-const EXAMPLE_TEAM = [
-  { name: 'Planner', role: 'Break down the task' },
-  { name: 'Builder', role: 'Make the changes' },
-  { name: 'Reviewer', role: 'Check the result' },
+const FACTS = [
+  { title: 'On your Mac', detail: 'No cloud, no account, no telemetry.' },
+  {
+    title: 'Your agents',
+    detail: 'Your subscriptions and logins, as they are.',
+  },
+  { title: 'You decide', detail: 'Nothing runs until you send a task.' },
 ];
 
 export function OnboardingOverview(): React.JSX.Element {
   return (
     <div className="flex flex-col gap-[18px]">
-      <section
-        aria-label="Example team"
-        className="overflow-hidden rounded-card bg-card">
-        <div className="flex flex-col gap-[2px] px-[14px] pt-[12px] pb-[4px]">
-          <Row gap={2}>
-            <span className="text-[13px] leading-[18px] font-semibold">
-              One task. A few clear roles.
-            </span>
-            <span className="flex-1" />
-            <Tag>Example team</Tag>
-          </Row>
-          <p className="text-[12.5px] leading-[17px] text-muted-foreground">
-            Start with one agent. Add a team whenever it helps.
-          </p>
-        </div>
-        <ul className="mt-[6px] border-t border-border">
-          {EXAMPLE_TEAM.map(({ name, role }) => (
-            <li key={name} className="px-[14px] py-[9px]">
-              <Row gap={3}>
-                <MemberAvatar name={name} size={28} />
+      <ul
+        aria-label="Ways to work"
+        className="m-0 list-none divide-y divide-border overflow-hidden rounded-card bg-card p-0">
+        {WAYS.map(({ icon, title, detail }) => (
+          <li key={title} className="px-[14px] py-[9px]">
+            <Row gap={2.5} className="min-h-[28px]">
+              <span className="flex size-[28px] shrink-0 items-center justify-center rounded-control bg-accent text-muted-foreground">
+                {createElement(icon, {
+                  'aria-hidden': true,
+                  className: 'size-[14px]',
+                })}
+              </span>
+              <span className="flex min-w-0 flex-col">
                 <span className="text-[13px] leading-[18px] font-medium">
-                  {name}
+                  {title}
                 </span>
-                <RowText className="text-[12.5px] text-muted-foreground">
-                  {role}
+                <RowText className="text-[12.5px] leading-[17px] text-muted-foreground">
+                  {detail}
                 </RowText>
-              </Row>
-            </li>
-          ))}
-        </ul>
-      </section>
+              </span>
+            </Row>
+          </li>
+        ))}
+      </ul>
       <dl className="grid gap-[18px] sm:grid-cols-3">
-        {CONCEPTS.map(({ Icon: icon, title, description }) => (
+        {FACTS.map(({ title, detail }) => (
           <div key={title}>
-            <dt className="flex items-center gap-[7px] text-[13px] leading-[18px] font-semibold">
-              {createElement(icon, {
-                'aria-hidden': true,
-                className: 'size-[14px] text-muted-foreground',
-              })}
+            <dt className="text-[13px] leading-[18px] font-semibold">
               {title}
             </dt>
             <dd className="mt-[5px] text-[12.5px] leading-[1.5] text-muted-foreground">
-              {description}
+              {detail}
             </dd>
           </div>
         ))}

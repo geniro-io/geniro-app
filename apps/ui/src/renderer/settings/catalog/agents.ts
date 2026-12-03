@@ -3,6 +3,7 @@ import { defineSettings } from '../settings-catalog';
 export const AGENTS_SETTINGS = defineSettings('agents', {
   keepIdleAgent: {
     label: 'Keep an idle agent running for',
+    description: 'How long a finished chat keeps its agent warm.',
     hint: "How long an agent's process, with its MCP servers, stays open after its last message. Within this time the next message starts at once and keeps its prompt cache; after it the process closes, and dev servers and similar processes its agents left running stop with it, so the next message starts them again, cold. Longer keeps chats quick but holds their memory longer; shorter frees it sooner.",
   },
   keptRunningAtOnce: {
@@ -12,6 +13,7 @@ export const AGENTS_SETTINGS = defineSettings('agents', {
   },
   preventSleep: {
     label: 'Keep the Mac awake while agents work',
+    description: 'No idle sleep mid-task; a closed lid still sleeps.',
     hint: 'While an agent works the Mac does not go to idle sleep; while it only waits for you, it may. A command an agent left running counts as work for an hour after its last turn. The display still turns off, and closing the lid still sleeps the Mac. Off, the Mac sleeps on its usual schedule and a working agent stops until it wakes.',
   },
 });

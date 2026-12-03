@@ -1,5 +1,6 @@
 import type { SearchModelState } from '../../shared/contracts';
 import {
+  applySettingsDeepPatch,
   type BranchCarryResult,
   type BranchPullResult,
   type BranchSwitchResult,
@@ -10,7 +11,6 @@ import {
   type DaemonHandle,
   DEFAULT_SETTINGS,
   type FileSaveResult,
-  applySettingsDeepPatch,
   type GeniroApi,
   type GitInfo,
   type PullRequestRefResult,

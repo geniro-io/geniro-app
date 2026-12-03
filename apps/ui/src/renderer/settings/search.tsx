@@ -24,6 +24,12 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { SEARCH_SETTINGS } from './catalog/search';
+import {
+  megabytes,
+  messageOf,
+  switchReadsOn,
+  useSearchModelState,
+} from './search-model-state';
 import { settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 import { forgetStorageReading } from './storage';
@@ -39,11 +45,6 @@ type Chats = EmbeddingStatusDto['counts']['chats'];
 
 /** How long a burst of index changes waits before the status is read again. */
 const STATUS_READ_GAP_MS = 1000;
-
-/** Megabytes as the copy says them: decimal, as the release page does. */
-export function megabytes(bytes: number): number {
-  return Math.round(bytes / 1_000_000);
-}
 
 /** A size on disk as the copy says it: never "0 MB" for something that is there. */
 function sizeOnDisk(bytes: number): string {
@@ -98,21 +99,6 @@ function attention(row: ReactNode, key: string): ReactNode {
   );
 }
 
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** Whether the switch reads as on: a download, its check, a ready model, or an update in progress. */
-function switchReadsOn(phase: SearchModelState['phase']): boolean {
-  return (
-    phase === 'downloading' ||
-    phase === 'checking' ||
-    phase === 'ready' ||
-    phase === 'update-available' ||
-    phase === 'updating'
-  );
-}
-
 function chatsWord(chats: Chats): string {
   if (chats.paused === 'battery') {
     return 'paused — on battery';
@@ -160,40 +146,6 @@ function parseWindowDays(text: string): number | null {
     days <= SEMANTIC_SEARCH_WINDOW_MAX_DAYS
     ? days
     : null;
-}
-
-export function useSearchModelState(): {
-  state: SearchModelState | null;
-  setState: (next: SearchModelState) => void;
-  readError: string | null;
-} {
-  const [state, setState] = useState<SearchModelState | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
-  useEffect(() => {
-    let mounted = true;
-    window.geniro.getSearchModelState().then(
-      (next) => {
-        if (mounted) {
-          setState(next);
-        }
-      },
-      (err: unknown) => {
-        if (mounted) {
-          setReadError(messageOf(err));
-        }
-      },
-    );
-    const off = window.geniro.onSearchModelState((next) => {
-      if (mounted) {
-        setState(next);
-      }
-    });
-    return () => {
-      mounted = false;
-      off();
-    };
-  }, []);
-  return { state, setState, readError };
 }
 
 /**

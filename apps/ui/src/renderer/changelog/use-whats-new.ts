@@ -12,6 +12,8 @@ export interface WhatsNewController {
   current: string | null;
   /** Close the dialog and record the running version as seen. */
   dismiss: () => void;
+  /** True once the dialog has closed, or it was decided that nothing shows. */
+  settled: boolean;
 }
 
 /**
@@ -28,6 +30,7 @@ export function useWhatsNew(
     record: string;
     since: string | null;
   } | null>(null);
+  const [settled, setSettled] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,6 +47,7 @@ export function useWhatsNew(
           onboardingComplete: status.onboardingComplete,
         });
         if (plan.record === null) {
+          setSettled(true);
           return;
         }
         if (plan.show.length > 0) {
@@ -53,12 +57,17 @@ export function useWhatsNew(
             since: plan.since,
           });
         } else {
+          setSettled(true);
           void window.geniro
             .updateSettings({ lastSeenChangelogVersion: plan.record })
             .catch(() => undefined);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) {
+          setSettled(true);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -69,6 +78,7 @@ export function useWhatsNew(
       return;
     }
     setShown(null);
+    setSettled(true);
     void window.geniro
       .updateSettings({ lastSeenChangelogVersion: shown.record })
       .catch(() => undefined);
@@ -79,5 +89,6 @@ export function useWhatsNew(
     since: shown?.since ?? null,
     current: shown?.record ?? null,
     dismiss,
+    settled,
   };
 }

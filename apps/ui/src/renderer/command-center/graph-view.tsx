@@ -41,6 +41,7 @@ import { Row } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { usePrefersReducedMotion } from '../components/use-prefers-reduced-motion';
 import { formatUpdated } from '../teams/format-updated';
 import type { BlockOrders } from './block-orders';
 import { blockIdOf, type BlockPlaces } from './block-places';
@@ -56,7 +57,6 @@ import {
   type ContactState,
   type EdgeState,
   edgeStateOf,
-  usePrefersReducedMotion,
 } from './contact-edge';
 import {
   BLOCK_HEAD,

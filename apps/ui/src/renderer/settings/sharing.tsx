@@ -662,7 +662,7 @@ export function Sharing({
           <SettingsPanelRow
             {...settingRow(SHARING_SETTINGS.agentsShare)}
             htmlFor="settings-agents-share"
-            description="An agent asked to share a page uploads it to the default place below and gets its link.">
+            description={SHARING_SETTINGS.agentsShare.description}>
             <Switch
               id="settings-agents-share"
               checked={current.agentsMayShare}

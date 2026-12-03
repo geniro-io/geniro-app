@@ -49,6 +49,7 @@ import type { KnowledgeRequest } from './knowledge/Knowledge';
 import { projectPlace } from './knowledge/knowledge-text';
 import { useKnowledgeCounts } from './knowledge/use-knowledge';
 import type { FirstLaunch, TeamLaunch } from './onboarding/first-launch';
+import { GuideDialog } from './onboarding/guide-dialog';
 import { Onboarding } from './onboarding/Onboarding';
 import type { ProjectsRequest } from './projects/Projects';
 import { isRemoteRuntime } from './remote/remote-session';
@@ -335,6 +336,8 @@ export function App(): React.JSX.Element {
   const [chatFolder, setChatFolder] = useState<string | null>(null);
   const update = useUpdateState();
   const whatsNew = useWhatsNew(CHANGELOG);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const guideChecked = useRef(false);
   const clientRef = useRef<DaemonClient | null>(null);
   // One set of clients per launch handle. Built here rather than inside the
   // panel so a toggle does not construct five API objects, and so the UI error
@@ -407,6 +410,37 @@ export function App(): React.JSX.Element {
     () => window.geniro.onClearAgentCaches(clearAgentCaches),
     [clearAgentCaches],
   );
+
+  useEffect(() => window.geniro.onOpenGuide(() => setGuideOpen(true)), []);
+
+  // A profile that finished onboarding before the guide existed sees it once,
+  // after What's new has had its turn; finishing onboarding marks it seen.
+  useEffect(() => {
+    if (
+      guideChecked.current ||
+      !whatsNew.settled ||
+      phase !== 'ready' ||
+      isRemoteRuntime()
+    ) {
+      return;
+    }
+    guideChecked.current = true;
+    void window.geniro
+      .getSettings()
+      .then((settings) => {
+        if (settings.onboardingComplete && !settings.featureGuideShown) {
+          setGuideOpen(true);
+        }
+      })
+      .catch(() => undefined);
+  }, [whatsNew.settled, phase]);
+
+  const closeGuide = useLatestCallback((): void => {
+    setGuideOpen(false);
+    void window.geniro
+      .updateSettings({ featureGuideShown: true })
+      .catch(() => undefined);
+  }, []);
 
   // A quit asks every window to post the line measurements it still holds, before the daemon stops
   // (`main/line-measurement-flush.ts`). Answered here, in the always-mounted shell, so a window with
@@ -1304,6 +1338,7 @@ export function App(): React.JSX.Element {
                   setView('settings');
                 }}
               />
+              <GuideDialog open={guideOpen} onClose={closeGuide} />
               <HeldRunsDialog
                 open={heldRuns.open}
                 runs={heldRuns.runs}

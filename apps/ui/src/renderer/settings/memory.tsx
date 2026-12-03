@@ -1332,7 +1332,7 @@ export function Memory({
           <SettingsPanelRow
             {...settingRow(MEMORY_SETTINGS.sharedMemory)}
             htmlFor="settings-memory-enabled"
-            description="Agents read and save notes in one memory, whatever their CLI. Off, agents get no memory tools.">
+            description={MEMORY_SETTINGS.sharedMemory.description}>
             <Switch
               id="settings-memory-enabled"
               checked={current.enabled}
@@ -1345,7 +1345,7 @@ export function Memory({
           <SettingsPanelRow
             {...settingRow(MEMORY_SETTINGS.agentNotes)}
             layout="choice"
-            description="Wait for my review: no agent sees a new note until you approve it.">
+            description={MEMORY_SETTINGS.agentNotes.description}>
             <SegmentedControl
               ariaLabel="Agent notes"
               options={MEMORY_AGENT_WRITES}
@@ -1360,7 +1360,7 @@ export function Memory({
           <SettingsPanelRow
             {...settingRow(MEMORY_SETTINGS.nativeMemoryOff)}
             htmlFor="settings-memory-native-off"
-            description="New chats use only this memory, not the notes each CLI keeps itself.">
+            description={MEMORY_SETTINGS.nativeMemoryOff.description}>
             <Switch
               id="settings-memory-native-off"
               checked={current.nativeMemoryOff}

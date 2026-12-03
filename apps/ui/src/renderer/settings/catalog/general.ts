@@ -3,14 +3,18 @@ import { defineSettings } from '../settings-catalog';
 export const GENERAL_SETTINGS = defineSettings('general', {
   theme: {
     label: 'Theme',
+    description: 'Light, dark, or follow macOS.',
     hint: 'Pick a colour theme for the whole app. System follows the light or dark appearance of macOS and switches with it, for example at sunset.',
   },
   notifications: {
     label: 'Show system notifications',
+    description: 'A banner when an agent asks you something or finishes.',
     hint: 'On, macOS shows a banner when an agent asks you a question or finishes its turn; clicking the banner opens that chat. You get none for the chat you are looking at, or for a turn you stopped yourself. Off, Geniro posts nothing and you see news only when you look at the app.',
   },
   resourceAlerts: {
     label: 'Warn about memory and disk use',
+    description:
+      'A warning before a runaway command or a full disk slows the Mac.',
     hint: "Geniro watches how much memory each chat's processes (the agent, its tools, servers it started) take, how fast that grows, and how much memory and disk the Mac has left. Past a limit it shows a strip at the top of the window and posts a notification naming the chat, so you can stop it before the Mac slows down. Off, Geniro stops reading these figures at all.",
     desktopOnly: true,
   },
@@ -29,10 +33,13 @@ export const GENERAL_SETTINGS = defineSettings('general', {
   },
   archivedChats: {
     label: 'Archived chats',
+    description: 'Delete archived chats for good after a while, or keep them.',
     hint: 'Archived chats are kept until you delete them. Pick a period here and Geniro deletes each archived chat for good once it has been archived that long — its conversation, files and history. Keep for ever never deletes anything on its own. The clock starts when you archived the chat, not when you last used it.',
   },
   checkForUpdates: {
     label: 'Check for updates automatically',
+    description:
+      'Tells you when a new version exists; never installs by itself.',
     hint: 'On, Geniro asks its public release page whether a newer version exists when it starts and every few minutes after, and tells you when one does. It never installs or restarts by itself: you press Update now, then Restart now. Off, it checks only when you press Check now.',
   },
   updateStatus: {

@@ -11,6 +11,7 @@ import type {
 import type { DaemonApis } from '../daemon-api';
 import {
   archiveDialogCopy,
+  type ArchiveLessons,
   type ArchiveProcess,
   archiveProcessesOf,
   type ArchiveTarget,
@@ -313,7 +314,8 @@ function checkbox(): HTMLInputElement | null {
 function renderDialog({
   target = SETTLED,
   workers = null,
-  lessons = null,
+  lessons,
+  lessonsState,
   extractLessons = false,
   lessonModel = null,
   onExtractLessonsChange = vi.fn(),
@@ -321,10 +323,16 @@ function renderDialog({
   target?: ArchiveTarget | null;
   workers?: readonly string[] | null;
   lessons?: ThreadLessonEstimateDto | null;
+  lessonsState?: ArchiveLessons;
   extractLessons?: boolean;
   lessonModel?: string | null;
   onExtractLessonsChange?: (extract: boolean) => void;
 } = {}): void {
+  const archiveLessons: ArchiveLessons =
+    lessonsState ??
+    (lessons === undefined
+      ? { state: 'off' }
+      : { state: 'answered', estimate: lessons });
   act(() => {
     root.render(
       <ArchiveThreadDialog
@@ -332,7 +340,7 @@ function renderDialog({
         workers={workers}
         busy={false}
         error={null}
-        lessons={lessons}
+        lessons={archiveLessons}
         extractLessons={extractLessons}
         lessonModel={lessonModel}
         onExtractLessonsChange={onExtractLessonsChange}
@@ -399,7 +407,7 @@ describe('ArchiveThreadDialog', () => {
           processes={[{ kind: 'command', name: command, owner: null }]}
           busy={false}
           error={null}
-          lessons={null}
+          lessons={{ state: 'off' }}
           extractLessons={false}
           lessonModel={null}
           onExtractLessonsChange={vi.fn()}
@@ -429,16 +437,40 @@ describe('ArchiveThreadDialog', () => {
     expect(button('Archive')).toBeTruthy();
   });
 
-  it('offers the lessons choice only when the thread has learning signals', () => {
-    renderDialog({ lessons: { ...LESSONS, signals: 0 } });
-    expect(checkbox()).toBeNull();
+  it('offers the lessons box only when the thread has learning signals', () => {
+    renderDialog({ lessons: LESSONS });
+    expect(checkbox()!.disabled).toBe(false);
+    expect(document.body.textContent).toContain('Extract lessons first');
+  });
+
+  it('keeps the lessons row in place, disabled and unchecked, when the thread has no signals or the read failed', () => {
+    renderDialog({ lessons: { ...LESSONS, signals: 0 }, extractLessons: true });
+    expect(checkbox()!.disabled).toBe(true);
+    expect(checkbox()!.checked).toBe(false);
+    expect(document.body.textContent).toContain(
+      'No lessons to extract from this thread',
+    );
 
     renderDialog({ lessons: null });
-    expect(checkbox()).toBeNull();
+    expect(checkbox()!.disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      'No lessons to extract from this thread',
+    );
+  });
 
-    renderDialog({ lessons: LESSONS });
-    expect(checkbox()).not.toBeNull();
-    expect(document.body.textContent).toContain('Extract lessons first');
+  it('draws the lessons row at once while its estimate is pending, with the checking line', () => {
+    renderDialog({ lessonsState: { state: 'checking' } });
+    expect(checkbox()!.disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      'Checking this thread for lessons…',
+    );
+  });
+
+  it('draws no lessons row when no estimate will come', () => {
+    renderDialog();
+    expect(
+      document.body.querySelector('[data-slot="archive-extract-lessons"]'),
+    ).toBeNull();
   });
 
   it('lays the box and its title on one centred grid row, with the hint alone under the title', () => {
@@ -583,6 +615,41 @@ async function press(label: string): Promise<void> {
 }
 
 describe('useArchiveThread', () => {
+  it('draws the lessons row while the estimate is pending, and keeps it in place when the answer has no signals', async () => {
+    let answer: (estimate: ThreadLessonEstimateDto) => void = () => undefined;
+    const estimateLessons = vi.fn(
+      () =>
+        new Promise<ThreadLessonEstimateDto>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const lessonsApi = { estimateLessons } as unknown as DaemonApis['lessons'];
+    act(() => {
+      root.render(
+        <Harness
+          lessonsApi={lessonsApi}
+          archive={vi.fn<Archive>(() => Promise.resolve())}
+          target={SETTLED}
+        />,
+      );
+    });
+    await openDialog();
+
+    expect(checkbox()!.disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      'Checking this thread for lessons…',
+    );
+
+    await act(async () => {
+      answer({ ...LESSONS, signals: 0 });
+    });
+
+    expect(checkbox()!.disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      'No lessons to extract from this thread',
+    );
+  });
+
   it('asks for the lessons estimate of the thread it opens', async () => {
     const { estimateLessons } = renderFlow();
 

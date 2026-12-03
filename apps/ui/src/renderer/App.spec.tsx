@@ -1133,7 +1133,7 @@ describe('App — ⌘J to what waits on the user', () => {
     ).toContain('1 asking, 1 unread');
     expect(
       container.querySelector('[data-slot="waiting-total"]')?.textContent,
-    ).toBe('2 need you');
+    ).toBe('2 threads waiting');
 
     await pressJump();
     expect(chatsMock.opened).toEqual(['approval']);

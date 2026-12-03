@@ -37,8 +37,10 @@ import {
 import {
   awaitingPhrase,
   HELD_ACTIVITY,
+  isWorkingFilterStatus,
   isWorkingRunStatus,
   monitoringPhrase,
+  needsUser,
   type RowAwaiting,
   type RunStatusKind,
   STANDING_ACTIVITY,
@@ -61,6 +63,18 @@ const NO_COLOR_ROW = `${COLOR_ROW_PREFIX}none`;
 const RUN_COLORS: readonly RunGroupColor[] = Object.values(RunGroupColor);
 
 const ROW_ACTION_CLASS = 'size-[22px] rounded-md text-muted-foreground';
+
+function UnseenDot({ className }: { className?: string }): React.JSX.Element {
+  return (
+    <span
+      data-slot="unseen-dot"
+      title="Not opened since it last reported"
+      aria-label="not seen yet"
+      role="img"
+      className={cn('size-[6px] rounded-full bg-attention', className)}
+    />
+  );
+}
 
 function colorOfMenuValue(value: string): RunGroupColor | null | undefined {
   if (value === NO_COLOR_ROW) {
@@ -553,6 +567,9 @@ export const ChatListItem = memo(function ChatListItem({
     }
   };
 
+  const working = isWorkingFilterStatus(status);
+  const unreadWorking = unseen && working;
+
   return (
     <NavListItem
       active={active}
@@ -570,6 +587,7 @@ export const ChatListItem = memo(function ChatListItem({
       )}
       activateLabel={label}
       suspendActivation={editing}
+      attention={needsUser(status, unseen)}
       // Not while renaming: a text field inside a draggable element cannot be
       // selected with the mouse, because the drag starts instead.
       draggable={onDragStartRun !== undefined && !editing}
@@ -608,20 +626,17 @@ export const ChatListItem = memo(function ChatListItem({
         <span
           data-slot="chat-row-glyph"
           data-status={status}
-          className="flex w-[14px] shrink-0 items-center justify-center">
-          {unseen && status !== 'needs-input' ? (
-            <span
-              data-slot="unseen-dot"
-              title="Not opened since it last reported"
-              aria-label="not seen yet"
-              role="img"
-              className="size-[6px] rounded-full bg-attention"
-            />
-          ) : naming ? (
+          className="relative flex w-[14px] shrink-0 items-center justify-center">
+          {unseen && status !== 'needs-input' && !working ? (
+            <UnseenDot />
+          ) : naming && !unreadWorking ? (
             <Sparkles aria-hidden="true" className="size-[12px] text-hint" />
           ) : (
             <RunStatusGlyph status={status} />
           )}
+          {unreadWorking ? (
+            <UnseenDot className="absolute -top-[3px] -right-[3px]" />
+          ) : null}
         </span>
         {editing ? (
           <Input

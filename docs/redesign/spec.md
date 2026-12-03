@@ -259,6 +259,7 @@ The page is always the graph (no second view, no view switch); one block per pro
 ### Proposal (restyle in direction A, same structure)
 
 - Header: one 46px row — title, project filter, the state counters (Blocked / Question / Working / Quiet) as a legend, "Needs you N" as an attention pill, Timeline toggle. On narrow widths the legend collapses to dots with figures.
+- Follow-up, 2026-12-03 (user decision): the header button is named **Inbox** (it was "Needs you N"), and the title bar's pill reads "N threads waiting"; both wear one attention chip look.
 - Canvas: a quiet dot grid; solid 1px wires with square elbows.
 - Manager node: icon tile, name, state chip, one line "CLI · activity · N threads".
 - Project block: a tonal panel with the project colour as a dot in its header and a 2px line along its top edge (replaces the dashed coloured frame); header says "N threads · M working"; "Show N more" under the cap.
@@ -413,6 +414,11 @@ Six statuses and six columns; drag and the keyboard moves (Alt + arrows); the pr
 - Pull requests on the Result tab are the chat panel's own link rows, with no filled block around them.
 - The autopilot popover says who runs the project's cards ("Runs as") and links to the project's Settings tab to change it.
 - Every dropdown stays inside the window: it keeps its side when it fits, flips to the side with more room, and otherwise scrolls within the room it has.
+
+### Follow-up 2026-12-03 — the card's description (user decision)
+
+- A board card shows the first two lines of its description under its title, as plain text, muted and clamped to two lines; a card with no description, or one holding only pictures, has no such line and no gap. This supersedes `tk-card` = compact's "no description line": a card with only its key, its title and "Created …" left most of its face empty.
+- A card's facts (priority, blockers, labels, due date, pull request, branch, files), who runs it and "Created …" share one footer row: the facts and the runner on the left, the age at the right edge, the row wrapping when a card holds a lot. The separate meta row above the footer is gone.
 
 ## Step 8 — Projects (decided 2026-11-29)
 

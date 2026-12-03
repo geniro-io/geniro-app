@@ -415,7 +415,7 @@ export function AttentionGallery({
           data-slot="attention-gallery-title"
           className="flex min-w-0 items-center gap-[10px]">
           <span className="shrink-0 text-[14px] font-semibold whitespace-nowrap">
-            Needs you
+            Inbox
           </span>
           {split.length === 0 ? null : (
             <span

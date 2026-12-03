@@ -351,7 +351,9 @@ import {
   displayRunStatus,
   heldActivityOf,
   isSettledRunStatus,
+  isWorkingFilterStatus,
   isWorkingRunStatus,
+  needsUser,
   type RunStatusKind,
 } from './run-status';
 import {
@@ -10220,8 +10222,8 @@ export function Chats({
   const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean => {
     const status = sidebarRunStatus(run);
     return filter === 'needs-you'
-      ? status === 'needs-input' || status === 'failed' || unseen.has(run.id)
-      : isWorkingRunStatus(status) || status === 'monitoring';
+      ? needsUser(status, unseen.has(run.id))
+      : isWorkingFilterStatus(status);
   };
   const listCounts = { needsYou: 0, working: 0 };
   for (const section of sections) {

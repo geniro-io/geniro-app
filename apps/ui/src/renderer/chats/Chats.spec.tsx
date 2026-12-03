@@ -1131,12 +1131,27 @@ beforeEach(() => {
     // Both CLIs present by default; a test opts into a missing one to check
     // that the picker refuses an agent this machine cannot run.
     detectClis: vi.fn().mockResolvedValue([
-      { kind: 'claude', found: true, path: '/bin/claude', version: '2' },
+      {
+        kind: 'claude',
+        found: true,
+        path: '/bin/claude',
+        version: '2',
+        update: {
+          available: null,
+          latestVersion: null,
+          checkUnavailableReason: null,
+        },
+      },
       {
         kind: 'cursor-agent',
         found: true,
         path: '/bin/cursor-agent',
         version: '3',
+        update: {
+          available: null,
+          latestVersion: null,
+          checkUnavailableReason: null,
+        },
       },
     ]),
     notify,
@@ -7624,8 +7639,28 @@ describe('Chats team runs', () => {
     (
       window as unknown as { geniro: { detectClis: ReturnType<typeof vi.fn> } }
     ).geniro.detectClis.mockResolvedValue([
-      { kind: 'claude', found: true, path: '/bin/claude', version: '2' },
-      { kind: 'cursor-agent', found: false, path: null, version: null },
+      {
+        kind: 'claude',
+        found: true,
+        path: '/bin/claude',
+        version: '2',
+        update: {
+          available: null,
+          latestVersion: null,
+          checkUnavailableReason: null,
+        },
+      },
+      {
+        kind: 'cursor-agent',
+        found: false,
+        path: null,
+        version: null,
+        update: {
+          available: null,
+          latestVersion: null,
+          checkUnavailableReason: null,
+        },
+      },
     ]);
     const { client } = makeClient();
     const container = await mount(client);
@@ -9437,8 +9472,28 @@ describe('Chats composer memory & suggestions', () => {
     (
       window as unknown as { geniro: { detectClis: ReturnType<typeof vi.fn> } }
     ).geniro.detectClis.mockResolvedValue([
-      { kind: 'claude', found: true, path: '/bin/claude', version: '2' },
-      { kind: 'codex', found: true, path: '/bin/codex', version: '0.157.1' },
+      {
+        kind: 'claude',
+        found: true,
+        path: '/bin/claude',
+        version: '2',
+        update: {
+          available: null,
+          latestVersion: null,
+          checkUnavailableReason: null,
+        },
+      },
+      {
+        kind: 'codex',
+        found: true,
+        path: '/bin/codex',
+        version: '0.157.1',
+        update: {
+          available: null,
+          latestVersion: null,
+          checkUnavailableReason: null,
+        },
+      },
     ]);
     stubSettings({ configDirs: { claude: '/profiles/work' } });
     api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
@@ -9472,8 +9527,28 @@ describe('Chats composer memory & suggestions', () => {
     (
       window as unknown as { geniro: { detectClis: ReturnType<typeof vi.fn> } }
     ).geniro.detectClis.mockResolvedValue([
-      { kind: 'claude', found: true, path: '/bin/claude', version: '2' },
-      { kind: 'codex', found: true, path: '/bin/codex', version: '0.157.1' },
+      {
+        kind: 'claude',
+        found: true,
+        path: '/bin/claude',
+        version: '2',
+        update: {
+          available: null,
+          latestVersion: null,
+          checkUnavailableReason: null,
+        },
+      },
+      {
+        kind: 'codex',
+        found: true,
+        path: '/bin/codex',
+        version: '0.157.1',
+        update: {
+          available: null,
+          latestVersion: null,
+          checkUnavailableReason: null,
+        },
+      },
     ]);
     stubSettings({
       configDirs: { claude: '/profiles/work', codex: '/profiles/codex-work' },
@@ -14714,9 +14789,9 @@ describe('Chats sidebar list', () => {
       ).toContain('A second model checks each lesson it finds.');
     });
 
-    it('shows no box and leaves the choice to the settings when the thread has nothing to learn from', async () => {
+    it('keeps the box in place, disabled, when the thread has nothing to learn from, and archives without a lessons choice', async () => {
       const container = await openArchiveDialog();
-      expect(boxOf()).toBeNull();
+      expect(boxOf()!.disabled).toBe(true);
 
       await press(container, 'Archive');
 

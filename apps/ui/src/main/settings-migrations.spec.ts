@@ -20,6 +20,7 @@ import { readSettings, writeSettings } from './settings';
 import {
   migrateSettingsFile,
   SETTINGS_BACKUPS_DIR,
+  SETTINGS_VERSION,
   type SettingsMigration,
   withPendingMigrations,
 } from './settings-migrations';
@@ -186,7 +187,7 @@ describe('settings-0001-team-targets', () => {
     migrateSettingsFile(mocks.userData, undefined, NOW);
 
     const raw = readRaw();
-    expect(raw.settingsVersion).toBe(1);
+    expect(raw.settingsVersion).toBe(SETTINGS_VERSION);
     expect(raw.lastChatTarget).toBe('team:dev-team');
     expect(
       (raw.runConfigs as { target: string }[]).map((config) => config.target),
@@ -223,6 +224,73 @@ describe('settings-0001-team-targets', () => {
       'a',
       'b',
     ]);
+  });
+});
+
+describe('settings-0002-onboarding-step-ids', () => {
+  const progress = (step: unknown) => ({
+    step,
+    agent: 'claude',
+    route: 'team',
+    teamMethod: 'graph',
+    brief: 'Draft the spec',
+  });
+
+  it.each([
+    [0, 'intro'],
+    [1, 'agents'],
+    [2, 'profiles'],
+    [3, 'start'],
+  ])(
+    'names the numbered step %i as %s, keeping the other fields',
+    (number, name) => {
+      writeRaw(
+        JSON.stringify({
+          settingsVersion: 1,
+          onboardingProgress: progress(number),
+        }),
+      );
+
+      const result = migrateSettingsFile(mocks.userData, undefined, NOW);
+
+      expect(result?.to).toBe(SETTINGS_VERSION);
+      expect(readRaw().onboardingProgress).toEqual(progress(name));
+    },
+  );
+
+  it.each([
+    ['a step already named', progress('agents')],
+    ['a null progress', null],
+  ])('leaves %s as it is', (_label, saved) => {
+    writeRaw(JSON.stringify({ settingsVersion: 1, onboardingProgress: saved }));
+
+    const result = migrateSettingsFile(mocks.userData, undefined, NOW);
+
+    expect(result?.to).toBe(SETTINGS_VERSION);
+    expect(readRaw().onboardingProgress).toEqual(saved);
+  });
+
+  it('gives a file without remoteAccessEnabled the old default, on', () => {
+    writeRaw(JSON.stringify({ settingsVersion: 1, onboardingComplete: true }));
+
+    migrateSettingsFile(mocks.userData, undefined, NOW);
+
+    expect(readRaw().remoteAccessEnabled).toBe(true);
+  });
+
+  it('keeps a remoteAccessEnabled the file already holds', () => {
+    writeRaw(
+      JSON.stringify({ settingsVersion: 1, remoteAccessEnabled: false }),
+    );
+
+    const result = migrateSettingsFile(mocks.userData, undefined, NOW);
+
+    expect(result?.to).toBe(SETTINGS_VERSION);
+    expect(readRaw().remoteAccessEnabled).toBe(false);
+  });
+
+  it('is the version this build writes', () => {
+    expect(SETTINGS_VERSION).toBe(2);
   });
 });
 

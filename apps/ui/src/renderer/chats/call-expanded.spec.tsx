@@ -110,31 +110,38 @@ function open(): void {
 }
 
 describe('an opened call row', () => {
-  it('draws the brief and the callee’s words as quiet lines under their speakers', () => {
+  it('draws the brief as the request block and the callee’s words as quiet lines under its name', () => {
     act(() =>
       root.render(<CallActivityBlock blocks={[blockOf()]} nodes={NODES} />),
     );
     expect(container.querySelector('[data-slot="call-expanded"]')).toBeNull();
     open();
+    const request = container.querySelector(
+      '[data-slot="call-expanded"] [data-slot="block-request"]',
+    );
+    expect(request?.textContent).toContain('Providing instructions for Tess');
+    expect(request?.textContent).toContain('Replay the timed-out charge.');
     const lines = [
       ...container.querySelectorAll('[data-slot="call-recent-message"]'),
     ];
     expect(lines.map((line) => line.textContent)).toEqual([
-      'Mira — Replay the timed-out charge.',
       'Tess — Adding a gateway fake.',
     ]);
-    expect(lines[0]!.querySelector('b')?.textContent).toBe('Mira');
+    expect(lines[0]!.querySelector('b')?.textContent).toBe('Tess');
+    expect(container.querySelector('[data-slot="block-result"]')).toBeNull();
   });
 
-  it('draws a sub-agent the callee started as a row inside the row', () => {
+  it('draws a sub-agent the callee started as its own sub-agent block inside the row', () => {
     act(() =>
       root.render(<CallActivityBlock blocks={[blockOf()]} nodes={NODES} />),
     );
     open();
     const nested = container.querySelector(
-      '[data-slot="call-expanded"] [data-slot="call-nested"] [data-role="call-subagent"]',
+      '[data-slot="call-expanded"] [data-role="subagent-block"]',
     );
     expect(nested?.textContent).toContain('Find the other fakes');
+    expect(nested?.getAttribute('data-subagent')).toBe('explore');
+    expect(container.querySelector('[data-role="call-subagent"]')).toBeNull();
   });
 
   it('says the figures in one line and offers no popup where nothing opens one', () => {
@@ -212,5 +219,69 @@ describe('an opened call row', () => {
         state: 'working',
       }),
     );
+  });
+
+  it('ends a finished call with the result block and does not repeat the result as the last quiet line', async () => {
+    const items = [
+      item(
+        'call_started',
+        { callId: 'c2', calleeNodeId: 'tess', message: 'Replay it once more.' },
+        'mira',
+      ),
+      item(
+        'status',
+        { status: 'running', nodeId: 'tess', callId: 'c2' },
+        'tess',
+      ),
+      item('message', { text: 'Replaying.', callId: 'c2' }, 'tess'),
+      item('message', { text: 'It passes now.', callId: 'c2' }, 'tess'),
+      item(
+        'status',
+        { status: 'completed', nodeId: 'tess', callId: 'c2' },
+        'tess',
+      ),
+    ];
+    const block = groupTranscript(items).find(
+      (entry): entry is CallBlockEntry => entry.type === 'call-block',
+    )!;
+    const listCallMessages = vi.fn(() =>
+      Promise.resolve({
+        messages: [
+          item('message', { text: 'Replaying.', callId: 'c2' }, 'tess'),
+          item('message', { text: 'It passes now.', callId: 'c2' }, 'tess'),
+        ],
+        hasOlder: false,
+      }),
+    );
+    const host: CallDetailHost = {
+      runId: 'run-1',
+      api: { listCallMessages },
+      client: {
+        onItem: () => () => undefined,
+        onReconnect: () => () => undefined,
+      },
+      openConversation: vi.fn(),
+    };
+    await act(async () => {
+      root.render(
+        <CallDetailHostContext.Provider value={host}>
+          <CallActivityBlock blocks={[block]} nodes={NODES} />
+        </CallDetailHostContext.Provider>,
+      );
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-expanded]')!
+        .click();
+      await Promise.resolve();
+    });
+    const result = container.querySelector('[data-slot="block-result"]');
+    expect(result?.textContent).toContain('Result from Tess');
+    expect(result?.textContent).toContain('It passes now.');
+    expect(
+      [...container.querySelectorAll('[data-slot="call-recent-message"]')].map(
+        (line) => line.textContent,
+      ),
+    ).toEqual(['Tess — Replaying.']);
   });
 });

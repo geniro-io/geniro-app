@@ -50,16 +50,18 @@ import {
   CallDetailHostContext,
   CallFiguresLine,
   CallRecentMessages,
-  CallSubagentRow,
+  callRequestLabel,
+  callResultLabel,
   NestedWorkBox,
 } from './call-expanded';
 import { CallMessagePanel } from './call-message-box';
-import { ContextMeter } from './context-meter';
+import { ContextFigures } from './context-figures';
 import { jumpAnchorProps } from './jump-target';
 import { formatElapsed } from './live-row';
 import { THINKING_WORDS, useLiveWord } from './live-words';
 import { MessageBubble } from './message-bubble';
 import { reasoningRunFoldKey, withReasoningRuns } from './reasoning-runs';
+import { SubagentBlock } from './subagent-block';
 import { NestedThreadContext } from './subagent-context';
 import { TaskCount, TaskIcon, TaskScrollRows } from './task-list';
 import type { AgentTaskRow } from './task-payload';
@@ -140,6 +142,22 @@ export const RevealCallContext = createContext<
   ((callId: string) => (() => void) | null) | null
 >(null);
 
+/** "continued below ↓": the earlier part of a conversation or turn points at where it goes on. */
+export function ContinuedBelowMark({
+  slot,
+}: {
+  slot: string;
+}): React.JSX.Element {
+  return (
+    <span
+      data-slot={slot}
+      className="flex shrink-0 items-center gap-1 text-muted-foreground">
+      continued below
+      <ArrowDown aria-hidden="true" className="size-3" />
+    </span>
+  );
+}
+
 /**
  * Where an EARLIER call of a continued conversation was made — a pointer to the
  * card, which is drawn at the conversation's newest call.
@@ -199,12 +217,7 @@ export function CallContinuedRow({
           <span className="text-foreground">{identityText}</span>
         )}
       </span>
-      <span
-        data-slot="call-continued-where"
-        className="flex shrink-0 items-center gap-1 text-muted-foreground">
-        continued below
-        <ArrowDown aria-hidden="true" className="size-3" />
-      </span>
+      <ContinuedBelowMark slot="call-continued-where" />
     </>
   );
   const rowClass =
@@ -347,56 +360,18 @@ function CallFigures({
           figures ("also current tasks icon with popover"). The list is the
           callee's own, folded out of this block. */}
       <CallTaskChip tasks={tasks} live={live} callee={callee} />
-      {/* HOW FULL the callee's own window is — the one figure about this call
-          that the caller's ring cannot state, each side of a call holding a
-          window of its own. Its readout is that CONVERSATION's full breakdown,
-          plan limits and totals, asked by call id: it could only restate the
-          ring's own figure while the run was the one thing the daemon could be
-          asked about — REPORTED as "when hovering to context in footer - i
-          wanna see full details with subscription and so on, same as in main
-          chat". */}
-      {contextTokens === null ? null : (
-        <span data-slot={`${slot}-context`} className="shrink-0">
-          <ContextMeter
-            runId={runId}
-            callId={callId}
-            contextTokens={contextTokens}
-            contextWindowTokens={contextWindowTokens}
-            contextEstimated={contextEstimated}
-            live={live}
-            runningCost={runningCost}
-          />
-        </span>
-      )}
-      {/* The ring's own figure, in words. This slot used to print the callee's
-          input + output as "N tokens" right beside the ring, and it was read as
-          the context — REPORTED as wrong numbers over a call reading "838
-          tokens" whose window held 843k. It then rode the HOVER, said for what
-          it is, and that is gone too: REPORTED as "я не понимаю, что такое
-          in/out", and on a cached conversation the pair is a fraction of what
-          actually moved — 8.7k over a call that read 4.26M tokens out of cache.
-          What a call holds is this figure; what it SPENT is the cost beside. */}
-      {contextTokens === null ? null : (
-        <span
-          data-slot={`${slot}-tokens`}
-          className="shrink-0 tabular-nums"
-          title={contextEstimated ? CONTEXT_ESTIMATE_NOTE : undefined}>
-          {markContextEstimate(
-            contextWindowTokens === null
-              ? `${formatTokens(contextTokens)} context`
-              : `${formatTokens(contextTokens)} / ${formatTokens(contextWindowTokens)}`,
-            contextEstimated,
-          )}
-        </span>
-      )}
-      {costUsd === null ? null : (
-        <span
-          data-slot={`${slot}-cost`}
-          className="shrink-0 tabular-nums"
-          title={costEstimateTitle(costUsd, estimatedCostUsd)}>
-          {markEstimate(formatExactUsd(costUsd), estimatedCostUsd)}
-        </span>
-      )}
+      <ContextFigures
+        slot={slot}
+        runId={runId}
+        callId={callId}
+        contextTokens={contextTokens}
+        contextWindowTokens={contextWindowTokens}
+        contextEstimated={contextEstimated}
+        costUsd={costUsd}
+        estimatedCostUsd={estimatedCostUsd}
+        runningCost={runningCost}
+        live={live}
+      />
     </>
   );
 }
@@ -406,6 +381,8 @@ interface CallReadings {
   clockMs: number | null;
   figures: (slot: 'call-summary' | 'call-footer') => React.JSX.Element;
   hasFigures: boolean;
+  /** The ring, its words and the spend alone, for the shut row beside its clock. */
+  contextFigures: React.JSX.Element | null;
   toolCount: number;
   toolCountIsConversation: boolean;
   contextTokens: number | null;
@@ -496,6 +473,21 @@ function useCallReadings(block: CallBlockEntry, callee: string): CallReadings {
         clockRunning={clockRunning}
       />
     ),
+    contextFigures:
+      usage.costUsd === null && context.contextTokens === null ? null : (
+        <ContextFigures
+          slot="call-summary"
+          runId={runId}
+          callId={block.callId}
+          contextTokens={context.contextTokens}
+          contextWindowTokens={context.contextWindowTokens}
+          contextEstimated={context.contextEstimated}
+          costUsd={usage.costUsd}
+          estimatedCostUsd={usage.estimatedCostUsd ?? null}
+          runningCost={live?.liveCost ?? null}
+          live={status === 'running' && waiting === null}
+        />
+      ),
     clockMs,
     hasFigures,
     /**
@@ -713,7 +705,7 @@ export function CallConversationBody({
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;
 }): React.JSX.Element {
-  const requestLabel = `Providing instructions for ${callee}`;
+  const requestLabel = callRequestLabel(callee);
   const conversation = block.conversationCallIds[0] ?? block.callId;
   const pages = useContext(CallConversationContext)?.stateOf(conversation);
   // Where the read pages begin, while older ones are still unread: the rows a
@@ -752,7 +744,7 @@ export function CallConversationBody({
       />
       {block.result ? (
         <BlockResult
-          label={`Result from ${callee}`}
+          label={callResultLabel(callee)}
           text={block.result}
           memoryKey={`call:${block.id}:result`}
         />
@@ -1069,6 +1061,14 @@ const CallRow = memo(function CallRow({
         onToggle: folded.toggle,
         onCollapse: folded.collapse,
         rootRef: folded.rootRef,
+        headerAction:
+          folded.open || readings.contextFigures === null ? undefined : (
+            <span
+              data-slot="call-summary-figures"
+              className="flex shrink-0 items-center gap-[8px] text-[12px] text-hint max-sm:hidden">
+              {readings.contextFigures}
+            </span>
+          ),
       }}>
       <div data-slot="call-expanded" className="flex flex-col gap-[8px]">
         <CallRecentMessages
@@ -1077,23 +1077,27 @@ const CallRow = memo(function CallRow({
           callIds={block.conversationCallIds}
           entries={block.entries}
           callee={callee}
-          caller={caller}
           brief={latestAskOf(block)}
           result={block.result}
         />
-        {nestedEntries.map((entry) => (
-          <NestedWorkBox key={entry.id}>
-            {entry.type === 'call-block' ? (
+        {nestedEntries.map((entry) =>
+          entry.type === 'call-block' ? (
+            <NestedWorkBox key={entry.id}>
               <CallRow
                 block={entry}
                 nodes={nodes}
                 chatAgentName={chatAgentName}
               />
-            ) : (
-              <CallSubagentRow block={entry} />
-            )}
-          </NestedWorkBox>
-        ))}
+            </NestedWorkBox>
+          ) : (
+            <SubagentBlock
+              key={entry.id}
+              block={entry}
+              nodes={nodes}
+              chatAgentName={chatAgentName}
+            />
+          ),
+        )}
         {block.calleeMemberId === null ? null : (
           <CallMessagePanel
             blockId={block.id}

@@ -121,6 +121,7 @@ export const STAND_SCENARIO_NAMES = [
   'chat-cards',
   'command-center',
   'rich-thread',
+  'relay-thread',
 ] as const;
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
@@ -329,6 +330,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'chat-cards': writeChatCards,
   'command-center': writeCommandCenter,
   'rich-thread': writeRichThread,
+  'relay-thread': writeRelayThread,
 };
 
 const WAITING_QUESTIONS: HostQuestion[] = [
@@ -3209,6 +3211,76 @@ const RICH_QUESTIONS: HostQuestion[] = [
   },
 ];
 
+const RETRY_ENDING_QUESTIONS: HostQuestion[] = [
+  {
+    header: 'Last attempt',
+    question: 'Park the order or refund it after the last attempt?',
+    options: [
+      {
+        label: 'Park it',
+        description: 'Keep the order for a person to settle by hand.',
+      },
+      {
+        label: 'Refund it',
+        description: 'Return the money at once and close the order.',
+      },
+    ],
+  },
+];
+
+/** The rows claude writes for its own question tool: the call, its card, the user's verdict and the tool's answer. */
+function askUserQuestionRows(spec: {
+  memberId: string;
+  toolId: string;
+  cardId: string;
+  questions: HostQuestion[];
+  /** None leaves the card waiting, its tool call unanswered. */
+  answer?: string;
+}): SeedItem[] {
+  const { memberId, toolId, cardId, questions, answer } = spec;
+  const asked = questions.map((entry) => entry.question).join(' ');
+  const input = hostQuestionCardInput(null, questions);
+  const request: SeedItem[] = [
+    {
+      kind: 'tool_call',
+      memberId,
+      payload: { id: toolId, name: 'AskUserQuestion', input },
+    },
+    {
+      kind: 'approval_request',
+      memberId,
+      payload: {
+        id: cardId,
+        toolName: 'AskUserQuestion',
+        nodeId: memberId,
+        input,
+        questions: hostCardQuestions(questions),
+      },
+    },
+  ];
+  if (answer === undefined) {
+    return request;
+  }
+  return [
+    ...request,
+    {
+      kind: 'approval_verdict',
+      memberId,
+      payload: { id: cardId, nodeId: memberId, allow: true, answer },
+    },
+    {
+      kind: 'tool_result',
+      memberId,
+      payload: {
+        id: toolId,
+        name: 'AskUserQuestion',
+        result: `User has answered your questions: "${asked}"="${answer}". You can now continue with the user's answers in mind.`,
+        isError: false,
+      },
+    },
+  ];
+}
+
 const RICH_DECLINED_QUESTIONS: HostQuestion[] = [
   {
     header: 'Alerts',
@@ -3338,6 +3410,236 @@ function writeRichThread(
   });
   writeReleaseSurface(em, runId, 'lead', items);
   writeAnsweredCards(em);
+}
+
+const RELAY_TEAM_ID = 'stand-relay-team';
+
+const RELAY_TEAM = TeamSchema.parse({
+  name: 'Relay team',
+  mode: 'relay',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Drafts the change',
+      agent: 'claude',
+      approval: 'ask',
+    },
+    {
+      id: 'reviewer',
+      name: 'Reviewer',
+      role: 'Reviews the draft and answers the user',
+      agent: 'claude',
+      approval: 'ask',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+  stages: [
+    {
+      id: 'draft',
+      title: 'Draft',
+      goal: 'The change is drafted.',
+      responsible: ['lead'],
+      next: ['review'],
+    },
+    {
+      id: 'review',
+      title: 'Review',
+      goal: 'The draft is reviewed and the user has the answer.',
+      responsible: ['reviewer'],
+    },
+  ],
+});
+
+/** A finished relay run of three passes, each ended by the team as the executor ends one: cancelled, failed, completed; beside it, a relay run whose reviewer waits on its question. */
+function writeRelayThread(em: EntityManager, cwd: string): void {
+  const member =
+    (memberId: string) =>
+    (
+      kind: ItemKind,
+      payload: unknown,
+      role: string | null = null,
+    ): SeedItem => ({
+      kind,
+      role,
+      payload,
+      memberId,
+    });
+  const lead = member('lead');
+  const reviewer = member('reviewer');
+  const status = (memberId: string, value: string): SeedItem =>
+    member(memberId)('status', { nodeId: memberId, status: value });
+  const ending = (stopReason: string, usage: unknown = null): SeedItem => ({
+    kind: 'turn_complete',
+    memberId: null,
+    payload: { usage, stopReason },
+  });
+  const usage = (
+    costUsd: number,
+    seconds: number,
+    contextTokens: number,
+  ): Record<string, number> => ({
+    costUsd,
+    durationMs: seconds * 1000,
+    contextTokens,
+    contextWindowTokens: 200_000,
+  });
+  const rows: SeedItem[] = [
+    say('Add a retry to the payment webhook.'),
+    status('lead', 'running'),
+    lead(
+      'message',
+      { text: 'Reading the webhook handler first.' },
+      'assistant',
+    ),
+    lead('turn_cancelled', { usage: usage(0.04, 40, 18_300) }),
+    ending('team_cancelled'),
+    status('lead', 'cancelled'),
+
+    say('Carry on, and have it reviewed.'),
+    status('lead', 'running'),
+    lead(
+      'message',
+      { text: 'The retry is drafted; handing it to the reviewer.' },
+      'assistant',
+    ),
+    lead('turn_complete', {
+      usage: usage(0.12, 130, 41_200),
+      stopReason: 'end_turn',
+    }),
+    {
+      kind: 'stage_change',
+      memberId: null,
+      payload: {
+        action: 'handoff',
+        stageId: 'review',
+        stageTitle: 'Review',
+        text: 'The draft is ready for review.',
+        rev: 1,
+        by: { kind: 'system' },
+        lead: 'reviewer',
+      },
+    },
+    status('lead', 'completed'),
+    status('reviewer', 'running'),
+    reviewer('message', { text: 'Opening the draft for review.' }, 'assistant'),
+    reviewer('error', {
+      message: 'The gateway refused the review request (HTTP 503).',
+      usage: usage(0.06, 50, 22_900),
+    }),
+    ending('team_failed'),
+    status('reviewer', 'failed'),
+
+    say('Try the review again.'),
+    status('reviewer', 'running'),
+    reviewer(
+      'message',
+      { text: 'Reading the draft against the plan before I decide.' },
+      'assistant',
+    ),
+    reviewer('tool_call', {
+      id: 'relay-read',
+      name: 'Read',
+      input: { file_path: 'src/payments/retry.ts' },
+    }),
+    reviewer('tool_result', {
+      id: 'relay-read',
+      name: 'Read',
+      result: 'export async function chargeWithRetry(order: Order) { … }',
+      isError: false,
+    }),
+    reviewer('milestone', {
+      text: 'The draft holds; one question is left for the user.',
+      kind: 'progress',
+      nodeId: 'reviewer',
+      conversationId: null,
+    }),
+    ...askUserQuestionRows({
+      memberId: 'reviewer',
+      toolId: 'relay-ask',
+      cardId: 'relay-ask-card',
+      questions: RETRY_ENDING_QUESTIONS,
+      answer: 'Refund it',
+    }),
+    reviewer(
+      'message',
+      { text: 'Reviewed: the retry is sound, and a failed order is refunded.' },
+      'assistant',
+    ),
+    reviewer('turn_complete', {
+      usage: usage(0.38, 240, 96_400),
+      stopReason: 'end_turn',
+    }),
+    ending('team_completed', { costUsd: 0.38, durationMs: 4 * 60_000 }),
+    status('reviewer', 'completed'),
+  ];
+  writeChat(em, {
+    id: 'stand-relay-thread',
+    title: 'Relay thread — hand-offs and turn ends',
+    minutesAgo: 2,
+    cwd,
+    team: {
+      teamId: RELAY_TEAM_ID,
+      snapshot: teamSnapshotOf(RELAY_TEAM),
+      members: [
+        { id: 'lead', agentKind: AgentKind.Claude },
+        { id: 'reviewer', agentKind: AgentKind.Claude },
+      ],
+    },
+    extra: { currentLead: 'reviewer' },
+    items: spreadOverMinutes(rows, 12),
+  });
+  writeChat(em, {
+    id: 'stand-relay-question',
+    title: 'Relay thread — a question waiting',
+    minutesAgo: 1,
+    cwd,
+    team: {
+      teamId: RELAY_TEAM_ID,
+      snapshot: teamSnapshotOf(RELAY_TEAM),
+      members: [
+        { id: 'lead', agentKind: AgentKind.Claude },
+        { id: 'reviewer', agentKind: AgentKind.Claude },
+      ],
+    },
+    extra: { currentLead: 'reviewer' },
+    items: spreadOverMinutes(
+      [
+        say('Review the refund path too.'),
+        status('reviewer', 'running'),
+        reviewer(
+          'message',
+          { text: 'Reading the refund path before I decide.' },
+          'assistant',
+        ),
+        reviewer('tool_call', {
+          id: 'relay-question-read',
+          name: 'Read',
+          input: { file_path: 'src/payments/refund.ts' },
+        }),
+        reviewer('tool_result', {
+          id: 'relay-question-read',
+          name: 'Read',
+          result: 'export async function refund(order: Order) { … }',
+          isError: false,
+        }),
+        reviewer('milestone', {
+          text: 'The refund path holds; one question is left for the user.',
+          kind: 'progress',
+          nodeId: 'reviewer',
+          conversationId: null,
+        }),
+        ...askUserQuestionRows({
+          memberId: 'reviewer',
+          toolId: 'relay-question-ask',
+          cardId: fixtureId('stand-relay-question-card'),
+          questions: RETRY_ENDING_QUESTIONS,
+        }),
+      ],
+      3,
+    ),
+  });
 }
 
 /** A page as the artifact store keeps it: its first version and the key that opens it. */
@@ -3470,6 +3772,13 @@ function richThreadItems(
       text: 'The plan is approved; building starts.',
       kind: 'progress',
       ...own,
+    }),
+    ...askUserQuestionRows({
+      memberId: 'lead',
+      toolId: 'rich-ask',
+      cardId: 'rich-ask-card',
+      questions: RETRY_ENDING_QUESTIONS,
+      answer: 'Park it',
     }),
     ...richBuilderCall(),
     ...richReviewerCalls(),
@@ -3897,6 +4206,7 @@ function richBuilderCall(): SeedItem[] {
       },
       'assistant',
     ),
+    ...richBuilderSubagentRows(builder),
     builder('tool_call', {
       id: 'rich-builder-edit',
       name: 'Edit',
@@ -3960,7 +4270,12 @@ function richBuilderCall(): SeedItem[] {
       'assistant',
     ),
     builder('turn_complete', {
-      usage: { costUsd: 0.92, durationMs: 9 * 60_000 },
+      usage: {
+        costUsd: 0.92,
+        durationMs: 9 * 60_000,
+        contextTokens: 84_200,
+        contextWindowTokens: 200_000,
+      },
     }),
     builder('status', { nodeId: 'builder', status: 'completed' }),
     leadOf({
@@ -3984,6 +4299,61 @@ function richBuilderCall(): SeedItem[] {
         rev: 2,
         by: { kind: 'agent', nodeId: 'lead' },
       },
+    }),
+  ];
+}
+
+/** A background sub-agent the builder launches inside its call: its own tool use, messages and result. */
+function richBuilderSubagentRows(
+  builder: (
+    kind: ItemKind,
+    payload: Record<string, unknown>,
+    role?: string | null,
+  ) => SeedItem,
+): SeedItem[] {
+  const id = 'rich-builder-explore';
+  const child = { parentToolUseId: id };
+  return [
+    ...delegate(
+      id,
+      'Find the other callers of charge',
+      'List every caller of charge() in src, so the key change cannot surprise one.',
+    ).map((row) =>
+      builder(
+        row.kind,
+        row.payload as Record<string, unknown>,
+        row.role ?? null,
+      ),
+    ),
+    builder(
+      'message',
+      { text: 'Searching src for callers of charge().', ...child },
+      'assistant',
+    ),
+    builder('tool_call', {
+      id: 'rich-builder-explore-grep',
+      name: 'Grep',
+      input: { pattern: 'charge\\(', path: 'src' },
+      ...child,
+    }),
+    builder('tool_result', {
+      id: 'rich-builder-explore-grep',
+      name: 'Grep',
+      result: 'src/payments/webhook.ts:42\nsrc/payments/retry.ts:9',
+      isError: false,
+      ...child,
+    }),
+    builder(
+      'message',
+      { text: 'Two callers, both on the order path.', ...child },
+      'assistant',
+    ),
+    builder('tool_result', {
+      id,
+      name: 'Task',
+      result:
+        'Two callers: the webhook and the retry loop. Both pass an order.',
+      isError: false,
     }),
   ];
 }
@@ -4132,7 +4502,12 @@ function richReviewerCalls(): SeedItem[] {
       'assistant',
     ),
     reviewer('call-3', 'turn_complete', {
-      usage: { costUsd: 0.44, durationMs: 6 * 60_000 },
+      usage: {
+        costUsd: 0.44,
+        durationMs: 6 * 60_000,
+        contextTokens: 151_400,
+        contextWindowTokens: 400_000,
+      },
     }),
     reviewer('call-3', 'status', { nodeId: 'reviewer', status: 'completed' }),
     leadOf({

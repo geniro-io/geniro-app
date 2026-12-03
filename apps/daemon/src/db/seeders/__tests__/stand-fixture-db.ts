@@ -1,0 +1,79 @@
+import {
+  defineConfig,
+  MikroORM,
+  UnderscoreNamingStrategy,
+} from '@mikro-orm/sqlite';
+
+import { CommandCenterDoneDismissal } from '../../../v1/command-center/entity/command-center-done-dismissal.entity';
+import { CommandCenterNotice } from '../../../v1/command-center/entity/command-center-notice.entity';
+import { CommandCenterRosterEntry } from '../../../v1/command-center/entity/command-center-roster.entity';
+import { CommandCenterThreadStart } from '../../../v1/command-center/entity/command-center-thread-start.entity';
+import { LessonProposal } from '../../../v1/lessons/entity/lesson-proposal.entity';
+import { Project } from '../../../v1/projects/entity/project.entity';
+import { CallContext } from '../../../v1/runs/entity/call-context.entity';
+import { Goal } from '../../../v1/runs/entity/goal.entity';
+import { Item } from '../../../v1/runs/entity/item.entity';
+import { NodeState } from '../../../v1/runs/entity/node-state.entity';
+import { Run } from '../../../v1/runs/entity/run.entity';
+import { RunGroup } from '../../../v1/runs/entity/run-group.entity';
+import { ThreadMessage } from '../../../v1/runs/entity/thread-message.entity';
+import { UiSurface } from '../../../v1/runs/entity/ui-surface.entity';
+import { WallTurn } from '../../../v1/runs/entity/wall-turn.entity';
+import { ArtifactShare } from '../../../v1/shares/entity/artifact-share.entity';
+import { LineBaseline } from '../../../v1/stats/entity/line-baseline.entity';
+import { MemberAssessmentRecord } from '../../../v1/stats/entity/member-assessment.entity';
+import { TeamRecommendation } from '../../../v1/stats/entity/team-recommendation.entity';
+import { TeamVersion } from '../../../v1/stats/entity/team-version.entity';
+import { ToolCallEvent } from '../../../v1/stats/entity/tool-call-event.entity';
+import { UsageActivity } from '../../../v1/stats/entity/usage-activity.entity';
+import { UsageEvent } from '../../../v1/stats/entity/usage-event.entity';
+import { Task } from '../../../v1/tasks/entity/task.entity';
+import mikroOrmConfig from '../../mikro-orm.config';
+import { GENIRO_ORM_RUNTIME } from '../../sqlite.driver';
+
+/**
+ * The stand scenarios' database: the command center's tables plus the spend
+ * ledger, the executor's own tables, the sidebar groups and the shared pages,
+ * on the production schema. The shared `commandCenterDb` has no ledger, and
+ * the scenarios write one.
+ */
+export async function standFixtureDb() {
+  const orm = await MikroORM.init(
+    defineConfig({
+      ...GENIRO_ORM_RUNTIME,
+      dbName: ':memory:',
+      entities: [
+        Run,
+        Item,
+        NodeState,
+        Task,
+        ThreadMessage,
+        CallContext,
+        WallTurn,
+        UsageActivity,
+        UsageEvent,
+        LineBaseline,
+        ToolCallEvent,
+        Goal,
+        Project,
+        RunGroup,
+        ArtifactShare,
+        CommandCenterRosterEntry,
+        CommandCenterThreadStart,
+        CommandCenterNotice,
+        CommandCenterDoneDismissal,
+        MemberAssessmentRecord,
+        TeamRecommendation,
+        TeamVersion,
+        UiSurface,
+        LessonProposal,
+      ],
+      allowGlobalContext: true,
+      namingStrategy: UnderscoreNamingStrategy,
+      discovery: { checkDuplicateFieldNames: false },
+      schemaGenerator: mikroOrmConfig.schemaGenerator,
+    }),
+  );
+  await orm.schema.update({ safe: true });
+  return { orm, em: orm.em };
+}

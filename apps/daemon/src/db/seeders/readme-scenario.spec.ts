@@ -3,40 +3,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  defineConfig,
-  MikroORM,
-  UnderscoreNamingStrategy,
-} from '@mikro-orm/sqlite';
+import {} from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { CommandCenterDoneDismissal } from '../../v1/command-center/entity/command-center-done-dismissal.entity';
-import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
-import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
-import { CommandCenterThreadStart } from '../../v1/command-center/entity/command-center-thread-start.entity';
-import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
-import { CallContext } from '../../v1/runs/entity/call-context.entity';
-import { Goal } from '../../v1/runs/entity/goal.entity';
-import { Item } from '../../v1/runs/entity/item.entity';
-import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { RunGroup } from '../../v1/runs/entity/run-group.entity';
-import { ThreadMessage } from '../../v1/runs/entity/thread-message.entity';
-import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
-import { WallTurn } from '../../v1/runs/entity/wall-turn.entity';
 import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
-import { LineBaseline } from '../../v1/stats/entity/line-baseline.entity';
-import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
-import { TeamRecommendation } from '../../v1/stats/entity/team-recommendation.entity';
-import { TeamVersion } from '../../v1/stats/entity/team-version.entity';
-import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { Task } from '../../v1/tasks/entity/task.entity';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
-import mikroOrmConfig from '../mikro-orm.config';
-import { GENIRO_ORM_RUNTIME } from '../sqlite.driver';
+import { standFixtureDb } from './__tests__/stand-fixture-db';
 import { README_RELEASE_RUN_ID } from './readme-scenario';
 import {
   type StandScenarioName,
@@ -59,54 +37,13 @@ const CHATS: Record<string, string> = {
   'Track the renderer bundle size': 'acme-web',
 };
 
-async function readmeDb() {
-  const orm = await MikroORM.init(
-    defineConfig({
-      ...GENIRO_ORM_RUNTIME,
-      dbName: ':memory:',
-      entities: [
-        ArtifactShare,
-        CallContext,
-        CommandCenterDoneDismissal,
-        CommandCenterNotice,
-        CommandCenterRosterEntry,
-        CommandCenterThreadStart,
-        Goal,
-        Item,
-        LessonProposal,
-        LineBaseline,
-        MemberAssessmentRecord,
-        NodeState,
-        Project,
-        Run,
-        RunGroup,
-        Task,
-        TeamRecommendation,
-        TeamVersion,
-        ThreadMessage,
-        ToolCallEvent,
-        UiSurface,
-        UsageActivity,
-        UsageEvent,
-        WallTurn,
-      ],
-      allowGlobalContext: true,
-      namingStrategy: UnderscoreNamingStrategy,
-      discovery: { checkDuplicateFieldNames: false },
-      schemaGenerator: mikroOrmConfig.schemaGenerator,
-    }),
-  );
-  await orm.schema.update({ safe: true });
-  return orm;
-}
-
 describe('the readme scenario', () => {
-  let orm: Awaited<ReturnType<typeof readmeDb>>;
+  let orm: Awaited<ReturnType<typeof standFixtureDb>>['orm'];
   let libraryDir: string;
   let userDataRoot: string;
 
   beforeEach(async () => {
-    orm = await readmeDb();
+    ({ orm } = await standFixtureDb());
     libraryDir = await mkdtemp(join(tmpdir(), 'readme-library-'));
     userDataRoot = await mkdtemp(join(tmpdir(), 'readme-userdata-'));
   });

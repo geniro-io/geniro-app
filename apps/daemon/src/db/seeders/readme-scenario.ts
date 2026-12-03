@@ -386,13 +386,6 @@ function offlineCacheItems(): SeedItem[] {
             sentiment: 'bad',
             note: null,
           },
-          {
-            label: 'Query support',
-            value: 'SQL',
-            delta: null,
-            sentiment: 'neutral',
-            note: 'joins, indexes',
-          },
         ],
       },
     },

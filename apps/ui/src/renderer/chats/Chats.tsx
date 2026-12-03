@@ -182,6 +182,7 @@ import type { CallMessageChannel } from './call-message-box';
 import { memberCallWaits } from './call-waits';
 import { cancelRun } from './cancel-run';
 import { ChangesReviewDialog } from './changes-review-dialog';
+import { DOCK_COLUMN_GUTTER, TRANSCRIPT_COLUMN_GUTTER } from './chat-column';
 import {
   chatContextFigures,
   type ContextFigures,
@@ -289,7 +290,6 @@ import {
 } from './panel-flags';
 import {
   awaitingKindOf,
-  DOCK_COLUMN_GUTTER,
   PinnedRequests,
   waitingNoteOf,
 } from './pinned-requests';
@@ -670,7 +670,6 @@ function PaneRoom({
   onCollapseList,
   onRestoreList,
   onShutInspector,
-  onInspectorFits,
 }: {
   runId: string;
   inspectorOpen: boolean;
@@ -682,7 +681,6 @@ function PaneRoom({
   onCollapseList: () => void;
   onRestoreList: () => void;
   onShutInspector: () => void;
-  onInspectorFits: (fits: boolean) => void;
 }): React.JSX.Element {
   const [browserOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
   const browser = useDockedBrowserWidth();
@@ -754,9 +752,6 @@ function PaneRoom({
       }
       return;
     }
-    onInspectorFits(
-      width >= list + THREAD_MIN_PX + INSPECTOR_COLUMN_PX + browser,
-    );
   }, [
     width,
     runId,
@@ -769,7 +764,6 @@ function PaneRoom({
     onCollapseList,
     onRestoreList,
     onShutInspector,
-    onInspectorFits,
     browser,
   ]);
   return <span ref={anchor} hidden />;
@@ -1196,7 +1190,6 @@ export function Chats({
   const narrowViewport = useNarrowViewport() && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
-  const [inspectorFits, setInspectorFits] = useState(true);
   const [listAutoHidden, setListAutoHidden] = useState(false);
   const [listPinned, setListPinned] = useState(false);
   const [listRenameRequest, setListRenameRequest] = useState(0);
@@ -7795,11 +7788,7 @@ export function Chats({
   const inspectorOpen =
     activeRunId !== null &&
     hosted?.hideHeader !== true &&
-    (inspectorShut === false ||
-      (inspectorShut === null &&
-        inspectorPlacement === 'column' &&
-        !compactComposer &&
-        inspectorFits));
+    inspectorShut === false;
   const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
   const listCollapsed =
     activeRunId !== null &&
@@ -10494,16 +10483,6 @@ export function Chats({
             agentNameOf={activeRun?.teamId ? shelfAgentName : undefined}
             onStop={handleStopMonitor}
           />
-          {activeRun?.teamId ? (
-            <WorkingAgentsChip
-              rows={startedAgents}
-              runId={activeRun.id}
-              api={chatApi}
-              client={client}
-              work={startedAgentsWork}
-              onOpenConversation={(row) => setCallPopup({ row, target: null })}
-            />
-          ) : null}
           <RunningSubagentChips
             running={sidePanelLive.subagents}
             threads={sidePanelLive.subagentThreads}
@@ -10555,6 +10534,16 @@ export function Chats({
               onOpen={openProgressTimeline}
             />
           )}
+          {activeRun?.teamId ? (
+            <WorkingAgentsChip
+              rows={startedAgents}
+              runId={activeRun.id}
+              api={chatApi}
+              client={client}
+              work={startedAgentsWork}
+              onOpenConversation={(row) => setCallPopup({ row, target: null })}
+            />
+          ) : null}
         </>
       }>
       {/* FIRST in the row, and the one chip here that is
@@ -10818,7 +10807,6 @@ export function Chats({
                         onCollapseList={collapseList}
                         onRestoreList={restoreList}
                         onShutInspector={shutInspector}
-                        onInspectorFits={setInspectorFits}
                       />
                     ) : null}
                     {/* On a phone the list is a PAGE of its own: hidden (and its
@@ -11912,7 +11900,8 @@ export function Chats({
                             }>
                             <div
                               data-slot="transcript"
-                              className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto px-[max(16px,calc((100%_-_720px)/2))] py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
+                              style={TRANSCRIPT_COLUMN_GUTTER}
+                              className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
                               {/* A chat opens on its newest 1,000 items, so a long one
                     begins part-way through itself. SAID, rather than left as a
                     conversation that appears to start mid-sentence — and it is
@@ -12223,7 +12212,8 @@ export function Chats({
                         boundary of anything. The transcript's own scroll and
                         the card's elevation are what separate the two. */}
                         <div
-                          className={`flex flex-col gap-2 py-3 ${DOCK_COLUMN_GUTTER}`}>
+                          style={DOCK_COLUMN_GUTTER}
+                          className="flex flex-col gap-2 py-3">
                           <WaitingMessagesStrip
                             messages={waitingMessages.messages}
                             onDeliver={waitingMessages.deliver}

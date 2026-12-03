@@ -1,7 +1,6 @@
-import { ChevronDown, ChevronUp, Pause, Square } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
-import { StateGlyph } from '../components/state-mark';
 import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
@@ -36,7 +35,7 @@ const BlockCollapseContext = createContext<(() => void) | null>(null);
 export const REVEALABLE_CARD_CLASS =
   'w-full rounded-card transition-shadow duration-panel data-[revealed]:ring-2 data-[revealed]:ring-ring';
 
-const RUN_STATUS_OF: Record<BlockStatus, RunStatusKind> = {
+export const RUN_STATUS_OF: Record<BlockStatus, RunStatusKind> = {
   queued: 'queued',
   running: 'running',
   waiting: 'monitoring',
@@ -73,7 +72,8 @@ export function blockStatusLabel(status: BlockStatus): string {
 /**
  * A work row's state, at the row's right edge: the state's glyph in its tone,
  * the word beside it, or a glyph alone where the glyph says it. Working spins
- * in sky; waiting is a pause; queued is the word alone; untracked a dash.
+ * in sky; every glyph is the thread list's own (`RunStatusIcon`); queued is the
+ * word alone; untracked a dash.
  */
 export function BlockStateMark({
   status,
@@ -87,33 +87,10 @@ export function BlockStateMark({
   title?: string;
   className?: string;
 }): React.JSX.Element {
-  const glyph = (() => {
-    switch (status) {
-      case 'running':
-        return <StateGlyph state="working" />;
-      case 'done':
-        return <StateGlyph state="completed" />;
-      case 'error':
-        return <StateGlyph state="failed" />;
-      case 'stopped':
-        return (
-          <Square
-            aria-hidden="true"
-            className="size-[12px] shrink-0 text-hint"
-          />
-        );
-      case 'waiting':
-        return (
-          <Pause
-            aria-hidden="true"
-            className="size-[12px] shrink-0 text-muted-foreground"
-          />
-        );
-      case 'queued':
-      case 'untracked':
-        return null;
-    }
-  })();
+  const glyph =
+    status === 'queued' || status === 'untracked' ? null : (
+      <RunStatusIcon status={RUN_STATUS_OF[status]} className="size-[12px]" />
+    );
   const word =
     status === 'queued' ? 'queued' : status === 'untracked' ? '—' : null;
   const tone =

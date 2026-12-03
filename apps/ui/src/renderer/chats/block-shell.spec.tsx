@@ -8,9 +8,12 @@ import {
   BlockRequest,
   BlockResult,
   BlockShell,
+  BlockStateMark,
   BlockToolFooter,
+  RUN_STATUS_OF,
   SectionLabel,
 } from './block-shell';
+import { RunStatusGlyph } from './thread-row-parts';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -229,6 +232,28 @@ describe('BlockShell', () => {
       );
       expect(mark?.textContent).toBe(word[status]);
     }
+  });
+
+  it('draws each state with the thread list’s own glyph, a waiting call included', () => {
+    for (const status of [
+      'running',
+      'waiting',
+      'done',
+      'error',
+      'stopped',
+    ] as const) {
+      act(() => root.render(<BlockStateMark status={status} />));
+      const mark = container.querySelector('[data-slot="block-state"] svg');
+      act(() => root.render(<RunStatusGlyph status={RUN_STATUS_OF[status]} />));
+      const listGlyph = container.querySelector('svg');
+      expect(mark?.getAttribute('class')).toBe(
+        listGlyph?.getAttribute('class'),
+      );
+      expect(mark?.getAttribute('data-status')).toBe(RUN_STATUS_OF[status]);
+    }
+    act(() => root.render(<BlockStateMark status="waiting" />));
+    expect(container.querySelector('svg.lucide-pause')).toBeNull();
+    expect(container.querySelector('svg.lucide-timer')).not.toBeNull();
   });
 
   it('states the KIND of aside on the header, never as a line above the card', () => {

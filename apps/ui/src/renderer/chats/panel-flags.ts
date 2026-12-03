@@ -5,8 +5,7 @@ import { writeThreadFlag } from './thread-ui-memory';
  * The thread inspector's shut state — remembered PER THREAD (`thread-ui-memory.ts`),
  * so closing it in one conversation leaves the others as they were. The key keeps
  * its name from the agents panel it replaced: a stored `true` means shut, `false`
- * means open, and a thread that never set it is open on the desktop column and
- * shut on a tablet overlay or a phone page.
+ * means open, and a thread that never set it is shut.
  */
 export const AGENTS_PANEL_COLLAPSED_FLAG = 'agents-panel:collapsed';
 

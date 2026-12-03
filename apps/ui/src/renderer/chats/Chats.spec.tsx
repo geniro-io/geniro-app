@@ -44,6 +44,7 @@ import {
   createBeforeSendGuards,
 } from './before-send-guards';
 import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
+import { CHAT_COLUMN_PX } from './chat-column';
 import type * as chatHeaderModule from './chat-header';
 import { Chats } from './Chats';
 import { COMPOSER_MAX_LINES } from './composer-card';
@@ -17656,9 +17657,29 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
       await clickRun(container, 'My chat');
       await settle();
 
-      expect(pinned(container)?.className).toContain(
-        'px-[max(12px,calc((100%_-_720px)/2))]',
+      const dock = container.querySelector('[data-slot="composer-shelf"]')
+        ?.parentElement as HTMLElement | null;
+      expect(pinned(container)?.getAttribute('style')).toContain(
+        'calc((100% - 960px) / 2)',
       );
+      expect(pinned(container)?.getAttribute('style')).toBe(
+        dock?.getAttribute('style'),
+      );
+    });
+
+    it('centres the transcript on the same 960px column as the dock', async () => {
+      api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await settle();
+
+      expect(CHAT_COLUMN_PX).toBe(960);
+      expect(
+        container
+          .querySelector('[data-slot="transcript"]')
+          ?.getAttribute('style'),
+      ).toContain('max(16px, calc((100% - 960px) / 2))');
     });
 
     it('names a pinned approval as an approval in the header and the transcript', async () => {

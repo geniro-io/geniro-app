@@ -91,12 +91,9 @@ function pluginsTab(
     count,
     title: [`Plugins · ${count}`, ...words].join(' · '),
     mark:
-      words.length === 0 ? undefined : (
+      needs.review === 0 ? undefined : (
         <>
-          <StateGlyph
-            data-slot="plugins-need"
-            state={needs.failed > 0 ? 'failed' : 'needs-you'}
-          />
+          <StateGlyph data-slot="plugins-need" state="needs-you" />
           <span className="sr-only">{`, ${words.join(', ')}`}</span>
         </>
       ),

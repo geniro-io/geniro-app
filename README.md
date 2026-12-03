@@ -350,7 +350,7 @@ Ask an agent in a chat to create, change or delete what you would otherwise set 
 
 ## 🔌 Plugins
 
-Ask an agent for a block that shows something from your Mac, such as "last prod deploys". The agent proposes a plugin: a shell command and how its result is laid out. Its card shows the exact command, and nothing is saved until you press Approve. After that the block sits in the Plugins tab of the right panel of every chat in the folders you gave it; the tab shows how many blocks there are and marks one that waits for review or failed.
+Ask an agent for a block that shows something from your Mac, such as "last prod deploys". The agent proposes a plugin: a shell command and how its result is laid out. Its card shows the exact command, and nothing is saved until you press Approve. After that the block sits in the Plugins tab of the right panel of every chat in the folders you gave it; the tab shows how many blocks there are and marks one that waits for review.
 
 - **Only what you approved runs.** The command runs as the exact text you approved. If the plugin's text changes, its block stops running until you review and approve the new version.
 - **Fresh when you look.** The block refreshes when you open it, when you press ↻, and on its own timer (every 5 minutes by default) while the chat's right panel is open, whichever tab it shows. Its last result is kept only until Geniro restarts.

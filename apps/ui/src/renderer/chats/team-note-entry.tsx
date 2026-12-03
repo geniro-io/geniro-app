@@ -44,12 +44,12 @@ export function TeamNoteEntry({
         onSelect(note.seq);
       }}
       className={cn(
-        'group flex flex-col gap-1 border-b border-border py-2.5 last:border-b-0 motion-safe:transition-colors',
+        'group grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 rounded-lg border-b border-border px-[10px] py-2.5 last:border-b-0 motion-safe:transition-colors',
         selected ? 'bg-accent' : 'cursor-pointer hover:bg-accent',
         superseded && !selected && 'opacity-60',
       )}>
-      <div className="flex min-w-0 items-start gap-2">
-        <TeamNoteKindBadge kind={note.kind} />
+      <TeamNoteKindBadge kind={note.kind} />
+      <div data-slot="team-note-body" className="col-start-2 flex min-w-0 flex-col gap-1">
         <MarkdownContent
           content={note.text}
           className={cn(
@@ -58,8 +58,7 @@ export function TeamNoteEntry({
             superseded && 'line-through decoration-muted-foreground/50',
           )}
         />
-      </div>
-      <button
+        <button
         type="button"
         onClick={() => onSelect(note.seq)}
         aria-expanded={selected}
@@ -78,8 +77,8 @@ export function TeamNoteEntry({
             superseded
           </span>
         ) : null}
-      </button>
-      {selected ? (
+        </button>
+        {selected ? (
         <div
           data-slot="team-note-actions"
           className="flex flex-wrap items-center gap-1">
@@ -113,6 +112,7 @@ export function TeamNoteEntry({
           )}
         </div>
       ) : null}
+      </div>
     </li>
   );
 }

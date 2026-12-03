@@ -469,11 +469,12 @@ describe('TimelineTab', () => {
         }}
       />,
     );
-    act(() => {
-      [...document.querySelectorAll<HTMLButtonElement>('button')]
-        .find((button) => button.textContent === 'Everything')
-        ?.click();
-    });
+    act(() => document.querySelector<HTMLButtonElement>('[data-menu-trigger]')?.click());
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.includes('Everything'))
+        ?.click(),
+    );
     const tab = (): string | null =>
       document
         .querySelector('[data-slot="timeline-tab"]')

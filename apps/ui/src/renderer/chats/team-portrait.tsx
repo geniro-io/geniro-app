@@ -819,7 +819,7 @@ export function TeamPortrait({
 }
 
 /** Whom a block reaches: Everyone, or their faces (names for a screen reader). */
-function BlockAudience({
+export function BlockAudience({
   audience,
   names,
 }: {

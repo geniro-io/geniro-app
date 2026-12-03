@@ -22,7 +22,7 @@ import {
   useSettledFold,
 } from './settled-fold';
 import { chipText, TeamChangeChips } from './team-change-chips';
-import { TeamChangeList } from './team-change-list';
+import { TeamChangeList, useChangeFolds } from './team-change-list';
 import {
   ApprovalText,
   ChangeLines,
@@ -245,6 +245,7 @@ function LibraryTeamCard({
   );
   const scanText = useMemo(() => proposalScanText(proposal), [proposal]);
   const gate = useHazardGate(scanText);
+  const changeFolds = useChangeFolds(memoryKey);
   const unfold = useLatestCallback(
     (change: PhrasedChange) => {
       if (change.scope === 'member' || teamTarget(change.id) === 'members') {
@@ -253,8 +254,11 @@ function LibraryTeamCard({
       if (change.scope === 'stage') {
         setAllStages(true);
       }
+      if (changeFolds.isOpen(change.key)) {
+        changeFolds.toggle(change.key);
+      }
     },
-    [setAllMembers, setAllStages],
+    [setAllMembers, setAllStages, changeFolds],
   );
   const { jump, flashKey } = useJumpToChange(rootRef, unfold);
   const lineChanges = changes.list
@@ -272,7 +276,7 @@ function LibraryTeamCard({
           <TeamChangeList
             changes={changes}
             team={team}
-            memoryKey={memoryKey}
+            folds={changeFolds}
             flashKey={flashKey}
           />
         </>

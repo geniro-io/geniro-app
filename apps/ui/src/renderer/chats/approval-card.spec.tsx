@@ -3537,6 +3537,9 @@ describe('ApprovalCard settles a proposed change to one line', () => {
     expect(
       el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
     ).toContain('saved as revision 4');
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).not.toContain('save_project_instructions');
     pressFold(el);
     expect(el.textContent).toContain('@@ -1 +1 @@');
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();

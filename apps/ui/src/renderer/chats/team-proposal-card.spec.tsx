@@ -996,18 +996,28 @@ describe('TeamProposalCard', () => {
     expect(memberRow(el, 'mira').textContent).not.toContain('MIRA-PRIVATE');
   });
 
-  it('pressing a change chip folds and unfolds no entry, it only reaches its row', () => {
+  it('pressing a change chip unfolds its entry when the reader folded it, and folds none', () => {
     const el = render(card({ input: BIG_TEAM_CHANGE }));
+    const headOf = (key: string) =>
+      changeRow(el, key).querySelector<HTMLButtonElement>(
+        ':scope > button[aria-expanded]',
+      )!;
     const heads = () =>
       [
         ...el.querySelectorAll<HTMLButtonElement>(
           'li[data-slot="team-change-entry"] > button[aria-expanded]',
         ),
       ].map((head) => head.getAttribute('aria-expanded'));
+    click(headOf('member:release'));
+    expect(headOf('member:release').getAttribute('aria-expanded')).toBe(
+      'false',
+    );
     const before = heads();
-    expect(before.length).toBeGreaterThan(0);
     click(chipOf(el, 'member:release')!);
-    expect(heads()).toEqual(before);
+    expect(headOf('member:release').getAttribute('aria-expanded')).toBe('true');
+    expect(heads().filter((value, index) => value !== before[index])).toEqual([
+      'true',
+    ]);
   });
 
   it('brings the row a chip names into view and flashes it, for a member, a stage, a block and the team line', () => {

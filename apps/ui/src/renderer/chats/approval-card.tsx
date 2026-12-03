@@ -1625,7 +1625,11 @@ function PermissionCard({
           outcome={verdict === true && !notSaved}
           summary={settledSummary(
             verdictVerb,
-            resource === null ? permissionReceiptDetail : null,
+            resource !== null
+              ? null
+              : changeCard
+                ? proposal
+                : permissionReceiptDetail,
             verdictDetail,
           )}
           icon={headerIcon}

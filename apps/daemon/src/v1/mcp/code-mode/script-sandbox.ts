@@ -228,6 +228,18 @@ function start(QuickJS, { code, names, describes, limits }) {
   describe.dispose();
   vm.setProp(vm.global, 'geniro', geniro);
   geniro.dispose();
+  const guarded = vm.evalCode(
+    "globalThis.geniro = new Proxy(globalThis.geniro, { get: (target, key) => " +
+      "key in target || typeof key === 'symbol' || key === 'then' ? target[key] : () => " +
+      "Promise.reject(Object.assign(new Error('geniro.' + String(key) + ' is not offered to this agent; geniro.describe(name) names what is'), " +
+      "{ name: 'GeniroToolError', kind: 'tool' })) });",
+    'geniro.js',
+  );
+  if (guarded.error) {
+    guarded.error.dispose();
+  } else {
+    guarded.value.dispose();
+  }
 
   settle = ({ id, ok, value, error }) => {
     const deferred = pending.get(id);

@@ -1053,7 +1053,7 @@ function StageForm({
         <StageField
           label="Responsible"
           htmlFor={`${idPrefix}-responsible`}
-          aside="the first one leads">
+          aside="who usually moves it">
           <ResponsiblePick
             id={`${idPrefix}-responsible`}
             members={members}

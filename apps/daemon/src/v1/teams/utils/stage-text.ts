@@ -18,7 +18,7 @@ function named(stages: readonly TeamStage[], id: string): string {
   return `${titleOf(stages, id)} (${id})`;
 }
 
-/** The stage's responsible members by name, the first marked as leading; null when it names none of the team's. */
+/** The stage's responsible members by name; null when it names none of the team's. */
 function responsibleOf(
   stage: TeamStage,
   members: readonly TeamMember[],
@@ -27,11 +27,7 @@ function responsibleOf(
     const member = members.find((m) => m.id === id);
     return member === undefined ? [] : [member.name];
   });
-  if (named.length === 0) {
-    return null;
-  }
-  const [lead, ...rest] = named;
-  return [named.length > 1 ? `${lead} (leads)` : lead, ...rest].join(', ');
+  return named.length === 0 ? null : named.join(', ');
 }
 
 export function memberName(

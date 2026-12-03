@@ -298,13 +298,7 @@ function CurrentStageDetails({
         <p data-slot="stage-responsible" className="m-0 text-muted-foreground">
           Responsible{' '}
           <span className="text-foreground">
-            {responsible
-              .map((id, index) =>
-                index === 0 && responsible.length > 1
-                  ? `${agentName(id)} (leads)`
-                  : agentName(id),
-              )
-              .join(', ')}
+            {responsible.map(agentName).join(', ')}
           </span>
         </p>
       )}

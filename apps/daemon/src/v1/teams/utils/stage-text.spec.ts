@@ -45,9 +45,9 @@ function onBuild(summary = 'planned it'): StageProgress {
 }
 
 describe('stageMapPrompt', () => {
-  it('names each stage’s responsible members, the first one leading', () => {
+  it('names each stage’s responsible members, marking none as a lead', () => {
     const map = stageMapPrompt(STAGES, MEMBERS);
-    expect(map).toContain('responsible: Bob (leads), Cy');
+    expect(map).toContain('responsible: Bob, Cy');
     expect(map).not.toContain('led by');
     expect(map).not.toContain("each stage's lead owns it end to end");
   });

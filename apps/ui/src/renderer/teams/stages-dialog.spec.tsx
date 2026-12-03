@@ -205,7 +205,7 @@ describe('StagesDialog', () => {
     expect(rowTitles()).toEqual(['Investigate', 'Repair']);
   });
 
-  it('builds an ordered Responsible list whose first member leads, and clears it', () => {
+  it('builds an ordered Responsible list, and clears it', () => {
     render(LINE);
     const addMember = (name: string): void => {
       click(

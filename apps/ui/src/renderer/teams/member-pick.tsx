@@ -268,8 +268,8 @@ const MOVE_REVEAL_CLASS =
   'invisible group-hover/chip:visible group-focus-within/chip:visible';
 
 /**
- * The members responsible for a stage, in order: the first one leads it. Each
- * chip moves left or right or is removed; "Add" offers the members not yet
+ * The members responsible for a stage, who usually move it. Each chip moves
+ * left or right or is removed; "Add" offers the members not yet
  * listed. An id that names no member stays listed, marked, until it is removed.
  */
 export function ResponsiblePick({

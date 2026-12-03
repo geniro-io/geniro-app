@@ -270,8 +270,8 @@ review"), write it as stages:
 - exactly one stage starts the walk, and the stages never loop back;
 - the walk ends when the last stage is completed, so add no closing "Done" or
   "Finished" stage: one nobody completes leaves the run with an open stage;
-- \`responsible\` lists the members that do the stage, the first one leading
-  it; leave it out when any member may.
+- \`responsible\` lists the members that do the stage and usually move it;
+  leave it out when any member may.
 
 WRITING THE TEXT INSIDE IT
 Every \`role\`, \`instructions\`, \`character\` and instruction block is text an

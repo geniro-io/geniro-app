@@ -543,7 +543,7 @@ export const TeamStageSchema = z
       .array(z.string().min(1).refine(argvSafe, NO_CONTROL_CHARACTERS))
       .optional()
       .describe(
-        'Ids of the members responsible for this stage; the first one leads it',
+        'Ids of the members responsible for this stage, who usually move it',
       ),
     next: z
       .array(z.string().min(1))

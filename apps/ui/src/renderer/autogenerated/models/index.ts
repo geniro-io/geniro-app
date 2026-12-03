@@ -21836,7 +21836,7 @@ export interface TeamStage {
      */
     requireGoals?: boolean;
     /**
-     * Ids of the members responsible for this stage; the first one leads it
+     * Ids of the members responsible for this stage, who usually move it
      * @type {Array<string>}
      * @memberof TeamStage
      */

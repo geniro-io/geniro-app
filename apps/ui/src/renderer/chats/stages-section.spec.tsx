@@ -159,7 +159,7 @@ describe('StagesSection', () => {
     ).toHaveLength(1);
   });
 
-  it('names every responsible member of the current stage, the first as the one who leads', () => {
+  it('names every responsible member of the current stage, in their order, marking none as a lead', () => {
     const el = mount({
       definitions: DEFINITIONS.map((stage) =>
         stage.id === 'review'
@@ -170,7 +170,7 @@ describe('StagesSection', () => {
     expect(
       row(el, 'review').querySelector('[data-slot="stage-responsible"]')
         ?.textContent,
-    ).toBe('Responsible Reviewer (leads), Lead');
+    ).toBe('Responsible Reviewer, Lead');
   });
 
   it('draws no how-to-work, goal or responsible line for a stage that defines none', () => {

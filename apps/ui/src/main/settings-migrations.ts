@@ -57,8 +57,49 @@ const teamTargets: SettingsMigration = {
   },
 };
 
+const NUMBERED_ONBOARDING_STEPS: Readonly<Record<number, string>> = {
+  0: 'intro',
+  1: 'agents',
+  2: 'profiles',
+  3: 'start',
+};
+
+/**
+ * A saved onboarding step is named, no longer numbered; and a file without
+ * `remoteAccessEnabled` keeps the old default, on, now that a new install
+ * starts with it off.
+ */
+const onboardingStepIds: SettingsMigration = {
+  version: 2,
+  id: 'settings-0002-onboarding-step-ids',
+  migrate(raw) {
+    const next = { ...raw };
+    const progress = raw.onboardingProgress;
+    if (
+      typeof progress === 'object' &&
+      progress !== null &&
+      !Array.isArray(progress)
+    ) {
+      const { step } = progress as { step?: unknown };
+      if (typeof step === 'number' && step in NUMBERED_ONBOARDING_STEPS) {
+        next.onboardingProgress = {
+          ...progress,
+          step: NUMBERED_ONBOARDING_STEPS[step],
+        };
+      }
+    }
+    if (!('remoteAccessEnabled' in raw)) {
+      next.remoteAccessEnabled = true;
+    }
+    return next;
+  },
+};
+
 /** Every settings migration, in order. Append only. */
-export const SETTINGS_MIGRATIONS: readonly SettingsMigration[] = [teamTargets];
+export const SETTINGS_MIGRATIONS: readonly SettingsMigration[] = [
+  teamTargets,
+  onboardingStepIds,
+];
 
 /** The `settingsVersion` this build writes. */
 export const SETTINGS_VERSION = latestVersion(SETTINGS_MIGRATIONS);

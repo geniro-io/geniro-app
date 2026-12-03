@@ -192,6 +192,7 @@ export function installRemoteBridge(): void {
     onDaemonRestarted: () => noSubscription(),
     onDaemonMigrating: () => noSubscription(),
     onClearAgentCaches: () => noSubscription(),
+    onOpenGuide: () => noSubscription(),
     onFlushLineMeasurements: () => noSubscription(),
     onSettingsChanged: () => noSubscription(),
     pickProjectFolder: (defaultPath?: string) =>
@@ -211,6 +212,10 @@ export function installRemoteBridge(): void {
     updateSettings: (patch) =>
       invoke(IPC.updateSettings, [patch]) as ReturnType<
         GeniroApi['updateSettings']
+      >,
+    patchSettings: (patch) =>
+      invoke(IPC.patchSettings, [patch]) as ReturnType<
+        GeniroApi['patchSettings']
       >,
     detectClis: (options) =>
       invoke(

@@ -57,12 +57,15 @@ const CATALOG_PROBE_MS = 1500;
 export function applicationMenuTemplate({
   name,
   version,
+  openGuide,
   componentCatalogUrl = null,
 }: {
   /** What macOS calls this app — electron-builder's `productName`. */
   name: string;
   /** The running build, for the row the title bar gave up. */
   version: string;
+  /** Help → Geniro guide: bring the main window up and open the tour in it. */
+  openGuide: () => void;
   /**
    * Where the component catalog is served, or null to omit its row entirely.
    *
@@ -148,6 +151,10 @@ export function applicationMenuTemplate({
       ],
     },
     { role: 'windowMenu' },
+    {
+      role: 'help',
+      submenu: [{ label: 'Geniro guide', click: () => openGuide() }],
+    },
   ];
 }
 
@@ -224,6 +231,7 @@ async function openComponentCatalog(url: string): Promise<void> {
 /** Replace Electron's default menu with {@link applicationMenuTemplate}. */
 export function installApplicationMenu({
   isDev,
+  openGuide,
 }: {
   /**
    * Whether this launch is a development one — `main/index.ts` reads it from
@@ -232,12 +240,14 @@ export function installApplicationMenu({
    * function of its arguments, which is what makes both arms spec-testable.
    */
   isDev: boolean;
+  openGuide: () => void;
 }): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
       applicationMenuTemplate({
         componentCatalogUrl: isDev ? COMPONENT_CATALOG_URL : null,
         name: app.getName(),
+        openGuide,
         // The same reading the About panel above this row and the updater's
         // `currentVersion` already take, so the three cannot disagree. Under a
         // DEV launch it is Electron's own version — there is no app bundle to

@@ -1012,6 +1012,27 @@ function focusMainWindow(): void {
   mainWindow.focus();
 }
 
+/**
+ * Help → Geniro guide. The window is shown first because a ⌘W only hides it,
+ * and a hidden window's page would open the guide where nobody sees it; one
+ * that is gone is created and told once its page has loaded.
+ */
+function openGuide(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    focusMainWindow();
+    mainWindow.webContents.send(IPC.onOpenGuide);
+    return;
+  }
+  createWindow();
+  const win = mainWindow;
+  if (win) {
+    win.webContents.once('did-finish-load', () =>
+      win.webContents.send(IPC.onOpenGuide),
+    );
+  }
+}
+
 function main(): void {
   // The app is the single owner of the daemon and its pidfile. A second launch
   // focuses the existing window instead of double-spawning the daemon and
@@ -1053,7 +1074,7 @@ function main(): void {
 
     // Before the window, because the menu bar is drawn the moment the app
     // activates and replacing it afterwards shows the default one first.
-    installApplicationMenu({ isDev });
+    installApplicationMenu({ isDev, openGuide });
     // The closure below is only ever CALLED once a request reaches one of the
     // three remote-access channels, by which time `remoteAccess` has been
     // assigned — `RemoteAccess` needs the very `IpcRegistry` `registerIpc`

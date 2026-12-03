@@ -11,6 +11,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { app } from 'electron';
 
 import {
+  applySettingsDeepPatch,
   DEFAULT_KNOWLEDGE,
   DEFAULT_LESSONS,
   DEFAULT_MEMORY,
@@ -29,6 +30,7 @@ import {
   type SemanticSearchSettings,
   type SemanticSearchSources,
   type Settings,
+  type SettingsDeepPatch,
   type ShareDestination,
   type SharingSettings,
 } from '../shared/contracts';
@@ -591,6 +593,19 @@ export function writeSettings(
 export function updateSettings(patch: Partial<Settings>): Settings {
   return writeSettings(
     { ...readSettings(), ...patch },
+    new Set(Object.keys(patch)),
+  );
+}
+
+/**
+ * {@link updateSettings} that merges each nested setting object one level deep,
+ * so a patch of one field keeps the object's other fields. The read, the merge
+ * and the write run in one synchronous block, so no other write lands between
+ * them.
+ */
+export function patchSettings(patch: SettingsDeepPatch): Settings {
+  return writeSettings(
+    applySettingsDeepPatch(readSettings(), patch),
     new Set(Object.keys(patch)),
   );
 }

@@ -10,6 +10,7 @@ import {
   type DaemonHandle,
   DEFAULT_SETTINGS,
   type FileSaveResult,
+  applySettingsDeepPatch,
   type GeniroApi,
   type GitInfo,
   type PullRequestRefResult,
@@ -132,6 +133,7 @@ export function createPreloadStub(
     onDaemonRestarted: () => noSubscription('onDaemonRestarted'),
     onDaemonMigrating: () => noSubscription('onDaemonMigrating'),
     onClearAgentCaches: () => noSubscription('onClearAgentCaches'),
+    onOpenGuide: () => noSubscription('onOpenGuide'),
     onFlushLineMeasurements: () => noSubscription('onFlushLineMeasurements'),
     onSettingsChanged: () => noSubscription('onSettingsChanged'),
 
@@ -163,6 +165,11 @@ export function createPreloadStub(
     updateSettings: (patch: Partial<Settings>) => {
       note('updateSettings');
       settings = { ...settings, ...patch };
+      return Promise.resolve(settings);
+    },
+    patchSettings: (patch) => {
+      note('patchSettings');
+      settings = applySettingsDeepPatch(settings, patch);
       return Promise.resolve(settings);
     },
     applySettingsChange: () => {

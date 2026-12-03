@@ -48,6 +48,11 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onClearAgentCaches, handler);
     return () => ipcRenderer.removeListener(IPC.onClearAgentCaches, handler);
   },
+  onOpenGuide: (listener) => {
+    const handler = (): void => listener();
+    ipcRenderer.on(IPC.onOpenGuide, handler);
+    return () => ipcRenderer.removeListener(IPC.onOpenGuide, handler);
+  },
   onSettingsChanged: (listener) => {
     const handler = (): void => listener();
     ipcRenderer.on(IPC.onSettingsChanged, handler);
@@ -81,6 +86,10 @@ const api: GeniroApi = {
   updateSettings: (patch) =>
     ipcRenderer.invoke(IPC.updateSettings, patch) as ReturnType<
       GeniroApi['updateSettings']
+    >,
+  patchSettings: (patch) =>
+    ipcRenderer.invoke(IPC.patchSettings, patch) as ReturnType<
+      GeniroApi['patchSettings']
     >,
   detectClis: (options) =>
     ipcRenderer.invoke(IPC.detectClis, options) as ReturnType<

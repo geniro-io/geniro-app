@@ -22,7 +22,10 @@ import { GENERAL_SETTINGS } from '../settings/catalog/general';
 import { INSTRUCTIONS_SETTINGS } from '../settings/catalog/instructions';
 import { KNOWLEDGE_SETTINGS } from '../settings/catalog/knowledge';
 import { MEMORY_SETTINGS } from '../settings/catalog/memory';
-import { REMOTE_ACCESS_SETTINGS } from '../settings/catalog/remote-access';
+import {
+  REMOTE_ACCESS_SETTINGS,
+  REMOTE_ACCESS_STATE_LINE,
+} from '../settings/catalog/remote-access';
 import { SHARING_SETTINGS } from '../settings/catalog/sharing';
 import {
   ARCHIVE_RETENTION_OPTIONS,
@@ -172,8 +175,8 @@ export function OnboardingSettings({
               htmlFor="onboarding-remote-access"
               note={
                 settings.remoteAccessEnabled
-                  ? 'This Mac listens for devices on your network. Pair a phone in Settings → Remote access.'
-                  : 'Off until you turn it on.'
+                  ? `${REMOTE_ACCESS_STATE_LINE.on} Pair a phone in Settings → Remote access.`
+                  : REMOTE_ACCESS_STATE_LINE.off
               }
               error={remoteReason}>
               <Switch

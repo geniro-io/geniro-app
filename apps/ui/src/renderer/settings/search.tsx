@@ -27,10 +27,11 @@ import { SEARCH_SETTINGS } from './catalog/search';
 import {
   megabytes,
   messageOf,
+  searchModelLine,
   switchReadsOn,
   useSearchModelState,
 } from './search-model-state';
-import { settingRow } from './settings-catalog';
+import { rowDescription, settingRow } from './settings-catalog';
 import { useSettingsSave } from './settings-save';
 import { forgetStorageReading } from './storage';
 
@@ -423,17 +424,14 @@ export function SearchSettings({
     state === null ? '' : `${megabytes(state.totalBytes)} MB`;
   const actionsOff = remote;
 
-  const switchDescription = (): string => {
+  const switchLine = (): string | null => {
     if (state === null) {
-      return '';
+      return null;
     }
-    if (unsupported) {
-      return `Needs macOS 14 or later. This Mac runs macOS ${state.systemVersion ?? ''} — search keeps matching words.`;
-    }
-    if (remote) {
+    if (remote && !unsupported) {
       return 'Turned on or off on the Mac that runs Geniro.';
     }
-    return `A one-time download of the ${modelMegabytes} search model from Geniro’s releases. It runs on this Mac.`;
+    return searchModelLine(state);
   };
 
   const showStatus =
@@ -659,11 +657,10 @@ export function SearchSettings({
           <SettingsPanelRow
             {...settingRow(SEARCH_SETTINGS.searchByMeaning)}
             htmlFor="settings-search-enabled"
-            description={
-              meaningOn && !remote
-                ? 'Also find notes, documents and chats by what they mean, not only by their words.'
-                : switchDescription()
-            }>
+            description={rowDescription(
+              SEARCH_SETTINGS.searchByMeaning,
+              switchLine(),
+            )}>
             <Switch
               id="settings-search-enabled"
               checked={meaningOn}

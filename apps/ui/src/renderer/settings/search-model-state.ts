@@ -18,6 +18,17 @@ export function switchReadsOn(phase: SearchModelState['phase']): boolean {
   );
 }
 
+/** The switch row's line about the model: why it cannot run, or its one-time download while it is not on. */
+export function searchModelLine(state: SearchModelState): string | null {
+  if (state.phase === 'unsupported') {
+    return `Needs macOS 14 or later. This Mac runs macOS ${state.systemVersion ?? ''} — search keeps matching words.`;
+  }
+  if (switchReadsOn(state.phase)) {
+    return null;
+  }
+  return `A one-time download of the ${megabytes(state.totalBytes)} MB search model from Geniro’s releases. It runs on this Mac.`;
+}
+
 export function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }

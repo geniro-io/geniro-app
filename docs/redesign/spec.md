@@ -711,6 +711,7 @@ Colours are the neutral surfaces and the meaning hues of the approved prototype,
 
 - Step 12, Onboarding (owner note): first run only stays for setup; only the tour reopens, from Help → Geniro guide (2026-12-03). The old frame's Close guide becomes the guide window.
 - Step 12, Kept: the onboarding steps are six now, see Step 12b.
+- Step 11, three Settings rows read the onboarding line from the settings catalog, so both screens describe a setting in the same words: Search by meaning (the catalog line, then the one-time download while it is off), Remote access (the catalog line, then "Off, the port is never opened at all." or "This Mac listens for devices on your network.") and For every agent (the catalog line under the box, which keeps the old wording). Step 11's frames show the old lines for the first two.
 
 ### Shots
 

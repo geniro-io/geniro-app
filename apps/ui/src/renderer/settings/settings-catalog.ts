@@ -31,6 +31,14 @@ export function defineSettings<K extends string>(
   return entries;
 }
 
+/** The row's catalog line, then the line its current state adds. */
+export function rowDescription(
+  entry: CatalogEntry,
+  stateLine?: string | null,
+): string {
+  return [entry.description, stateLine].filter(Boolean).join(' ');
+}
+
 export function settingRow(entry: CatalogEntry): {
   label: string;
   hint: string;

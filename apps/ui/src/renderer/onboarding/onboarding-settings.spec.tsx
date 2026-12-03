@@ -25,7 +25,10 @@ import { GENERAL_SETTINGS } from '../settings/catalog/general';
 import { INSTRUCTIONS_SETTINGS } from '../settings/catalog/instructions';
 import { KNOWLEDGE_SETTINGS } from '../settings/catalog/knowledge';
 import { MEMORY_SETTINGS } from '../settings/catalog/memory';
-import { REMOTE_ACCESS_SETTINGS } from '../settings/catalog/remote-access';
+import {
+  REMOTE_ACCESS_SETTINGS,
+  REMOTE_ACCESS_STATE_LINE,
+} from '../settings/catalog/remote-access';
 import { SHARING_SETTINGS } from '../settings/catalog/sharing';
 import { THEME_OPTIONS } from '../theme/theme-choice';
 import { OnboardingSettings } from './onboarding-settings';
@@ -354,6 +357,15 @@ describe('OnboardingSettings', () => {
 
     expect(rowOf(REMOTE_ACCESS_SETTINGS.remoteAccess.id).textContent).toContain(
       'port busy',
+    );
+  });
+
+  it('says what Remote access off means in the words Settings uses', async () => {
+    install({});
+    await mount();
+
+    expect(rowOf(REMOTE_ACCESS_SETTINGS.remoteAccess.id).textContent).toContain(
+      `${REMOTE_ACCESS_SETTINGS.remoteAccess.description}${REMOTE_ACCESS_STATE_LINE.off}`,
     );
   });
 

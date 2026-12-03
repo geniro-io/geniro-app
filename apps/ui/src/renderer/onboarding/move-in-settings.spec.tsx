@@ -324,7 +324,7 @@ describe('MoveInSettings', () => {
     ].filter(
       (span) =>
         span.textContent ===
-        'Downloads a search model once (about 260 MB) and runs it only on this Mac.',
+        'A one-time download of the 260 MB search model from Geniro’s releases. It runs on this Mac.',
     );
     expect(holders.map((span) => span.className)).toEqual(['block']);
   });

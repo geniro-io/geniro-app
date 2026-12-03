@@ -15,3 +15,9 @@ export const REMOTE_ACCESS_SETTINGS = defineSettings('remote-access', {
     hint: 'Runs a tunnel client on this Mac (cloudflared, else ngrok) and forwards a public address to it. Anyone with the link reaches the pairing screen, so the 6-digit code becomes the only thing in front of your agents.\n\nPressing Get an address starts the tunnel program (cloudflared, else ngrok) and shows a public link once it connects. Anyone who gets that link sees the pairing screen, so keep the pairing code private. The link may change each time it opens (cloudflared always gives a new one), and Close address shuts it down; Cancel stops a connection that is still starting.',
   },
 });
+
+/** What the switch's current state means, under the catalog line. */
+export const REMOTE_ACCESS_STATE_LINE = {
+  on: 'This Mac listens for devices on your network.',
+  off: 'Off, the port is never opened at all.',
+} as const;

@@ -1720,9 +1720,10 @@ export function Settings({
                         ) : null}
                         <div className="flex items-start justify-between gap-[12px]">
                           <p className="min-w-0 text-[12px] leading-[17px] text-hint">
-                            Handed to every agent at the start of each new chat
-                            or team run — one already running keeps what it
-                            started with.
+                            {
+                              INSTRUCTIONS_SETTINGS.customInstructions
+                                .description
+                            }
                           </p>
                           <Button
                             type="button"

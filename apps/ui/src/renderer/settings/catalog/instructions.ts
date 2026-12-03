@@ -8,7 +8,8 @@ export const INSTRUCTIONS_SETTINGS = defineSettings('instructions', {
   },
   customInstructions: {
     label: 'For every agent',
-    description: 'Your standing instructions, handed to every new chat.',
+    description:
+      'Handed to every agent at the start of each new chat or team run — one already running keeps what it started with.',
     hint: 'Text you write here is handed to every agent at the start of every new chat and team run, before your first message — a good place for how you like to work ("prefer small diffs", "answer briefly").\n\nA chat that is already running keeps what it started with. Remove from existing chats takes it out of those too.',
   },
   commandCenter: {

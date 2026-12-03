@@ -11,7 +11,11 @@ import { SettingsPanelRow } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Expand } from '../components/ui/expand';
 import { ProgressBar } from '../components/ui/progress-bar';
-import { megabytes, messageOf } from '../settings/search-model-state';
+import {
+  megabytes,
+  messageOf,
+  searchModelLine,
+} from '../settings/search-model-state';
 import type { CatalogEntry } from '../settings/settings-catalog';
 
 /** Runs one write after the ones before it, so two never race in main. */
@@ -92,9 +96,8 @@ export function searchNote(state: SearchModelState | null): React.ReactNode {
   const total = `${megabytes(state.totalBytes)} MB`;
   switch (state.phase) {
     case 'unsupported':
-      return `Needs macOS 14 or later. This Mac runs macOS ${state.systemVersion ?? ''} — search keeps matching words.`;
     case 'off':
-      return `Downloads a search model once (about ${total}) and runs it only on this Mac.`;
+      return searchModelLine(state);
     case 'downloading':
       return (
         <span className="inline-flex min-w-0 items-center gap-[8px]">

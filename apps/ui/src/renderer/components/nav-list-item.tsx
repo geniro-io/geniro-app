@@ -1,3 +1,4 @@
+import { AttentionBar } from './attention-bar';
 import { cn } from './ui/utils';
 
 /**
@@ -39,6 +40,7 @@ export function NavListItem({
   onDragOver,
   onDragEnd,
   onContextMenu,
+  attention = false,
   data,
 }: {
   active: boolean;
@@ -86,6 +88,11 @@ export function NavListItem({
    * it.
    */
   onContextMenu?: (event: React.MouseEvent) => void;
+  /**
+   * The row waits on the user: its straight attention bar sits at the row's
+   * left edge, beside the content rather than inside it.
+   */
+  attention?: boolean;
   /** `data-*` attributes for the row's `li`, which specs and stands find it by. */
   data?: Readonly<Record<`data-${string}`, string>>;
 }): React.JSX.Element {
@@ -126,6 +133,7 @@ export function NavListItem({
           </>
         )}
       </div>
+      {attention ? <AttentionBar /> : null}
     </li>
   );
 }

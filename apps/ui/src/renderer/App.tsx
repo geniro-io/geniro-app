@@ -1218,7 +1218,6 @@ export function App(): React.JSX.Element {
                               setMemoryConflictsRequest(false)
                             }
                             memoryWaiting={memoryWaiting}
-                            onClisDetected={cliAttention.adopt}
                             onOpenThread={openThreadFromPage}
                             section={settingsSection}
                             onSectionChange={setSettingsSection}

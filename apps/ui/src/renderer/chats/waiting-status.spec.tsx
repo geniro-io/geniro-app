@@ -3,6 +3,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  ATTENTION_CHIP_CLASS,
+  ATTENTION_CHIP_HOVER_CLASS,
+} from '../components/attention-chip';
 import type { WaitReading } from './waiting';
 import { WaitingStatus } from './waiting-status';
 
@@ -49,13 +53,33 @@ describe('WaitingStatus', () => {
     ]);
 
     expect(view.querySelector('[data-slot="waiting-total"]')?.textContent).toBe(
-      '4 need you',
+      '4 threads waiting',
+    );
+    const button = view.querySelector<HTMLButtonElement>(
+      '[data-slot="waiting-status"]',
     );
     expect(
-      view
-        .querySelector<HTMLButtonElement>('[data-slot="waiting-status"]')
-        ?.classList.contains('text-attention'),
+      ATTENTION_CHIP_CLASS.split(' ').every((name) =>
+        button?.classList.contains(name),
+      ),
     ).toBe(true);
+    expect(button?.querySelector('svg')?.getAttribute('class')).toContain(
+      'text-attention',
+    );
+  });
+
+  it('hovers and focuses with the shared attention chip, not the title bar’s neutral hover', () => {
+    const button = render([
+      reading('a', 'asking'),
+    ]).querySelector<HTMLButtonElement>('[data-slot="waiting-status"]');
+    const classes = [...(button?.classList ?? [])];
+
+    expect(ATTENTION_CHIP_HOVER_CLASS).toMatch(/^is-hover:bg-/);
+    expect(classes).toContain(ATTENTION_CHIP_HOVER_CLASS);
+    expect(classes).toContain('focus-outline');
+    expect(classes.filter((name) => /(^|:|is-)hover:bg-/.test(name))).toEqual([
+      ATTENTION_CHIP_HOVER_CLASS,
+    ]);
   });
 
   it('keeps each state’s word in its name, and draws the ⌘J keycap', () => {
@@ -72,6 +96,14 @@ describe('WaitingStatus', () => {
       '1 asking, 2 unread — open the one that has waited longest (⌘J)',
     );
     expect(button?.textContent).toContain('⌘J');
+  });
+
+  it('says one thread waiting in the singular', () => {
+    const view = render([reading('a', 'asking')]);
+
+    expect(view.querySelector('[data-slot="waiting-total"]')?.textContent).toBe(
+      '1 thread waiting',
+    );
   });
 
   it('draws nothing while nothing waits, nor while only working threads exist', () => {

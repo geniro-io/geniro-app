@@ -435,6 +435,22 @@ export function isWorkingRunStatus(status: RunStatusKind): boolean {
 }
 
 /**
+ * The statuses the sidebar's Working filter counts: working, held or
+ * monitoring. Each draws a live glyph, so an unread one keeps it.
+ */
+export function isWorkingFilterStatus(status: RunStatusKind): boolean {
+  return isWorkingRunStatus(status) || status === 'monitoring';
+}
+
+/**
+ * A row that waits on the user: asking, failed, or unread. It draws the
+ * attention bar, and the sidebar's Needs you filter counts it.
+ */
+export function needsUser(status: RunStatusKind, unseen: boolean): boolean {
+  return status === 'needs-input' || status === 'failed' || unseen;
+}
+
+/**
  * This run has stopped for good — nothing further will arrive for it.
  *
  * Deliberately takes the status {@link displayRunStatus} produced rather than

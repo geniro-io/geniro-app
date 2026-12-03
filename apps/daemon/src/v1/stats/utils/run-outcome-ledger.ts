@@ -52,6 +52,7 @@ export function withHistory(
     owner: row.prOwner,
     repo: row.prRepo,
     number: row.prNumber,
+    url: row.prUrl,
   });
   const pullRequest = history.find(
     (entry) => pullRequestOutcomeKey(entry) === key,

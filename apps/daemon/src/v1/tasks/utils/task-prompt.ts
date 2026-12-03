@@ -31,9 +31,10 @@ const REPORT_CONTENT =
  * need is for the pull request to EXIST and to be opened the one way that
  * capture can see.
  *
- * `gh pr create` is named for exactly that reason rather than as a suggestion:
- * the capture matches a tool call running that command paired with a result
- * carrying a `…/pull/<n>` URL, which is what keeps somebody else's pull request
+ * `gh pr create` and `glab mr create` are named for exactly that reason rather
+ * than as a suggestion, both because the daemon runs no git and cannot read the
+ * origin host: the capture matches a tool call running that command paired with
+ * a result carrying a `…/pull/<n>` or `…/-/merge_requests/<n>` URL, which is what keeps somebody else's pull request
  * — a `gh pr view`, a `git push` hint — from being filed as this card's work.
  * One opened through the web, or through `gh api`, is a real pull request that
  * the board will never show.
@@ -44,7 +45,7 @@ const REPORT_CONTENT =
  * satisfy an instruction.
  */
 const REPORT_PULL_REQUEST =
-  'When the work leaves commits behind, open a pull request for it with `gh pr create` before you report, and give the link in the report. That command is also how the board attaches the pull request to the card as the result of the work, so one opened any other way will not appear there. Say in the report that there was nothing to open one for when that is the case.';
+  'When the work leaves commits behind, open a pull request for it before you report — `gh pr create` on a GitHub repository, `glab mr create` on a GitLab one, to match the origin remote — and give the link in the report. That command is also how the board attaches the pull request or merge request to the card as the result of the work, so one opened any other way will not appear there. Say in the report that there was nothing to open one for when that is the case.';
 /**
  * The PICTURES of the work — screenshots of a UI change, a chart it produced —
  * and the one form the board can collect them in.

@@ -266,10 +266,8 @@ function readPullRequestRefs(rows: readonly unknown[]): DisplayedPullRequest[] {
     if (row === null || typeof row !== 'object') {
       continue;
     }
-    const { owner, repo, number, url, seq, opened, outcome } = row as Record<
-      string,
-      unknown
-    >;
+    const { owner, repo, number, url, seq, opened, outcome, kind, host, path } =
+      row as Record<string, unknown>;
     if (
       typeof owner === 'string' &&
       owner !== '' &&
@@ -297,6 +295,13 @@ function readPullRequestRefs(rows: readonly unknown[]): DisplayedPullRequest[] {
         // Carried on every announce: the list is replaced whole from each one,
         // so an announce read without it would wipe the shelf's badge.
         outcome: readPullRequestOutcome(outcome),
+        ...(kind === 'gitlab' &&
+        typeof host === 'string' &&
+        host !== '' &&
+        typeof path === 'string' &&
+        path !== ''
+          ? { kind, host, path }
+          : {}),
       });
     }
   }

@@ -8,6 +8,18 @@ import {
   TASK_REPORT_INSTRUCTIONS_TEAM,
 } from './task-prompt';
 
+describe('the report instructions — the result', () => {
+  it('name the create command of both hosts, so the card collects a pull request or a merge request', () => {
+    for (const text of [
+      TASK_REPORT_INSTRUCTIONS,
+      TASK_REPORT_INSTRUCTIONS_TEAM,
+    ]) {
+      expect(text).toContain('`gh pr create`');
+      expect(text).toContain('`glab mr create`');
+    }
+  });
+});
+
 describe('the report instructions — screenshots', () => {
   it('ask both engines for them in the ONE shape the settle collects', () => {
     // The example the instruction gives must itself be something the settle

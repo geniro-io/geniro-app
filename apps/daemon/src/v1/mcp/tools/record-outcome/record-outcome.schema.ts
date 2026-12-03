@@ -19,12 +19,12 @@ export function recordOutcomeSchema(): Record<string, unknown> {
       pr_number: {
         type: 'integer',
         minimum: 1,
-        description: 'The pull request number.',
+        description: 'The pull request or merge request number.',
       },
       pr_url: {
         type: 'string',
         description:
-          "The pull request's github.com URL (https://github.com/<owner>/<repo>/pull/<number>); it must name the same number.",
+          "The pull request's or merge request's URL (https://github.com/<owner>/<repo>/pull/<number>, or https://<host>/<path>/-/merge_requests/<number> on GitLab); it must name the same number.",
       },
       draft: {
         type: 'boolean',

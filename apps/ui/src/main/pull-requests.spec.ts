@@ -4,8 +4,9 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parsePullRequests, readPullRequestsByRef } from './github-prs';
 import { ALL_AGENT_ENV_KEYS } from './probe-env';
+import { readPullRequestsByRef } from './pull-requests';
+import { parsePullRequests } from './pull-requests-github';
 
 /**
  * Driven against a REAL `gh` subprocess — a shim script put on `$PATH` —
@@ -483,6 +484,30 @@ describe('readPullRequestsByRef', () => {
     expect(results[0]?.pullRequest?.checks).toBe('failing');
   });
 
+  it('asks about at most 24 repositories in one resolve and returns every ref', async () => {
+    installGhShim(recordingShim());
+    const refs = Array.from({ length: 25 }, (_, at) =>
+      ref('acme', `repo-${at}`, 1),
+    );
+
+    const results = await readPullRequestsByRef(refs);
+
+    expect(ghCalls()).toHaveLength(24);
+    expect(ghCalls().some((call) => call.includes('name=repo-24'))).toBe(false);
+    expect(results).toHaveLength(25);
+    expect(results[24]).toEqual({ ref: refs[24], pullRequest: null });
+  });
+
+  it('asks nothing about a ref whose number is not a positive integer', async () => {
+    installGhShim(recordingShim());
+    const zero = ref('acme', 'platform', 0);
+
+    const results = await readPullRequestsByRef([zero]);
+
+    expect(ghCalls()).toEqual([]);
+    expect(results).toEqual([{ ref: zero, pullRequest: null }]);
+  });
+
   it('still returns the ref when gh cannot answer at all', async () => {
     // The thread demonstrably opened it — that is why it is in the list — so a
     // logged-out CLI must cost the STATE and not the row.
@@ -492,6 +517,27 @@ describe('readPullRequestsByRef', () => {
 
     expect(results).toEqual([
       { ref: ref('acme', 'platform', 7), pullRequest: null },
+    ]);
+  });
+
+  it('says gh is signed out when it reports a missing login', async () => {
+    installGhShim(
+      `echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4`,
+    );
+
+    const results = await readPullRequestsByRef([ref('acme', 'platform', 7)]);
+
+    expect(results).toEqual([
+      {
+        ref: ref('acme', 'platform', 7),
+        pullRequest: null,
+        access: {
+          reason: 'signed-out',
+          cli: 'gh',
+          host: 'github.com',
+          command: ['gh', 'auth', 'login'],
+        },
+      },
     ]);
   });
 

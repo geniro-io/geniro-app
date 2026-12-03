@@ -452,6 +452,29 @@ describe('TaskCard — the pull request', () => {
     expect(el.getAttribute('aria-label')).toContain('110');
   });
 
+  it('draws a merge request as its bang number, with its full path in the tooltip', () => {
+    const el = card({
+      pullRequests: [
+        {
+          owner: 'group/sub',
+          repo: 'web',
+          number: 42,
+          url: 'https://gitlab.com/group/sub/web/-/merge_requests/42',
+          seq: 1,
+          kind: 'gitlab',
+          host: 'gitlab.com',
+          path: 'group/sub/web',
+        },
+      ],
+    });
+
+    const label = el.querySelector('[data-slot="task-card-meta"] .font-mono');
+    expect(label?.textContent).toBe('!42');
+    expect(label?.parentElement?.getAttribute('title')).toBe(
+      'group/sub/web!42',
+    );
+  });
+
   it('is a LABEL, never a link — the card is one button', () => {
     // An anchor nested in a button is invalid markup that also steals the
     // card's own click, which is what opens the panel the link lives in.

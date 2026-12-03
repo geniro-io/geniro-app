@@ -244,6 +244,20 @@ describe('TimelinePanel — threads and messages', () => {
     expect(rowOf(el, 'pull_request').textContent).toContain('opened PR #418');
   });
 
+  it('names a GitLab merge request as an MR by its !number', () => {
+    const el = render({
+      events: [
+        eventOf('pull_request', 'mr-run', {
+          threadRunId: 'mr-run',
+          threadTitle: 'Retry the web client',
+          detail: '!42',
+        }),
+      ],
+    });
+
+    expect(rowOf(el, 'pull_request').textContent).toContain('opened MR !42');
+  });
+
   it('gives a user message no button, only the words You wrote', () => {
     const el = render();
 
@@ -535,7 +549,7 @@ describe('TimelinePanel — board card and project', () => {
         eventOf(kind, kind, {
           threadRunId: 'run-card',
           threadTitle: 'Build the export',
-          detail: kind === 'pull_request' ? '418' : null,
+          detail: kind === 'pull_request' ? `#${418}` : null,
           task: CARD,
           project: APP,
           awaitingReply: kind === 'manager_message',
@@ -583,7 +597,7 @@ describe('TimelinePanel — archiving a finished thread', () => {
           eventOf('pull_request', 'board-run', {
             threadRunId: 'board-run',
             threadTitle: 'Release notes',
-            detail: '418',
+            detail: `#${418}`,
           }),
         ],
       },

@@ -16,10 +16,20 @@ import {
   doneMarksOf,
   MAX_DONE_MARK_ROWS,
 } from '../utils/pull-request-done-marks';
+import {
+  parsePullRequestUrl,
+  type PullRequestIdentity,
+  type PullRequestRef,
+  pullRequestRefOf,
+  storedRefFields,
+} from '../utils/pull-request-ref';
 import { PullRequestLifecycleService } from './pull-request-lifecycle.service';
 
-/** One pull request of a run, with the rows that said it was done and its life on GitHub. */
-export interface RunPullRequestLife {
+/** One pull request of a run, with the rows that said it was done and its life on GitHub or GitLab; `kind`, `host` and `path` only on a GitLab one. */
+export interface RunPullRequestLife extends Pick<
+  PullRequestIdentity,
+  'kind' | 'host' | 'path'
+> {
   key: string;
   owner: string;
   repo: string;
@@ -56,35 +66,64 @@ export class PullRequestAfterDoneService {
    */
   async mentioned(
     at: RunAtSnapshot,
-    named: { owner?: string; repo?: string; number: number },
+    named: {
+      owner?: string;
+      repo?: string;
+      number: number;
+      host?: string;
+    },
   ): Promise<RunPullRequestLife | null> {
-    const links = new RegExp(
+    const githubLinks = new RegExp(
       `github\\.com/([\\w.-]+)/([\\w.-]+)/pull/${named.number}(?!\\d)`,
       'gi',
     );
-    const repositories = new Map<string, { owner: string; repo: string }>();
+    const gitlabLinks = new RegExp(
+      `https://[A-Za-z0-9][A-Za-z0-9.-]*(?::\\d{1,5})?/(?:[\\w.-]+/)+[\\w.-]+/-/merge_requests/${named.number}(?!\\d)`,
+      'g',
+    );
+    const asked =
+      named.owner === undefined || named.repo === undefined
+        ? null
+        : `${named.owner}/${named.repo}`.toLowerCase();
+    const linked = new Map<string, PullRequestRef>();
+    const consider = (ref: PullRequestRef | null): void => {
+      if (
+        ref !== null &&
+        (asked === null ||
+          asked === `${ref.owner}/${ref.repo}`.toLowerCase()) &&
+        (named.host === undefined || named.host === ref.host)
+      ) {
+        linked.set(pullRequestOutcomeKey(ref), ref);
+      }
+    };
     for (const row of await this.search.runRowsMatching(
       at.run.id,
-      `"pull ${named.number}"`,
+      `"pull ${named.number}" OR "merge_requests/${named.number}"`,
       at.snapshotSeq,
       MAX_DONE_MARK_ROWS,
     )) {
-      for (const [, owner, repo] of row.text.matchAll(links)) {
-        const key = `${owner}/${repo}`.toLowerCase();
-        const asked =
-          named.owner === undefined || named.repo === undefined
-            ? null
-            : `${named.owner}/${named.repo}`.toLowerCase();
-        if (asked === null || asked === key) {
-          repositories.set(key, { owner: owner!, repo: repo! });
-        }
+      for (const [, owner, repo] of row.text.matchAll(githubLinks)) {
+        consider(
+          parsePullRequestUrl(
+            `https://github.com/${owner}/${repo}/pull/${named.number}`,
+          ),
+        );
+      }
+      for (const [url] of row.text.matchAll(gitlabLinks)) {
+        consider(parsePullRequestUrl(url));
       }
     }
-    const [repository, ...others] = repositories.values();
-    if (repository === undefined || others.length > 0) {
+    const [linkedRef, ...others] = linked.values();
+    if (linkedRef === undefined || others.length > 0) {
       return null;
     }
-    const ref = { ...repository, number: named.number };
+    const ref = {
+      owner: linkedRef.owner,
+      repo: linkedRef.repo,
+      number: linkedRef.number,
+      url: linkedRef.url,
+      ...storedRefFields(linkedRef),
+    };
     const key = pullRequestOutcomeKey(ref);
     const rows = await this.search.runRowsMatching(
       at.run.id,
@@ -96,7 +135,6 @@ export class PullRequestAfterDoneService {
     return {
       key,
       ...ref,
-      url: `https://github.com/${ref.owner}/${ref.repo}/pull/${ref.number}`,
       marks: doneMarksOf(ref, undefined, rows),
       read: reads.get(key) ?? { unavailable: 'read-budget-spent' },
     };
@@ -112,10 +150,7 @@ export class PullRequestAfterDoneService {
       entries: Omit<RunPullRequestLife, 'read'>[];
     }[] = [];
     for (const { run, snapshotSeq, outcomes } of runs) {
-      const refs = new Map<
-        string,
-        { owner: string; repo: string; number: number; url: string }
-      >();
+      const refs = new Map<string, PullRequestIdentity & { url: string }>();
       for (const pullRequest of [
         ...readRunPullRequests(run.pullRequests),
         ...readRunPullRequests(run.touchedPullRequests),
@@ -149,6 +184,7 @@ export class PullRequestAfterDoneService {
           repo: ref.repo,
           number: ref.number,
           url: ref.url,
+          ...storedRefFields(pullRequestRefOf(ref)),
           marks: doneMarksOf(ref, byKey.get(key), rows),
         })),
       });

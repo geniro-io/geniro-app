@@ -3306,6 +3306,27 @@ describe('ItemDao (in-memory sqlite)', () => {
       expect(window.map((row) => row.seq)).toEqual([5, 6]);
       expect(open.map((row) => row.seq)).toEqual([5, 6, 9]);
     });
+
+    it('reads a tool result carrying a GitLab merge request URL', async () => {
+      await insert(
+        'run-mr',
+        2,
+        'tool_result',
+        JSON.stringify({
+          result: 'https://git.acme.dev/acme/web/-/merge_requests/42',
+        }),
+      );
+      await insert(
+        'run-mr',
+        3,
+        'tool_result',
+        JSON.stringify({ result: 'ok' }),
+      );
+
+      const rows = await dao.pullRequestCandidates('run-mr', 0);
+
+      expect(rows.map((row) => row.seq)).toEqual([2]);
+    });
   });
 
   describe('pullRequestNamingCandidates', () => {

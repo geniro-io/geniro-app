@@ -79,6 +79,8 @@ describe('threadAnalysisGuide', () => {
       expect(guide).toContain(
         '`pushes` leaves out the opening push (every head GitHub first saw within 60 s of the pull request opening)',
       );
+      expect(guide).toContain('GitHub or GitLab was not read for it');
+      expect(guide).toContain('write "not read", never zero');
       expect(guide).toContain('a bot reviews only outside draft');
       expect(guide).toContain('a CI job is skipped on draft');
       expect(guide).toContain(

@@ -2430,7 +2430,7 @@ export class CursorAcpAdapter extends AgentAdapter {
    * evidence). A named configuration is its own account, and the default
    * account never lists its conversations.
    *
-   * Fails closed and silent, exactly as `main/github-prs.ts` does for the same
+   * Fails closed and silent, exactly as `main/pull-requests.ts` does for the same
    * shape of call: a profile with no identity or no login answers
    * {@link ACCOUNT_SIGNED_OUT}, and a denied prompt, a refused request or a
    * reply this build cannot read answer null; the poller reads both as "no cost

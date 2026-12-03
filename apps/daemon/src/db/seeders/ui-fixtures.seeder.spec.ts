@@ -134,7 +134,12 @@ describe('UiFixturesSeeder', () => {
     const filed = async (group: RunGroup): Promise<string[]> =>
       (await em.find(Run, { groupId: group.id })).map((run) => run.id).sort();
     expect(await filed(groups[0]!)).toEqual(
-      ['shelf-all-settled', 'shelf-one-open', 'shelf-three-open']
+      [
+        'shelf-all-settled',
+        'shelf-gitlab-merge-request',
+        'shelf-one-open',
+        'shelf-three-open',
+      ]
         .map((name) => fixtureId(name))
         .sort(),
     );
@@ -220,6 +225,53 @@ describe('UiFixturesSeeder', () => {
     expect(items.find((item) => item.seq === pullRequests[0]?.seq)?.kind).toBe(
       'tool_result',
     );
+  }, 30_000);
+
+  it('stores a self-hosted GitLab merge request with its host, path and the item that reported it', async () => {
+    const em = await seed();
+    const run = await em.findOneOrFail(
+      Run,
+      fixtureId('shelf-gitlab-merge-request'),
+    );
+    const pullRequests = JSON.parse(run.pullRequests ?? '[]') as {
+      seq: number;
+    }[];
+    expect(pullRequests).toEqual([
+      {
+        owner: 'acme/platform',
+        repo: 'web',
+        number: 42,
+        url: 'https://git.acme.dev/acme/platform/web/-/merge_requests/42',
+        kind: 'gitlab',
+        host: 'git.acme.dev',
+        path: 'acme/platform/web',
+        seq: 3,
+      },
+    ]);
+    const items = await em.find(
+      Item,
+      { runId: run.id },
+      { orderBy: { seq: 'asc' } },
+    );
+    const reporter = items.find((item) => item.seq === pullRequests[0]?.seq);
+    expect(reporter?.kind).toBe('tool_result');
+    expect(JSON.stringify(reporter?.payload)).toContain(
+      'git.acme.dev/acme/platform/web/-/merge_requests/42',
+    );
+    expect(
+      items.some((item) =>
+        JSON.stringify(item.payload).includes('glab mr create'),
+      ),
+    ).toBe(true);
+  }, 30_000);
+
+  it('keeps the GitHub fixtures free of host fields', async () => {
+    const em = await seed();
+    const run = await em.findOneOrFail(Run, fixtureId('shelf-one-open'));
+    for (const row of JSON.parse(run.pullRequests ?? '[]') as object[]) {
+      expect(row).not.toHaveProperty('kind');
+      expect(row).not.toHaveProperty('host');
+    }
   }, 30_000);
 
   it('replaces its own fixtures when seeded again rather than doubling them', async () => {

@@ -15,6 +15,7 @@ import {
   ThreadFoot,
   type ThreadIdentity,
 } from '../components/thread-head';
+import type { ThreadPullRequest } from '../components/thread-labels';
 import {
   CardAge,
   EventRow,
@@ -62,7 +63,8 @@ export interface ThreadEventCardProps {
   outcome?: string | null;
   /** The manager's short name for the thread (`t22`). */
   handle?: string | null;
-  pullRequest?: number | null;
+  /** Its pull request: a bare number, or the pull request itself when known, whose URL tells a merge request (`!N`) apart. */
+  pullRequest?: number | ThreadPullRequest | null;
   /** When the row was written, which a Done card's foot dates it by. */
   at?: string | null;
   /** The row's seq, by which a Done card is dismissed. */
@@ -74,15 +76,19 @@ export interface ThreadEventCardProps {
 function identityOf(
   known: ThreadIdentity | null,
   title: string,
-  pullRequest: number | null,
+  pullRequest: number | ThreadPullRequest | null,
 ): ThreadIdentity {
   const identity = known ?? bareThreadIdentity(title);
-  return identity.pullRequest !== null || pullRequest === null
-    ? identity
-    : {
-        ...identity,
-        pullRequest: { number: pullRequest, state: null, url: null },
-      };
+  if (identity.pullRequest !== null || pullRequest === null) {
+    return identity;
+  }
+  return {
+    ...identity,
+    pullRequest:
+      typeof pullRequest === 'number'
+        ? { number: pullRequest, state: null, url: null }
+        : pullRequest,
+  };
 }
 
 function linkPullRequest(url: string, label: React.ReactNode): React.ReactNode {
@@ -402,7 +408,16 @@ export function ThreadEventRow({
               title={done.title}
               handle={done.handle}
               text={done.summary}
-              pullRequest={done.pullRequest}
+              pullRequest={
+                done.pullRequest !== null &&
+                typeof done.pullRequestUrl === 'string'
+                  ? {
+                      number: done.pullRequest,
+                      state: null,
+                      url: done.pullRequestUrl,
+                    }
+                  : done.pullRequest
+              }
               at={at}
               seq={seq ?? null}
             />

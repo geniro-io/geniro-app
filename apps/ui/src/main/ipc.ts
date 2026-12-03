@@ -46,7 +46,6 @@ import {
   readGitStamp,
   switchBranch,
 } from './git-info';
-import { readPullRequestsByRef } from './github-prs';
 import {
   ALLOW_REMOTELY,
   allowRemotelyExceptFields,
@@ -117,6 +116,7 @@ import {
   type NotificationTarget,
 } from './notifications/notifications.service';
 import { openInTerminal } from './open-terminal';
+import { readPullRequestsByRef } from './pull-requests';
 import { readFileLines } from './read-file-lines';
 import type { RemoteAccess } from './remote/remote-access';
 import { revealPath } from './reveal-path';

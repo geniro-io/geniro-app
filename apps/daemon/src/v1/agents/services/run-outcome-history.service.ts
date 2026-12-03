@@ -9,7 +9,7 @@ import {
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { asRecord, asString, parseJsonColumn } from '../utils/json-util';
-import { pullRequestOutcomeKey } from '../utils/pull-request-capture';
+import { pullRequestOutcomeKey } from '../utils/pull-request-ref';
 import { parseRunOutcomePayload } from '../utils/run-outcome-payload';
 import { outcomeHistoryFigures } from '../utils/run-outcomes';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
@@ -98,6 +98,7 @@ export class RunOutcomeHistoryService {
         owner: payload.prOwner,
         repo: payload.prRepo,
         number: payload.prNumber,
+        url: payload.prUrl,
       });
       const group = byPullRequest.get(key) ?? {
         owner: payload.prOwner,

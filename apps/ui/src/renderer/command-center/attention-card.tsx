@@ -17,6 +17,7 @@ import {
   bareThreadIdentity,
   ThreadActionButton,
 } from '../components/thread-head';
+import type { ThreadPullRequest } from '../components/thread-labels';
 import { ThreadLabelsRow } from '../components/thread-labels';
 import {
   CardAge,
@@ -205,9 +206,7 @@ export function AttentionCardBody({
           title={card.card.run.title ?? UNTITLED}
           handle={card.card.handle}
           text={card.card.report}
-          pullRequest={
-            card.card.run.pullRequests.find((pr) => pr.opened)?.number ?? null
-          }
+          pullRequest={openedPullRequestOf(card.card.run.pullRequests)}
           at={card.card.run.lastActivityAt ?? null}
           memoryKey={`attention:${card.key}`}
         />
@@ -225,4 +224,13 @@ export function AttentionCardBody({
         />
       );
   }
+}
+
+function openedPullRequestOf(
+  pullRequests: readonly { opened: boolean; number: number; url: string }[],
+): ThreadPullRequest | null {
+  const opened = pullRequests.find((pullRequest) => pullRequest.opened);
+  return opened === undefined
+    ? null
+    : { number: opened.number, state: null, url: opened.url };
 }

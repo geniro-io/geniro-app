@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GhCommandRunner } from '../chat.types';
 import type { ManagedCommandResult } from '../utils/managed-command';
 import {
+  failureOf,
   LIFECYCLE_READ_CONCURRENCY,
   OPEN_LIFECYCLE_TTL_MS,
   PullRequestLifecycleService,
@@ -37,6 +38,9 @@ const pullRequest = (state: 'OPEN' | 'MERGED', isDraft = false) => ({
 
 const ref = { owner: 'acme', repo: 'app', number: 7 };
 
+const noGlab: GhCommandRunner = () =>
+  Promise.reject(new Error('glab must not be run'));
+
 function serviceAnswering(answer: (args: string[]) => ManagedCommandResult): {
   service: PullRequestLifecycleService;
   calls: string[][];
@@ -46,7 +50,7 @@ function serviceAnswering(answer: (args: string[]) => ManagedCommandResult): {
     calls.push(command.args);
     return Promise.resolve(answer(command.args));
   };
-  return { service: new PullRequestLifecycleService(run), calls };
+  return { service: new PullRequestLifecycleService(run, noGlab), calls };
 }
 
 const isGraphql = (args: string[]): boolean => args[1] === 'graphql';
@@ -213,7 +217,7 @@ describe('PullRequestLifecycleService', () => {
       );
     };
 
-    await new PullRequestLifecycleService(run).readMany([ref], 12_000);
+    await new PullRequestLifecycleService(run, noGlab).readMany([ref], 12_000);
 
     expect(timeouts).toHaveLength(2);
     for (const timeout of timeouts) {
@@ -253,12 +257,234 @@ describe('PullRequestLifecycleService', () => {
         : ok({ total_count: 0, workflow_runs: [] });
     };
 
-    const reads = await new PullRequestLifecycleService(run).readMany(
+    const reads = await new PullRequestLifecycleService(run, noGlab).readMany(
       Array.from({ length: 20 }, (_, index) => ({ ...ref, number: index + 1 })),
     );
 
     expect(LIFECYCLE_READ_CONCURRENCY).toBe(8);
     expect(most).toBe(LIFECYCLE_READ_CONCURRENCY);
     expect([...reads.values()].every((read) => 'lifecycle' in read)).toBe(true);
+  });
+});
+
+const mergeRequest = (state = 'opened') => ({
+  data: {
+    project: {
+      mergeRequest: {
+        state,
+        draft: false,
+        createdAt: '2026-11-19T10:00:00Z',
+        mergedAt: null,
+        closedAt: null,
+        diffHeadSha: 'head',
+        sourceBranch: 'feature/x',
+        detailedMergeStatus: 'MERGEABLE',
+        headPipeline: { status: 'SUCCESS' },
+        pipelines: { nodes: [] },
+        discussions: { nodes: [] },
+      },
+    },
+  },
+});
+
+const hosts = (
+  ...entries: { host: string; state: string; subfolder?: string }[]
+) => ok({ hosts: entries.map((entry) => ({ subfolder: '', ...entry })) });
+
+const gitlabRef = {
+  owner: 'acme/platform',
+  repo: 'web',
+  number: 42,
+  url: 'https://gitlab.acme.dev/acme/platform/web/-/merge_requests/42',
+  kind: 'gitlab' as const,
+  host: 'gitlab.acme.dev',
+  path: 'acme/platform/web',
+};
+
+function gitlabService(glab: (args: string[]) => ManagedCommandResult): {
+  service: PullRequestLifecycleService;
+  glabCalls: string[][];
+} {
+  const glabCalls: string[][] = [];
+  const runGlab: GhCommandRunner = (command) => {
+    glabCalls.push(command.args);
+    return Promise.resolve(glab(command.args));
+  };
+  return {
+    service: new PullRequestLifecycleService(
+      () => Promise.reject(new Error('gh must not be run')),
+      runGlab,
+    ),
+    glabCalls,
+  };
+}
+
+const isAuth = (args: string[]): boolean => args[0] === 'auth';
+
+describe('PullRequestLifecycleService on GitLab', () => {
+  it('reads a merge request through one glab api call, its path and iid as variables only', async () => {
+    const { service, glabCalls } = gitlabService((args) =>
+      isAuth(args)
+        ? hosts({ host: 'gitlab.acme.dev', state: 'success' })
+        : ok(mergeRequest()),
+    );
+
+    const read = await service.read(gitlabRef);
+
+    expect(read).toMatchObject({
+      lifecycle: { state: 'open', headSha: 'head', unread: expect.any(Array) },
+    });
+    expect(glabCalls[0]).toEqual([
+      'auth',
+      'status',
+      '--all',
+      '--output',
+      'json',
+    ]);
+    const api = glabCalls[1]!;
+    expect(api.slice(0, 4)).toEqual([
+      'api',
+      '--hostname',
+      'gitlab.acme.dev',
+      'graphql',
+    ]);
+    expect(api).toContain('path=acme/platform/web');
+    expect(api).toContain('iid=42');
+    const query = api.find((arg) => arg.startsWith('query='))!;
+    expect(query).not.toContain('acme/platform');
+    expect(query).not.toContain('42');
+  });
+
+  it('strips a self-hosted instance subfolder from the project path', async () => {
+    const { service, glabCalls } = gitlabService((args) =>
+      isAuth(args)
+        ? hosts({
+            host: 'gitlab.acme.dev',
+            state: 'success',
+            subfolder: '/gitlab',
+          })
+        : ok(mergeRequest()),
+    );
+
+    await service.read({ ...gitlabRef, path: 'gitlab/acme/platform/web' });
+
+    expect(glabCalls[1]).toContain('path=acme/platform/web');
+  });
+
+  it('answers glab-signed-out for a host glab is not signed in to, without any api call', async () => {
+    const { service, glabCalls } = gitlabService((args) =>
+      isAuth(args)
+        ? hosts(
+            { host: 'gitlab.com', state: 'success' },
+            { host: 'gitlab.acme.dev', state: 'error' },
+          )
+        : ok(mergeRequest()),
+    );
+
+    expect(await service.read(gitlabRef)).toEqual({
+      unavailable: 'glab-signed-out',
+    });
+    expect(glabCalls.filter((args) => args[0] === 'api')).toEqual([]);
+  });
+
+  it('answers glab-signed-out for a host glab does not list at all', async () => {
+    const { service, glabCalls } = gitlabService((args) =>
+      isAuth(args)
+        ? hosts({ host: 'gitlab.com', state: 'success' })
+        : ok(mergeRequest()),
+    );
+
+    expect(await service.read(gitlabRef)).toEqual({
+      unavailable: 'glab-signed-out',
+    });
+    expect(glabCalls).toHaveLength(1);
+  });
+
+  it('reads the host list from stdout even when glab exits non-zero', async () => {
+    const { service } = gitlabService((args) =>
+      isAuth(args)
+        ? { ...hosts({ host: 'gitlab.acme.dev', state: 'success' }), code: 1 }
+        : { ...ok(mergeRequest()), code: 1 },
+    );
+
+    expect(await service.read(gitlabRef)).toMatchObject({
+      lifecycle: { state: 'open' },
+    });
+  });
+
+  it('answers glab-missing when glab cannot be started', async () => {
+    const { service } = gitlabService(() => ({
+      code: null,
+      stdout: '',
+      stderr: '',
+      timedOut: false,
+      spawnError: 'spawn glab ENOENT',
+    }));
+
+    expect(await service.read(gitlabRef)).toEqual({
+      unavailable: 'glab-missing',
+    });
+  });
+
+  it('asks glab which hosts are signed in once for several merge requests', async () => {
+    const { service, glabCalls } = gitlabService((args) =>
+      isAuth(args)
+        ? hosts({ host: 'gitlab.acme.dev', state: 'success' })
+        : ok(mergeRequest()),
+    );
+
+    await service.readMany([gitlabRef, { ...gitlabRef, number: 43 }]);
+
+    expect(glabCalls.filter(isAuth)).toHaveLength(1);
+  });
+
+  it('answers not-found for a project or merge request GitLab returns null for', async () => {
+    const { service } = gitlabService((args) =>
+      isAuth(args)
+        ? hosts({ host: 'gitlab.acme.dev', state: 'success' })
+        : ok({ data: { project: null } }),
+    );
+
+    expect(await service.read(gitlabRef)).toEqual({ unavailable: 'not-found' });
+  });
+
+  it('keeps a GitHub reading of the same number apart from the merge request', async () => {
+    const { service } = serviceAnswering((args) =>
+      isGraphql(args)
+        ? ok(pullRequest('OPEN'))
+        : ok({ total_count: 0, workflow_runs: [] }),
+    );
+
+    expect(await service.read(ref)).toMatchObject({
+      lifecycle: { unread: [] },
+    });
+  });
+});
+
+describe('failureOf', () => {
+  it.each([
+    [{ spawnError: 'ENOENT' }, 'glab-missing'],
+    [{ stderr: 'x: run glab auth login' }, 'glab-signed-out'],
+    [{ stderr: 'HTTP 401 Unauthorized' }, 'glab-signed-out'],
+    [{ stderr: '404 Project Not Found' }, 'not-found'],
+    [{ stderr: 'boom' }, 'unreadable'],
+  ])('reads glab output %j as %s', (partial, reason) => {
+    expect(
+      failureOf(
+        { code: 1, stdout: '', stderr: '', timedOut: false, ...partial },
+        'glab',
+      ),
+    ).toBe(reason);
+  });
+
+  it('keeps gh words for gh', () => {
+    expect(
+      failureOf({
+        code: 1,
+        stdout: '',
+        stderr: 'run glab auth login',
+        timedOut: false,
+      }),
+    ).toBe('unreadable');
   });
 });

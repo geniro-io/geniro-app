@@ -1805,10 +1805,30 @@ export type PullRequestChecks = 'passing' | 'running' | 'failing';
  * generated type it must be free to diverge from.
  */
 export interface PullRequestRef {
+  /** GitLab: the namespace, the path minus its last segment. */
   owner: string;
+  /** GitLab: the project, the last segment of the path. */
   repo: string;
   number: number;
   url: string;
+  /** Set on a GitLab merge request; absent means GitHub (`shared/pull-request-ref.ts`). */
+  kind?: 'github' | 'gitlab';
+  host?: string;
+  path?: string;
+}
+
+/**
+ * Why a ref's state could not be read, and the command that would fix it — a
+ * missing or signed-out `gh` or `glab`, a project the login cannot see, or a
+ * `glab` too old to answer. `command` is null when no command helps.
+ */
+export interface PullRequestAccess {
+  reason: 'cli-missing' | 'signed-out' | 'no-access' | 'outdated-cli';
+  cli: 'gh' | 'glab';
+  host: string;
+  /** The project path, for a `no-access` reading. */
+  path?: string;
+  command: string[] | null;
 }
 
 /**
@@ -1823,6 +1843,8 @@ export interface PullRequestRef {
 export interface PullRequestRefResult {
   ref: PullRequestRef;
   pullRequest: PullRequestInfo | null;
+  /** Set when `pullRequest` is null because a CLI, a login or access was missing. */
+  access?: PullRequestAccess;
 }
 
 /**

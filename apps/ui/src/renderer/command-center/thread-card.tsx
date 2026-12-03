@@ -59,7 +59,7 @@ export interface ThreadCardProps {
   face: ThreadFaceLook;
   pullRequest: {
     number: number;
-    state: ThreadPullRequestState;
+    state: ThreadPullRequestState | null;
     url: string | null;
   } | null;
   note: string | null;

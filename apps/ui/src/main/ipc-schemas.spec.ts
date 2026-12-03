@@ -8,6 +8,7 @@ import {
   gitDirSchema,
   memoryExportSaveSchema,
   notificationSchema,
+  pullRequestRefsSchema,
   settingsPatchSchema,
   storageEntryNameSchema,
   taskIdSchema,
@@ -47,10 +48,92 @@ describe('changesPullRequestsSchema', () => {
     expect(changesPullRequestsSchema.parse([noHead])).toEqual([noHead]);
   });
 
+  it('keeps a GitLab row whose repository is a group path', () => {
+    const nested = { ...row, repository: 'group/sub/web' };
+
+    expect(changesPullRequestsSchema.parse([nested])).toEqual([nested]);
+  });
+
+  it('drops a row whose group path has an option-like segment', () => {
+    expect(
+      changesPullRequestsSchema.parse([{ ...row, repository: 'group/-x/web' }]),
+    ).toEqual([]);
+  });
+
   it('caps how many pull requests one read weighs', () => {
     const parsed = changesPullRequestsSchema.parse(Array(100).fill(row));
 
     expect(parsed).toHaveLength(32);
+  });
+});
+
+describe('pullRequestRefsSchema', () => {
+  const gitlab = {
+    owner: 'group/sub',
+    repo: 'web',
+    number: 42,
+    url: 'https://gitlab.example.com:8443/group/sub/web/-/merge_requests/42',
+    kind: 'gitlab',
+    host: 'gitlab.example.com:8443',
+    path: 'group/sub/web',
+  };
+  const github = {
+    owner: 'acme',
+    repo: 'platform',
+    number: 7,
+    url: 'https://github.com/acme/platform/pull/7',
+  };
+
+  it('accepts a GitHub ref without a kind and a multi-segment GitLab ref', () => {
+    expect(pullRequestRefsSchema.parse([github, gitlab])).toEqual([
+      github,
+      gitlab,
+    ]);
+  });
+
+  it('refuses a ref whose URL is neither a pull request nor a merge request', () => {
+    expect(
+      pullRequestRefsSchema.safeParse([
+        { ...gitlab, url: 'https://gitlab.example.com/group/web/-/issues/42' },
+      ]).success,
+    ).toBe(false);
+  });
+
+  it('refuses a GitLab ref whose host option-like or whose URL host starts with a dash', () => {
+    expect(
+      pullRequestRefsSchema.safeParse([
+        {
+          ...gitlab,
+          url: 'https://-host/group/sub/web/-/merge_requests/42',
+          host: '-host',
+        },
+      ]).success,
+    ).toBe(false);
+  });
+
+  it('refuses a ref whose fields disagree with its URL', () => {
+    expect(
+      pullRequestRefsSchema.safeParse([{ ...gitlab, host: 'evil.example.com' }])
+        .success,
+    ).toBe(false);
+    expect(
+      pullRequestRefsSchema.safeParse([{ ...gitlab, path: 'other/web' }])
+        .success,
+    ).toBe(false);
+    expect(
+      pullRequestRefsSchema.safeParse([{ ...github, number: 8 }]).success,
+    ).toBe(false);
+    expect(
+      pullRequestRefsSchema.safeParse([{ ...gitlab, kind: 'github' }]).success,
+    ).toBe(false);
+  });
+
+  it('refuses a github.com URL that is not a pull request', () => {
+    expect(
+      pullRequestRefsSchema.safeParse([
+        { ...github, url: 'https://github.com/acme/platform/issues/7' },
+      ]).success,
+    ).toBe(false);
   });
 });
 

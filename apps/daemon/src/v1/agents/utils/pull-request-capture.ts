@@ -4,6 +4,17 @@ import type {
   PullRequestOutcome,
   RunPullRequest,
 } from '../chat.types';
+import {
+  parsePullRequestUrl,
+  type PullRequestIdentity,
+  pullRequestKey,
+  pullRequestOutcomeKey,
+  type PullRequestRef,
+  pullRequestRefOf,
+  storedRefFields,
+} from './pull-request-ref';
+
+export { pullRequestKey, pullRequestOutcomeKey };
 
 /**
  * Reading the pull requests a run OPENED out of the transcript it already
@@ -36,8 +47,9 @@ import type {
  */
 
 /**
- * A pull request URL on github.com that ENDS its line — alone, or after
- * whitespace or `=`.
+ * A URL that ENDS its line — alone, or after whitespace or `=` — which
+ * {@link parsePullRequestUrl} then reads as a GitHub pull request or a GitLab
+ * merge request.
  *
  * `\d+` is load-bearing rather than merely tidy: `git push` prints
  * `…/pull/new/<branch>` as its "create a pull request" hint, which sits in the
@@ -55,12 +67,12 @@ import type {
  * result of a call that RUNS `gh pr create` is read at all
  * ({@link runsPullRequestCreate}).
  *
- * github.com only. A GitHub Enterprise host would need its own base URL, and
- * guessing one from an arbitrary `https://…/pull/N` would file a link to
- * someone's blog post as a pull request.
+ * GitHub on github.com only: a GitHub Enterprise host would need its own base
+ * URL, and guessing one from an arbitrary `https://…/pull/N` would file a link
+ * to someone's blog post as a pull request. GitLab on any host, by its
+ * `/-/merge_requests/N` shape, since self-hosted GitLab is the common case.
  */
-const PULL_REQUEST_URL_LINE =
-  /(?:^|[\s=])(https:\/\/github\.com\/([A-Za-z0-9][\w.-]*)\/([A-Za-z0-9][\w.-]*)\/pull\/(\d+))$/;
+const URL_ENDING_LINE = /(?:^|[\s=])(https:\/\/\S+)$/;
 
 /**
  * What marks a tool call as OPENING a pull request rather than reading one.
@@ -76,7 +88,19 @@ const PULL_REQUEST_URL_LINE =
  * under this thread is the same mistake as the branch query, arrived at from
  * the other side.
  */
-const CREATE_MARKER = 'gh pr create';
+const CREATE_COMMANDS = [
+  { marker: 'gh pr create', kind: 'github' },
+  { marker: 'glab mr create', kind: 'gitlab' },
+] as const;
+
+/**
+ * `git push -o merge_request.create` (or `--push-option=`) asks GitLab to open
+ * a merge request for the pushed branch; GitLab answers with
+ * `remote: View merge request for <branch>:` and the URL on the next line.
+ */
+const PUSH_CREATE_OPTION = 'merge_request.create';
+const GIT_PUSH = /git(?:\s+-C\s+\S+)*\s+push(?=\s|$)/y;
+const MERGE_REQUEST_NOTICE = /^remote:\s+View merge request for .+:$/;
 
 /**
  * The characters after which a shell reads the next word as a COMMAND: a
@@ -142,13 +166,18 @@ const SHELL_WRAPPER = /(?:^|[\s/])(?:sh|bash|zsh|dash|ksh)\s+-[A-Za-z]*c$/;
  * span of markdown, it is being talked about.
  */
 export function runsPullRequestCreate(text: string): boolean {
+  return runsCommand(text, CREATE_COMMANDS[0].marker);
+}
+
+/** Whether `text` RUNS `marker`, by the rule {@link runsPullRequestCreate} states. */
+function runsCommand(text: string, marker: string): boolean {
   let from = 0;
   for (;;) {
-    const at = text.indexOf(CREATE_MARKER, from);
+    const at = text.indexOf(marker, from);
     if (at === -1) {
       return false;
     }
-    from = at + CREATE_MARKER.length;
+    from = at + marker.length;
     const after = text[from];
     // `gh pr created` is not the command either.
     if (after !== undefined && !/\s/.test(after)) {
@@ -248,14 +277,56 @@ function* stringsOf(value: unknown, depth = 0): Generator<string> {
   }
 }
 
-/** Whether this tool call is the one that opens a pull request. */
-export function isPullRequestCreateCall(input: unknown): boolean {
-  for (const text of stringsOf(input)) {
-    if (runsPullRequestCreate(text)) {
+/** Whether `text` runs `git push` (`git -C <dir> push` too) asking GitLab to open a merge request. */
+function runsMergeRequestPush(text: string): boolean {
+  if (!text.includes(PUSH_CREATE_OPTION)) {
+    return false;
+  }
+  for (
+    let at = text.indexOf('git');
+    at !== -1;
+    at = text.indexOf('git', at + 1)
+  ) {
+    GIT_PUSH.lastIndex = at;
+    if (GIT_PUSH.test(text) && atCommandPosition(text, at)) {
       return true;
     }
   }
   return false;
+}
+
+/** How a tool call opens pull requests, if it does: by host, and whether by a GitLab push. */
+export interface PullRequestCreateCall {
+  github: boolean;
+  gitlab: boolean;
+  gitlabPush: boolean;
+}
+
+/** What {@link PullRequestCreateCall} this tool call is, or null when it opens none. */
+export function pullRequestCreateCall(
+  input: unknown,
+): PullRequestCreateCall | null {
+  const found: PullRequestCreateCall = {
+    github: false,
+    gitlab: false,
+    gitlabPush: false,
+  };
+  for (const text of stringsOf(input)) {
+    for (const { marker, kind } of CREATE_COMMANDS) {
+      if (!found[kind] && runsCommand(text, marker)) {
+        found[kind] = true;
+      }
+    }
+    if (!found.gitlabPush && runsMergeRequestPush(text)) {
+      found.gitlabPush = true;
+    }
+  }
+  return found.github || found.gitlab || found.gitlabPush ? found : null;
+}
+
+/** Whether this tool call is one that opens a pull request or a merge request. */
+export function isPullRequestCreateCall(input: unknown): boolean {
+  return pullRequestCreateCall(input) !== null;
 }
 
 /**
@@ -271,27 +342,57 @@ export function isPullRequestCreateCall(input: unknown): boolean {
 export function readPullRequestUrls(
   text: string,
 ): Omit<RunPullRequest, 'seq'>[] {
-  const found: Omit<RunPullRequest, 'seq'>[] = [];
+  return readUrlLines(text).map(({ ref }) => capturedRow(ref));
+}
+
+/** Each pull request or merge request URL ending a line, and whether GitLab's push notice stands right above it. */
+function readUrlLines(
+  text: string,
+): { ref: PullRequestRef; afterPushNotice: boolean }[] {
+  const found: { ref: PullRequestRef; afterPushNotice: boolean }[] = [];
+  let previous = '';
   for (const raw of text.split('\n')) {
-    const match = PULL_REQUEST_URL_LINE.exec(raw.trim());
-    if (match === null) {
-      continue;
+    const line = raw.trim();
+    const url = URL_ENDING_LINE.exec(line)?.[1];
+    const ref = url === undefined ? null : parsePullRequestUrl(url);
+    if (ref !== null) {
+      found.push({ ref, afterPushNotice: MERGE_REQUEST_NOTICE.test(previous) });
     }
-    const [, url, owner, repo, number] = match;
-    // Every group is mandatory in the pattern, so a match has all four. The
-    // guard is here because `exec` types them optional, and asserting would be
-    // the same claim with nothing checking it.
-    if (
-      url === undefined ||
-      owner === undefined ||
-      repo === undefined ||
-      number === undefined
-    ) {
-      continue;
+    if (line.length > 0) {
+      previous = line;
     }
-    found.push({ owner, repo, number: Number(number), url });
   }
   return found;
+}
+
+function capturedRow(ref: PullRequestRef): Omit<RunPullRequest, 'seq'> {
+  return {
+    owner: ref.owner,
+    repo: ref.repo,
+    number: ref.number,
+    url: ref.url,
+    ...storedRefFields(ref),
+  };
+}
+
+/**
+ * The pull requests and merge requests one tool result reports OPENING, given
+ * what its call ran: a GitHub URL after `gh pr create`, a GitLab one after
+ * `glab mr create`, or the URL GitLab prints under its
+ * `View merge request for <branch>:` line after a `git push` that asked for
+ * one. The push's own `…/merge_requests/new?…` hint never parses as one.
+ */
+export function readCreatedPullRequests(
+  text: string,
+  call: PullRequestCreateCall,
+): Omit<RunPullRequest, 'seq'>[] {
+  return readUrlLines(text)
+    .filter(({ ref, afterPushNotice }) =>
+      ref.kind === 'github'
+        ? call.github
+        : call.gitlab || (call.gitlabPush && afterPushNotice),
+    )
+    .map(({ ref }) => capturedRow(ref));
 }
 
 /**
@@ -306,8 +407,9 @@ export function readPullRequestUrls(
  * 3: a CLI's record is kept only when the run opened that pull request or its
  * thread names it ({@link textNamesPullRequest}); a record stored before is
  * checked again on the re-read and dropped when the thread does not.
+ * 4: GitLab merge requests — `glab mr create` and a `git push` asking for one.
  */
-export const PULL_REQUEST_SCAN_VERSION = 3;
+export const PULL_REQUEST_SCAN_VERSION = 4;
 
 /**
  * The rows a thread names a pull request in: what the agent ran and was
@@ -324,27 +426,31 @@ export const PULL_REQUEST_NAMING_KINDS: readonly ItemKind[] = [
 
 /**
  * What a row must contain to name `pullRequest` ({@link textNamesPullRequest}):
- * the number, and either the repository's pull path or a `gh pr` command. The
- * database's prefilter is built from these, so it can never be narrower than
- * the rule. `repoPath` is lower-cased, for a lower-cased payload: GitHub names
- * a repository in any case.
+ * the number, and either the repository's pull or merge-request path or a
+ * `gh pr` / `glab mr` command. The database's prefilter is built from these,
+ * so it can never be narrower than the rule. `repoPath` is lower-cased, for a
+ * lower-cased payload: both hosts name a repository in any case.
  */
-export function pullRequestNamingNeedles(pullRequest: {
-  owner: string;
-  repo: string;
-  number: number;
-}): { number: string; repoPath: string; command: string } {
+export function pullRequestNamingNeedles(pullRequest: PullRequestIdentity): {
+  number: string;
+  repoPath: string;
+  command: string;
+} {
+  const ref = pullRequestRefOf(pullRequest);
   return {
-    number: String(pullRequest.number),
-    repoPath: `${pullRequest.owner}/${pullRequest.repo}/pull`.toLowerCase(),
-    command: GH_PR,
+    number: String(ref.number),
+    repoPath:
+      `${ref.path}/${ref.kind === 'gitlab' ? '-/merge_requests' : 'pull'}`.toLowerCase(),
+    command: ref.kind === 'gitlab' ? GLAB_MR : GH_PR,
   };
 }
 
 const GH_PR = 'gh pr ';
+const GLAB_MR = 'glab mr ';
 
-/** A `gh pr <verb> ` at one index (sticky), its arguments following. */
+/** A `gh pr <verb> ` or `glab mr <verb> ` at one index (sticky), its arguments following. */
 const GH_PR_VERB = /\bgh pr [a-z-]+ /y;
+const GLAB_MR_VERB = /\bglab mr [a-z-]+ /y;
 
 /**
  * One piece of a command's arguments (sticky), read from a row's stored JSON,
@@ -378,32 +484,37 @@ const TRAILING_PUNCTUATION = /[.,:!?]+$/;
  */
 export function textNamesPullRequest(
   payload: string,
-  pullRequest: { owner: string; repo: string; number: number },
+  pullRequest: PullRequestIdentity,
 ): boolean {
-  // Owner and repository are `[\w.-]` by the capture's own URL rule, so a dot
-  // is the one character that needs escaping.
-  const path = `${pullRequest.owner}/${pullRequest.repo}`.replaceAll(
-    '.',
-    '\\.',
-  );
-  const address = new RegExp(
-    `(?:github\\.com|repos)/${path}/pulls?/${pullRequest.number}(?!\\d)`,
-    'i',
-  );
+  const ref = pullRequestRefOf(pullRequest);
+  // Path segments are `[\w.-]` by the parser's own URL rule, so a dot is the
+  // one character that needs escaping.
+  const path = ref.path.replaceAll('.', '\\.');
+  const address =
+    ref.kind === 'gitlab'
+      ? new RegExp(`/${path}/-/merge_requests/${ref.number}(?!\\d)`, 'i')
+      : new RegExp(
+          `(?:github\\.com|repos)/${path}/pulls?/${ref.number}(?!\\d)`,
+          'i',
+        );
   if (address.test(payload)) {
     return true;
   }
-  const number = `${pullRequest.number}`;
+  const number = `${ref.number}`;
+  const [command, verb, sign] =
+    ref.kind === 'gitlab'
+      ? [GLAB_MR, GLAB_MR_VERB, '!']
+      : [GH_PR, GH_PR_VERB, '#'];
   for (
-    let at = payload.indexOf(GH_PR);
+    let at = payload.indexOf(command);
     at !== -1;
-    at = payload.indexOf(GH_PR, at + 1)
+    at = payload.indexOf(command, at + 1)
   ) {
-    GH_PR_VERB.lastIndex = at;
-    if (!GH_PR_VERB.test(payload)) {
+    verb.lastIndex = at;
+    if (!verb.test(payload)) {
       continue;
     }
-    ARGUMENT.lastIndex = GH_PR_VERB.lastIndex;
+    ARGUMENT.lastIndex = verb.lastIndex;
     for (
       let token = ARGUMENT.exec(payload);
       token !== null;
@@ -417,34 +528,12 @@ export function textNamesPullRequest(
       }
       const word =
         token[1] ?? token[2] ?? token[4]?.replace(TRAILING_PUNCTUATION, '');
-      if (word === number || word === `#${number}`) {
+      if (word === number || word === `${sign}${number}`) {
         return true;
       }
     }
   }
   return false;
-}
-
-/** The identity two captures of the same pull request share. */
-export function pullRequestKey(pullRequest: {
-  owner: string;
-  repo: string;
-  number: number;
-}): string {
-  return `${pullRequest.owner}/${pullRequest.repo}#${pullRequest.number}`;
-}
-
-/**
- * The identity a recorded outcome is filed under: {@link pullRequestKey} with
- * owner and repo case-folded, since GitHub resolves them case-insensitively
- * and an agent may write a URL in another case than the capture saw.
- */
-export function pullRequestOutcomeKey(pullRequest: {
-  owner: string;
-  repo: string;
-  number: number;
-}): string {
-  return pullRequestKey(pullRequest).toLowerCase();
 }
 
 /**
@@ -463,7 +552,7 @@ export const MAX_RUN_PULL_REQUESTS = 200;
  *
  * Ordered by the seq they were captured at — the order the thread opened them,
  * which is the order every surface reads them in — and deduplicated by
- * owner/repo/number, keeping the EARLIEST sighting: `gh pr create` prints the
+ * {@link pullRequestKey}, keeping the EARLIEST sighting: `gh pr create` prints the
  * URL once, but an agent that later runs `gh pr view` on its own pull request
  * would otherwise move it to the end of the thread's list.
  */
@@ -562,6 +651,11 @@ export function readRunPullRequests(
         number: row.number,
         url: row.url,
         seq: row.seq,
+        ...(row.kind === 'gitlab' &&
+        typeof row.host === 'string' &&
+        typeof row.path === 'string'
+          ? { kind: 'gitlab' as const, host: row.host, path: row.path }
+          : {}),
       });
     }
   }

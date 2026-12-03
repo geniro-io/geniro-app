@@ -175,6 +175,76 @@ describe('PullRequestAfterDoneService', () => {
     ).toBeNull();
   });
 
+  it('asks about a merge request by its stored GitLab ref and keeps its own URL', async () => {
+    await db.run('run-a');
+    await db.ensureIndex();
+    const merge = {
+      owner: 'g/sub',
+      repo: 'p',
+      number: 5,
+      url: 'https://git.acme.dev/g/sub/p/-/merge_requests/5',
+      seq: 2,
+      kind: 'gitlab',
+      host: 'git.acme.dev',
+      path: 'g/sub/p',
+    };
+
+    const lives = await service.forRuns([
+      {
+        run: {
+          id: 'run-a',
+          pullRequests: JSON.stringify([merge]),
+          touchedPullRequests: null,
+        },
+        snapshotSeq: 10,
+        outcomes: [],
+      },
+    ]);
+
+    expect(asked).toEqual([
+      expect.objectContaining({ kind: 'gitlab', host: 'git.acme.dev' }),
+    ]);
+    expect(lives.get('run-a')).toEqual([
+      expect.objectContaining({
+        key: 'git.acme.dev/g/sub/p!5',
+        url: 'https://git.acme.dev/g/sub/p/-/merge_requests/5',
+        kind: 'gitlab',
+        host: 'git.acme.dev',
+        path: 'g/sub/p',
+      }),
+    ]);
+  });
+
+  it('reads a merge request the run only links to from a message, with the linked URL', async () => {
+    await db.run('run-a');
+    await db.item('linked', {
+      runId: 'run-a',
+      seq: 3,
+      payload: said(
+        'Opened https://git.acme.dev/g/sub/p/-/merge_requests/5 for review.',
+      ),
+    });
+    await db.ensureIndex();
+    const at = {
+      run: { id: 'run-a', pullRequests: null, touchedPullRequests: null },
+      snapshotSeq: 10,
+      outcomes: [],
+    };
+
+    const life = await service.mentioned(at, { number: 5 });
+
+    expect(life).toMatchObject({
+      key: 'git.acme.dev/g/sub/p!5',
+      url: 'https://git.acme.dev/g/sub/p/-/merge_requests/5',
+      kind: 'gitlab',
+      host: 'git.acme.dev',
+      path: 'g/sub/p',
+    });
+    expect(
+      await service.mentioned(at, { number: 5, host: 'other.example' }),
+    ).toBeNull();
+  });
+
   it('asks GitHub nothing for a run that named no pull request', async () => {
     await db.run('run-a');
 

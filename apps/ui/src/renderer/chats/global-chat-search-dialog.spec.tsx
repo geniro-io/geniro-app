@@ -234,6 +234,47 @@ describe('GlobalChatSearchDialog', () => {
     expect(document.body.textContent).not.toContain('/shop');
   });
 
+  it('draws a merge request in the thread row as its bang number', async () => {
+    const gitlabUrl =
+      'https://gitlab.example.com/acme/shop/-/merge_requests/42';
+    const gitlab = {
+      owner: 'acme',
+      repo: 'shop',
+      number: 42,
+      url: gitlabUrl,
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'acme/shop',
+    } as const;
+    (
+      window as unknown as { geniro: { getPullRequestsByRef: unknown } }
+    ).geniro.getPullRequestsByRef = vi.fn(() =>
+      Promise.resolve([
+        {
+          ref: gitlab,
+          pullRequest: { ...RESOLVED.pullRequest, number: 42, url: gitlabUrl },
+        },
+      ]),
+    );
+    mount(
+      vi.fn().mockResolvedValue({
+        hits: [HIT],
+        partialReason: null,
+        runs: [
+          {
+            ...THREAD,
+            pullRequests: [{ ...THREAD.pullRequests[0], ...gitlab, seq: 4 }],
+          },
+        ],
+      }),
+    );
+    await type('платеж');
+
+    const badge = document.querySelector('[data-slot="current-pull-request"]');
+    expect(badge?.textContent).toContain('!42');
+    expect(badge?.textContent).not.toContain('#');
+  });
+
   it("reads each hit's state from its own thread and names reasoning as the speaker", async () => {
     const statusOf = vi.fn((run: ChatSearchThread) =>
       run.id === 'run-2' ? 'running' : 'completed',

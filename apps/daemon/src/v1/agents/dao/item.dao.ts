@@ -39,6 +39,7 @@ import {
   PULL_REQUEST_NAMING_KINDS,
   pullRequestNamingNeedles,
 } from '../utils/pull-request-capture';
+import type { PullRequestIdentity } from '../utils/pull-request-ref';
 import { newestItemAt } from '../utils/run-activity';
 import type { ToolUsageGroup } from '../utils/tool-usage';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
@@ -1167,10 +1168,10 @@ export class ItemDao extends BaseDao<Item> {
    * Tool RESULTS newer than `afterSeq` whose text could name a pull request —
    * the candidate set the capture pass reads (`utils/pull-request-capture.ts`).
    *
-   * The `LIKE` is a pre-filter, not the parser: it narrows thousands of rows to
-   * the handful worth running a regex over, and everything it lets through is
-   * checked properly upstream (a `…/pull/new/<branch>` push hint matches this
-   * and is not a pull request). Bounded by `seq` so the pass is INCREMENTAL —
+   * The `LIKE`s are a pre-filter, not the parser: they narrow thousands of rows
+   * to the handful worth running a regex over, and everything they let through
+   * is checked properly upstream (a `…/pull/new/<branch>` push hint matches and
+   * is not a pull request, nor is GitLab's `…/-/merge_requests/new?…`). Bounded by `seq` so the pass is INCREMENTAL —
    * the `(run_id, seq)` index serves the range directly, so a settled run whose
    * marker is current reads no payloads at all.
    *
@@ -1196,7 +1197,10 @@ export class ItemDao extends BaseDao<Item> {
           ...(throughSeq === undefined ? {} : { $lte: throughSeq }),
         },
         kind: 'tool_result',
-        payload: { $like: '%/pull/%' },
+        $or: [
+          { payload: { $like: '%/pull/%' } },
+          { payload: { $like: '%/-/merge_requests/%' } },
+        ],
       },
       {
         orderBy: { seq: 'asc' },
@@ -1242,7 +1246,7 @@ export class ItemDao extends BaseDao<Item> {
    */
   async pullRequestNamingCandidates(
     runId: string,
-    pullRequest: { owner: string; repo: string; number: number },
+    pullRequest: PullRequestIdentity,
     afterSeq: number,
     throughSeq: number,
     txEm?: EntityManager,

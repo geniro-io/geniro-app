@@ -80,7 +80,7 @@ interface RunFields {
     source?: 'recorded' | 'goals';
     kind?: string;
   } | null;
-  pullRequests?: { number: number; opened: boolean }[];
+  pullRequests?: { number: number; opened: boolean; url?: string }[];
   monitorsOpen?: number;
   goals?: { id: string; status: string }[];
   lastActivityAt?: string | null;
@@ -429,6 +429,30 @@ describe('CommandCenterNotifyService', () => {
           },
         ],
       },
+    ]);
+  });
+
+  it('names a merge request on a Done row by its URL, and as MR !N to the manager', async () => {
+    const url = 'https://git.acme.dev/acme/platform/web/-/merge_requests/42';
+    await watched(THREAD);
+    setThread({ id: THREAD, status: 'running' });
+    await service.review(THREAD);
+
+    setThread({
+      id: THREAD,
+      status: 'completed',
+      outcome: { summary: 'Retry added' },
+      pullRequests: [{ number: 42, opened: true, url }],
+    });
+    await service.review(THREAD);
+
+    expect(firstWake().prompt).toContain('(MR !42)');
+    expect(await managerRows()).toEqual([
+      expect.objectContaining({
+        threadDone: [
+          expect.objectContaining({ pullRequest: 42, pullRequestUrl: url }),
+        ],
+      }),
     ]);
   });
 

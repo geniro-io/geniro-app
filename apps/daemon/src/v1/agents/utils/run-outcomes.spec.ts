@@ -42,12 +42,32 @@ describe('parsePullRequestUrl', () => {
     }
   });
 
-  it('refuses what is not a github.com pull request page', () => {
+  it('reads a GitLab merge request on any host, with its host, path and canonical URL', () => {
+    for (const suffix of ['', '/diffs', '?w=1', '#note_4']) {
+      expect(
+        parsePullRequestUrl(
+          `https://gitlab.example.com/acme/team/web/-/merge_requests/42${suffix}`,
+        ),
+      ).toEqual({
+        owner: 'acme/team',
+        repo: 'web',
+        number: 42,
+        url: 'https://gitlab.example.com/acme/team/web/-/merge_requests/42',
+        kind: 'gitlab',
+        host: 'gitlab.example.com',
+        path: 'acme/team/web',
+      });
+    }
+  });
+
+  it('refuses what is not a pull request or merge request page', () => {
     for (const url of [
       'https://github.com/acme/platform/issues/7381',
       'https://github.com/acme/platform/pull/73a',
       'https://github.com/acme/platform/pull/0',
       'https://gitlab.com/acme/platform/pull/7381',
+      'https://gitlab.com/acme/platform/-/merge_requests/new?x=1',
+      'https://gitlab.com/acme/-/merge_requests/7',
       'http://github.com/acme/platform/pull/7381',
       '#7381',
     ]) {
@@ -114,6 +134,26 @@ describe('withRunOutcome', () => {
 
     expect([...readRunOutcomes(upper).entries()]).toEqual([
       ['acme/platform#87', outcome(20)],
+    ]);
+  });
+
+  it('files a GitHub pull request and a GitLab merge request of the same path and number under two keys', () => {
+    const github = withRunOutcome(null, pr, outcome(10));
+    const both = withRunOutcome(
+      github,
+      {
+        ...pr,
+        url: 'https://gitlab.com/acme/platform/-/merge_requests/87',
+        kind: 'gitlab',
+        host: 'gitlab.com',
+        path: 'acme/platform',
+      },
+      outcome(11),
+    );
+
+    expect([...readRunOutcomes(both).keys()]).toEqual([
+      'acme/platform#87',
+      'gitlab.com/acme/platform!87',
     ]);
   });
 

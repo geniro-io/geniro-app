@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 import type { ProfileColor } from '../../shared/contracts';
+import { pullRequestLabel } from '../../shared/pull-request-ref';
 import { taskStatusMeta } from '../tasks/task-status';
 import { Button } from './ui/button';
 import { PaletteDot } from './ui/palette-dot';
@@ -168,14 +169,18 @@ export function PullRequestLabel({
   const meta =
     pullRequest.state === null ? null : PULL_REQUEST_META[pullRequest.state];
   const Icon = meta?.icon ?? GitPullRequest;
+  const label = pullRequestLabel({
+    owner: '',
+    repo: '',
+    number: pullRequest.number,
+    url: pullRequest.url ?? undefined,
+  });
   return (
     <Tag
       data-slot={slot}
 
       title={
-        meta === null
-          ? `Pull request #${pullRequest.number}`
-          : `#${pullRequest.number} · ${meta.word}`
+        meta === null ? `Pull request ${label}` : `${label} · ${meta.word}`
       }
       className="shrink-0 gap-1 px-1.5 py-0 font-normal">
       <Icon
@@ -186,7 +191,7 @@ export function PullRequestLabel({
         )}
       />
       {meta === null ? null : <span className="sr-only">{meta.word}</span>}
-      <span className="tabular-nums">#{pullRequest.number}</span>
+      <span className="tabular-nums">{label}</span>
     </Tag>
   );
 }

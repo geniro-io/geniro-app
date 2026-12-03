@@ -2,6 +2,7 @@ import { ChevronRight, GitPullRequest } from 'lucide-react';
 import { Fragment } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
+import { pullRequestLabel } from '../../shared/pull-request-ref';
 import { EventRow } from '../components/transcript-card';
 import { cn } from '../components/ui/utils';
 import { MarkdownContent } from './markdown-content';
@@ -44,7 +45,15 @@ export function RunOutcomeRow({
 }): React.JSX.Element {
   const [open, setOpen] = useThreadFlag(memoryKey, false);
   const words = outcomeSegments(outcome);
-  const name = `${showRepo ? outcome.prRepo : ''}#${outcome.prNumber}`;
+  const name = pullRequestLabel(
+    {
+      owner: outcome.prOwner,
+      repo: outcome.prRepo,
+      number: outcome.prNumber,
+      url: outcome.prUrl,
+    },
+    showRepo,
+  );
   const info = pullRequest?.pullRequest ?? null;
   const figures = [words.draft, words.rounds, words.questions].join(' · ');
   const recorded = recordedAt === null ? '' : formatDateTime(recordedAt);

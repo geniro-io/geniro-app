@@ -71,7 +71,9 @@ function sentenceOf(event: TimelineEvent): Sentence {
       return {
         named: true,
         label:
-          event.detail === null ? 'opened a PR' : `opened PR #${event.detail}`,
+          event.detail === null
+            ? 'opened a PR'
+            : `opened ${event.detail.startsWith('!') ? 'MR' : 'PR'} ${event.detail}`,
       };
     case 'question':
       return { named: true, label: 'asked a question' };

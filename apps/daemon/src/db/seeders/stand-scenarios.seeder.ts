@@ -77,6 +77,8 @@ import {
   FIXTURE_ID_PREFIX,
   fixtureId,
   gallery,
+  gitlabMergeRequestRef,
+  glabMrCreate,
   reply,
   REPO_ROOT,
   say,
@@ -794,7 +796,7 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
       name: 'Atlas (states)',
       taskKey: 'ATS',
       folder: `${cwd}/stand-folders/atlas-states`,
-      taskCounter: 9,
+      taskCounter: 10,
       description:
         'Payments service and its admin console: the webhook gateway, the nightly reconciliation and the React admin.',
       teamSlug: WATERFALL_TEAM_ID,
@@ -928,6 +930,32 @@ function writeBoardStates(em: EntityManager, cwd: string): void {
       },
     }),
   });
+
+  const gitlabItems: SeedItem[] = [
+    say('Open a merge request for the web client retry.'),
+    ...glabMrCreate('toolu_stand_board_glab'),
+    reply('The merge request is up for review.'),
+    turnComplete(),
+  ];
+  writeChat(em, {
+    id: 'stand-board-gitlab',
+    title: 'Retry the web client on 429',
+    minutesAgo: 90,
+    cwd,
+    pullRequests: [gitlabMergeRequestRef(3)],
+    items: gitlabItems,
+  });
+  writeBoardCard(
+    em,
+    states,
+    {
+      key: 'gitlab',
+      number: 10,
+      title: 'Retry the web client on 429',
+      status: 'in_review',
+    },
+    at,
+  );
 
   writeChat(em, {
     id: 'stand-board-failed',

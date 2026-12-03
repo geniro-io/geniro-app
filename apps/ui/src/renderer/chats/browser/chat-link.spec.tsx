@@ -268,8 +268,13 @@ describe('ChatLink — the right-click menu', () => {
 describe('ChatLink — a link to a Geniro screen', () => {
   const SCREEN = '#/teams/dev-team';
 
-  beforeEach(() => {
+  beforeEach(async () => {
     window.history.replaceState(null, '', '/');
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
   });
 
   afterEach(() => {
@@ -297,6 +302,55 @@ describe('ChatLink — a link to a Geniro screen', () => {
 
     expect(click()).toBe(false);
     expect(window.location.hash).toBe('#/settings/search');
+  });
+
+  it('fires the change itself for the address already shown, so a press still moves the app', async () => {
+    window.history.replaceState(null, '', SCREEN);
+    const hashChanges = vi.fn();
+    window.addEventListener('hashchange', hashChanges);
+    try {
+      await render(<ChatLink href={SCREEN}>team</ChatLink>);
+
+      expect(click()).toBe(false);
+      expect(hashChanges).toHaveBeenCalledTimes(1);
+      expect(window.location.hash).toBe(SCREEN);
+    } finally {
+      window.removeEventListener('hashchange', hashChanges);
+    }
+  });
+
+  it('fires the change for an address the browser encodes, when it is already shown', async () => {
+    const TEAM = '#/teams/команда';
+    window.history.replaceState(null, '', TEAM);
+    const hashChanges = vi.fn();
+    window.addEventListener('hashchange', hashChanges);
+    try {
+      await render(<ChatLink href={TEAM}>team</ChatLink>);
+
+      expect(click()).toBe(false);
+      expect(hashChanges).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('hashchange', hashChanges);
+    }
+  });
+
+  it('assigns a different address once, so the browser fires one change', async () => {
+    const hashChanges = vi.fn();
+    window.addEventListener('hashchange', hashChanges);
+    try {
+      await render(<ChatLink href={SCREEN}>team</ChatLink>);
+
+      expect(click()).toBe(false);
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      expect(hashChanges).toHaveBeenCalledTimes(1);
+      expect(window.location.hash).toBe(SCREEN);
+    } finally {
+      window.removeEventListener('hashchange', hashChanges);
+    }
   });
 
   it('stays where it is for an address no screen answers to', async () => {

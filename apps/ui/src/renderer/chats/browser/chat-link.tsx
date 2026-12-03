@@ -122,7 +122,7 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
       if (app !== null) {
         event.preventDefault();
         if (!isModifiedClick(event) && parseRoute(app) !== null) {
-          window.location.hash = app;
+          moveToAddress(app);
         }
         return;
       }
@@ -208,6 +208,15 @@ function stopEvent(event: React.SyntheticEvent): void {
 
 function cancelDefault(event: React.SyntheticEvent): void {
   event.preventDefault();
+}
+
+// Assigning the address already shown fires no hashchange, so the press fires one.
+function moveToAddress(address: string): void {
+  if (window.location.hash === new URL(address, window.location.href).hash) {
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    return;
+  }
+  window.location.hash = address;
 }
 
 /** An outward `<a>` in the chat, opened and right-clicked by {@link useChatLink}. */

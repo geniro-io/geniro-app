@@ -320,8 +320,8 @@ function ChangeEntry({
         type="button"
         aria-expanded={!folded}
         onClick={onToggle}
-        className="block w-full min-w-0 cursor-pointer rounded-md text-left focus-outline">
-        <Row gap={2} className="min-h-[24px]">
+        className="block w-full min-w-0 cursor-pointer rounded-md text-left transition-colors focus-outline is-hover:bg-accent is-active:opacity-72">
+        <Row gap={2} className="min-h-[24px] flex-wrap gap-y-[2px]">
           <ChevronDown
             aria-hidden="true"
             className={cn(
@@ -331,7 +331,7 @@ function ChangeEntry({
           />
           <RowText
             className={cn(
-              'font-medium',
+              'max-w-full shrink-0 font-medium',
               removed && 'text-muted-foreground line-through',
             )}>
             {change.name}
@@ -351,7 +351,7 @@ function ChangeEntry({
             </span>
           ) : null}
           {counts === null ? null : (
-            <span className="ml-auto shrink-0 pl-[8px]">
+            <span className="ml-auto flex shrink-0 items-center pl-[8px]">
               <LineCounts counts={counts} />
             </span>
           )}

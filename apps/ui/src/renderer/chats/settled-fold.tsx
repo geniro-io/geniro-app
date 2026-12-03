@@ -143,7 +143,7 @@ export function SettledCardHeader({
       aria-expanded={!fold.collapsed}
       title={fold.collapsed ? 'Show the card' : 'Fold the card'}
       onClick={fold.toggle}
-      className="block w-full min-w-0 cursor-pointer text-left focus-outline">
+      className="block w-full min-w-0 cursor-pointer text-left transition-colors focus-outline is-hover:bg-accent is-active:opacity-72">
       <TranscriptCardHeader
         icon={icon}
         title={

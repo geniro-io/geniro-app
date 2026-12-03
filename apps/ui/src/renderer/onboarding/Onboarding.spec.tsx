@@ -569,6 +569,41 @@ describe('Onboarding', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it('scrolls the narrow step rail to the current step when the window narrows', async () => {
+    geniro.getSettings.mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      onboardingProgress: {
+        step: 'start',
+        agent: null,
+        route: 'explore',
+        teamMethod: 'ai',
+        brief: '',
+      },
+    });
+    await mount([], false);
+    const rail = container.querySelector<HTMLElement>(
+      'nav[aria-label="Setup steps"]',
+    );
+    const current = rail?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!rail || !current) {
+      throw new Error('step rail not found');
+    }
+    Object.defineProperties(current, {
+      offsetLeft: { configurable: true, value: 600 },
+      offsetWidth: { configurable: true, value: 140 },
+    });
+    Object.defineProperty(rail, 'clientWidth', {
+      configurable: true,
+      value: 300,
+    });
+    rail.scrollLeft = 0;
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+      await Promise.resolve();
+    });
+    expect(rail.scrollLeft).toBe(440);
+  });
+
   it('shows the team method copy on Where to start without "graph" wording', async () => {
     geniro.getSettings.mockResolvedValue({
       ...DEFAULT_SETTINGS,

@@ -84,6 +84,14 @@ const result = (
   memberId: string | null = 'orch',
 ): ChatItem => item('tool_result', { id, name: null, result: value }, memberId);
 
+/** A row tagged with the `execute` call its script belongs to. */
+function tagged(row: ChatItem, parentCallId: string): ChatItem {
+  return {
+    ...row,
+    payload: { ...(row.payload as Record<string, unknown>), parentCallId },
+  };
+}
+
 describe('a call whose start is ABOVE the window, read through its anchors', () => {
   // The window is a page of a long conversation, and the call's `call_started`
   // and `call_result` sit above it. The daemon sends them as ANCHORS
@@ -1974,6 +1982,53 @@ describe('groupTranscript', () => {
     ]);
     expect(entries.map((e) => e.type)).toEqual(['thread-start']);
     expect((entries[0] as PairCardEntry).pair.result).toBeNull();
+  });
+
+  it('folds the calls a script made under its execute card, out of the flow', () => {
+    const entries = groupTranscript([
+      call('mcp__geniro-run-1__execute', 'x1', { code: 'return 1' }),
+      tagged(call('mcp__geniro-run-1__list_projects', 'x1#1', {}), 'x1'),
+      tagged(result('x1#1', '[]'), 'x1'),
+      tagged(call('mcp__geniro-run-1__list_projects', 'x1#2', {}), 'x1'),
+      result('x1', '{"result":1,"logs":[],"calls":2}'),
+    ]);
+
+    expect(entries.map((e) => e.type)).toEqual(['script']);
+    const [card] = entries as [PairCardEntry];
+    expect(card.pair.result).not.toBeNull();
+    expect(
+      card.pair.scriptCalls?.map((pair) =>
+        payloadString(pair.call.payload, 'id'),
+      ),
+    ).toEqual(['x1#1', 'x1#2']);
+    expect(card.pair.scriptCalls?.map((pair) => pair.result === null)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it('draws a running script with the calls it has made so far', () => {
+    const entries = groupTranscript([
+      call('mcp__geniro-run-1__execute', 'x2', {
+        code: 'await geniro.list_projects({})',
+      }),
+      tagged(call('mcp__geniro-run-1__list_projects', 'x2#1', {}), 'x2'),
+    ]);
+
+    expect(entries.map((e) => e.type)).toEqual(['script']);
+    const [card] = entries as [PairCardEntry];
+    expect(card.pair.result).toBeNull();
+    expect(card.pair.scriptCalls?.[0]?.result).toBeNull();
+  });
+
+  it('leaves a script call whose execute is not in the window where it is', () => {
+    const entries = groupTranscript([
+      tagged(call('mcp__geniro-run-1__list_projects', 'x9#1', {}), 'x9'),
+      tagged(result('x9#1', '[]'), 'x9'),
+    ]);
+
+    expect(entries.map((e) => e.type)).toEqual(['tools']);
+    expect((entries[0] as ToolGroupEntry).pairs).toHaveLength(1);
   });
 
   it('drops a show_gallery row that names no picture', () => {

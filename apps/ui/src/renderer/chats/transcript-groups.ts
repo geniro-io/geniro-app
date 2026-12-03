@@ -23,6 +23,7 @@ import { type ComparisonSpec, readComparison } from './comparison-payload';
 import { type GallerySpec, readGallery } from './gallery-payload';
 import {
   BROWSER_SCREENSHOT,
+  EXECUTE,
   geniroCardKindOf,
   geniroToolOf,
   isGeniroToolName,
@@ -156,6 +157,13 @@ function isCallEnvelopeResult(payload: unknown): boolean {
 export interface ToolPair {
   call: ChatItem;
   result: ChatItem | null;
+  /**
+   * An `execute` call's script calls, in the order they were made: the rows the
+   * daemon tagged with its id, folded here and never drawn in the flow. Set on
+   * every `execute` pair (empty when none of its calls is in the window), absent
+   * on every other.
+   */
+  scriptCalls?: ToolPair[];
 }
 
 /** A run of tool calls collapsed into one expandable transcript row. */
@@ -1074,9 +1082,10 @@ export type CardEntry =
 const PAIR_CARD_OF: ReadonlyMap<string, PairCardType> = new Map([
   [BROWSER_SCREENSHOT, 'browser-screenshot'],
   [START_THREAD, 'thread-start'],
+  [EXECUTE, 'script'],
 ]);
 
-type PairCardType = 'browser-screenshot' | 'thread-start';
+type PairCardType = 'browser-screenshot' | 'thread-start' | 'script';
 
 const PAIR_CARD_TYPES = new Set<string>(PAIR_CARD_OF.values());
 
@@ -1101,6 +1110,78 @@ export function isCardEntry(entry: TranscriptEntry): entry is CardEntry {
     entry.type === 'action' ||
     entry.type === 'workflow'
   );
+}
+
+/**
+ * The rows of each `execute` call's script calls, keyed by that call's id.
+ *
+ * The daemon tags every call a script makes with the `execute` call it belongs
+ * to (`parentCallId`), so those rows fold under that call's card. A tag naming
+ * no `execute` call in this window claims nothing: its rows stay where they are.
+ *
+ * TWIN PARSER: the rows `innerCall` writes in
+ * `apps/daemon/src/v1/mcp/code-mode/code-mode.service.ts`.
+ */
+function scriptCallRowsOf(items: readonly ChatItem[]): Map<string, ChatItem[]> {
+  const executeIds = new Set<string>();
+  for (const item of items) {
+    if (
+      item.kind === 'tool_call' &&
+      geniroToolOf(payloadString(item.payload, 'name') ?? '', item.runId) ===
+        EXECUTE
+    ) {
+      const id = payloadString(item.payload, 'id');
+      if (id !== null) {
+        executeIds.add(id);
+      }
+    }
+  }
+  const rows = new Map<string, ChatItem[]>();
+  const callIds = new Set<string>();
+  for (const item of items) {
+    if (item.kind !== 'tool_call' && item.kind !== 'tool_result') {
+      continue;
+    }
+    const parent = payloadString(item.payload, 'parentCallId');
+    const id = payloadString(item.payload, 'id');
+    if (parent === null || id === null || !executeIds.has(parent)) {
+      continue;
+    }
+    if (item.kind === 'tool_call') {
+      callIds.add(id);
+    } else if (!callIds.has(id)) {
+      continue;
+    }
+    const list = rows.get(parent);
+    if (list === undefined) {
+      rows.set(parent, [item]);
+    } else {
+      list.push(item);
+    }
+  }
+  return rows;
+}
+
+/** A script's rows as pairs: each call with the result that carries its id. */
+function scriptCallPairs(rows: readonly ChatItem[]): ToolPair[] {
+  const pairs: ToolPair[] = [];
+  const byId = new Map<string, ToolPair>();
+  for (const row of rows) {
+    const id = payloadString(row.payload, 'id');
+    if (row.kind === 'tool_call') {
+      const pair: ToolPair = { call: row, result: null };
+      pairs.push(pair);
+      if (id !== null) {
+        byId.set(id, pair);
+      }
+    } else if (id !== null) {
+      const pair = byId.get(id);
+      if (pair !== undefined) {
+        pair.result = row;
+      }
+    }
+  }
+  return pairs;
 }
 
 /** Sentinel: entry has no agent owner and breaks a turn block. */
@@ -3165,6 +3246,12 @@ export function groupTranscript(
     }
   }
   const claimed = new Set<string>();
+  const scriptCallRows = scriptCallRowsOf(items);
+  for (const rows of scriptCallRows.values()) {
+    for (const row of rows) {
+      claimed.add(row.id);
+    }
+  }
   if (shells.size > 0) {
     for (const item of items) {
       if (UNCLAIMABLE_KINDS.has(item.kind)) {
@@ -3351,6 +3438,11 @@ export function groupTranscript(
         // The card is drawn from this pair, so the result must find it: the
         // call is hidden from the tool group, never from the pairing.
         const pair: ToolPair = { call: item, result: null };
+        if (tool === EXECUTE) {
+          pair.scriptCalls = scriptCallPairs(
+            callId === null ? [] : (scriptCallRows.get(callId) ?? []),
+          );
+        }
         if (callId) {
           pairsByCallId.set(callId, pair);
         }

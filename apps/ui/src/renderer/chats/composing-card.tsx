@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Braces,
   Camera,
   FileDiff,
   Gauge,
@@ -69,6 +70,7 @@ const KIND_META: Record<
   plugin: { icon: Puzzle, noun: 'a plugin', label: 'Proposed plugin' },
   team: { icon: TeamIcon, noun: 'a team', label: 'Proposed team' },
   'thread-start': { icon: ListPlus, noun: 'a new thread', label: 'New thread' },
+  script: { icon: Braces, noun: 'a script', label: 'Script' },
   resource: {
     icon: Settings2,
     noun: 'a change to Geniro',
@@ -267,6 +269,15 @@ function Skeleton({ kind }: { kind: GeniroCardKind }): React.JSX.Element {
               />
             ))}
           </div>
+        </div>
+      );
+    case 'script':
+      return (
+        <div className="flex flex-col gap-1.5">
+          <Bar className="h-2 w-2/3" />
+          <Bar className="ml-4 h-2 w-1/2" delay={120} />
+          <Bar className="ml-4 h-2 w-3/4" delay={240} />
+          <Bar className="h-2 w-1/3" delay={360} />
         </div>
       );
     case 'plan':

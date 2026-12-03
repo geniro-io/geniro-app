@@ -425,8 +425,8 @@ export class ClaudeAdapter extends AgentAdapter {
       /**
        * Null: this CLI hands its model AskUserQuestion itself wherever a
        * permission-prompt channel is wired, which every user-facing turn has
-       * (`spawnsOnPermissionDialogue`). Supplying a second question tool would
-       * put two of them in front of the model with nothing to choose between.
+       * (`spawnsOnPermissionDialogue`). geniro's `ask_user_question` is offered
+       * beside it all the same, for a question that carries a published page.
        */
       hostQuestionToolReason: null,
       /**

@@ -1931,6 +1931,12 @@ export type CallEnvelope =
       /** Option labels the callee offered (may be empty for free-form). */
       options: string[];
       /**
+       * The pages the question is about, which the caller passes on in
+       * `ask_user_question`'s `artifacts` when it puts the question to the
+       * user. Absent when the callee passed none.
+       */
+      artifacts?: CallPublishedPage[];
+      /**
        * Set when this question interrupted a wait on a DIFFERENT call of the
        * caller's: that call is still running and stays collectable with
        * await_agent once the question is answered.
@@ -1974,6 +1980,8 @@ export type ParkQuestionInput = {
   question: string;
   options: string[];
   payload: unknown;
+  /** The pages the callee passed in `ask_user_question`'s `artifacts`, resolved against the run. */
+  pages?: readonly CallPublishedPage[];
   /** Test seam; the executor omits it (broker default applies). */
   ttlMs?: number;
 } & (
@@ -2210,10 +2218,9 @@ export const AgentIdentityCapabilitySchema = z
     details: z.array(z.string()),
     icon: z.enum(AGENT_ICON_NAMES).meta({ id: 'AgentIconName' }),
     /**
-     * Whether a member of this CLI can put a callee's question to the USER. It
-     * needs a question tool of its own: geniro supplies its own only in chats,
-     * so a CLI whose model has none answers a callee's question itself or lets
-     * the call time out.
+     * Whether a member of this CLI puts a callee's question to the USER through
+     * a question tool its own model has; a CLI whose model has none answers a
+     * callee's question itself or lets the call time out.
      */
     callerEscalatesQuestions: z.boolean(),
     lightModel: z

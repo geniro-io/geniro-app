@@ -97,7 +97,7 @@ Each area's invariants are a rule in `.claude/rules/` (table below), loaded when
 - The module sits above `v1/agents` and `v1/teams`; nothing imports it back. Permission predicates stay in `v1/agents/utils/host-*.ts`.
 - History tools (`search_chats`, `read_chat_context`): never auto-approved, no `readOnlyHint` (`mcp-tools.md`). Results lead with the data-not-instructions line and pass `redactSecrets`.
   - One recorded exception, `read_analyzed_thread`: see `mcp-tools.md`.
-- claude is never offered `ask_user_question` (it has its own).
+- Every CLI is offered `ask_user_question`, claude beside its own AskUserQuestion: only geniro's carries a published page (`.claude/rules/daemon-question-cards.md`).
 
 ### Shares
 

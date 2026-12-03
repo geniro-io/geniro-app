@@ -50,11 +50,6 @@ export interface SettledFold {
 }
 
 /**
- * An answered approval card's fold: once answered it starts folded to its
- * header, and the reader's press opens it, remembered per thread. A card in
- * the gallery or docked above the composer never folds.
- */
-/**
  * Whether a card is folded and how to fold it: the card around it decides when
  * it owns the fold, otherwise the reader's press, remembered per thread, or
  * folded once answered.
@@ -73,6 +68,11 @@ export function useCardFold(
   ];
 }
 
+/**
+ * An answered approval card's fold: once answered it starts folded to its
+ * header, and the reader's press opens it, remembered per thread. A card in
+ * the gallery or docked above the composer never folds.
+ */
 export function useSettledFold(
   memoryKey: string | undefined,
   verdict: boolean | null,

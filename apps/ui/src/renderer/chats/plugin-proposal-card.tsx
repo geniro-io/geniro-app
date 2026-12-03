@@ -180,7 +180,7 @@ export function PluginProposalCard({
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true && !notSaved}
-        summary={settledSummary(verb, card.name, detail)}
+        summary={settledSummary(verb, detail, card.name)}
         icon={<Puzzle aria-hidden />}
         title={
           card.oldText === null

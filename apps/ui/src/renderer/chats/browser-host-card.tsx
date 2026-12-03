@@ -106,7 +106,7 @@ export function BrowserHostCard({
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true}
-        summary={settledSummary(verb, request.host, verdictOption)}
+        summary={settledSummary(verb, verdictOption, request.host)}
         icon={<Globe aria-hidden="true" />}
         title={`${request.memberName} wants to open ${request.host}`}
       />

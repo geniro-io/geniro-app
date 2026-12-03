@@ -1369,9 +1369,13 @@ describe('TeamProposalCard', () => {
           outcome: { kind: 'saved', slug: 'review-pair' },
         }),
       );
+      const summary =
+        el.querySelector('[data-slot="settled-card-summary"]')?.textContent ??
+        '';
       expect(
-        el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
-      ).toContain('You approved');
+        summary.startsWith('You approved · Saved as “review-pair” · '),
+      ).toBe(true);
+      expect(summary).toContain('Coder');
       expect(el.querySelector('[data-slot="team-change-list"]')).toBeNull();
       pressFold(el);
       expect(changeRow(el, 'member:coder')).not.toBeNull();

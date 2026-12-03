@@ -336,7 +336,7 @@ function LibraryTeamCard({
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true && !notSaved}
-        summary={settledSummary(verb, what, verdictDetail?.replace(/^✓ /, ''))}
+        summary={settledSummary(verb, verdictDetail?.replace(/^✓ /, ''), what)}
         icon={<TeamIcon aria-hidden="true" />}
         title={
           proposal.mode === 'create'
@@ -787,7 +787,7 @@ function RunTeamCard({
       <SettledCardHeader
         fold={settledFold}
         outcome={verdict === true && outcomeLine.failure === null}
-        summary={settledSummary(verb, what, verdict ? outcomeLine.text : null)}
+        summary={settledSummary(verb, verdict ? outcomeLine.text : null, what)}
         icon={<TeamIcon aria-hidden="true" />}
         title={
           <span id={titleId}>

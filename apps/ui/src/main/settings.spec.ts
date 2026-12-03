@@ -13,7 +13,12 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_SETTINGS, MAX_FAST_ACTIONS } from '../shared/contracts';
+import {
+  DEFAULT_SETTINGS,
+  MAX_FAST_ACTIONS,
+  type NestedSettingsKey,
+  type SettingsDeepPatch,
+} from '../shared/contracts';
 
 const mocks = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -1235,18 +1240,89 @@ describe('updateSettingsIfHeld', () => {
 });
 
 describe('patchSettings', () => {
-  it('a patch of one memory field keeps the stored switch and native-memory setting', () => {
-    writeRaw({
-      memory: { enabled: false, agentWrites: 'active', nativeMemoryOff: true },
+  const MIB = 1024 ** 2;
+  const GIB = 1024 ** 3;
+  const LESSON_CHOICE = {
+    agent: 'claude',
+    configDir: null,
+    model: 'sonnet',
+    effort: null,
+    contextWindow: null,
+    modelParameters: {},
+  };
+  const GCS_DESTINATION = {
+    kind: 'gcs',
+    id: 'company',
+    name: 'Company',
+    linkBase: 'https://artifacts.example.com',
+    bucket: 'company-share',
+  };
+  const rawFile = (): unknown =>
+    JSON.parse(readFileSync(join(mocks.userData, 'settings.json'), 'utf8'));
+
+  it.each<[NestedSettingsKey, Record<string, unknown>, SettingsDeepPatch]>([
+    [
+      'memory',
+      { enabled: false, agentWrites: 'active', nativeMemoryOff: true },
+      { memory: { agentWrites: 'pending' } },
+    ],
+    [
+      'knowledge',
+      { enabled: false, agentWrites: 'review' },
+      { knowledge: { enabled: true } },
+    ],
+    [
+      'lessons',
+      { mode: 'off', reflector: LESSON_CHOICE, checker: null },
+      { lessons: { mode: 'auto' } },
+    ],
+    [
+      'resourceAlerts',
+      {
+        enabled: false,
+        threadMemoryBytes: 2 * GIB,
+        growthBytesPerMinute: 512 * MIB,
+        minFreeDiskBytes: 20 * GIB,
+      },
+      { resourceAlerts: { enabled: true } },
+    ],
+    [
+      'sharing',
+      {
+        destinations: [GCS_DESTINATION],
+        defaultDestinationId: 'company',
+        agentsMayShare: false,
+        autoRevokeAfterDays: 30,
+      },
+      { sharing: { agentsMayShare: true } },
+    ],
+  ])(
+    'a patch of one %s field keeps every sibling field',
+    (key, seed, patch) => {
+      writeRaw({ [key]: seed });
+      expect(readSettings()[key]).toEqual(seed);
+
+      patchSettings(patch);
+
+      expect(readSettings()[key]).toEqual({ ...seed, ...patch[key] });
+    },
+  );
+
+  it('a file below the current settings version keeps every other raw key as it was', () => {
+    const original = {
+      settingsVersion: 0,
       onboardingComplete: true,
-    });
+      customInstructions: 'keep me',
+      theme: 'dark',
+      memory: { enabled: false, agentWrites: 'active', nativeMemoryOff: true },
+    };
+    writeRaw(original);
 
     patchSettings({ memory: { agentWrites: 'pending' } });
 
-    expect(readSettings().memory).toEqual({
-      enabled: false,
-      agentWrites: 'pending',
-      nativeMemoryOff: true,
+    expect(rawFile()).toEqual({
+      ...original,
+      memory: { enabled: false, agentWrites: 'pending', nativeMemoryOff: true },
     });
   });
 

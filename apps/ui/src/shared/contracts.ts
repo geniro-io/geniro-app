@@ -13,6 +13,7 @@
 
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
+import type { MenuCommand } from './shortcuts';
 import { DEFAULT_THEME_PREFERENCE, type ThemePreference } from './themes';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2055,6 +2056,8 @@ export interface GeniroApi {
    * daemon cannot reach.
    */
   onClearAgentCaches(listener: () => void): () => void;
+  /** Subscribe to the menu bar's commands that act inside this window, each pressed or reached by its accelerator. */
+  onMenuCommand(listener: (command: MenuCommand) => void): () => void;
   /**
    * The quit is about to stop the daemon: post the line measurements this window is still holding, then
    * answer {@link lineMeasurementsFlushed} with the id it was asked under (`main/line-measurement-flush.ts`).
@@ -2448,6 +2451,8 @@ export interface GeniroApi {
    * is findable from the place a user already looks when something is wrong.
    */
   toggleDevTools(): Promise<void>;
+  /** Close the calling window, as the menu's Close Window does. */
+  closeWindow(): Promise<void>;
   /**
    * Post a system notification about a run, if the user has that kind switched
    * on. Resolves either way — a notification the settings suppressed is not a
@@ -2676,6 +2681,7 @@ export const IPC = {
   onDaemonRestarted: 'geniro:onDaemonRestarted',
   onDaemonMigrating: 'geniro:onDaemonMigrating',
   onClearAgentCaches: 'geniro:onClearAgentCaches',
+  onMenuCommand: 'geniro:onMenuCommand',
   onFlushLineMeasurements: 'geniro:onFlushLineMeasurements',
   onSettingsChanged: 'geniro:onSettingsChanged',
   pickProjectFolder: 'geniro:pickProjectFolder',
@@ -2742,6 +2748,7 @@ export const IPC = {
   clearBrowserCache: 'geniro:clearBrowserCache',
   restartDaemon: 'geniro:restartDaemon',
   toggleDevTools: 'geniro:toggleDevTools',
+  closeWindow: 'geniro:closeWindow',
   notify: 'geniro:notify',
   retractNotification: 'geniro:retractNotification',
   testNotification: 'geniro:testNotification',

@@ -33,6 +33,11 @@ import {
   DEFAULT_HISTORY_PAGE_SIZE,
   PROFILE_COLORS,
 } from '../../shared/contracts';
+import {
+  chordIndex,
+  matchesShortcut,
+  primaryKeys,
+} from '../../shared/shortcuts';
 // Value imports: the generated enum OBJECTS are what validate a stored mode
 // string before it reaches a run, and what name the mirror kinds.
 import type {
@@ -73,11 +78,13 @@ import { Button } from '../components/ui/button';
 import { Chip } from '../components/ui/chip';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
+import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
+import { typingAt, useShortcuts } from '../components/use-global-chord';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -196,7 +203,7 @@ import { ChatMetricsLoaderContext, useChatMetricsLoader } from './chat-metrics';
 import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
 import { compactionFacts } from './compaction-payload';
-import { isComposerSendKey } from './composer-keys';
+import { isComposerSendKey, isComposerStopKey } from './composer-keys';
 import {
   followUpPlaceholder,
   questionWaitingPlaceholder,
@@ -987,6 +994,11 @@ function runTriggersOf(team: Team): RunTrigger[] {
       ];
 }
 
+export interface ChatCommand {
+  kind: 'new-thread' | 'close-thread' | 'toggle-sidebar';
+  seq: number;
+}
+
 export function Chats({
   client,
   handle,
@@ -1011,6 +1023,7 @@ export function Chats({
   heldRunIds = NO_HELD_RUNS,
   phoneHomeSignal = 0,
   chatSearchSignal = 0,
+  command = null,
   firstLaunchAgent = null,
   onFirstLaunchHandled,
   transcriptPageCap,
@@ -1139,6 +1152,8 @@ export function Chats({
   phoneHomeSignal?: number;
   /** Bumped by the shell to open the chat search (the title bar's field, ⌘K). */
   chatSearchSignal?: number;
+  /** A menu command the shell hands this screen, acted on once per `seq`. */
+  command?: ChatCommand | null;
 }): React.JSX.Element {
   const apis = useMemo(() => createDaemonApis(handle), [handle]);
   const projectRefs = useProjectRefs(apis, client);
@@ -1202,6 +1217,7 @@ export function Chats({
   const [listAutoHidden, setListAutoHidden] = useState(false);
   const [listPinned, setListPinned] = useState(false);
   const [listRenameRequest, setListRenameRequest] = useState(0);
+  const [composerSettingsRequest, setComposerSettingsRequest] = useState(0);
   /**
    * Whether a phone shows the new-chat COMPOSER page rather than the chat
    * list. A phone has three pages — the list, the composer, an open thread —
@@ -3783,13 +3799,11 @@ export function Chats({
       return;
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (!(event.metaKey || event.ctrlKey) || event.code !== 'KeyF') {
+      if (!matchesShortcut(event, 'find-in-thread')) {
         return;
       }
       event.preventDefault();
-      if (event.shiftKey) {
-        setGlobalSearchOpen(true);
-      } else if (activeRunId !== null) {
+      if (activeRunId !== null) {
         setSearchOpen(true);
       }
     };
@@ -10277,6 +10291,162 @@ export function Chats({
           }))
           .filter((section) => section.runs.length > 0);
 
+  // A long section is folded to its WORKING set — the threads that are running
+  // or waiting on the user, plus the one that is open — and the rest go behind
+  // "Show all". The PINNED band leads the section and the fold is computed over
+  // what is left, so `Show all` can never hide a pin.
+  const sectionLayouts = shownSections.map((section) => {
+    const sectionKey = section.system
+      ? 'system'
+      : (section.group?.id ?? 'loose');
+    const { pinned, rest } = splitPinnedRuns(section.runs);
+    const folded = previewSectionRuns(rest, {
+      keep: (run) => {
+        if (run.id === activeRunId) {
+          return true;
+        }
+        const status = sidebarRunStatus(run);
+        return status === 'running' || status === 'needs-input';
+      },
+    });
+    const showingAll = expandedSections.has(sectionKey);
+    const ungroupedLabel =
+      section.group === null &&
+      !section.system &&
+      groups.length > 0 &&
+      section.runs.length > 0;
+    const sectionCollapsed = section.system
+      ? !systemOpen
+      : ungroupedLabel && !ungroupedOpen;
+    return {
+      ...section,
+      sectionKey,
+      drawn: [...pinned, ...(showingAll ? rest : folded.visible)],
+      folded,
+      showingAll,
+      ungroupedLabel,
+      sectionCollapsed,
+    };
+  });
+  const drawnRunIds = sectionLayouts.flatMap((layout) =>
+    (layout.group?.collapsed ?? layout.sectionCollapsed)
+      ? []
+      : layout.drawn.map((run) => run.id),
+  );
+
+  const runCommand = useLatestCallback(
+    (kind: ChatCommand['kind']): void => {
+      if (kind === 'toggle-sidebar') {
+        if (listCollapsed) {
+          showList();
+        } else if (activeRunId !== null && !narrowViewport) {
+          collapseList();
+        }
+        return;
+      }
+      newChat();
+    },
+    [
+      listCollapsed,
+      activeRunId,
+      narrowViewport,
+      showList,
+      collapseList,
+      newChat,
+    ],
+  );
+  const commandSeen = useRef(command?.seq ?? 0);
+  useEffect(() => {
+    if (command === null || command.seq === commandSeen.current || isHosted) {
+      return;
+    }
+    commandSeen.current = command.seq;
+    runCommand(command.kind);
+  }, [command, isHosted, runCommand]);
+
+  const openDrawnRun = (runId: string | undefined): void => {
+    if (runId !== undefined && runId !== activeRunId) {
+      handleActivateRun(runId);
+    }
+  };
+  const stepDrawnRun = (delta: 1 | -1): void => {
+    const count = drawnRunIds.length;
+    if (count === 0) {
+      return;
+    }
+    const at = activeRunId === null ? -1 : drawnRunIds.indexOf(activeRunId);
+    openDrawnRun(
+      drawnRunIds[
+        at === -1 ? (delta === 1 ? 0 : count - 1) : (at + delta + count) % count
+      ],
+    );
+  };
+  useShortcuts(
+    {
+      'next-thread': () => stepDrawnRun(1),
+      'previous-thread': () => stepDrawnRun(-1),
+      'thread-by-number': (event) =>
+        openDrawnRun(drawnRunIds[chordIndex(event, 'thread-by-number')]),
+      'archive-thread': () => {
+        if (activeRunId === null) {
+          return false;
+        }
+        handleArchiveRun(activeRunId);
+      },
+      'rename-thread': () => {
+        if (activeRunId === null || narrowViewport) {
+          return false;
+        }
+        showList();
+        setListRenameRequest((count) => count + 1);
+      },
+      browser: () => {
+        if (!browserEnabled || activeRunId === null) {
+          return false;
+        }
+        writeThreadFlag(
+          activeRunId,
+          BROWSER_PANE_OPEN_KEY,
+          !(readThreadFlag(activeRunId, BROWSER_PANE_OPEN_KEY) ?? false),
+        );
+      },
+      'focus-composer': () => {
+        if (composerFieldRef.current === null) {
+          return false;
+        }
+        composerFieldRef.current.focus();
+      },
+      'composer-settings': () => {
+        if (
+          activeRun !== null &&
+          (activeRun.teamId !== null || !activeRun.agentKind)
+        ) {
+          return false;
+        }
+        setComposerSettingsRequest((count) => count + 1);
+      },
+      'transcript-top': (event) => {
+        const scroller = transcriptEndRef.current?.parentElement;
+        if (typingAt(event.target) || !scroller) {
+          return false;
+        }
+        followingRef.current = false;
+        scroller.scrollTop = 0;
+      },
+      'transcript-bottom': (event) => {
+        if (typingAt(event.target) || activeRunId === null) {
+          return false;
+        }
+        if (awayFromTail) {
+          backToTail();
+        } else {
+          jumpToLatest();
+        }
+      },
+    },
+    active && !isHosted && !isRemoteRuntime(),
+  );
+
   /** Show this section in full, or fold it back to its working set. */
   const handleToggleSectionAll = useLatestCallback((sectionKey: string) => {
     setExpandedSections((current) => {
@@ -10864,7 +11034,7 @@ export function Chats({
                                 variant="ghost"
                                 size="icon"
                                 aria-label="Search all chats"
-                                title="Search all chats (⌘⇧F / Ctrl+Shift+F)"
+                                title={`Search all chats (${primaryKeys('chat-search')})`}
                                 onClick={() => setGlobalSearchOpen(true)}>
                                 <Search className="shrink-0" />
                               </Button>
@@ -10933,8 +11103,18 @@ export function Chats({
                             </li>
                           ) : (
                             <>
-                              {shownSections.map(
-                                ({ group, system, runs: sectionRuns }) => {
+                              {sectionLayouts.map(
+                                ({
+                                  group,
+                                  system,
+                                  runs: sectionRuns,
+                                  sectionKey,
+                                  drawn,
+                                  folded,
+                                  showingAll,
+                                  ungroupedLabel,
+                                  sectionCollapsed,
+                                }) => {
                                   // From the statuses the ROWS are showing, never from
                                   // the daemon column: a header computed from the row
                                   // would contradict its own children in exactly the
@@ -10944,58 +11124,11 @@ export function Chats({
                                     sectionRuns.map(sidebarRunStatus),
                                   );
                                   const sectionId = group?.id ?? null;
-                                  const sectionKey = system
-                                    ? 'system'
-                                    : (sectionId ?? 'loose');
                                   const isDropTarget =
                                     !system &&
                                     drag?.kind === 'run' &&
                                     dropSectionId === sectionId;
-                                  // A long section is folded to its WORKING set — the
-                                  // threads that are running or waiting on the user,
-                                  // plus the one that is open — and the rest go behind
-                                  // "Show all". A group of a hundred finished chats
-                                  // otherwise pushed every group below it off the
-                                  // screen, so the next group could only be reached by
-                                  // scrolling past conversations nobody was returning
-                                  // to. The header's count stays the section's TOTAL,
-                                  // so what the fold holds back is never in doubt.
-                                  // The PINNED band leads the section and the fold is
-                                  // computed over what is left. Two reasons it is
-                                  // taken out first rather than kept and `keep`-ed
-                                  // through: the fold preserves the caller's order, so
-                                  // a pinned row would sit wherever activity had put
-                                  // it — pinned and third — and `Show all` could
-                                  // otherwise hide one, which is the one thing a pin
-                                  // is a promise against.
-                                  const { pinned, rest } =
-                                    splitPinnedRuns(sectionRuns);
-                                  const folded = previewSectionRuns(rest, {
-                                    keep: (run) => {
-                                      if (run.id === activeRunId) {
-                                        return true;
-                                      }
-                                      const status = sidebarRunStatus(run);
-                                      return (
-                                        status === 'running' ||
-                                        status === 'needs-input'
-                                      );
-                                    },
-                                  });
-                                  const showingAll =
-                                    expandedSections.has(sectionKey);
-                                  const ungroupedLabel =
-                                    group === null &&
-                                    !system &&
-                                    groups.length > 0 &&
-                                    sectionRuns.length > 0;
-                                  const sectionCollapsed = system
-                                    ? !systemOpen
-                                    : ungroupedLabel && !ungroupedOpen;
-                                  const rows = [
-                                    ...pinned,
-                                    ...(showingAll ? rest : folded.visible),
-                                  ].map((run) => (
+                                  const rows = drawn.map((run) => (
                                     <ChatListItem
                                       key={run.id}
                                       runId={run.id}
@@ -11426,6 +11559,7 @@ export function Chats({
                                     </Button>
                                   }>
                                   <WhoChip
+                                    openRequest={composerSettingsRequest}
                                     target={target}
                                     teams={teams}
                                     cliDetections={cliDetections}
@@ -12352,6 +12486,17 @@ export function Chats({
                                     if (isComposerSendKey(event)) {
                                       event.preventDefault();
                                       void sendFollowUp();
+                                      return;
+                                    }
+                                    if (
+                                      streaming &&
+                                      !isHosted &&
+                                      !searchOpen &&
+                                      isComposerStopKey(event) &&
+                                      !hasEscapeLayer()
+                                    ) {
+                                      event.preventDefault();
+                                      void cancel();
                                     }
                                   },
                                 }}
@@ -12420,6 +12565,7 @@ export function Chats({
                                   activeRun.agentKind ? (
                                   <>
                                     <WhoChip
+                                      openRequest={composerSettingsRequest}
                                       oneLine={docked || compactComposer}
                                       settings={{
                                         configProfiles: configProfiles.filter(

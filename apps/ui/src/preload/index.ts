@@ -48,6 +48,13 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onClearAgentCaches, handler);
     return () => ipcRenderer.removeListener(IPC.onClearAgentCaches, handler);
   },
+  onMenuCommand: (listener) => {
+    const handler = (_event: IpcRendererEvent, command: unknown): void => {
+      listener(command as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IPC.onMenuCommand, handler);
+    return () => ipcRenderer.removeListener(IPC.onMenuCommand, handler);
+  },
   onSettingsChanged: (listener) => {
     const handler = (): void => listener();
     ipcRenderer.on(IPC.onSettingsChanged, handler);
@@ -336,6 +343,8 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.toggleDevTools) as ReturnType<
       GeniroApi['toggleDevTools']
     >,
+  closeWindow: () =>
+    ipcRenderer.invoke(IPC.closeWindow) as ReturnType<GeniroApi['closeWindow']>,
   notify: (notification) =>
     ipcRenderer.invoke(IPC.notify, notification) as ReturnType<
       GeniroApi['notify']

@@ -132,6 +132,7 @@ export function createPreloadStub(
     onDaemonRestarted: () => noSubscription('onDaemonRestarted'),
     onDaemonMigrating: () => noSubscription('onDaemonMigrating'),
     onClearAgentCaches: () => noSubscription('onClearAgentCaches'),
+    onMenuCommand: () => noSubscription('onMenuCommand'),
     onFlushLineMeasurements: () => noSubscription('onFlushLineMeasurements'),
     onSettingsChanged: () => noSubscription('onSettingsChanged'),
 
@@ -468,6 +469,10 @@ export function createPreloadStub(
     },
     toggleDevTools: () => {
       note('toggleDevTools');
+      return Promise.resolve();
+    },
+    closeWindow: () => {
+      note('closeWindow');
       return Promise.resolve();
     },
 

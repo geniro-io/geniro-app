@@ -1,5 +1,6 @@
 import { MessageCircleQuestion } from 'lucide-react';
 
+import { primaryKeys } from '../../shared/shortcuts';
 import {
   ATTENTION_CHIP_CLASS,
   ATTENTION_CHIP_ICON_CLASS,
@@ -14,7 +15,7 @@ import {
 } from './waiting';
 
 /** The chord the status line names; `useNextWaitingShortcut` is its listener. */
-export const NEXT_WAITING_KEYS = '⌘J';
+export const NEXT_WAITING_KEYS = primaryKeys('next-waiting');
 
 /** Words that read after a count of any size: `2 unread`, `1 asking`. */
 const COUNT_WORDS: Record<OwedState, string> = {
@@ -24,7 +25,7 @@ const COUNT_WORDS: Record<OwedState, string> = {
 };
 
 /**
- * The title bar's "N threads waiting ⌘J": how many threads wait on the user,
+ * The title bar's "N threads waiting ⇧⌘J": how many threads wait on the user,
  * and the chord that goes to the longest one. A waiting thread never moves
  * itself to the front — this line says it is there, and a press (or the chord)
  * goes to it. Nothing at all while nothing waits.

@@ -149,6 +149,7 @@ export function WhoChip({
   loadTeam,
   className,
   defaultOpen = false,
+  openRequest = 0,
   look = 'flat',
   oneLine = false,
 }: {
@@ -172,6 +173,8 @@ export function WhoChip({
   className?: string;
   /** Opens the panel on first render — for a catalog story that shows the menu. */
   defaultOpen?: boolean;
+  /** Opens the panel each time it changes (⇧⌘M, ⇧⌘I, ⇧⌘E). */
+  openRequest?: number;
   /** The chip's sheet shape: the composer's flat chip, or a bordered one where it stands alone in a dialog. */
   look?: ChipLook;
   /** In a one-line composer: who answers without the model, and below `sm` the glyph and chevron alone. */
@@ -179,6 +182,13 @@ export function WhoChip({
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const [open, setOpen] = React.useState(defaultOpen);
+  const seenOpenRequest = React.useRef(openRequest);
+  React.useEffect(() => {
+    if (openRequest !== seenOpenRequest.current) {
+      seenOpenRequest.current = openRequest;
+      setOpen(true);
+    }
+  }, [openRequest]);
   const [query, setQuery] = React.useState('');
   const [hoveredTeam, setHoveredTeam] = React.useState<string | null>(null);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);

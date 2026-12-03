@@ -31,6 +31,7 @@ import {
   type ResourceAlertSettings,
   type Settings as SettingsShape,
 } from '../../shared/contracts';
+import { primaryKeys } from '../../shared/shortcuts';
 import {
   DEFAULT_THEME_PREFERENCE,
   THEME_PREFERENCES,
@@ -56,6 +57,7 @@ import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
+import { ShortcutsDialog } from '../components/shortcuts-dialog';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Kbd } from '../components/ui/kbd';
@@ -378,6 +380,7 @@ export function Settings({
       />
     );
   const [searchQuery, setSearchQuery] = useState('');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const searchResults = useMemo(
     () =>
       searchSettings(SETTINGS_CATALOG, searchQuery, isRemoteRuntime()).filter(
@@ -1870,6 +1873,24 @@ export function Settings({
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>
+                  <SettingsGroup title="Keyboard shortcuts">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.keyboardShortcuts)}
+                        description="The same keys as Claude Code.">
+                        <Button
+                          variant="secondary"
+                          title="Every keyboard shortcut, grouped by where it acts"
+                          onClick={() => setShortcutsOpen(true)}>
+                          Show all
+                        </Button>
+                      </SettingsPanelRow>
+                    </SettingsPanel>
+                    <ShortcutsDialog
+                      open={shortcutsOpen}
+                      onClose={() => setShortcutsOpen(false)}
+                    />
+                  </SettingsGroup>
                   <SettingsGroup title="Notifications">
                     <SettingsPanel>
                       <SettingsPanelRow
@@ -2071,7 +2092,7 @@ export function Settings({
                       <SettingsPanelRow
                         label="Debug log"
                         description="The daemon, agent and UI lines you can copy into a bug report.">
-                        <Kbd>⌥⌘L</Kbd>
+                        <Kbd>{primaryKeys('debug-log')}</Kbd>
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>

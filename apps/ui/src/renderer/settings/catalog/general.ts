@@ -1,9 +1,14 @@
+import { primaryKeys } from '../../../shared/shortcuts';
 import { defineSettings } from '../settings-catalog';
 
 export const GENERAL_SETTINGS = defineSettings('general', {
   theme: {
     label: 'Theme',
     hint: 'Pick a colour theme for the whole app. System follows the light or dark appearance of macOS and switches with it, for example at sunset.',
+  },
+  keyboardShortcuts: {
+    label: 'All shortcuts',
+    hint: `Geniro uses the same keys as Claude Code: ${primaryKeys('new-thread')} opens a new thread, ${primaryKeys('close-thread')} closes the open one, ${primaryKeys('next-thread')} and ${primaryKeys('previous-thread')} move between threads, ${primaryKeys('toggle-sidebar')} shows or hides the chat list, ${primaryKeys('terminal')} opens the terminal. Show all lists every one; ${primaryKeys('shortcuts')} opens the same list from anywhere.`,
   },
   notifications: {
     label: 'Show system notifications',

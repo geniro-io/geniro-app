@@ -20,10 +20,12 @@ import {
 } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import { ProjectQueueService } from '../../projects/services/project-queue.service';
+import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import { TeamOverlayService } from '../../teams/services/team-overlay.service';
@@ -72,7 +74,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
         dbName: ':memory:',
-        entities: [Project, Task, Run],
+        entities: [Project, Task, Run, Item],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,
         namingStrategy: UnderscoreNamingStrategy,
@@ -93,7 +95,13 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     projectDao = new ProjectDao(em);
     taskDao = new TaskDao(em);
     runDao = new RunDao(em);
-    projectQueue = new ProjectQueueService(em, projectDao, taskDao, runDao);
+    projectQueue = new ProjectQueueService(
+      em,
+      projectDao,
+      taskDao,
+      runDao,
+      new ItemDao(em),
+    );
 
     teamsDir = mkdtempSync(join(tmpdir(), 'geniro-task-queue-teams-'));
     teams = new TeamStoreService({ teamsDir });
@@ -218,6 +226,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.blocked).toEqual([
       expect.objectContaining({
         title: 'stopped by me',
+        identifier: null,
         reason: STOPPED_BY_USER_REASON,
         // A Run press answers it, not the run settings — and nothing retries.
         kind: 'stopped',
@@ -274,6 +283,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         {
           id: head.id,
           title: 'head',
+          identifier: null,
           reason: worktreeUnpreparedReason(GIT_LINE),
           kind: 'worktree',
           // What is left of the hold, so an open board can re-read then.
@@ -326,6 +336,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         {
           id: head.id,
           title: 'head',
+          identifier: null,
           reason:
             'its worktree could not be prepared — the autopilot tries again in a few minutes, or press Run once that is fixed',
           kind: 'worktree',
@@ -376,6 +387,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
     expect(queue.blocked).toEqual([
       expect.objectContaining({
         title: 'stopped by me',
+        identifier: null,
         reason: STOPPED_BY_USER_REASON,
       }),
     ]);
@@ -398,6 +410,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       expect(queue.blocked).toEqual([
         expect.objectContaining({
           title: 'cut off',
+          identifier: null,
           reason: `${clause} while its agent was working — check the worktree, then press Run to continue`,
         }),
       ]);
@@ -517,6 +530,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       {
         id: orphan.id,
         title: 'nothing to run me',
+        identifier: null,
         reason: expect.any(String),
         kind: 'run-target',
         retryInMs: null,
@@ -575,6 +589,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       {
         id: card.id,
         title: 'run me as a team',
+        identifier: null,
         reason: RUN_TARGET_PROBLEM_REASON['team-unattended'],
         kind: 'run-target',
         retryInMs: null,
@@ -673,6 +688,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       {
         id: card.id,
         title: 'run me as a ghost team',
+        identifier: null,
         reason: missingTeamReason('ghost-team'),
         kind: 'missing-team',
         retryInMs: null,
@@ -739,6 +755,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       {
         id: card.id,
         title: 'run me as a ghost team',
+        identifier: null,
         reason: missingTeamReason('ghost-team'),
         kind: 'missing-team',
         retryInMs: null,
@@ -827,6 +844,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
         {
           id: card.id,
           title: 'part 1',
+          identifier: null,
           reason: expect.stringContaining('"design system" (backlog)'),
           kind: 'dependency',
           retryInMs: null,
@@ -885,6 +903,118 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       await blockBy(card, blocker);
 
       expect((await service.read(projectId)).blocked).toEqual([]);
+    });
+  });
+  describe('the whole queue, for the slots readout', () => {
+    async function busy(count: number): Promise<void> {
+      for (let i = 0; i < count; i += 1) {
+        await addTask(
+          `working ${i}`,
+          'in_progress',
+          i,
+          (await addRun('running')).id,
+        );
+      }
+    }
+
+    it('lists every waiting card in hand-out order while every slot is taken, handing none out', async () => {
+      await busy(2);
+      for (const position of [5, 2, 9, 0, 7]) {
+        await addTask(`card ${position}`, 'todo', position);
+      }
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible).toEqual([]);
+      expect(queue.queued.map((task) => task.title)).toEqual([
+        'card 0',
+        'card 2',
+        'card 5',
+        'card 7',
+        'card 9',
+      ]);
+    });
+
+    it('hands out the head of that same order when slots are free', async () => {
+      await busy(1);
+      await addTask('later', 'todo', 3);
+      await addTask('sooner', 'todo', 1);
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible.map((task) => task.title)).toEqual(['sooner']);
+      expect(queue.queued.map((task) => task.title)).toEqual([
+        'sooner',
+        'later',
+      ]);
+    });
+
+    it('still lists the queue while the autopilot waits out a usage limit', async () => {
+      await arm({ autopilotLimitUntil: new Date(Date.now() + 3_600_000) });
+      await addTask('waits', 'todo', 0);
+
+      const queue = await service.read(projectId);
+
+      expect(queue.eligible).toEqual([]);
+      expect(queue.queued.map((task) => task.title)).toEqual(['waits']);
+    });
+
+    it('keeps a card that cannot start out of the queue, under blocked alone', async () => {
+      await arm({ agentKind: null });
+      await addTask('no agent', 'todo', 0);
+
+      const queue = await service.read(projectId);
+
+      expect(queue.queued).toEqual([]);
+      expect(queue.blocked.map((task) => task.title)).toEqual(['no agent']);
+    });
+
+    it('names each queued and blocked card by its key', async () => {
+      await arm({ taskKey: 'WEB' });
+      const queued = await addTask('queued', 'todo', 0);
+      queued.number = 47;
+      const stopped = await addTask(
+        'stopped',
+        'todo',
+        1,
+        (await addRun('cancelled')).id,
+      );
+      stopped.number = 45;
+      await em.flush();
+
+      const queue = await service.read(projectId);
+
+      expect(queue.queued.map((task) => task.identifier)).toEqual(['WEB-47']);
+      expect(queue.blocked.map((task) => task.identifier)).toEqual(['WEB-45']);
+    });
+
+    it('reports every live run, past the cap a Run press can exceed', async () => {
+      await busy(3);
+
+      const queue = await service.read(projectId);
+
+      expect(queue.cap).toBe(2);
+      expect(queue.running).toBe(3);
+      expect(queue.active).toHaveLength(3);
+    });
+
+    it('names a library team running a card, and no team for a thread’s own', async () => {
+      const library = await addRun('running', null);
+      library.teamId = 'dev-team';
+      const own = await addRun('running', null);
+      own.teamId = `chat:${own.id}`;
+      const gone = await addRun('running', null);
+      gone.teamId = 'deleted-team';
+      await em.flush();
+      await addTask('library', 'in_progress', 0, library.id);
+      await addTask('own', 'in_progress', 1, own.id);
+      await addTask('gone', 'in_progress', 2, gone.id);
+
+      const queue = await service.read(projectId);
+
+      expect(
+        Object.fromEntries(queue.active.map((a) => [a.taskTitle, a.teamName])),
+      ).toEqual({ library: 'Dev Team', own: null, gone: null });
     });
   });
 });

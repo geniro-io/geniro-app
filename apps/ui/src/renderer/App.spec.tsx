@@ -208,7 +208,7 @@ vi.mock('./tasks/Tasks', async (importOriginal) => {
     ...actual,
     Tasks: (props: ComponentProps<typeof actual.Tasks>) => {
       if (props.projectRequest) {
-        tasksMock.projectRequests.push(props.projectRequest);
+        tasksMock.projectRequests.push(props.projectRequest.projectId);
       }
       return <actual.Tasks {...props} />;
     },

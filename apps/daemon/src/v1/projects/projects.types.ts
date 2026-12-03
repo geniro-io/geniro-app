@@ -350,6 +350,12 @@ export const QueuedTaskSchema = z
     title: z.string(),
     status: TaskStatusSchema,
     position: z.number().int(),
+    identifier: z
+      .string()
+      .nullable()
+      .describe(
+        "The card's key, as the board prints it (WEB-41); null when the project has no key",
+      ),
     folder: z
       .string()
       .describe(
@@ -379,6 +385,12 @@ export const BlockedTaskSchema = z
   .object({
     id: z.string(),
     title: z.string(),
+    identifier: z
+      .string()
+      .nullable()
+      .describe(
+        "The card's key, as the board prints it (WEB-41); null when the project has no key",
+      ),
     reason: z
       .string()
       .describe('Why this card cannot start, in words a user can act on'),
@@ -427,9 +439,34 @@ export const ActiveTaskSchema = z
     agentKind: AgentKindSchema.nullable().describe(
       'The CLI actually running it — null for a team run, whose agents are per member',
     ),
+    title: z.string().nullable().describe("The run's thread title"),
+    taskIdentifier: z
+      .string()
+      .nullable()
+      .describe("The card's key (WEB-41); null when the project has no key"),
+    taskTitle: z.string().describe("The card's own title"),
+    teamName: z
+      .string()
+      .nullable()
+      .describe(
+        "The library team running it, by its name — null for a solo agent, a thread's own team, or a team the library no longer holds",
+      ),
+    startedAt: z
+      .string()
+      .describe(
+        "When the run was last given work — its newest message sent as the user (the card's brief, resent on every start), else when the run was created",
+      ),
   })
   .meta({ id: 'ActiveTask' });
 export type ActiveTask = z.infer<typeof ActiveTaskSchema>;
+
+/**
+ * An {@link ActiveTask} as the raw read knows it: the team by its library
+ * slug, which only `TaskQueueService` can turn into a name.
+ */
+export type RawActiveTask = Omit<ActiveTask, 'teamName'> & {
+  teamSlug: string | null;
+};
 
 /**
  * What {@link ProjectQueueService.readRaw} answers: every count and row it can
@@ -463,7 +500,7 @@ export interface ProjectQueueRaw {
   failureStreak: number;
   /** Set while the autopilot waits out a spent usage limit. */
   limitHoldUntil: Date | null;
-  active: ActiveTask[];
+  active: RawActiveTask[];
   /** What a card inherits when it names no folder of its own. */
   folder: string;
   /**
@@ -562,6 +599,11 @@ export const ProjectQueueSchema = z.object({
   eligible: z
     .array(QueuedTaskSchema)
     .describe('The tasks that may be started now, oldest first'),
+  queued: z
+    .array(QueuedTaskSchema)
+    .describe(
+      'Every card the autopilot would start, in the order it hands them out, whatever its state and free slots — `eligible` is the head of this list it may start now',
+    ),
   blocked: z
     .array(BlockedTaskSchema)
     .describe(

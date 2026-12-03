@@ -58,6 +58,7 @@ import { isRemoteRuntime } from './remote/remote-session';
 import { useResourceAlerts } from './resource-alerts/use-resource-alerts';
 import { formatRoute, parseRoute, type Route } from './routing';
 import { answerLineFlush } from './stats/line-flush';
+import type { BoardRequest } from './tasks/Tasks';
 import { TerminalPanel } from './terminal/terminal-panel';
 import { useTerminalShortcut } from './terminal/use-terminal-shortcut';
 import {
@@ -66,6 +67,7 @@ import {
 } from './terminal/use-terminal-tabs';
 import { footerUpdate } from './updates/update-status';
 import { useUpdateState } from './updates/use-update-state';
+import { useAgentSlots } from './use-agent-slots';
 import { useAppProcesses } from './use-app-processes';
 import {
   useBackgroundJobHistory,
@@ -223,9 +225,12 @@ export function App(): React.JSX.Element {
   const [shownProjectId, setShownProjectId] = useState<string | null>(() =>
     initialRoute?.view === 'projects' ? initialRoute.projectId : null,
   );
-  const [boardProjectRequest, setBoardProjectRequest] = useState<string | null>(
-    () => (initialRoute?.view === 'tasks' ? initialRoute.projectId : null),
-  );
+  const [boardProjectRequest, setBoardProjectRequest] =
+    useState<BoardRequest | null>(() =>
+      initialRoute?.view === 'tasks' && initialRoute.projectId !== null
+        ? { projectId: initialRoute.projectId }
+        : null,
+    );
   /** Inbound and one-shot; `shownDocumentId` is its outbound twin. */
   const [knowledgeRequest, setKnowledgeRequest] =
     useState<KnowledgeRequest | null>(() =>
@@ -374,6 +379,10 @@ export function App(): React.JSX.Element {
   const [backgroundJobsOpen, setBackgroundJobsOpen] = useState(false);
   const [backgroundHistoryOpen, setBackgroundHistoryOpen] = useState(false);
   const appProcesses = useAppProcesses(apis, usageOpen);
+  const agentSlots = useAgentSlots(
+    narrowViewport ? null : apis,
+    narrowViewport ? null : clientRef.current,
+  );
   const agentIdentities = useAgentIdentities(capabilities.capabilities);
 
   /**
@@ -692,6 +701,13 @@ export function App(): React.JSX.Element {
     setThreadRequest(runId);
     setView('chats');
   }, []);
+  const openTaskFromTitleBar = useLatestCallback(
+    (projectId: string, taskId: string): void => {
+      setBoardProjectRequest({ projectId, taskId });
+      setView('tasks');
+    },
+    [],
+  );
   const openChatSearch = useLatestCallback((): void => {
     if (handle === null) {
       return;
@@ -889,7 +905,7 @@ export function App(): React.JSX.Element {
         setTeamRequest(route.slug);
       }
       if (route.view === 'tasks' && route.projectId !== null) {
-        setBoardProjectRequest(route.projectId);
+        setBoardProjectRequest({ projectId: route.projectId });
       }
       if (route.view === 'settings' && route.section !== null) {
         setSettingsSection(route.section);
@@ -1000,7 +1016,9 @@ export function App(): React.JSX.Element {
                           data={appProcesses.data}
                           loading={appProcesses.loading}
                           error={appProcesses.error}
+                          slots={agentSlots}
                           onOpenThread={openThreadFromTitleBar}
+                          onOpenTask={openTaskFromTitleBar}
                         />
                       ) : null
                     }
@@ -1249,7 +1267,7 @@ export function App(): React.JSX.Element {
                             onProjectShown={setShownProjectId}
                             onBackToMore={() => setView('more')}
                             onOpenBoard={(projectId) => {
-                              setBoardProjectRequest(projectId);
+                              setBoardProjectRequest({ projectId });
                               setView('tasks');
                             }}
                             onOpenTeam={(slug) => {

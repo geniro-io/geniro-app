@@ -11,7 +11,9 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
+import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { Item } from '../../runs/entity/item.entity';
 import { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
 import { Task } from '../../tasks/entity/task.entity';
@@ -37,6 +39,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
   let projectDao: ProjectDao;
   let taskDao: TaskDao;
   let runDao: RunDao;
+  let itemDao: ItemDao;
   let em: EntityManager;
   let folder: string;
   let projectId: string;
@@ -47,7 +50,7 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
         dbName: ':memory:',
-        entities: [Project, Task, Run],
+        entities: [Project, Task, Run, Item],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,
         namingStrategy: UnderscoreNamingStrategy,
@@ -68,7 +71,8 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     projectDao = new ProjectDao(em);
     taskDao = new TaskDao(em);
     runDao = new RunDao(em);
-    service = new ProjectQueueService(em, projectDao, taskDao, runDao);
+    itemDao = new ItemDao(em);
+    service = new ProjectQueueService(em, projectDao, taskDao, runDao, itemDao);
 
     const project = await projectDao.create({
       name: 'board',
@@ -195,16 +199,83 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
   });
 
   describe('the cards that are actually working', () => {
-    it('names each one, its run and the CLI running it', async () => {
+    it('names each one, its run, the CLI running it and the thread it is', async () => {
+      await arm({ taskKey: 'WEB' });
       const run = await addRun('running', 'cursor-agent');
+      run.title = 'Fix login redirect loop';
       const task = await addTask('working', 'in_progress', 0, run.id);
+      task.number = 41;
+      await em.flush();
       await addTask('waiting', 'todo', 1);
 
       const queue = await service.readRaw(projectId);
 
       expect(queue.active).toEqual([
-        { id: task.id, runId: run.id, agentKind: 'cursor-agent' },
+        {
+          id: task.id,
+          runId: run.id,
+          agentKind: 'cursor-agent',
+          title: 'Fix login redirect loop',
+          taskIdentifier: 'WEB-41',
+          taskTitle: 'working',
+          teamSlug: null,
+          startedAt: run.createdAt.toISOString(),
+        },
       ]);
+    });
+
+    it('names the library team of a team run, and no team for a thread’s own', async () => {
+      const library = await addRun('running', null);
+      library.teamId = 'dev-team';
+      const own = await addRun('running', null);
+      own.teamId = `chat:${own.id}`;
+      await em.flush();
+      const byLibrary = await addTask(
+        'library team',
+        'in_progress',
+        0,
+        library.id,
+      );
+      const byOwn = await addTask('own team', 'in_progress', 1, own.id);
+
+      const queue = await service.readRaw(projectId);
+
+      const slugOf = (id: string) =>
+        queue.active.find((active) => active.id === id)?.teamSlug;
+      expect(slugOf(byLibrary.id)).toBe('dev-team');
+      expect(slugOf(byOwn.id)).toBeNull();
+    });
+
+    it('dates each one by the newest message the thread was sent, not by when it was created', async () => {
+      const run = await addRun('running');
+      run.createdAt = new Date('2026-12-01T09:00:00.000Z');
+      await em.flush();
+      await addTask('restarted', 'in_progress', 0, run.id);
+      const message = (
+        seq: number,
+        at: string,
+        role: 'user' | 'assistant',
+        memberId: string | null = null,
+      ) =>
+        itemDao.create({
+          runId: run.id,
+          seq,
+          kind: 'message',
+          role,
+          memberId,
+          payload: '{"text":"x"}',
+          createdAt: new Date(at),
+        });
+      await message(1, '2026-12-01T09:00:01.000Z', 'user');
+      await message(2, '2026-12-01T09:05:00.000Z', 'assistant');
+      await message(3, '2026-12-03T14:00:00.000Z', 'user');
+      await message(4, '2026-12-03T14:30:00.000Z', 'assistant');
+      await message(5, '2026-12-03T15:00:00.000Z', 'user', 'qa');
+      await em.flush();
+
+      const queue = await service.readRaw(projectId);
+
+      expect(queue.active[0]?.startedAt).toBe('2026-12-03T14:00:00.000Z');
     });
 
     it('is the same set the count is taken from', async () => {

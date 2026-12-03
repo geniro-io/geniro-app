@@ -68,6 +68,13 @@ function dropSlotBefore(
   return null;
 }
 
+/** A project another screen asked the board to show, and a card to open on it. */
+export interface BoardRequest {
+  projectId: string;
+  /** Opened once the board holds it; dropped when the board loads without it. */
+  taskId?: string;
+}
+
 export function Tasks({
   handle,
   client,
@@ -81,7 +88,7 @@ export function Tasks({
   handle: DaemonHandle | null;
   client: DaemonClient | null;
   /** A project another screen asked the board to show; taken once. */
-  projectRequest?: string | null;
+  projectRequest?: BoardRequest | null;
   onProjectRequestHandled?: () => void;
   /** Open a project's own page; absent, the picker does not offer it. */
   onOpenProjectPage?: (projectId: string, tab?: ProjectTab) => void;
@@ -133,11 +140,17 @@ export function Tasks({
     () => onProjectRequestHandled?.(),
     [],
   );
+  const [cardRequest, setCardRequest] = useState<BoardRequest | null>(null);
+  const cardRequestSawLoad = useRef(false);
   useEffect(() => {
     if (projectRequest === null) {
       return;
     }
-    selectProject(projectRequest);
+    selectProject(projectRequest.projectId);
+    if (projectRequest.taskId !== undefined) {
+      cardRequestSawLoad.current = false;
+      setCardRequest(projectRequest);
+    }
     projectRequestHandled();
   }, [projectRequest, selectProject, projectRequestHandled]);
 
@@ -223,6 +236,25 @@ export function Tasks({
   /** The card a drag would land ahead of in `dropTarget`; null = its end. */
   const [dropBeforeTaskId, setDropBeforeTaskId] = useState<string | null>(null);
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  useEffect(() => {
+    if (cardRequest === null) {
+      return;
+    }
+    if (
+      board.tasks.some(
+        (row) =>
+          row.id === cardRequest.taskId &&
+          row.projectId === cardRequest.projectId,
+      )
+    ) {
+      setOpenTaskId(cardRequest.taskId ?? null);
+      setCardRequest(null);
+    } else if (board.loading) {
+      cardRequestSawLoad.current = true;
+    } else if (cardRequestSawLoad.current) {
+      setCardRequest(null);
+    }
+  }, [cardRequest, board.loading, board.tasks]);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   /**
    * The board's run settings, held HERE because two controls open them: the

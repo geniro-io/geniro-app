@@ -4490,6 +4490,19 @@ export interface KeptProcessRoot {
 }
 
 /**
+ * One live kept CLI as `AgentSessionRegistry.keptSessions` reports it, read
+ * without touching its idle clock.
+ */
+export interface KeptSessionState {
+  key: string;
+  runId: string;
+  agent: string;
+  working: boolean;
+  /** When its idle close is due (epoch ms, awake time); null while it works. */
+  closesAt: number | null;
+}
+
+/**
  * How long a run's CLI process is kept after its last turn, in minutes, until
  * Electron main pushes the user's own window — see `SESSION_IDLE_MS`.
  */
@@ -4749,6 +4762,50 @@ export const AppProcessThreadSchema = z
   .meta({ id: 'AppProcessThread' });
 export type AppProcessThread = z.infer<typeof AppProcessThreadSchema>;
 
+/** One thread's kept agent CLIs, counted against Settings' kept-agents limit. */
+export const KeptThreadSchema = z
+  .object({
+    runId: z.string(),
+    title: z.string().nullable(),
+    team: z.boolean().describe('whether the thread is a team run'),
+    agentKinds: z
+      .array(AgentKindSchema)
+      .describe('the CLIs it keeps, each named once'),
+    sessions: z.number().int().describe('how many agent CLIs it keeps'),
+    working: z
+      .number()
+      .int()
+      .describe('how many of them are working right now'),
+    closesAt: z
+      .string()
+      .nullable()
+      .describe(
+        'when its next idle agent is closed for idleness (awake time, so later after a sleep); null when none is idle',
+      ),
+  })
+  .meta({ id: 'KeptThread' });
+export type KeptThread = z.infer<typeof KeptThreadSchema>;
+
+export const KeptAgentsSchema = z
+  .object({
+    sessions: z
+      .number()
+      .int()
+      .describe('how many agent CLIs geniro keeps right now'),
+    limit: z
+      .number()
+      .int()
+      .describe("the limit they are kept under — the user's, else automatic"),
+    automatic: z
+      .boolean()
+      .describe('whether the limit is the automatic one (no user setting)'),
+    threads: z
+      .array(KeptThreadSchema)
+      .describe('one per thread keeping a CLI, working ones first'),
+  })
+  .meta({ id: 'KeptAgents' });
+export type KeptAgents = z.infer<typeof KeptAgentsSchema>;
+
 /**
  * What the whole app is running right now, by thread, plus geniro's own share.
  *
@@ -4772,6 +4829,9 @@ export const AppProcessesWireSchema = z.object({
   ),
   total: ProcessFiguresSchema,
   unavailableReason: z.string().nullable(),
+  kept: KeptAgentsSchema.describe(
+    'the agent CLIs kept between turns, by thread, read from the registry — so filled when the process table is not',
+  ),
 });
 export type AppProcessesWire = z.infer<typeof AppProcessesWireSchema>;
 

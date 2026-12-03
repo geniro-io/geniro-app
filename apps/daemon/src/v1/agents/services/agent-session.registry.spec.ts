@@ -2693,6 +2693,69 @@ describe('AgentSessionRegistry — a folder whose MCP servers changed', () => {
     ]);
   });
 
+  it('reports each kept process as working or idle, under its run, with when an idle one closes', async () => {
+    vi.useFakeTimers();
+    const registry = new AgentSessionRegistry(8);
+    const { adapter, sessions } = fakeAdapter();
+    registry.startTurn('run-1', adapter, INPUT, noop);
+    registry.startTurn('run-2::call:call-3', adapter, INPUT, noop);
+    await at(sessions, 0).endTurn();
+    const settledAt = Date.now();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(registry.keptSessions()).toEqual([
+      {
+        key: 'run-1',
+        runId: 'run-1',
+        agent: 'claude',
+        working: false,
+        closesAt: settledAt + SESSION_IDLE_MS,
+      },
+      {
+        key: 'run-2::call:call-3',
+        runId: 'run-2',
+        agent: 'claude',
+        working: true,
+        closesAt: null,
+      },
+    ]);
+
+    at(sessions, 0).die();
+
+    expect(registry.keptSessions().map((kept) => kept.key)).toEqual([
+      'run-2::call:call-3',
+    ]);
+  });
+
+  it('reads the idle close without moving it', async () => {
+    vi.useFakeTimers();
+    const registry = new AgentSessionRegistry(8);
+    const { adapter, sessions } = fakeAdapter();
+    registry.startTurn('run-1', adapter, INPUT, noop);
+    await at(sessions, 0).endTurn();
+    const due = registry.keptSessions()[0]?.closesAt;
+
+    await vi.advanceTimersByTimeAsync(SESSION_IDLE_MS / 2);
+    registry.keptSessions();
+    await vi.advanceTimersByTimeAsync(SESSION_IDLE_MS / 2);
+
+    expect(due).toBe(Date.now());
+    expect(at(sessions, 0).closes).toBe(1);
+  });
+
+  it('moves the idle close when the window is changed', async () => {
+    vi.useFakeTimers();
+    const registry = new AgentSessionRegistry(8);
+    const { adapter, sessions } = fakeAdapter();
+    registry.startTurn('run-1', adapter, INPUT, noop);
+    await at(sessions, 0).endTurn();
+    const settledAt = Date.now();
+
+    registry.setIdleMinutes(5);
+
+    expect(registry.keptSessions()[0]?.closesAt).toBe(settledAt + 5 * 60_000);
+  });
+
   it('retires exactly the sessions a reach predicate names, by folder and profile', async () => {
     // A pinned ceiling above the three sessions: the default is derived from
     // the machine's memory, and a CI runner's evicts one and spawns a fifth.

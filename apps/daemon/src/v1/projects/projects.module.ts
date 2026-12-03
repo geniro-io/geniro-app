@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { ItemDao } from '../agents/dao/item.dao';
 import { RunDao } from '../agents/dao/run.dao';
 import { RunGroupDao } from '../agents/dao/run-group.dao';
 import { LabelInstructionDao } from '../tasks/dao/label-instruction.dao';
@@ -27,7 +28,7 @@ import { ProjectsService } from './services/projects.service';
  *
  * {@link RunDao} is here on the same terms and for the same reason: the queue
  * counts how many of a project's cards hold a run that is still LIVE, which
- * only the run rows can answer, and importing `AgentsModule` for one stateless
+ * only the run rows can answer (and {@link ItemDao} dates each one's start), and importing `AgentsModule` for one stateless
  * DAO would pull the whole agent substrate in behind it. {@link RunGroupDao}
  * too: a project's `groupId` is refused when it names no sidebar group.
  * (`AgentsModule` provides {@link ProjectDao} the same way, for the group
@@ -46,6 +47,7 @@ import { ProjectsService } from './services/projects.service';
     ProjectEventBus,
     TaskDao,
     RunDao,
+    ItemDao,
     RunGroupDao,
     LabelInstructionDao,
     ProjectsService,

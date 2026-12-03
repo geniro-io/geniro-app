@@ -387,6 +387,7 @@ describe('AutopilotControl', () => {
       Array.from({ length: count }, (_unused, index) => ({
         id: `t${index}`,
         title: `Card ${index}`,
+        identifier: null,
         reason: 'no agent or team',
         kind: 'run-target',
         retryInMs: null,
@@ -435,6 +436,7 @@ describe('AutopilotControl', () => {
       Array.from({ length: count }, (_unused, index) => ({
         id: `t${index}`,
         title: `Card ${index}`,
+        identifier: null,
         reason:
           'no agent or team — set one on this task, or a default for the project',
         kind,

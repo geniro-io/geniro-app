@@ -2,14 +2,18 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 import { NotFoundException } from '@packages/common';
 
+import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
+import { librarySlugOf } from '../../agents/utils/run-kind';
 import { isTerminalRunStatus } from '../../runs/runs.types';
 import { TaskDao } from '../../tasks/dao/task.dao';
+import type { Task } from '../../tasks/entity/task.entity';
 import { TASK_STATUSES, type TaskStatus } from '../../tasks/tasks.types';
 import { ProjectDao } from '../dao/project.dao';
 import { Project } from '../entity/project.entity';
-import type { ActiveTask, ProjectQueueRaw } from '../projects.types';
+import type { ProjectQueueRaw, RawActiveTask } from '../projects.types';
 import { isBreakerOpen, limitHoldUntil } from '../utils/breaker';
+import { taskIdentifier } from '../utils/project-key';
 
 /**
  * What one project's autopilot may start right now.
@@ -35,6 +39,7 @@ export class ProjectQueueService {
     private readonly projectDao: ProjectDao,
     private readonly taskDao: TaskDao,
     private readonly runDao: RunDao,
+    private readonly itemDao: ItemDao,
   ) {}
 
   async readRaw(projectId: string): Promise<ProjectQueueRaw> {
@@ -46,7 +51,7 @@ export class ProjectQueueService {
       active,
       stopped: cancelled,
       finished,
-    } = await this.readRuns(tasks, em);
+    } = await this.readRuns(tasks, project.taskKey, em);
     // The CARD's own record first — it outlives the user carrying the thread
     // on, which moves the run past `cancelled` (see `Task.stoppedAt`). The
     // run's status still counts while it holds: it is the same fact, read off
@@ -140,13 +145,18 @@ export class ProjectQueueService {
    * left it, so it can sit in an intake column the autopilot starts from.
    */
   private async readRuns(
-    tasks: readonly { id: string; runId: string | null }[],
+    tasks: readonly Task[],
+    taskKey: string | null,
     em: EntityManager,
-  ): Promise<{ active: ActiveTask[]; stopped: string[]; finished: string[] }> {
+  ): Promise<{
+    active: RawActiveTask[];
+    stopped: string[];
+    finished: string[];
+  }> {
     const byRunId = new Map(
       tasks
         .filter((task) => task.runId !== null)
-        .map((task) => [task.runId as string, task.id]),
+        .map((task) => [task.runId as string, task]),
     );
     if (byRunId.size === 0) {
       return { active: [], stopped: [], finished: [] };
@@ -156,14 +166,20 @@ export class ProjectQueueService {
       { disableIdentityMap: true },
       em,
     );
-    const active: ActiveTask[] = [];
+    const live = runs.filter((run) => !isTerminalRunStatus(run.status));
+    const lastGivenWork = await this.itemDao.lastUserMessageAt(
+      live.map((run) => run.id),
+      em,
+    );
+    const active: RawActiveTask[] = [];
     const stopped: string[] = [];
     const finished: string[] = [];
     for (const run of runs) {
-      const taskId = byRunId.get(run.id);
-      if (taskId === undefined) {
+      const task = byRunId.get(run.id);
+      if (task === undefined) {
         continue;
       }
+      const taskId = task.id;
       if (run.status === 'cancelled') {
         stopped.push(taskId);
       }
@@ -175,7 +191,16 @@ export class ProjectQueueService {
       }
       // The RUN's own kind, not the card's: the card may have been re-pointed
       // at another agent since, and what is on screen is what is working.
-      active.push({ id: taskId, runId: run.id, agentKind: run.agentKind });
+      active.push({
+        id: taskId,
+        runId: run.id,
+        agentKind: run.agentKind,
+        title: run.title,
+        taskIdentifier: taskIdentifier(taskKey, task.number),
+        taskTitle: task.title,
+        teamSlug: librarySlugOf(run.teamId),
+        startedAt: (lastGivenWork.get(run.id) ?? run.createdAt).toISOString(),
+      });
     }
     return { active, stopped, finished };
   }

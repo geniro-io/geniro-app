@@ -8,7 +8,10 @@ import type { MonitorSnapshot } from '../chat.types';
 import {
   type AppProcessesWire,
   type AppProcessThread,
+  type KeptAgents,
   type KeptProcessRoot,
+  type KeptSessionState,
+  type KeptThread,
   MAX_PROCESS_ARGS_CHARS,
   type ProcessFigures,
   type RunMonitor,
@@ -122,7 +125,10 @@ export class RunProcessesService {
    */
   async readAll(): Promise<AppProcessesWire> {
     const sampledAt = new Date().toISOString();
-    const attributed = await this.attributeAll();
+    const [attributed, kept] = await Promise.all([
+      this.attributeAll(),
+      this.keptAgents(),
+    ]);
     if (attributed === null) {
       return {
         sampledAt,
@@ -131,6 +137,7 @@ export class RunProcessesService {
         leftover: null,
         total: figuresOf([]),
         unavailableReason: PS_UNREADABLE,
+        kept,
       };
     }
     const { rows, claimed, byRun, runs, leftover } = attributed;
@@ -162,6 +169,63 @@ export class RunProcessesService {
         rssBytes: parts.reduce((sum, p) => sum + p.rssBytes, 0),
       },
       unavailableReason: null,
+      kept,
+    };
+  }
+
+  /**
+   * The kept CLIs by thread, from the registry alone: a process the `ps` read
+   * missed is still kept, and still counts against the limit.
+   */
+  private async keptAgents(): Promise<KeptAgents> {
+    const sessions = this.sessions.keptSessions();
+    const { limit, automaticLimit } = this.sessions.config;
+    const byRun = new Map<string, KeptSessionState[]>();
+    for (const session of sessions) {
+      byRun.set(session.runId, [...(byRun.get(session.runId) ?? []), session]);
+    }
+    const runs = new Map(
+      byRun.size === 0
+        ? []
+        : (
+            await this.runDao.getAll(
+              { id: { $in: [...byRun.keys()] } },
+              undefined,
+              this.em.fork(),
+            )
+          ).map((run) => [run.id, run]),
+    );
+    const threads = [...byRun].map(([runId, kept]): KeptThread => {
+      const run = runs.get(runId);
+      const dueAt = kept.flatMap((session) =>
+        session.closesAt === null ? [] : [session.closesAt],
+      );
+      return {
+        runId,
+        title: run?.title ?? null,
+        team: (run?.teamId ?? null) !== null,
+        agentKinds: [
+          ...new Set(
+            kept.flatMap((session) => {
+              const kind = AgentKindSchema.safeParse(session.agent);
+              return kind.success ? [kind.data] : [];
+            }),
+          ),
+        ],
+        sessions: kept.length,
+        working: kept.filter((session) => session.working).length,
+        closesAt:
+          dueAt.length === 0
+            ? null
+            : new Date(Math.min(...dueAt)).toISOString(),
+      };
+    });
+    threads.sort((a, b) => Number(b.working > 0) - Number(a.working > 0));
+    return {
+      sessions: sessions.length,
+      limit: limit ?? automaticLimit,
+      automatic: limit === null,
+      threads,
     };
   }
 

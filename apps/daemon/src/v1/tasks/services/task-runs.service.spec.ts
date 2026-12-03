@@ -372,7 +372,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       runDao,
       tasks,
       chats,
-      new ProjectQueueService(em, projectDao, taskDao, runDao),
+      new ProjectQueueService(em, projectDao, taskDao, runDao, itemDao),
       executor,
       groups,
       labelInstructions,

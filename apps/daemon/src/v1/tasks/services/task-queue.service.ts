@@ -92,9 +92,10 @@ export class TaskQueueService {
     // `TeamStoreService.get()` THROWS `NotFoundException` for a slug that
     // is not in the library, so per-card would mean a try/catch around every
     // team-targeted waiting task instead of one Set membership check.
-    const library = new Set(
-      (await this.teams.list()).map((summary) => summary.slug),
+    const teamNames = new Map(
+      (await this.teams.list()).map((summary) => [summary.slug, summary.name]),
     );
+    const library = new Set(teamNames.keys());
 
     // Split BEFORE the cap is applied, so a blocked card cannot occupy one of
     // the slots the handout is narrowed to — otherwise a project with a cap of
@@ -153,6 +154,7 @@ export class TaskQueueService {
         blocked.push({
           id: task.id,
           title: task.title,
+          identifier: taskIdentifier(raw.taskKey, task.number),
           reason:
             cause === undefined
               ? STOPPED_BY_USER_REASON
@@ -203,6 +205,7 @@ export class TaskQueueService {
         blocked.push({
           id: task.id,
           title: task.title,
+          identifier: taskIdentifier(raw.taskKey, task.number),
           reason: missingTeamReason(asUser.teamSlug),
           kind: 'missing-team',
           retryInMs: null,
@@ -218,6 +221,7 @@ export class TaskQueueService {
         blocked.push({
           id: task.id,
           title: task.title,
+          identifier: taskIdentifier(raw.taskKey, task.number),
           reason: `This project’s overrides of its team cannot be applied — fix them on the team page: ${overlayRefusal}`,
           kind: 'overlay',
           retryInMs: null,
@@ -238,6 +242,7 @@ export class TaskQueueService {
         blocked.push({
           id: task.id,
           title: task.title,
+          identifier: taskIdentifier(raw.taskKey, task.number),
           reason: RUN_TARGET_PROBLEM_REASON[resolution.reason],
           kind: 'run-target',
           retryInMs: null,
@@ -256,6 +261,7 @@ export class TaskQueueService {
           blocked.push({
             id: task.id,
             title: task.title,
+            identifier: taskIdentifier(raw.taskKey, task.number),
             reason: waitingOnBlockersReason(
               waitingOn.map((card) => ({
                 key: taskIdentifier(raw.taskKey, card.number),
@@ -284,6 +290,7 @@ export class TaskQueueService {
         blocked.push({
           id: task.id,
           title: task.title,
+          identifier: taskIdentifier(raw.taskKey, task.number),
           reason: worktreeUnpreparedReason(task.prepareFailedReason),
           kind: 'worktree',
           retryInMs: PREPARE_FAILURE_RETRY_MS - (now - failedAt),
@@ -293,6 +300,10 @@ export class TaskQueueService {
       startable.push(task);
     }
 
+    const queued = startable
+      .slice()
+      .sort((a, b) => a.position - b.position)
+      .map((task) => toQueued(task, raw.folder, raw.taskKey));
     return {
       projectId: raw.projectId,
       enabled: raw.enabled,
@@ -302,18 +313,16 @@ export class TaskQueueService {
       waiting: raw.waiting,
       breakerOpen: raw.breakerOpen,
       failureStreak: raw.failureStreak,
-      eligible: raw.handOutWork
-        ? startable
-            .slice()
-            .sort((a, b) => a.position - b.position)
-            .slice(0, raw.freeSlots)
-            .map((task) => toQueued(task, raw.folder))
-        : [],
+      eligible: raw.handOutWork ? queued.slice(0, raw.freeSlots) : [],
+      queued,
       // Reported whatever the autopilot's own state: a card that names no agent
       // is broken while the project is disarmed too, and a user who switches
       // autopilot on to find out why nothing happens has been told nothing.
       blocked,
-      active: raw.active,
+      active: raw.active.map(({ teamSlug, ...active }) => ({
+        ...active,
+        teamName: teamSlug === null ? null : (teamNames.get(teamSlug) ?? null),
+      })),
       statusCounts: raw.statusCounts,
     };
   }
@@ -323,15 +332,18 @@ function toQueued(
   task: {
     id: string;
     title: string;
+    number: number | null;
     status: QueuedTask['status'];
     position: number;
     folder: string | null;
   },
   projectFolder: string,
+  taskKey: string | null,
 ): QueuedTask {
   return {
     id: task.id,
     title: task.title,
+    identifier: taskIdentifier(taskKey, task.number),
     status: task.status,
     position: task.position,
     // The inheritance is resolved HERE and nowhere downstream: the conductor

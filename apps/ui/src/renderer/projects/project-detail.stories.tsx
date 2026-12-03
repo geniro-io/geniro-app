@@ -128,6 +128,7 @@ const QUEUE: ProjectQueueDto = {
   breakerOpen: false,
   failureStreak: 0,
   eligible: [],
+  queued: [],
   blocked: [],
   active: [],
   statusCounts: {},

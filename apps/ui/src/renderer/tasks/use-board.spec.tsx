@@ -15,12 +15,12 @@ import type {
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { aProject, aTask } from './__tests__/fixtures';
+import { soonestRetryInMs } from './queue-holds';
 import { TaskDetail } from './task-detail';
 import {
   arrangeColumn,
   type BoardApi,
   columnOrderAfterDrop,
-  soonestRetryInMs,
   useBoard,
 } from './use-board';
 import type { StagedImage } from './use-description-paste';
@@ -282,6 +282,7 @@ describe('a card held for a worktree failure', () => {
   const worktreeHold = (id: string, retryInMs: number): BlockedTask => ({
     id,
     title: id,
+    identifier: null,
     reason: 'its worktree could not be prepared',
     kind: 'worktree',
     retryInMs,
@@ -289,6 +290,7 @@ describe('a card held for a worktree failure', () => {
   const stoppedCard = (id: string): BlockedTask => ({
     id,
     title: id,
+    identifier: null,
     reason: 'you stopped its last run',
     kind: 'stopped',
     retryInMs: null,
@@ -317,6 +319,7 @@ describe('a card held for a worktree failure', () => {
       running: 1,
       waiting: 1,
       eligible: [],
+      queued: [],
       blocked: [worktreeHold('t1', retryInMs)],
       active: [],
       statusCounts: {},

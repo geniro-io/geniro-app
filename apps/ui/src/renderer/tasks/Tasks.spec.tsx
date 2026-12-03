@@ -1973,3 +1973,55 @@ describe('the autopilot popover on the every-project board', () => {
     expect(onOpenProjectPage).toHaveBeenCalledWith('p-paused', 'settings');
   });
 });
+
+describe('a card another screen asks the board to open', () => {
+  async function requested(request: {
+    projectId: string;
+    taskId?: string;
+  }): Promise<ReturnType<typeof vi.fn>> {
+    const handled = vi.fn();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <Tasks
+          handle={handle}
+          client={null}
+          active
+          projectRequest={request}
+          onProjectRequestHandled={handled}
+        />,
+      );
+    });
+    await act(async () => {
+      for (let tick = 0; tick < 10; tick += 1) {
+        await Promise.resolve();
+      }
+    });
+    return handled;
+  }
+
+  const sheetOpen = (): boolean =>
+    document.body.querySelector('button[aria-label="More actions"]') !== null;
+
+  it('opens it on its board once the board holds it', async () => {
+    const handled = await requested({ projectId: 'p1', taskId: 't1' });
+
+    expect(handled).toHaveBeenCalled();
+    expect(mocks.reconcileTasks).toHaveBeenCalledWith({
+      reconcileTasksDto: { projectId: 'p1' },
+    });
+    expect(sheetOpen()).toBe(true);
+  });
+
+  it('opens nothing when the board loads without it, and lets the request go', async () => {
+    const handled = await requested({ projectId: 'p1', taskId: 'gone' });
+
+    expect(handled).toHaveBeenCalled();
+    expect(mocks.reconcileTasks).toHaveBeenCalledWith({
+      reconcileTasksDto: { projectId: 'p1' },
+    });
+    expect(sheetOpen()).toBe(false);
+  });
+});

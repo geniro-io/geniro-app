@@ -274,6 +274,36 @@ export interface ActiveTask {
      * @memberof ActiveTask
      */
     agentKind: AgentKind | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ActiveTask
+     */
+    title: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ActiveTask
+     */
+    taskIdentifier: string | null;
+    /**
+     * The card's own title
+     * @type {string}
+     * @memberof ActiveTask
+     */
+    taskTitle: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ActiveTask
+     */
+    teamName: string | null;
+    /**
+     * When the run was last given work — its newest message sent as the user (the card's brief, resent on every start), else when the run was created
+     * @type {string}
+     * @memberof ActiveTask
+     */
+    startedAt: string;
 }
 
 
@@ -2021,6 +2051,12 @@ export interface AppProcessesDto {
      * @memberof AppProcessesDto
      */
     unavailableReason: string | null;
+    /**
+     * the agent CLIs kept between turns, by thread, read from the registry — so filled when the process table is not
+     * @type {KeptAgents}
+     * @memberof AppProcessesDto
+     */
+    kept: KeptAgents;
 }
 /**
  * 
@@ -2836,6 +2872,12 @@ export interface BlockedTask {
      * @memberof BlockedTask
      */
     title: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof BlockedTask
+     */
+    identifier: string | null;
     /**
      * Why this card cannot start, in words a user can act on
      * @type {string}
@@ -8365,6 +8407,37 @@ export type ItemKind = typeof ItemKind[keyof typeof ItemKind];
 /**
  * 
  * @export
+ * @interface KeptAgents
+ */
+export interface KeptAgents {
+    /**
+     * how many agent CLIs geniro keeps right now
+     * @type {number}
+     * @memberof KeptAgents
+     */
+    sessions: number;
+    /**
+     * the limit they are kept under — the user's, else automatic
+     * @type {number}
+     * @memberof KeptAgents
+     */
+    limit: number;
+    /**
+     * whether the limit is the automatic one (no user setting)
+     * @type {boolean}
+     * @memberof KeptAgents
+     */
+    automatic: boolean;
+    /**
+     * one per thread keeping a CLI, working ones first
+     * @type {Array<KeptThread>}
+     * @memberof KeptAgents
+     */
+    threads: Array<KeptThread>;
+}
+/**
+ * 
+ * @export
  * @interface KeptSessionConfigDto
  */
 export interface KeptSessionConfigDto {
@@ -8423,6 +8496,55 @@ export interface KeptSessionConfigStateDto {
      * @memberof KeptSessionConfigStateDto
      */
     recentlyUsedMinutes: number;
+}
+/**
+ * 
+ * @export
+ * @interface KeptThread
+ */
+export interface KeptThread {
+    /**
+     * 
+     * @type {string}
+     * @memberof KeptThread
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KeptThread
+     */
+    title: string | null;
+    /**
+     * whether the thread is a team run
+     * @type {boolean}
+     * @memberof KeptThread
+     */
+    team: boolean;
+    /**
+     * the CLIs it keeps, each named once
+     * @type {Array<AgentKind>}
+     * @memberof KeptThread
+     */
+    agentKinds: Array<AgentKind>;
+    /**
+     * how many agent CLIs it keeps
+     * @type {number}
+     * @memberof KeptThread
+     */
+    sessions: number;
+    /**
+     * how many of them are working right now
+     * @type {number}
+     * @memberof KeptThread
+     */
+    working: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof KeptThread
+     */
+    closesAt: string | null;
 }
 /**
  * 
@@ -14695,6 +14817,12 @@ export interface ProjectQueueDto {
      */
     eligible: Array<QueuedTask>;
     /**
+     * Every card the autopilot would start, in the order it hands them out, whatever its state and free slots — `eligible` is the head of this list it may start now
+     * @type {Array<QueuedTask>}
+     * @memberof ProjectQueueDto
+     */
+    queued: Array<QueuedTask>;
+    /**
      * Cards in the intake column that cannot start as they stand, with the reason — never handed out as eligible
      * @type {Array<BlockedTask>}
      * @memberof ProjectQueueDto
@@ -14898,6 +15026,12 @@ export interface QueuedTask {
      * @memberof QueuedTask
      */
     position: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof QueuedTask
+     */
+    identifier: string | null;
     /**
      * The folder to cut this card's worktree from — the card's own if it names one, else the project's. RESOLVED here rather than sent as two fields, because the conductor is a timer in another process and the inheritance rule belongs to whoever owns the two rows
      * @type {string}

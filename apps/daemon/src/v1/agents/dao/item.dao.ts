@@ -3156,6 +3156,39 @@ export class ItemDao extends BaseDao<Item> {
   }
 
   /**
+   * When each run was last given work by a person or the autopilot: the
+   * newest message of its own conversation sent as the user — a card's brief,
+   * resent on every start, or a message typed into the thread. One query for
+   * every run, so a caller timing several live runs pays one read.
+   */
+  async lastUserMessageAt(
+    runIds: readonly string[],
+    txEm?: EntityManager,
+  ): Promise<Map<string, Date>> {
+    if (runIds.length === 0) {
+      return new Map();
+    }
+    const db = (txEm ?? this.em.fork()).getKysely<ChatTextDatabase>({
+      convertValues: false,
+    });
+    const rows = await db
+      .selectFrom('items')
+      .select((eb) => ['run_id', eb.fn.max('created_at').as('at')])
+      .where('run_id', 'in', [...runIds])
+      .where('member_id', 'is', null)
+      .where('kind', '=', 'message')
+      .where('role', '=', 'user')
+      .where('deleted_at', 'is', null)
+      .groupBy('run_id')
+      .execute();
+    return new Map(
+      rows.flatMap((row) =>
+        row.at === null ? [] : [[row.run_id, new Date(row.at)] as const],
+      ),
+    );
+  }
+
+  /**
    * When a 1:1 chat's open turn began: its first user message after the run's
    * last turn ending, else the start of the work the agent took up on its own
    * since ({@link offTurnStartedAt}), or null when there is neither.

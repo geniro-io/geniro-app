@@ -3,7 +3,7 @@ import { NotFoundException } from '@packages/common';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
-import type { KeptProcessRoot } from '../chat.types';
+import type { KeptProcessRoot, KeptSessionState } from '../chat.types';
 import type { MonitorSnapshot } from '../chat.types';
 import type { RunDao } from '../dao/run.dao';
 import type { ProcessUsageRow } from '../utils/process-usage';
@@ -74,7 +74,15 @@ function build(
     tags?: Record<number, string>;
     /** The `ps -E` listing fails while the usage listing does not. */
     scanFails?: boolean;
-    runs?: { id: string; title: string | null; archivedAt: Date | null }[];
+    runs?: {
+      id: string;
+      title: string | null;
+      archivedAt: Date | null;
+      teamId?: string | null;
+    }[];
+    /** What the registry reports kept, and the user's limit (null: automatic). */
+    kept?: KeptSessionState[];
+    keptLimit?: number | null;
     /** Monitors the registry reports running. */
     monitors?: MonitorSnapshot[];
   } = {},
@@ -93,6 +101,8 @@ function build(
       runId === undefined
         ? roots
         : roots.filter((root) => root.key.startsWith(runId)),
+    keptSessions: () => options.kept ?? [],
+    config: { limit: options.keptLimit ?? null, automaticLimit: 8 },
   } as unknown as AgentSessionRegistry;
   const listUsage = vi.fn(() => Promise.resolve(rows));
   return {
@@ -585,5 +595,127 @@ describe('RunProcessesService — the resource watch’s sample', () => {
   it('is null when `ps` could not be read', async () => {
     const { service } = build(ROOTS, null);
     expect(await service.sampleThreads()).toBeNull();
+  });
+
+  describe('the kept agents', () => {
+    const kept = (
+      key: string,
+      working: boolean,
+      closesAt: number | null = null,
+      agent = 'claude',
+    ): KeptSessionState => ({
+      key,
+      runId: key.split('::')[0] as string,
+      agent,
+      working,
+      closesAt,
+    });
+
+    it('groups them by thread, titled, working threads first', async () => {
+      const { service } = build([], [row(1, 0, 1)], true, {
+        runs: [
+          { id: 'run-1', title: 'Fix the parser', archivedAt: null },
+          {
+            id: 'run-2',
+            title: 'Dev team run',
+            archivedAt: null,
+            teamId: 'dev-team',
+          },
+        ],
+        kept: [
+          kept('run-1', false, Date.parse('2026-12-03T15:00:00.000Z')),
+          kept('run-2::node:lead', true),
+          kept(
+            'run-2::call:call-3',
+            false,
+            Date.parse('2026-12-03T15:20:00.000Z'),
+            'codex',
+          ),
+          kept(
+            'run-2::call:call-4',
+            false,
+            Date.parse('2026-12-03T15:10:00.000Z'),
+          ),
+        ],
+      });
+
+      const { kept: agents } = await service.readAll();
+
+      expect(agents.sessions).toBe(4);
+      expect(agents.threads).toEqual([
+        {
+          runId: 'run-2',
+          title: 'Dev team run',
+          team: true,
+          agentKinds: ['claude', 'codex'],
+          sessions: 3,
+          working: 1,
+          closesAt: '2026-12-03T15:10:00.000Z',
+        },
+        {
+          runId: 'run-1',
+          title: 'Fix the parser',
+          team: false,
+          agentKinds: ['claude'],
+          sessions: 1,
+          working: 0,
+          closesAt: '2026-12-03T15:00:00.000Z',
+        },
+      ]);
+    });
+
+    it('counts a kept agent whose process the table did not show', async () => {
+      const { service } = build([], [row(1, 0, 1)], true, {
+        kept: [kept('run-1', true)],
+      });
+
+      const reading = await service.readAll();
+
+      expect(reading.threads).toEqual([]);
+      expect(reading.kept.sessions).toBe(1);
+      expect(reading.kept.threads.map((t) => t.runId)).toEqual(['run-1']);
+    });
+
+    it('is read when the process table is not', async () => {
+      const { service } = build([], null, true, {
+        kept: [kept('run-1', false, 1_000)],
+      });
+
+      const reading = await service.readAll();
+
+      expect(reading.unavailableReason).not.toBeNull();
+      expect(reading.kept.threads).toHaveLength(1);
+    });
+
+    it('measures against the user’s limit, else the automatic one', async () => {
+      const auto = await build([], [], true, { kept: [] }).service.readAll();
+      const own = await build([], [], true, {
+        keptLimit: 3,
+        kept: [
+          kept('run-1', true),
+          kept('run-2', false, 1),
+          kept('run-3', false, 2),
+          kept('run-4', false, 3),
+        ],
+        runs: [],
+      }).service.readAll();
+
+      expect(auto.kept).toMatchObject({
+        limit: 8,
+        automatic: true,
+        sessions: 0,
+      });
+      expect(own.kept).toMatchObject({
+        limit: 3,
+        automatic: false,
+        sessions: 4,
+      });
+      expect(own.kept.threads.map((t) => t.title)).toEqual([
+        null,
+        null,
+        null,
+        null,
+      ]);
+    });
   });
 });

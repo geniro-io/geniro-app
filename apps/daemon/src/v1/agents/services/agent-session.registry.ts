@@ -20,6 +20,7 @@ import {
   DEFAULT_KEPT_SESSION_IDLE_MINUTES,
   type KeptProcessRoot,
   type KeptSessionConfigState,
+  type KeptSessionState,
   MIN_KEPT_SESSION_LIMIT,
 } from '../chat.types';
 import type { RecordedGroup } from '../utils/process-descendants';
@@ -291,6 +292,8 @@ interface SessionEntry {
   offTurnActiveAt: number;
   /** The idle reap. Awake time — see {@link AgentSessionRegistry.arm}. */
   timer: AwakeTimer | null;
+  /** When {@link timer} last started counting; null while none runs. */
+  timerArmedAt: number | null;
   /**
    * The between-turn approval policy, in a holder the session reads THROUGH.
    *
@@ -710,6 +713,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
       lastUsedAt: Date.now(),
       offTurnActiveAt: 0,
       timer: null,
+      timerArmedAt: null,
       policy,
       offTurn,
     };
@@ -1202,6 +1206,28 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     return live;
   }
 
+  /**
+   * Every live kept process with the run it serves, whether it is working,
+   * and when its idle close is due. Like {@link peek}, reading does not
+   * refresh the idle clock.
+   */
+  keptSessions(): KeptSessionState[] {
+    return this.liveSessions().map(({ key, agent }) => {
+      const entry = this.entries.get(key) as SessionEntry;
+      const working = !entry.session.idle || this.worksOffTurn(entry);
+      return {
+        key,
+        runId: runIdOfSessionKey(key),
+        agent,
+        working,
+        closesAt:
+          working || entry.timerArmedAt === null
+            ? null
+            : entry.timerArmedAt + this.idleWindowMs,
+      };
+    });
+  }
+
   subagentRecoveryBlocked(runId: string, id: string): boolean {
     const prefix = runSessionKeyPrefix(runId);
     return [...this.entries].some(
@@ -1372,6 +1398,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
     entry.offTurnActiveAt = entry.lastUsedAt;
     this.noteUsed(runId);
     entry.timer.refresh();
+    entry.timerArmedAt = entry.lastUsedAt;
   }
 
   /**
@@ -1479,8 +1506,10 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
    */
   private arm(runId: string, entry: SessionEntry): void {
     this.disarm(entry);
+    entry.timerArmedAt = Date.now();
     entry.timer = awakeTimeout(() => {
       entry.timer = null;
+      entry.timerArmedAt = null;
       if (this.entries.get(runId) !== entry || !entry.session.idle) {
         return;
       }
@@ -1517,6 +1546,7 @@ export class AgentSessionRegistry implements OnApplicationShutdown {
       entry.timer.clear();
       entry.timer = null;
     }
+    entry.timerArmedAt = null;
   }
 
   /**

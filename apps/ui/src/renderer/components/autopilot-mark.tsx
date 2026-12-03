@@ -49,6 +49,23 @@ export function autopilotResumesAt(
 }
 
 /**
+ * Why an armed project's autopilot starts nothing right now and what happens
+ * next, or null while it is free to start work.
+ */
+export function autopilotPauseSentence(project: ProjectDto): string | null {
+  if (!project.autopilotEnabled) {
+    return null;
+  }
+  if (project.autopilotFailureStreak >= FAILURE_BREAKER_THRESHOLD) {
+    return `Autopilot stopped itself: ${project.autopilotFailureStreak} runs failed one after another, so it is no longer starting anything here.`;
+  }
+  const resumesAt = autopilotResumesAt(project);
+  return resumesAt === null
+    ? null
+    : `Autopilot hit your usage limit, so it starts nothing here until ${resumesAt}, then goes on by itself.`;
+}
+
+/**
  * The ambient state of one project's autopilot, or nothing at all.
  *
  * Nothing is the common case and has to LOOK like nothing: a project nobody

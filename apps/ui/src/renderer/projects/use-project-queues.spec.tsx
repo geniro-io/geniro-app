@@ -33,6 +33,7 @@ const queue = (
   breakerOpen: false,
   failureStreak: 0,
   eligible: [],
+  queued: [],
   blocked: [],
   active: [],
   statusCounts: {},
@@ -271,5 +272,65 @@ describe('useProjectQueues', () => {
       [{ projectId: 'p-app' }],
       [{ projectId: 'p-docs' }],
     ]);
+  });
+
+  it('keeps the whole read, the queue and the cards holding slots included', async () => {
+    readProjectQueue.mockImplementation(async ({ projectId }) =>
+      queue(projectId, {
+        enabled: true,
+        queued: [
+          {
+            id: 't-2',
+            title: 'Paginate the invoices table',
+            identifier: 'WEB-48',
+            status: TaskStatus.Todo,
+            position: 2,
+            folder: '/w',
+          },
+        ],
+      }),
+    );
+    await mount(['p-app']);
+
+    expect(
+      held
+        .at(-1)
+        ?.get('p-app')
+        ?.queued.map((task) => task.identifier),
+    ).toEqual(['WEB-48']);
+  });
+
+  it('reads a project again once a card’s timed hold has run out, which nothing announces', async () => {
+    readProjectQueue.mockImplementation(async ({ projectId }) =>
+      queue(projectId, {
+        enabled: true,
+        blocked:
+          projectId === 'p-app'
+            ? [
+                {
+                  id: 't-1',
+                  title: 'Held',
+                  identifier: null,
+                  reason: 'its worktree could not be prepared',
+                  kind: 'worktree',
+                  retryInMs: 30_000,
+                },
+              ]
+            : [],
+      }),
+    );
+    await mount(['p-app', 'p-docs']);
+    readProjectQueue.mockClear();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(29_000);
+    });
+    expect(readProjectQueue).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    await settle();
+
+    expect(readProjectQueue.mock.calls).toEqual([[{ projectId: 'p-app' }]]);
   });
 });

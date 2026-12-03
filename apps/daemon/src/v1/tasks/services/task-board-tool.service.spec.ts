@@ -213,6 +213,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     for (const [id, approval] of [
       ['chat', 'auto'],
       ['ask-chat', 'ask'],
+      ['review-chat', 'autoReview'],
     ] as const) {
       await runDao.create({
         id,
@@ -500,6 +501,36 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       'update_task',
       { task: 'GEN-1', approval: 'auto' },
       'ask-chat',
+    );
+    expect(raised.isError).toBe(true);
+    expect(raised.text).toContain("may not set a card's approval to `auto`");
+    const [stored] = await taskDao.listAll(orm.em.fork());
+    expect(stored?.approval).toBe('ask');
+  });
+
+  it('refuses a review chat setting a card’s approval to `auto`, and allows `ask`', async () => {
+    const auto = await call(
+      'create_task',
+      { project: 'GEN', title: 'x', approval: 'auto' },
+      'review-chat',
+    );
+    const ask = await call(
+      'create_task',
+      { project: 'GEN', title: 'y', approval: 'ask' },
+      'review-chat',
+    );
+
+    expect(auto.isError).toBe(true);
+    expect(auto.text).toContain('runs in `autoReview` approval');
+    expect(auto.text).toContain("may not set a card's approval to `auto`");
+    expect(ask.isError).toBe(false);
+    const rows = await taskDao.listAll(orm.em.fork());
+    expect(rows.map((row) => row.title)).toEqual(['y']);
+
+    const raised = await call(
+      'update_task',
+      { task: 'GEN-1', approval: 'auto' },
+      'review-chat',
     );
     expect(raised.isError).toBe(true);
     expect(raised.text).toContain("may not set a card's approval to `auto`");

@@ -97,7 +97,7 @@ describe('TargetSelect', () => {
   it('names each agent by the identity the daemon published, not by its binary', () => {
     const rows = options(render({}, PUBLISHED_IDENTITIES));
 
-    expect(rows.map(labelOf)).toEqual(['Claude', 'Cursor', 'Codex']);
+    expect(rows.map(labelOf)).toEqual(['Claude', 'Cursor', 'grok', 'Codex']);
   });
 
   it('draws the published glyph beside each agent', () => {
@@ -111,6 +111,9 @@ describe('TargetSelect', () => {
     ).not.toBeNull();
     expect(
       rowLabelled(rows, 'Codex').querySelector('svg.lucide-code'),
+    ).not.toBeNull();
+    expect(
+      rowLabelled(rows, 'grok').querySelector('svg.lucide-square-terminal'),
     ).not.toBeNull();
   });
 
@@ -137,6 +140,7 @@ describe('TargetSelect', () => {
     expect(rows.map((row) => row.getAttribute('title'))).toEqual([
       'claude',
       'cursor-agent',
+      'grok',
       'codex',
     ]);
   });
@@ -157,7 +161,12 @@ describe('TargetSelect', () => {
     const rows = options(el);
 
     expect(trigger(el).textContent).toBe('cursor-agent');
-    expect(rows.map(labelOf)).toEqual(['claude', 'cursor-agent', 'codex']);
+    expect(rows.map(labelOf)).toEqual([
+      'claude',
+      'cursor-agent',
+      'grok',
+      'codex',
+    ]);
     for (const row of rows) {
       expect(row.querySelector('svg.lucide-bot')).not.toBeNull();
     }
@@ -197,6 +206,7 @@ describe('TargetSelect', () => {
     expect(rows.map(labelOf)).toEqual([
       'Claude',
       'Cursor',
+      'grok',
       'Codex',
       'Dev team',
     ]);

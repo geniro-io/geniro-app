@@ -1,7 +1,28 @@
 import { describe, expect, it } from 'vitest';
 
 import { member, teamOf } from '../__tests__/team-builders';
-import { agentsThatRunAuto, membersThatAsk } from './unattended';
+import {
+  agentsThatRunAuto,
+  isUnattendedApproval,
+  membersThatAsk,
+} from './unattended';
+
+describe('isUnattendedApproval', () => {
+  it.each<[string | null | undefined, boolean]>([
+    ['auto', true],
+    ['ask', false],
+    ['acceptEdits', false],
+    ['plan', false],
+    ['autoReview', false],
+    [null, false],
+    [undefined, false],
+  ])(
+    'treats approval %s as unattended: %s (documented shape)',
+    (approval, unattended) => {
+      expect(isUnattendedApproval(approval)).toBe(unattended);
+    },
+  );
+});
 
 describe('membersThatAsk', () => {
   it('is empty when every member runs on auto — the team can run unattended', () => {
@@ -39,6 +60,33 @@ describe('membersThatAsk', () => {
       ),
     ).toEqual(['engineer']);
   });
+
+  it('names a member on autoReview, which can still ask about a risky call', () => {
+    expect(
+      membersThatAsk(
+        teamOf([
+          member('reviewer', { name: 'Reviewer', approval: 'autoReview' }),
+          member('coder'),
+        ]),
+      ),
+    ).toEqual(['Reviewer']);
+  });
+
+  it('names a member on auto whose pool holds an autoReview member', () => {
+    expect(
+      membersThatAsk(
+        teamOf([
+          member('engineer', {
+            pool: [
+              { agent: 'codex' },
+              { agent: 'codex', approval: 'autoReview' },
+            ],
+          }),
+          member('qa', { pool: [{ agent: 'codex' }] }),
+        ]),
+      ),
+    ).toEqual(['engineer']);
+  });
 });
 
 describe('agentsThatRunAuto', () => {
@@ -58,5 +106,13 @@ describe('agentsThatRunAuto', () => {
       'Reviewer (b)',
       'c',
     ]);
+  });
+
+  it('leaves out a member on autoReview, which asks', () => {
+    expect(
+      agentsThatRunAuto(
+        teamOf([member('a', { approval: 'autoReview' }), member('b')]),
+      ),
+    ).toEqual(['b']);
   });
 });

@@ -922,3 +922,36 @@ describe('GrokAdapter account reads', () => {
     ).resolves.toBeNull();
   });
 });
+
+describe('GrokAdapter session key', () => {
+  class Exposed extends GrokAdapter {
+    constructor() {
+      super({ vocabularyStore: freshVocabularyStore() });
+    }
+
+    keyOf(input: AgentTurnInput): string {
+      return this['sessionKey'](input);
+    }
+  }
+
+  it('gives an auto turn its own process, apart from an ask turn on the same input (documented shape)', () => {
+    const adapter = new Exposed();
+    expect(adapter.keyOf({ ...BASE, approvalMode: 'auto' })).not.toBe(
+      adapter.keyOf({ ...BASE, approvalMode: 'ask' }),
+    );
+  });
+
+  it('gives an autoReview turn its own process, apart from an ask turn on the same input (documented shape)', () => {
+    const adapter = new Exposed();
+    expect(adapter.keyOf({ ...BASE, approvalMode: 'autoReview' })).not.toBe(
+      adapter.keyOf({ ...BASE, approvalMode: 'ask' }),
+    );
+  });
+
+  it('shares one process between an acceptEdits turn and an ask turn, which carry the same posture (documented shape)', () => {
+    const adapter = new Exposed();
+    expect(adapter.keyOf({ ...BASE, approvalMode: 'acceptEdits' })).toBe(
+      adapter.keyOf({ ...BASE, approvalMode: 'ask' }),
+    );
+  });
+});

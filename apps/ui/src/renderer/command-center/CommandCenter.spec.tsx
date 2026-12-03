@@ -7,7 +7,10 @@ import type { DaemonHandle } from '../../shared/contracts';
 import type * as chatsUseThreadPullRequestsModule from '../chats/use-thread-pull-requests';
 import type { WorkingThread } from '../chats/working-threads-card';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
-import { ATTENTION_CHIP_CLASS } from '../components/attention-chip';
+import {
+  ATTENTION_CHIP_CLASS,
+  ATTENTION_CHIP_HOVER_CLASS,
+} from '../components/attention-chip';
 import type * as componentsUiSelectModule from '../components/ui/select';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -948,6 +951,11 @@ describe('CommandCenter — the Inbox gallery', () => {
         needsToggle().classList.contains(name),
       ),
     ).toBe(true);
+    expect(
+      [...needsToggle().classList].filter((name) =>
+        /(^|:|is-)hover:bg-/.test(name),
+      ),
+    ).toEqual([ATTENTION_CHIP_HOVER_CLASS]);
   });
 
   it('drops the badge once the only finished card is dismissed and nothing else waits', async () => {

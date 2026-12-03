@@ -3,7 +3,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ATTENTION_CHIP_CLASS } from '../components/attention-chip';
+import {
+  ATTENTION_CHIP_CLASS,
+  ATTENTION_CHIP_HOVER_CLASS,
+} from '../components/attention-chip';
 import type { WaitReading } from './waiting';
 import { WaitingStatus } from './waiting-status';
 
@@ -63,6 +66,20 @@ describe('WaitingStatus', () => {
     expect(button?.querySelector('svg')?.getAttribute('class')).toContain(
       'text-attention',
     );
+  });
+
+  it('hovers and focuses with the shared attention chip, not the title bar’s neutral hover', () => {
+    const button = render([
+      reading('a', 'asking'),
+    ]).querySelector<HTMLButtonElement>('[data-slot="waiting-status"]');
+    const classes = [...(button?.classList ?? [])];
+
+    expect(ATTENTION_CHIP_HOVER_CLASS).toMatch(/^is-hover:bg-/);
+    expect(classes).toContain(ATTENTION_CHIP_HOVER_CLASS);
+    expect(classes).toContain('focus-outline');
+    expect(classes.filter((name) => /(^|:|is-)hover:bg-/.test(name))).toEqual([
+      ATTENTION_CHIP_HOVER_CLASS,
+    ]);
   });
 
   it('keeps each state’s word in its name, and draws the ⌘J keycap', () => {

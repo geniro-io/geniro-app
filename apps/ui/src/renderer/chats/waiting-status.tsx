@@ -4,7 +4,6 @@ import {
   ATTENTION_CHIP_CLASS,
   ATTENTION_CHIP_ICON_CLASS,
 } from '../components/attention-chip';
-import { TITLE_BAR_CONTROL } from '../components/title-bar';
 import { Kbd } from '../components/ui/kbd';
 import { cn } from '../components/ui/utils';
 import {
@@ -56,9 +55,8 @@ export function WaitingStatus({
       aria-label={`${spoken} — open the one that has waited longest (${NEXT_WAITING_KEYS})`}
       title={`${spoken}. Open the thread that has waited longest (${NEXT_WAITING_KEYS})`}
       className={cn(
-        TITLE_BAR_CONTROL,
+        'app-no-drag flex h-[24px] items-center gap-[6px] rounded-lg px-[8px]',
         ATTENTION_CHIP_CLASS,
-        'flex h-[24px] items-center gap-[6px] rounded-lg px-[8px]',
       )}>
       <MessageCircleQuestion
         aria-hidden="true"

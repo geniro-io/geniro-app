@@ -979,10 +979,7 @@ export function CommandCenter({
       className={cn(
         'inline-flex h-control shrink-0 cursor-pointer items-center gap-[6px] rounded-lg px-[10px] text-[12.5px] font-medium whitespace-nowrap transition-colors duration-fast ease-standard focus-outline is-active:opacity-72',
         needsCount > 0
-          ? cn(
-              ATTENTION_CHIP_CLASS,
-              'is-hover:bg-[color-mix(in_srgb,var(--attention-soft),var(--foreground)_6%)]',
-            )
+          ? ATTENTION_CHIP_CLASS
           : 'text-muted-foreground is-hover:bg-card is-hover:text-foreground',
         narrow && 'h-[34px] px-[9px]',
       )}>

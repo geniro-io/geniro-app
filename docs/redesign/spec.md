@@ -705,6 +705,7 @@ Colours are the neutral surfaces and the meaning hues of the approved prototype,
 8. **The tour once after an update.** A profile that finished onboarding before this release sees the tour once: What's new opens first, and the tour opens right after it closes (8.1). A profile that finishes the new onboarding never sees it by itself.
 9. **The tour is eight animated scenes and one static card**: Chats, Your agents, Teams, Team on the fly, Command center, Task board, Memory and knowledge, Lessons and analysis, then "And more" (browser, pages and cards, stats, phone).
 10. **The saved step is stored by name** (`intro`, `agents`, `settings` …). The old numbers 0–3 are mapped once by a settings migration.
+11. **The first step carries the move-in choices** (user, 2026-12-03, after the build: "Да, в этом же PR"). Step 1 is now Welcome (`intro`): the heading and lead, then "Bring your work in" — Shared memory, Notes your CLIs already keep (Import…, the Settings → Memory import), Each CLI's own memory off, and Search by meaning — then the three facts. The three ways to work leave step 1, since the tour shows chats, teams and the board. These four rows leave the Settings step, which keeps 14 settings in six groups (Search goes). The intro and settings shots predate this decision and differ from the app in exactly those rows.
 
 ### Changed in earlier steps
 

@@ -31,6 +31,8 @@ export const MEMORY_SETTINGS = defineSettings('memory', {
   },
   import: {
     label: 'Import',
+    description:
+      'Bring the notes each CLI kept in its own memory into this one. You pick which.',
     desktopOnly: true,
     hint: "Claude and other CLIs keep their own notes in files on this Mac. Import shows you those notes and lets you pick which ones to copy into this memory. The originals are only read, never changed. A successful import also turns on Each CLI's own memory off.",
   },

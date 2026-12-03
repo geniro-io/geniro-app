@@ -75,7 +75,7 @@ bash /tmp/geniro-install.sh
 > [!NOTE]
 > The app is signed but not notarized. Both methods above handle macOS quarantine, so install with one of them. Updates install from inside the app. If an update cannot replace your copy, run `brew upgrade --cask geniro` or the script again.
 
-**First run:** a six-step setup guide says what Geniro is, plays a short animated tour of its main features (chats, your agents, teams, teams on the fly, the command center, the task board, memory and knowledge, lessons and analysis), connects your agent CLIs, sets up profiles, lets you switch the important settings on or off — each with a one-line explanation and a **Why?** — and starts your first chat or team. A missing CLI installs with one press, from onboarding or from Settings. No terminal needed. The tour opens again any time from **Help → Geniro guide**.
+**First run:** a six-step setup guide says what Geniro is and starts with the choices that bring your work in — shared memory, importing the notes your CLIs already keep, one notebook instead of each CLI's own, and search by meaning — then plays a short animated tour of its main features (chats, your agents, teams, teams on the fly, the command center, the task board, memory and knowledge, lessons and analysis), connects your agent CLIs, sets up profiles, lets you switch the important settings on or off — each with a one-line explanation and a **Why?** — and starts your first chat or team. A missing CLI installs with one press, from onboarding or from Settings. No terminal needed. The tour opens again any time from **Help → Geniro guide**.
 
 ## ✨ What's inside
 

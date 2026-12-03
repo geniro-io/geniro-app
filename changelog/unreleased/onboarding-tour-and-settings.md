@@ -6,5 +6,5 @@
 
 ### Improved
 
-- **Onboarding:** six steps that say what Geniro is, show its main features, and let you switch the important settings on or off, each with a one-line explanation and a "Why?"
+- **Onboarding:** six steps that start with bringing your work in (shared memory, importing your CLIs' notes, search by meaning), then show Geniro's main features and let you switch the other important settings on or off, each with a one-line explanation and a "Why?"
 - Remote access is off on a new install until you turn it on; if you already use Geniro, nothing changes

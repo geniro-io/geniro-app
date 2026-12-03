@@ -30,10 +30,8 @@ import { REMOTE_ACCESS_SETTINGS } from '../settings/catalog/remote-access';
 import { SEARCH_SETTINGS } from '../settings/catalog/search';
 import { SHARING_SETTINGS } from '../settings/catalog/sharing';
 import { THEME_OPTIONS } from '../theme/theme-choice';
-import {
-  OnboardingSettings,
-  type SettingsWriteQueue,
-} from './onboarding-settings';
+import { OnboardingSettings } from './onboarding-settings';
+import type { SettingsWriteQueue } from './step-row';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

@@ -57,6 +57,7 @@ import { signInAfterInstall, useCliInstall } from '../use-cli-install';
 import { isLoginOver, useCliLogin } from '../use-cli-login';
 import { FeatureTour } from './feature-tour';
 import type { FirstLaunch } from './first-launch';
+import { MoveInSettings } from './move-in-settings';
 import { OnboardingOverview } from './onboarding-overview';
 import { OnboardingSettings } from './onboarding-settings';
 import { joinNames } from './tour-content';
@@ -77,10 +78,10 @@ interface OnboardingStep {
 const ONBOARDING_STEPS: readonly [OnboardingStep, ...OnboardingStep[]] = [
   {
     id: 'intro',
-    name: 'What is Geniro',
-    detail: 'A quick introduction',
+    name: 'Welcome',
+    detail: 'Bring your work in',
     heading: 'Your coding agents, working as a team — right on your Mac.',
-    lead: 'Geniro drives {agents} through their own CLIs and your own logins. Three ways to work:',
+    lead: 'Geniro drives {agents} through their own CLIs and your own logins. Start by bringing in what you already have; the tour comes next.',
   },
   {
     id: 'tour',
@@ -201,6 +202,7 @@ export function Onboarding({
   const saveTimer = useRef<number | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLElement>(null);
 
   const loadSettings = useLatestCallback(async (): Promise<void> => {
     try {
@@ -327,6 +329,19 @@ export function Onboarding({
     () => (handle ? createDaemonApis(handle) : null),
     [handle],
   );
+  useEffect(() => {
+    const nav = rail.current;
+    const step = nav?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!nav || !step) {
+      return;
+    }
+    const right = step.offsetLeft + step.offsetWidth;
+    if (step.offsetLeft < nav.scrollLeft) {
+      nav.scrollLeft = step.offsetLeft;
+    } else if (right > nav.scrollLeft + nav.clientWidth) {
+      nav.scrollLeft = right - nav.clientWidth;
+    }
+  }, [progress.step]);
   const { capabilities, loading } = useSharedCapabilities(
     apis?.capabilities ?? null,
   );
@@ -468,14 +483,15 @@ export function Onboarding({
             </p>
           </div>
           <nav
+            ref={rail}
             aria-label="Setup steps"
-            className="flex gap-[8px] p-[8px] md:flex-col md:gap-[2px] md:px-[8px] md:pt-0">
+            className="relative flex gap-[8px] overflow-x-auto p-[8px] [scrollbar-width:none] md:flex-col md:gap-[2px] md:overflow-visible md:px-[8px] md:pt-0">
             {ONBOARDING_STEPS.map((step, at) => (
               <Button
                 key={step.id}
                 variant="ghost"
                 className={cn(
-                  'h-auto min-w-0 flex-1 justify-start gap-[10px] rounded-lg px-[10px] py-[8px] text-left font-normal whitespace-normal md:flex-none',
+                  'h-auto justify-start gap-[10px] rounded-lg px-[10px] py-[8px] text-left font-normal md:min-w-0 md:whitespace-normal',
                   at === index && 'bg-accent',
                 )}
                 disabled={blocked}
@@ -499,7 +515,7 @@ export function Onboarding({
                 <span className="flex min-w-0 flex-col">
                   <span
                     className={cn(
-                      'truncate text-[13px] leading-[18px] font-medium',
+                      'text-[13px] leading-[18px] font-medium md:truncate',
                       index >= at ? 'text-foreground' : 'text-muted-foreground',
                     )}>
                     {step.name}
@@ -575,7 +591,20 @@ export function Onboarding({
                     {lead}
                   </p>
                 </div>
-                {progress.step === 'intro' ? <OnboardingOverview /> : null}
+                {progress.step === 'intro' ? (
+                  <>
+                    {loaded ? (
+                      <MoveInSettings
+                        apis={apis}
+                        enqueue={queueSettings}
+                        onError={setError}
+                      />
+                    ) : (
+                      <Skeleton className="h-[300px] w-full rounded-card" />
+                    )}
+                    <OnboardingOverview />
+                  </>
+                ) : null}
                 {progress.step === 'tour' ? <FeatureTour /> : null}
                 {progress.step === 'agents' ? (
                   <>

@@ -21,5 +21,6 @@
 - A second press on the fast actions button closes its menu
 - Processes and Where the run went open from the thread menu without opening the side panel
 - A long thread title on a Command Center card ends with an ellipsis instead of running under its buttons
-- Team notes line up their author, time and buttons with the note's text
+- Team notes put their kind, author and time on one line above the text, with the text and buttons on the same left edge
 - With a question pinned above it, a typed message now gets the message box's full width
+- Switching a team member to another pool slot shows as a plain note in the chat instead of an empty block under the member's name

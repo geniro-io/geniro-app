@@ -48,9 +48,7 @@ export function TeamNoteEntry({
         selected ? 'bg-accent' : 'cursor-pointer hover:bg-accent',
         superseded && !selected && 'opacity-60',
       )}>
-      <div
-        data-slot="team-note-body"
-        className="flex min-w-0 flex-col gap-1.5">
+      <div data-slot="team-note-body" className="flex min-w-0 flex-col gap-1.5">
         <button
           type="button"
           data-slot="team-note-meta"

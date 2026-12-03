@@ -481,6 +481,7 @@ const APPROVAL_PHRASE: Record<ChatApprovalMode, string> = {
   acceptEdits: 'accepts edits',
   plan: 'plans first',
   auto: 'auto-approves',
+  autoReview: 'auto review',
 };
 
 /** One configuration's agent, model, folder and approval, then its branch and project, on one line. */

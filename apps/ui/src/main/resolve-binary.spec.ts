@@ -58,6 +58,7 @@ afterEach(() => {
   process.env.PATH = originalPath;
   rmSync(pathDir, { recursive: true, force: true });
   rmSync(join(home, '.local'), { recursive: true, force: true });
+  rmSync(join(home, '.grok'), { recursive: true, force: true });
 });
 
 afterAll(() => {
@@ -84,6 +85,13 @@ describe('resolveBinary', () => {
     process.env.PATH = pathDir;
 
     expect(resolveBinary('geniro-probe')).toBe(onPath);
+  });
+
+  it('finds grok in its own ~/.grok/bin', () => {
+    const expected = putBinary(join(home, '.grok', 'bin'), 'grok');
+    process.env.PATH = pathDir;
+
+    expect(resolveBinary('grok')).toBe(expected);
   });
 
   it('takes an executable override ahead of any search', () => {

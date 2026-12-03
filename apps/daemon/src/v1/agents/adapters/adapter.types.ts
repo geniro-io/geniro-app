@@ -3259,7 +3259,8 @@ export interface AgentCommandOptions {
  * which of them a given CLI honours is not — see
  * {@link AdapterConfig.approval}.modes.
  */
-export type AgentApprovalMode = 'auto' | 'ask' | 'acceptEdits' | 'plan';
+export type AgentApprovalMode =
+  'auto' | 'ask' | 'acceptEdits' | 'plan' | 'autoReview';
 
 /**
  * Where one probed approval mode stands on the INSTALLED binary. `unknown` is a

@@ -8,6 +8,7 @@ export const APPROVAL_LABEL: Record<ApprovalMode, string> = {
   ask: 'Asks first',
   acceptEdits: 'Accepts edits, asks for the rest',
   auto: RUNS_UNASKED_LABEL,
+  autoReview: 'Auto review',
 };
 
 /**

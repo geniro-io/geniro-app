@@ -16,6 +16,7 @@ describe('offersMonitorTools', () => {
     expect(offersMonitorTools(ungated, 'ask')).toBe(false);
     expect(offersMonitorTools(ungated, 'plan')).toBe(false);
     expect(offersMonitorTools(ungated, undefined)).toBe(false);
+    expect(offersMonitorTools(ungated, 'autoReview')).toBe(false);
     expect(offersMonitorTools(ungated, 'auto')).toBe(true);
   });
 });

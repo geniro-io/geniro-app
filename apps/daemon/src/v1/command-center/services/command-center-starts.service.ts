@@ -39,6 +39,7 @@ import type { CommandCenterThreadStart } from '../entity/command-center-thread-s
 import { managerWake } from '../utils/manager-wake';
 import { CommandCenterChatService } from './command-center-chat.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -156,7 +157,7 @@ export class CommandCenterStartsService
     if (!input.card) {
       return this.startWithoutCard(
         managerRunId,
-        manager.approval === 'auto',
+        isUnattendedApproval(manager.approval),
         project,
         input,
       );
@@ -172,7 +173,7 @@ export class CommandCenterStartsService
       ...(input.team === undefined ? {} : { teamSlug: input.team }),
     });
     const requestedAt = new Date();
-    const auto = manager.approval === 'auto';
+    const auto = isUnattendedApproval(manager.approval);
     await this.taskDao.setStartRequest(
       task.id,
       {

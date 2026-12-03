@@ -25,6 +25,7 @@ import type { Team } from '../teams.types';
 import { isAbsoluteYamlPath } from '../utils/team-file-paths';
 import { TeamChatService } from './team-chat.service';
 import { TeamStoreService } from './team-store.service';
+import { isUnattendedApproval } from '../utils/unattended';
 
 export interface DeleteTeamArgs {
   slug: string;
@@ -267,7 +268,7 @@ export class ImportTeamCard
       agent: source.agent,
       model: source.model ?? null,
       approval: source.approval,
-      runsUnasked: source.approval === 'auto',
+      runsUnasked: isUnattendedApproval(source.approval),
       profile:
         source.configDir === undefined
           ? null

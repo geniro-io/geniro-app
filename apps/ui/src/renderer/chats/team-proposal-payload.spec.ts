@@ -335,6 +335,28 @@ describe('diffRows', () => {
     });
   });
 
+  it('does not flag a member whose approval becomes autoReview, which can still ask', () => {
+    const proposal = parsed(REPLACE_TO_AUTO_PROPOSAL);
+    const rows = diffRows(
+      {
+        ...proposal.diff!,
+        changedMembers: [
+          {
+            id: 'reviewer',
+            fields: [
+              { field: 'approval', before: '"ask"', after: '"autoReview"' },
+            ],
+          },
+        ],
+      },
+      proposal.team,
+    );
+    expect(
+      rows.find((row) => row.key === 'changed-member:reviewer:approval')
+        ?.toAuto,
+    ).toBe(false);
+  });
+
   it('flags a pool change on a member left running unasked, however long its quoted value', () => {
     const proposal = parsed(REPLACE_TO_AUTO_PROPOSAL);
     const cut = `[{"agent":"codex","model":"${'m'.repeat(390)}… [+80 chars]`;

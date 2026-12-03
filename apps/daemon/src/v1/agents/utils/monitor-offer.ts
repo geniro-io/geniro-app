@@ -1,4 +1,5 @@
 import type { AdapterConfig } from '../adapters/adapter.types';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 
 /**
  * Whether a turn may be offered the monitor tools. Their command runs in no
@@ -10,5 +11,7 @@ export function offersMonitorTools(
   config: Pick<AdapterConfig, 'hostToolCallUngatedReason'>,
   mode: string | null | undefined,
 ): boolean {
-  return mode === 'auto' || config.hostToolCallUngatedReason === null;
+  return (
+    isUnattendedApproval(mode) || config.hostToolCallUngatedReason === null
+  );
 }

@@ -2,6 +2,16 @@ import type { Team } from '../teams.types';
 import { poolMemberNode, poolSize } from './agent-pool';
 
 /**
+ * Only `auto` runs tools without a question. `autoReview` can still ask the
+ * person about a risky call, so it counts as attended.
+ */
+export function isUnattendedApproval(
+  approval: string | null | undefined,
+): boolean {
+  return approval === 'auto';
+}
+
+/**
  * The members of a team that can stop and wait for a person to APPROVE
  * something — every member whose approval mode is not `auto`.
  *
@@ -24,7 +34,7 @@ export function membersThatAsk(team: Team): string[] {
       Array.from(
         { length: poolSize(member) },
         (_, i) => poolMemberNode(member, i + 1)!.approval,
-      ).some((approval) => approval !== 'auto'),
+      ).some((approval) => !isUnattendedApproval(approval)),
     )
     .map((member) => member.name);
 }
@@ -44,7 +54,9 @@ export function agentsThatRunAuto(team: Team): string[] {
     const label =
       member.name !== member.id ? `${member.name} (${member.id})` : member.id;
     return Array.from({ length: poolSize(member) }, (_, i) => i + 1)
-      .filter((index) => poolMemberNode(member, index)!.approval === 'auto')
+      .filter((index) =>
+        isUnattendedApproval(poolMemberNode(member, index)!.approval),
+      )
       .map((index) =>
         index === 1 ? label : `${label} — pool member ${index}`,
       );

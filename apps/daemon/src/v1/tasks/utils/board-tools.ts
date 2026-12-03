@@ -70,6 +70,8 @@ export const APPROVAL_MODE_MEANINGS: Readonly<
   acceptEdits:
     'file edits inside the folder are approved, every other permission asks (not every CLI offers it — board_vocabulary lists each CLI’s modes)',
   plan: 'read-only: the agent plans and changes nothing',
+  autoReview:
+    'the CLI’s own reviewer approves routine tool calls and asks the user about risky ones (only Grok Build offers it — board_vocabulary lists each CLI’s modes)',
 };
 
 const enumList = <T extends string>(meanings: Readonly<Record<T, string>>) =>

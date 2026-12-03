@@ -18,6 +18,7 @@ import {
   type SettingsPatchInput,
 } from '../app-settings.types';
 import { isConfigDirToken } from './app-settings-tokens';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 
 /** A refusal the card is never raised for: its code and the words the agent reads. */
 export interface PlanRefusal {
@@ -291,7 +292,10 @@ function changeNotices(
   }
   for (const config of values.runConfigs) {
     const before = current.runConfigs.find((item) => item.id === config.id);
-    if (config.approval === 'auto' && before?.approval !== 'auto') {
+    if (
+      isUnattendedApproval(config.approval) &&
+      !isUnattendedApproval(before?.approval)
+    ) {
       notices.push(`${config.name} runs without asking`);
     }
     const profileMoved =

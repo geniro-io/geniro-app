@@ -352,6 +352,7 @@ import { TurnFolderService } from './turn-folder.service';
 import { UserQuestionBroker } from './user-question.broker';
 import { WallWorkService } from './wall-work.service';
 import { WriteFailureNotices } from './write-failure.notices';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 
 /** A deferred card another module raised — one that stands across turns. */
 /** The sentence under the badge while a turn is held for `count` units. */
@@ -1872,7 +1873,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
   ): BrowserSink {
     return {
       memberName: agentName,
-      approvesEveryHost: () => this.runPosture.get(runId) === 'auto',
+      approvesEveryHost: () => isUnattendedApproval(this.runPosture.get(runId)),
       askHost: async (ask) => {
         const standing = this.approvals
           .listByRun(runId)
@@ -6899,7 +6900,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         // The first open of each new host outside `auto` is put to the user on
         // a card of its own (`BrowserBroker`).
         isHostBrowserCall(hostServerName, toolName) ||
-        (mode === 'auto' &&
+        (isUnattendedApproval(mode) &&
           !isUserQuestion(adapter.getConfig().questionToolName, toolName));
       const model = settings.model ?? undefined;
       const effort = settings.effort ?? undefined;

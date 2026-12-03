@@ -10,6 +10,7 @@ import { isAbsolute, join, resolve } from 'node:path';
  */
 const WELL_KNOWN_DIRS = [
   join(homedir(), '.local', 'bin'),
+  join(homedir(), '.grok', 'bin'),
   '/opt/homebrew/bin',
   '/usr/local/bin',
   join(homedir(), '.bun', 'bin'),

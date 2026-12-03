@@ -261,6 +261,36 @@ describe('ApprovalModeSelect', () => {
     expect(optionValues(el)).toEqual(['ask', 'auto-approve']);
   });
 
+  it('offers Auto review only where the CLI lists it', () => {
+    const reviewed = render(
+      <ApprovalModeSelect
+        capability={{
+          agent: 'grok',
+          modes: ['auto', 'ask', 'autoReview'],
+          probe: null,
+        }}
+        value="ask"
+        onChange={() => {}}
+      />,
+    );
+    expect(optionValues(reviewed)).toEqual([
+      'ask',
+      'auto-approve',
+      'Auto review',
+    ]);
+    expect(
+      optionValues(
+        render(
+          <ApprovalModeSelect
+            capability={claudeCapability()}
+            value="ask"
+            onChange={() => {}}
+          />,
+        ),
+      ),
+    ).not.toContain('Auto review');
+  });
+
   it('withholds a mode this surface passed in `withheld`, even though the CLI honours it', () => {
     const el = render(
       <ApprovalModeSelect

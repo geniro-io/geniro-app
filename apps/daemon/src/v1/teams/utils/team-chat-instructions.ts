@@ -40,12 +40,14 @@ const APPROVAL_MEANING: Record<ApprovalMode, string> = {
   auto: 'runs its tools unattended',
   ask: 'stops at every tool permission until a person answers',
   acceptEdits: 'approves its own file edits and asks about everything else',
+  autoReview:
+    'has the CLI’s own reviewer approve routine tool calls and asks a person about risky ones',
 };
 
 /** What a project overlay may hold, as every chat that writes one is told. */
 export const OVERLAY_FORMAT = `The overlay is YAML with these optional sections, all keyed by the team's
 own ids:
-- \`allMembers\`: per CLI (\`claude\`, \`cursor-agent\`, \`codex\`), the Model group
+- \`allMembers\`: per CLI (\`claude\`, \`grok\`, \`codex\`), the Model group
   every member and team pool entry of that CLI runs with here: \`model\`,
   \`effort\`, \`contextWindow\`, \`modelParameters\`, \`autoCompactPercent\`,
   \`approval\`, \`configDir\`.

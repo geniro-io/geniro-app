@@ -21,6 +21,18 @@ const chatsMock = vi.hoisted(() => ({
   /** The thread the stand-in's "open by hand" button opens, as a sidebar click would. */
   byHand: '',
 }));
+const changelogOverride = vi.hoisted(() => ({
+  releases: null as readonly ChangelogRelease[] | null,
+}));
+vi.mock('./changelog/changelog-data', async (importOriginal) => {
+  const actual = await importOriginal<typeof changelogDataModule>();
+  return {
+    ...actual,
+    get CHANGELOG() {
+      return changelogOverride.releases ?? actual.CHANGELOG;
+    },
+  };
+});
 vi.mock('./chats/Chats', async () => {
   const { useEffect } = await import('react');
   return {
@@ -181,6 +193,7 @@ vi.mock('./teams/Teams', () => ({
 vi.mock('./terminal/terminal-panel', () => ({ TerminalPanel: () => null }));
 vi.mock('./debug/debug-panel', () => ({ DebugPanel: () => null }));
 
+import type { ChangelogRelease } from '../shared/changelog';
 import {
   CLI_KINDS,
   type DaemonHandle,
@@ -191,7 +204,7 @@ import {
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { afterPopstate } from './__tests__/after-popstate';
 import { App } from './App';
-import { CHANGELOG } from './changelog/changelog-data';
+import type * as changelogDataModule from './changelog/changelog-data';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
 import { DaemonClient } from './daemon-client';
@@ -511,6 +524,11 @@ describe('App — the Geniro guide', () => {
     appVersion: '9.0.0',
   };
   type Overrides = Parameters<typeof createPreloadStub>[0];
+  const WHATS_NEW_RELEASE: ChangelogRelease = {
+    version: '2.0.0',
+    date: '2026-02-01',
+    sections: [{ kind: 'new', entries: [{ text: 'A thing that is new' }] }],
+  };
 
   async function boot(
     settings: Partial<Settings>,
@@ -587,11 +605,14 @@ describe('App — the Geniro guide', () => {
   });
 
   it('waits while What’s new is open, and opens once it is dismissed', async () => {
-    const current = CHANGELOG[0]?.version ?? '0.0.0';
+    changelogOverride.releases = [WHATS_NEW_RELEASE];
+    onTestFinished(() => {
+      changelogOverride.releases = null;
+    });
     await boot(
-      { featureGuideShown: false, lastSeenChangelogVersion: '0.0.1' },
+      { featureGuideShown: false, lastSeenChangelogVersion: '1.0.0' },
       {
-        getStatus: () => Promise.resolve({ ...READY, appVersion: current }),
+        getStatus: () => Promise.resolve({ ...READY, appVersion: '2.0.0' }),
       },
     );
     const gotIt = () =>
@@ -608,6 +629,88 @@ describe('App — the Geniro guide', () => {
     await flush();
 
     expect(guide()).not.toBeNull();
+  });
+
+  it('closes on Escape and records featureGuideShown', async () => {
+    const writes: Partial<Settings>[] = [];
+    await boot(
+      { featureGuideShown: false },
+      {
+        updateSettings: (patch) => {
+          writes.push(patch);
+          return Promise.resolve(DEFAULT_SETTINGS);
+        },
+      },
+    );
+    expect(guide()).not.toBeNull();
+
+    await afterPopstate(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    }, 'Escape');
+    await flush();
+
+    expect(guide()).toBeNull();
+    expect(writes).toContainEqual({ featureGuideShown: true });
+  });
+
+  it('ignores a guide push while onboarding runs, and finishing onboarding does not open it', async () => {
+    let pushGuide: (() => void) | null = null;
+    let stored: Settings = {
+      ...DEFAULT_SETTINGS,
+      onboardingComplete: false,
+      featureGuideShown: false,
+      lastSeenChangelogVersion: READY.appVersion,
+      onboardingProgress: {
+        step: 'start',
+        agent: null,
+        route: 'explore',
+        teamMethod: 'ai',
+        brief: '',
+      },
+    };
+    runtimeOverride.remote = false;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => new Promise<DaemonHandle>(() => {}),
+      getStatus: () => Promise.resolve({ ...READY, onboardingComplete: false }),
+      getSettings: () => Promise.resolve(stored),
+      completeOnboarding: () => {
+        stored = {
+          ...stored,
+          onboardingComplete: true,
+          featureGuideShown: true,
+        };
+        return Promise.resolve(stored);
+      },
+      onOpenGuide: (listener) => {
+        pushGuide = listener;
+        return () => undefined;
+      },
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    await flush();
+    expect(container.querySelector('[data-slot="onboarding"]')).not.toBeNull();
+
+    await act(async () => {
+      pushGuide?.();
+    });
+    expect(guide()).toBeNull();
+
+    const explore = [
+      ...container.querySelectorAll<HTMLButtonElement>('footer button'),
+    ].find((button) => button.textContent?.trim() === 'Explore Geniro');
+    await act(async () => {
+      explore?.click();
+    });
+    await flush();
+    await flush();
+
+    expect(container.querySelector('[data-slot="onboarding"]')).toBeNull();
+    expect(guide()).toBeNull();
   });
 
   it('opens when the Help menu sends the guide channel', async () => {

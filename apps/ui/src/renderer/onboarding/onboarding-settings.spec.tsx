@@ -152,10 +152,48 @@ function buttonIn(
   );
 }
 
-async function click(button: HTMLButtonElement): Promise<void> {
+async function click(target: HTMLElement): Promise<void> {
   await act(async () => {
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   });
+}
+
+async function typeInto(
+  field: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+): Promise<void> {
+  const proto =
+    field instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  const setValue = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
+  await act(async () => {
+    setValue.call(field, value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+async function blur(field: HTMLElement): Promise<void> {
+  await act(async () => {
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+  });
+}
+
+async function pickOption(
+  trigger: Element | null,
+  label: string,
+): Promise<void> {
+  if (!trigger) {
+    throw new Error('select trigger not found');
+  }
+  await click(trigger as HTMLElement);
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((item) => item.textContent?.trim() === label);
+  if (!option) {
+    throw new Error(`option not found: ${label}`);
+  }
+  await click(option);
 }
 
 function searchState(
@@ -198,6 +236,7 @@ beforeEach(() => {
       ...DEFAULT_SETTINGS.memory,
       enabled: true,
       nativeMemoryOff: false,
+      agentWrites: 'active',
     },
     knowledge: { ...DEFAULT_SETTINGS.knowledge, enabled: true },
     resourceAlerts: { ...DEFAULT_SETTINGS.resourceAlerts, enabled: true },
@@ -205,6 +244,11 @@ beforeEach(() => {
     notificationsEnabled: true,
     preventSleepWhileWorking: false,
     checkForUpdates: true,
+    lessons: { ...DEFAULT_SETTINGS.lessons, mode: 'auto' },
+    replyLanguage: '',
+    customInstructions: '',
+    keptSessionIdleMinutes: 60,
+    archiveRetentionDays: 7,
   };
   patchSettings = vi.fn((patch: SettingsDeepPatch) =>
     Promise.resolve(applySettingsDeepPatch(settings, patch)),
@@ -412,9 +456,13 @@ describe('OnboardingSettings', () => {
     );
   });
 
-  it('rolls a refused switch back and reports the error', async () => {
+  it('rolls a refused switch back to what the settings read returns, and reports the error', async () => {
     install({
       patchSettings: vi.fn(() => Promise.reject(new Error('refused'))),
+      getSettings: vi
+        .fn<() => Promise<Settings>>()
+        .mockResolvedValueOnce(settings)
+        .mockResolvedValue({ ...settings, preventSleepWhileWorking: true }),
     });
     await mount();
     expect(
@@ -426,6 +474,123 @@ describe('OnboardingSettings', () => {
     expect(
       switchById('onboarding-notifications').getAttribute('aria-checked'),
     ).toBe('true');
+    expect(
+      switchById('onboarding-prevent-sleep').getAttribute('aria-checked'),
+    ).toBe('true');
     expect(onError).toHaveBeenCalledWith('refused');
+  });
+
+  it("applies only the newest write's answer, so a late answer to an older write is dropped", async () => {
+    const afterFirst = applySettingsDeepPatch(settings, {
+      notificationsEnabled: false,
+    });
+    const afterBoth = applySettingsDeepPatch(afterFirst, {
+      preventSleepWhileWorking: true,
+    });
+    let answerFirst: (saved: Settings) => void = () => undefined;
+    install({
+      patchSettings: vi
+        .fn<(patch: SettingsDeepPatch) => Promise<Settings>>()
+        .mockReturnValueOnce(
+          new Promise<Settings>((resolve) => {
+            answerFirst = resolve;
+          }),
+        )
+        .mockResolvedValueOnce(afterBoth),
+    });
+    await mount();
+
+    await click(switchById('onboarding-notifications'));
+    await click(switchById('onboarding-prevent-sleep'));
+    await act(async () => {
+      answerFirst(afterFirst);
+    });
+
+    expect(
+      switchById('onboarding-prevent-sleep').getAttribute('aria-checked'),
+    ).toBe('true');
+    expect(
+      switchById('onboarding-notifications').getAttribute('aria-checked'),
+    ).toBe('false');
+  });
+
+  it('writes Agent notes as a memory patch', async () => {
+    await mount();
+
+    await click(
+      buttonIn(rowOf(MEMORY_SETTINGS.agentNotes.id), 'Wait for my review')!,
+    );
+
+    expect(patchSettings).toHaveBeenLastCalledWith({
+      memory: { agentWrites: 'pending' },
+    });
+  });
+
+  it('writes the reflections choice as a lessons patch', async () => {
+    await mount();
+
+    await pickOption(container.querySelector('#onboarding-reflections'), 'Off');
+
+    expect(patchSettings).toHaveBeenLastCalledWith({
+      lessons: { mode: 'off' },
+    });
+  });
+
+  it('trims the reply language before saving it, and shows the saved value', async () => {
+    await mount();
+    const field = container.querySelector<HTMLInputElement>(
+      '#onboarding-reply-language',
+    )!;
+
+    await typeInto(field, '  Russian ');
+    await blur(field);
+
+    expect(patchSettings).toHaveBeenLastCalledWith({
+      replyLanguage: 'Russian',
+    });
+    expect(field.value).toBe('Russian');
+  });
+
+  it('saves custom instructions on blur', async () => {
+    await mount();
+    const field = container.querySelector<HTMLTextAreaElement>(
+      '#onboarding-custom-instructions',
+    )!;
+
+    await typeInto(field, 'Prefer small diffs. Answer briefly.');
+    await blur(field);
+
+    expect(patchSettings).toHaveBeenLastCalledWith({
+      customInstructions: 'Prefer small diffs. Answer briefly.',
+    });
+  });
+
+  it('steps the idle minutes up by five and saves the next value', async () => {
+    await mount();
+
+    await click(
+      container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Increase Minutes to keep an idle agent running"]',
+      )!,
+    );
+
+    expect(patchSettings).toHaveBeenLastCalledWith({
+      keptSessionIdleMinutes: 65,
+    });
+  });
+
+  it('saves a delete period, and Keep for ever saves null', async () => {
+    await mount();
+    const trigger = container.querySelector('#onboarding-archive-retention');
+
+    await pickOption(trigger, 'Delete after 30 days');
+    expect(patchSettings).toHaveBeenLastCalledWith({
+      archiveRetentionDays: 30,
+    });
+
+    await pickOption(trigger, 'Keep for ever');
+    expect(patchSettings).toHaveBeenLastCalledWith({
+      archiveRetentionDays: null,
+    });
   });
 });

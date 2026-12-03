@@ -6,7 +6,7 @@
 
 ### Improved
 
-- **Plugins:** a chat's plugin blocks moved from the Agents tab of the side panel to a Plugins tab of their own, which shows how many there are and marks when one waits for review
+- **Plugins:** a chat's plugin blocks moved from the Agents tab of the side panel to a Plugins tab of their own, which shows how many there are and marks when one waits for review or failed
 - **Plugins:** the block's Ask button is gone
 
 ### Fixed

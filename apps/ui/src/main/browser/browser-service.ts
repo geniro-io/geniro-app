@@ -25,6 +25,7 @@ import {
   type ProfileColor,
 } from '../../shared/contracts';
 import { installContextMenu } from '../context-menu';
+import { raiseWindow } from '../headless';
 import { type AgentOp } from './browser-agent-op';
 import {
   chatPartition,
@@ -471,7 +472,7 @@ export class BrowserService {
       return;
     }
     if (chat.popout !== null && !chat.popout.isDestroyed()) {
-      chat.popout.focus();
+      raiseWindow(chat.popout);
       return;
     }
     const win = this.options.createPopout(runId, title);

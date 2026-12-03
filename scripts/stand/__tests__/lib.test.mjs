@@ -22,6 +22,7 @@ import {
   resolveWorktree,
   splitSeedList,
   sameProcess,
+  standUiEnv,
   slotPorts,
   worktreeKey,
 } from '../lib.mjs';
@@ -438,5 +439,29 @@ describe('resolveWorktree on a real repository', () => {
     assert.throws(() => resolveWorktree(main), /main checkout/);
     git(linked, 'status');
     assert.throws(() => resolveWorktree(join(linked, '.git')), /not/);
+  });
+});
+
+describe('standUiEnv', () => {
+  const stand = { profile: '/tmp/geniro-stands/wt-slot0', daemonPort: 47625 };
+
+  it('runs headless unless the boot asks for a window', () => {
+    assert.equal(
+      standUiEnv({}, { ...stand, headless: true }).GENIRO_UI_HEADLESS,
+      '1',
+    );
+    assert.equal(
+      'GENIRO_UI_HEADLESS' in
+        standUiEnv({ GENIRO_UI_HEADLESS: '1' }, { ...stand, headless: false }),
+      false,
+    );
+  });
+
+  it('points the app and the daemon at the stand profile and port', () => {
+    const env = standUiEnv({ PATH: '/usr/bin' }, { ...stand, headless: true });
+    assert.equal(env.PATH, '/usr/bin');
+    assert.equal(env.GENIRO_UI_USER_DATA, stand.profile);
+    assert.equal(env.GENIRO_USER_DATA, stand.profile);
+    assert.equal(env.GENIRO_PORT, '47625');
   });
 });

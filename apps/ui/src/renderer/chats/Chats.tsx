@@ -12066,18 +12066,6 @@ export function Chats({
                               )}
                               <div ref={transcriptEndRef} />
                             </div>
-                            {activeRun === null ||
-                            hosted?.workingThreads === undefined ||
-                            hosted.workingThreads.length === 0 ? null : (
-                              <div
-                                data-slot="transcript-corner"
-                                className="flex shrink-0 justify-end px-4 pt-2">
-                                <WorkingThreadsCard
-                                  threads={hosted.workingThreads}
-                                  onOpenThread={hosted.onOpenThread}
-                                />
-                              </div>
-                            )}
 
                             {/* Between the scroller and the composer, and drawn OVER
                   the transcript from a zero-height row — see
@@ -12189,6 +12177,18 @@ export function Chats({
                             onDeliver={waitingMessages.deliver}
                             onRemove={waitingMessages.remove}
                           />
+                          {activeRun === null ||
+                          hosted?.workingThreads === undefined ||
+                          hosted.workingThreads.length === 0 ? null : (
+                            <div
+                              data-slot="transcript-corner"
+                              className="flex justify-end">
+                              <WorkingThreadsCard
+                                threads={hosted.workingThreads}
+                                onOpenThread={hosted.onOpenThread}
+                              />
+                            </div>
+                          )}
                           {/* The queue and the shelf share ONE reserved line. The
                           shelf keeps its row's height even when it holds no
                           chip (so a chip coming or going never moves the

@@ -265,6 +265,124 @@ describe('ChatLink — the right-click menu', () => {
   });
 });
 
+describe('ChatLink — a link to a Geniro screen', () => {
+  const SCREEN = '#/teams/dev-team';
+
+  beforeEach(async () => {
+    window.history.replaceState(null, '', '/');
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  });
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('moves the app to that screen on a plain click, in the same window', async () => {
+    const open = vi.spyOn(window, 'open');
+    const pane = controls();
+    await render(
+      <BrowserPaneContext.Provider value={pane}>
+        <ChatLink href={SCREEN}>team</ChatLink>
+      </BrowserPaneContext.Provider>,
+    );
+
+    expect(anchor().hasAttribute('target')).toBe(false);
+    expect(click()).toBe(false);
+    expect(window.location.hash).toBe(SCREEN);
+    expect(open).not.toHaveBeenCalled();
+    expect(pane.openUrl).not.toHaveBeenCalled();
+  });
+
+  it('moves the app there with no chat browser open', async () => {
+    await render(<ChatLink href="#/settings/search">search</ChatLink>);
+
+    expect(click()).toBe(false);
+    expect(window.location.hash).toBe('#/settings/search');
+  });
+
+  it('fires the change itself for the address already shown, so a press still moves the app', async () => {
+    window.history.replaceState(null, '', SCREEN);
+    const hashChanges = vi.fn();
+    window.addEventListener('hashchange', hashChanges);
+    try {
+      await render(<ChatLink href={SCREEN}>team</ChatLink>);
+
+      expect(click()).toBe(false);
+      expect(hashChanges).toHaveBeenCalledTimes(1);
+      expect(window.location.hash).toBe(SCREEN);
+    } finally {
+      window.removeEventListener('hashchange', hashChanges);
+    }
+  });
+
+  it('fires the change for an address the browser encodes, when it is already shown', async () => {
+    const TEAM = '#/teams/команда';
+    window.history.replaceState(null, '', TEAM);
+    const hashChanges = vi.fn();
+    window.addEventListener('hashchange', hashChanges);
+    try {
+      await render(<ChatLink href={TEAM}>team</ChatLink>);
+
+      expect(click()).toBe(false);
+      expect(hashChanges).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('hashchange', hashChanges);
+    }
+  });
+
+  it('assigns a different address once, so the browser fires one change', async () => {
+    const hashChanges = vi.fn();
+    window.addEventListener('hashchange', hashChanges);
+    try {
+      await render(<ChatLink href={SCREEN}>team</ChatLink>);
+
+      expect(click()).toBe(false);
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+      expect(hashChanges).toHaveBeenCalledTimes(1);
+      expect(window.location.hash).toBe(SCREEN);
+    } finally {
+      window.removeEventListener('hashchange', hashChanges);
+    }
+  });
+
+  it('stays where it is for an address no screen answers to', async () => {
+    window.history.replaceState(null, '', '#/chats/run-1');
+    await render(<ChatLink href="#/nowhere/123">missing</ChatLink>);
+
+    expect(click()).toBe(false);
+    expect(window.location.hash).toBe('#/chats/run-1');
+  });
+
+  it('does nothing on a modified or a middle click, and opens no window for it', async () => {
+    window.history.replaceState(null, '', '#/chats/run-1');
+    const open = vi.spyOn(window, 'open');
+    await render(<ChatLink href={SCREEN}>team</ChatLink>);
+
+    expect(click({ button: 0, metaKey: true })).toBe(false);
+    expect(click({ button: 0, ctrlKey: true })).toBe(false);
+    expect(click({ button: 0, shiftKey: true })).toBe(false);
+    expect(click({ button: 0, altKey: true })).toBe(false);
+    expect(dispatch(anchor(), 'auxclick', { button: 1 })).toBe(false);
+    expect(window.location.hash).toBe('#/chats/run-1');
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('keeps the link as it was for a fragment that is not an app address', async () => {
+    await render(<ChatLink href="#user-content-fn-1">note</ChatLink>);
+
+    expect(anchor().target).toBe('_blank');
+    expect(click()).toBe(true);
+  });
+});
+
 describe('ChatLink — where the chat has no browser, or the link is not web', () => {
   it('leaves the link and its right-click to the system with no chat browser', async () => {
     await render(<ChatLink href={HREF}>pull request</ChatLink>);

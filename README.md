@@ -331,7 +331,7 @@ Geniro gives every agent a set of MCP tools for showing results instead of descr
 | 👀 **Monitor** | A background command (a CI run, a long build, a log) that wakes the agent with what it prints; you are notified when the agent finishes after the command ends, not after each batch of output while it still runs. A monitor stopped by an app update or a restart is not started again: its agent is told which one, with its command, and starts it again if it still needs it |
 | 🔔 **Notify** | A macOS notification when something needs you |
 
-Agents can also search your past chats and read the conversation around any hit.
+Agents can also search your past chats and read the conversation around any hit. When an agent tells you where to go, it writes a link to the Geniro screen itself (a chat, a team, a project's board, a Settings section): press it and Geniro opens that screen in the same window.
 
 ### ⚙️ Set Geniro up by asking
 

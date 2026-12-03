@@ -1,7 +1,7 @@
 import { copyFile, lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { isMap, parseDocument } from 'yaml';
+import { isMap, isScalar, parseDocument } from 'yaml';
 
 import { atomicWrite } from '../../../utils/atomic-file';
 import { type FileMigration, MIGRATION_BACKUPS_DIR } from '../migrations.types';
@@ -25,12 +25,49 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /**
- * Removes the top-level `mode` key (`lead` | `relay`) from every team file
- * directly under the library, after copying the file into the migration's
- * backup folder. The document is edited in place, so comments and key order
- * survive. A file that does not parse, is not a map or has no `mode` is left
- * alone. `down` copies every backup's files back, the earliest copy of each
- * file last.
+ * `source` without the line of its top-level `mode` key, every other byte as
+ * written; null when the file does not parse, is not a block map or has no
+ * `mode` on a line of its own.
+ */
+export function withoutTopLevelMode(source: string): string | null {
+  const doc = parseDocument(source);
+  if (doc.errors.length > 0 || !isMap(doc.contents)) {
+    return null;
+  }
+  const pair = doc.contents.items.find(
+    (item) => isScalar(item.key) && item.key.value === MODE_KEY,
+  );
+  if (
+    pair === undefined ||
+    !isScalar(pair.key) ||
+    (pair.value !== null && !isScalar(pair.value))
+  ) {
+    return null;
+  }
+  const start = pair.key.range?.[0];
+  const end = (isScalar(pair.value) ? pair.value : pair.key).range?.[1];
+  if (start === undefined || end === undefined) {
+    return null;
+  }
+  const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+  const newline = source.indexOf('\n', end);
+  const lineEnd = newline === -1 ? source.length : newline + 1;
+  const rest = source.slice(end, lineEnd).trim();
+  if (
+    source.slice(lineStart, start).trim() !== '' ||
+    (rest !== '' && !rest.startsWith('#'))
+  ) {
+    return null;
+  }
+  return source.slice(0, lineStart) + source.slice(lineEnd);
+}
+
+/**
+ * Removes the line of the top-level `mode` key (`lead` | `relay`) from every
+ * team file directly under the library, after copying the file into the
+ * migration's backup folder; every other byte stays as the user wrote it. A
+ * file {@link withoutTopLevelMode} answers null for is left alone. `down`
+ * copies every backup's files back, the earliest copy of each file last.
  */
 export const teamModeKey: FileMigration = {
   id: TEAM_MODE_KEY_ID,
@@ -49,13 +86,12 @@ export const teamModeKey: FileMigration = {
       if (!stat.isFile()) {
         continue;
       }
-      const doc = parseDocument(await readFile(path, 'utf8'));
-      if (doc.errors.length > 0 || !isMap(doc.contents) || !doc.has(MODE_KEY)) {
+      const stripped = withoutTopLevelMode(await readFile(path, 'utf8'));
+      if (stripped === null) {
         continue;
       }
       context.backup(path);
-      doc.delete(MODE_KEY);
-      await atomicWrite(path, doc.toString());
+      await atomicWrite(path, stripped);
     }
   },
   async down({ userDataDir }) {

@@ -3448,9 +3448,9 @@ const RELAY_TEAM = TeamSchema.parse({
 
 /**
  * A finished run of three passes, each ended by the team as the executor ends
- * one: cancelled, failed, completed, recorded while a team could hand a run
- * between stage leads, so it keeps a hand-off row old chats still draw; beside
- * it, a run whose reviewer waits on its question.
+ * one: cancelled, failed, completed, whose history holds a hand-off row (the
+ * transcript still draws one; nothing writes it); beside it, a run whose
+ * reviewer waits on its question.
  */
 function writeRelayThread(em: EntityManager, cwd: string): void {
   const member =

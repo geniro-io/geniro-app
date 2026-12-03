@@ -16,7 +16,7 @@ import {
  */
 export interface CanonicalTeam {
   maxActiveTurns: number | null;
-  /** Every team runs with one lead; kept so versions recorded with a mode keep their hash. */
+  /** Every team runs with one lead; kept so a version recorded with `mode: lead` keeps its hash. */
   mode: 'lead';
   members: Team['members'];
   triggers: Team['triggers'];

@@ -12,7 +12,11 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { TEAM_MODE_KEY_ID, teamModeKey } from './m0006-team-mode-key';
+import {
+  TEAM_MODE_KEY_ID,
+  teamModeKey,
+  withoutTopLevelMode,
+} from './m0006-team-mode-key';
 import { migrationBackups } from './migration-backups';
 
 const team = (mode: string): string => `# kept as written
@@ -24,6 +28,31 @@ members:
     agent: claude
 `;
 
+const HAND = `# Release crew — hand-written, keep the layout
+name: Crew
+description: >-
+  Ships releases.
+  mode: relay is how this team used to run
+mode: relay   # set when Relay shipped
+members:
+  - id: lead
+    name: Lead
+    agent: claude
+    instructions: Plan the release, call the builder for the work and the
+      reviewer for the review, and never merge without a green CI run on
+      the head commit.
+  - {id: builder, name: Builder, agent: codex}
+triggers:
+  - {kind: first-message, member: lead}
+instructionBlocks:
+  - id: style
+    title: Style
+    audience: [lead]
+    text: |
+      mode: lead
+      Keep commits small.
+`;
+
 const WITHOUT_MODE = `# kept as written
 name: Crew
 members:
@@ -31,6 +60,20 @@ members:
     name: A
     agent: claude
 `;
+
+describe('withoutTopLevelMode', () => {
+  it('cuts the last line of a file that ends without a newline', () => {
+    expect(withoutTopLevelMode('name: Crew\nmode: lead')).toBe('name: Crew\n');
+  });
+
+  it('answers null for a flow map, a mode that is not a scalar and a file with no top-level mode', () => {
+    expect(withoutTopLevelMode('{name: Crew, mode: lead}\n')).toBeNull();
+    expect(withoutTopLevelMode('name: Crew\nmode:\n  - lead\n')).toBeNull();
+    expect(
+      withoutTopLevelMode('name: Crew\nmembers:\n  - mode: lead\n'),
+    ).toBeNull();
+  });
+});
 
 describe('0006-team-mode-key', () => {
   let userDataDir: string;
@@ -74,6 +117,17 @@ describe('0006-team-mode-key', () => {
     expect(read('lead.team.yaml')).toBe(WITHOUT_MODE);
     expect(backupOf('relay.team.yaml')).toBe(team('relay'));
     expect(backupOf('lead.team.yaml')).toBe(team('lead'));
+  });
+
+  it('removes only the mode line of a hand-formatted file, keeping every other byte, a mode: inside text included', async () => {
+    writeFileSync(join(teams, 'crew.team.yaml'), HAND);
+
+    await up();
+
+    expect(read('crew.team.yaml')).toBe(
+      HAND.replace('mode: relay   # set when Relay shipped\n', ''),
+    );
+    expect(backupOf('crew.team.yaml')).toBe(HAND);
   });
 
   it('leaves a file without mode, an unparseable one and a non-map one as they are, and backs none up', async () => {

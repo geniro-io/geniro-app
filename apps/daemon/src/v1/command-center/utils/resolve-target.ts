@@ -1,21 +1,21 @@
-/** One roster thread a manager may name. */
+/** One thread a manager may name; an archived one never on its roster has no handle. */
 export interface NameableThread {
-  handle: string;
+  handle: string | null;
   runId: string;
   title: string;
   /** A finished thread, which a name matching an unfinished one too does not reach. */
   done: boolean;
 }
 
-export type TargetResolution =
-  | { kind: 'resolved'; thread: NameableThread }
-  | { kind: 'ambiguous'; candidates: NameableThread[] }
-  | { kind: 'unknown'; candidates: NameableThread[] };
+export type TargetResolution<T extends NameableThread = NameableThread> =
+  | { kind: 'resolved'; thread: T }
+  | { kind: 'ambiguous'; candidates: T[] }
+  | { kind: 'unknown'; candidates: T[] };
 
 const CANDIDATES_MAX = 5;
 
 /** The unfinished threads among `matches` when there are any, else all of them. */
-function unfinishedFirst(matches: NameableThread[]): NameableThread[] {
+function unfinishedFirst<T extends NameableThread>(matches: T[]): T[] {
   const unfinished = matches.filter((thread) => !thread.done);
   return unfinished.length > 0 ? unfinished : matches;
 }
@@ -33,16 +33,18 @@ function folded(text: string): string {
  * is matched by finished ones too, only the unfinished ones count, unless
  * `preferUnfinished` is off: an archive names no thread by that preference.
  */
-export function resolveTarget(
+export function resolveTarget<T extends NameableThread>(
   name: string,
-  roster: readonly NameableThread[],
+  roster: readonly T[],
   preferUnfinished = true,
-): TargetResolution {
+): TargetResolution<T> {
   const narrowed = preferUnfinished
-    ? unfinishedFirst
-    : (matches: NameableThread[]) => matches;
+    ? unfinishedFirst<T>
+    : (matches: T[]) => matches;
   const wanted = folded(name);
-  const byHandle = roster.find((thread) => folded(thread.handle) === wanted);
+  const byHandle = roster.find(
+    (thread) => thread.handle !== null && folded(thread.handle) === wanted,
+  );
   if (byHandle !== undefined) {
     return { kind: 'resolved', thread: byHandle };
   }

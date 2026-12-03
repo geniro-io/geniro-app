@@ -29,6 +29,16 @@ describe('betterSqliteUnderElectron', () => {
     assert.match(result.reason, /Cannot find module 'better-sqlite3'/);
   });
 
+  it('resolves better-sqlite3 from moduleDir, not from the daemon folder', () => {
+    const result = betterSqliteUnderElectron({
+      root: empty,
+      moduleDir: join(import.meta.dirname, '..', '..', 'apps', 'daemon'),
+      electron: electronBinary(join(import.meta.dirname, '..', '..')),
+    });
+    assert.equal(result.ok, true, result.reason);
+    assert.match(result.binary, /better_sqlite3\.node$|prebuilds\/[\w-]+\.node$/);
+  });
+
   it('fails when the Electron binary is missing', () => {
     const result = betterSqliteUnderElectron({
       root: empty,

@@ -44,6 +44,9 @@ import {
  */
 const HAND_BACK_FRACTION = 0.8;
 
+/** How much of a call's input the agent is shown when told which call settled. */
+const CALL_LABEL_INPUT_CHARS = 200;
+
 /** What `execute` answers, serialized as its text. */
 export interface ExecuteAnswer {
   result?: unknown;
@@ -100,6 +103,16 @@ function scriptValue(text: string): unknown {
   } catch {
     return text;
   }
+}
+
+/** A call as the agent wrote it, so two calls of one tool can be told apart. */
+function callLabel(name: string, input: unknown): string {
+  const shown = JSON.stringify(input);
+  const cut =
+    shown.length > CALL_LABEL_INPUT_CHARS
+      ? `${shown.slice(0, CALL_LABEL_INPUT_CHARS)}…`
+      : shown;
+  return `geniro.${name}(${cut})`;
 }
 
 /** `text` cut to `limit` characters, saying how much was cut. */
@@ -318,10 +331,11 @@ export class CodeModeService {
       args,
       pending,
     });
+    const label = callLabel(name, shown);
     pending.settled = run.then(({ text, ran }) =>
       ran
-        ? `The geniro.${name} call your execute script was waiting on has finished: ${text}`
-        : `geniro.${name}, which your execute script was waiting on, did not run: ${text}`,
+        ? `The ${label} call your execute script was waiting on has finished: ${text}`
+        : `${label}, which your execute script was waiting on, did not run: ${text}`,
     );
     script.pending.set(index, pending);
     if (script.deadlinePassed && !script.handedBack) {
@@ -448,7 +462,8 @@ export class CodeModeService {
    * Put one call to the user on the card the CLI path draws for it, and
    * resolve with their verdict. Tracked `deferred`, so the card outlives the
    * turn: after a hand-back the agent's turn ends while the card still waits,
-   * and its press runs the call.
+   * and its press runs the call. From the hand-back on it also `standing`, so
+   * the turn another answer starts does not retire it.
    */
   private ask(
     script: ScriptCall,
@@ -502,6 +517,9 @@ export class CodeModeService {
             input: args,
             question: false,
             deferred: true,
+            get standing(): boolean {
+              return script.handedBack;
+            },
             respond: (allow) => {
               script.innerStop.signal.removeEventListener('abort', onStop);
               void sink

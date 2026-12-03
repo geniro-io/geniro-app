@@ -393,6 +393,9 @@ describe('execute — approval', () => {
     const card = await cardOf(rows);
 
     expect(card.payload.toolName).toBe(toolName('update_task'));
+    expect(approvals.listByRun(RUN_ID).map((entry) => entry.standing)).toEqual([
+      false,
+    ]);
     expect(approvals.resolve(RUN_ID, String(card.payload.id), true)).toBe(true);
     expect(executeAnswerOf(await reply)).toEqual({
       result: { updated: 't1' },
@@ -514,7 +517,59 @@ describe('execute — the answer', () => {
       'the hand-back',
     );
     expect(deliverLater).toHaveBeenCalledTimes(1);
-    expect(delivered[1]).toContain('geniro.update_task');
+    expect(delivered[1]).toContain('geniro.update_task({"id":"t1"})');
     expect(delivered[1]).toContain('{"updated":"t1"}');
+  });
+
+  it('keeps every card still waiting after the hand-back through the turn another answer starts', async () => {
+    const { server, codeMode, approvals } = build();
+    const { rows, deliverLater } = lendSink(codeMode, {
+      toolCallDeadlineMs: 1000,
+      decide: (name) => (name === toolName('update_task') ? null : true),
+    });
+
+    const reply = await executeCall(
+      server,
+      "return await Promise.all([geniro.update_task({ id: 't1' }), geniro.update_task({ id: 't2' })]);",
+    );
+    const cards = await waitFor(() => {
+      const found = rows.filter((row) => row.kind === 'approval_request');
+      return found.length === 2 ? found : undefined;
+    }, 'two approval cards');
+
+    expect(executeAnswerOf(reply).error?.kind).toBe('waiting');
+    expect(approvals.listByRun(RUN_ID).map((entry) => entry.standing)).toEqual([
+      true,
+      true,
+    ]);
+    expect(
+      approvals.sweepDeferred(RUN_ID, (entry) => entry.standing !== true),
+    ).toEqual([]);
+
+    const cardFor = (task: string): string =>
+      String(
+        cards.find((card) => (card.payload.input as { id: string }).id === task)
+          ?.payload.id,
+      );
+    expect(approvals.resolve(RUN_ID, cardFor('t1'), false)).toBe(true);
+    expect(approvals.resolve(RUN_ID, cardFor('t2'), true)).toBe(true);
+    const delivered = await waitFor(
+      () =>
+        deliverLater.mock.calls.length === 2
+          ? deliverLater.mock.calls.map((call) => call[1])
+          : undefined,
+      'both hand-backs',
+    );
+
+    expect(delivered).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^geniro\.update_task\(\{"id":"t1"\}\), which your execute script was waiting on, did not run: the user denied/,
+        ),
+        expect.stringMatching(
+          /^The geniro\.update_task\(\{"id":"t2"\}\) call your execute script was waiting on has finished: \{"updated":"t2"\}/,
+        ),
+      ]),
+    );
   });
 });

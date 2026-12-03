@@ -110,6 +110,28 @@ function waitingOf(value: unknown): ScriptWaiting | null {
   };
 }
 
+/**
+ * Whether a script call's card stands across turns: its `execute` already
+ * answered, so the agent works on while the card still waits on the user.
+ *
+ * TWIN PARSER: the `standing` getter `CodeModeService.ask` tracks in
+ * `apps/daemon/src/v1/mcp/code-mode/code-mode.service.ts`.
+ */
+export function standsAfterHandBack(
+  card: ChatItem,
+  items: readonly ChatItem[],
+): boolean {
+  const parent = payloadString(card.payload, 'parentCallId');
+  return (
+    parent !== null &&
+    items.some(
+      (item) =>
+        item.kind === 'tool_result' &&
+        payloadString(item.payload, 'id') === parent,
+    )
+  );
+}
+
 /** What a waiting script says it is waiting for. */
 export function waitingLine(waiting: ScriptWaiting): string {
   return waiting.card === null

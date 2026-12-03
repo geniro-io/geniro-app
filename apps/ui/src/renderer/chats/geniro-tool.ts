@@ -466,7 +466,8 @@ export function geniroCardKindOf(
  *
  * TWIN PARSER: `PendingApproval.standing` in
  * `apps/daemon/src/v1/agents/services/approval-registry.ts`, set for every card
- * `ChatService.raiseOwnedCard` raises.
+ * `ChatService.raiseOwnedCard` raises; a script call's card is
+ * `standsAfterHandBack` (`script-payload.ts`).
  */
 export function standsAcrossTurns(toolName: string | null): boolean {
   return (

@@ -1280,6 +1280,60 @@ describe('AgentAdapter sessions separate on the custom instructions', () => {
   });
 });
 
+describe('AgentAdapter sessions separate on the Geniro tools mode', () => {
+  async function sessionIn(
+    geniroTools: AgentTurnInput['geniroTools'],
+  ): Promise<ReturnType<AgentAdapter['startSession']>> {
+    const { spawn, child } = fakeSpawn();
+    const input: AgentTurnInput = {
+      prompt: 'first',
+      cwd: '/proj',
+      geniroTools,
+    };
+    const session = new SessionWithoutModeChangeAdapter(spawn).startSession(
+      input,
+      { runScoped: true },
+    );
+    const turn = session.startTurn(input, () => {});
+    child.stdout.emitData('{"done":true}\n');
+    await turn?.done;
+    return session;
+  }
+
+  it('refuses to serve a turn after the switch moved to classic tools', async () => {
+    const session = await sessionIn('code');
+
+    expect(
+      session.startTurn(
+        { prompt: 'second', cwd: '/proj', geniroTools: 'classic' },
+        () => {},
+      ),
+    ).toBeNull();
+  });
+
+  it('refuses to serve a turn after the switch moved to code mode', async () => {
+    const session = await sessionIn('classic');
+
+    expect(
+      session.startTurn(
+        { prompt: 'second', cwd: '/proj', geniroTools: 'code' },
+        () => {},
+      ),
+    ).toBeNull();
+  });
+
+  it('still reuses the process while the mode is unchanged', async () => {
+    const session = await sessionIn('code');
+
+    expect(
+      session.startTurn(
+        { prompt: 'second', cwd: '/proj', geniroTools: 'code' },
+        () => {},
+      ),
+    ).not.toBeNull();
+  });
+});
+
 describe('AgentAdapter sessions separate on the MCP allow list', () => {
   async function sessionAllowing(
     mcpAllowed: AgentTurnInput['mcpAllowed'],

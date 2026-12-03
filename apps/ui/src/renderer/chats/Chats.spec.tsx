@@ -1529,6 +1529,7 @@ describe('Chats — the chat browser column', () => {
       onSharesChanged: () => () => undefined,
     });
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     const transcript = container.querySelector('[data-slot="transcript"]')!;
@@ -1565,6 +1566,7 @@ describe('Chats — the chat browser column', () => {
     });
     const container = await mount(client);
 
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
     await clickRun(container, 'Second chat');
     await clickRun(container, 'My chat');
@@ -1631,6 +1633,7 @@ describe('Chats — room for the inspector', () => {
   };
 
   it('places the inspector as a column in a wide window', async () => {
+    setInspectorOpen('r1', true);
     stubGridWidth(3000);
     const container = await opened();
 
@@ -1640,6 +1643,27 @@ describe('Chats — room for the inspector', () => {
       ),
     ).not.toBeNull();
     expect(document.querySelector('[data-slot="side-sheet"]')).toBeNull();
+  });
+
+  it('opens a thread with the inspector shut when it was never opened there', async () => {
+    stubGridWidth(3000);
+    const container = await opened();
+
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+  });
+
+  it('keeps the inspector open in a thread where the user opened it', async () => {
+    stubGridWidth(3000);
+    setInspectorOpen('r1', true);
+    const container = await opened();
+
+    expect(
+      container.querySelector(
+        '[data-slot="thread-inspector"][data-placement="column"]',
+      ),
+    ).not.toBeNull();
   });
 
   it('opens a lone inspector that does not fit as a column beside the thread, never over it', async () => {
@@ -1664,6 +1688,7 @@ describe('Chats — room for the inspector', () => {
   });
 
   it('gives the room to whichever of the chat list and the inspector was opened last', async () => {
+    setInspectorOpen('r1', true);
     stubGridWidth(1000);
     const container = await opened();
     const list = (): Element =>
@@ -1704,6 +1729,7 @@ describe('Chats — room for the inspector', () => {
       unobserve(): void {}
       disconnect(): void {}
     };
+    setInspectorOpen('r1', true);
     stubGridWidth(1000);
     const container = await opened();
     const list = (): Element =>
@@ -1734,6 +1760,7 @@ describe('Chats — room for the inspector', () => {
 
   it('shuts the older of the inspector and the browser pane when both cannot fit', async () => {
     stubGridWidth(1000);
+    setInspectorOpen('r1', true);
     writeThreadFlag('r1', BROWSER_PANE_OPEN_KEY, true);
     await opened();
 
@@ -2016,6 +2043,7 @@ describe('Chats — searching one conversation', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
     expect(api.readChatTimeline).not.toHaveBeenCalled();
 
@@ -2794,6 +2822,7 @@ describe('Chats transcript auto-scroll', () => {
 
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     expect(
@@ -5926,6 +5955,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem, emitLiveText } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     await act(async () => {
@@ -5973,6 +6003,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem, emitLiveText } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     await act(async () => {
@@ -6082,6 +6113,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
     await act(async () => {
       emitItem({
@@ -6125,6 +6157,54 @@ describe('Chats team runs', () => {
       callId: 'call-5',
       limit: 3,
     });
+  });
+
+  it('puts the working-agents chip last on the shelf, after the chips that render', async () => {
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [
+        {
+          ...heldCall('call-5', 'running', 5),
+          title: 'Capture the visuals',
+          startedAt: new Date(Date.now() - 300_000).toISOString(),
+        },
+      ],
+    });
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    await act(async () => {
+      emitItem({
+        ...wfItem(55, 'call_started', 'orch'),
+        payload: {
+          callId: 'call-5',
+          calleeNodeId: 'helper',
+          mode: 'async',
+          title: 'Capture the visuals',
+          message: 'capture the visuals',
+        },
+      });
+      emitItem({
+        ...wfItem(56, 'status', 'helper'),
+        payload: { nodeId: 'helper', status: 'running', callId: 'call-5' },
+      });
+    });
+
+    const children = [
+      ...container.querySelector<HTMLElement>('[data-slot="shelf-status"]')!
+        .children,
+    ];
+    const at = (slot: string): number =>
+      children.findIndex(
+        (child) =>
+          child.matches(`[data-slot="${slot}"]`) ||
+          child.querySelector(`[data-slot="${slot}"]`) !== null,
+      );
+    const timelineAt = at('timeline-chip');
+    expect(timelineAt).toBeGreaterThan(-1);
+    expect(at('working-agents-toggle')).toBe(children.length - 1);
+    expect(at('working-agents-toggle')).toBeGreaterThan(timelineAt);
   });
 
   it('opens the call’s whole conversation in a popup from "Show the whole conversation" on its opened row', async () => {
@@ -6235,6 +6315,7 @@ describe('Chats team runs', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
     for (let tick = 0; tick < 5; tick += 1) {
       await act(async () => {
@@ -6271,6 +6352,7 @@ describe('Chats team runs', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     const instance = container.querySelector(
@@ -6284,6 +6366,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
     await act(async () => {
       emitItem({
@@ -6509,6 +6592,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     const instance = container.querySelector<HTMLElement>(
@@ -6569,6 +6653,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     const instance = container.querySelector<HTMLElement>(
@@ -6629,6 +6714,7 @@ describe('Chats team runs', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     const ids = [
@@ -6702,6 +6788,7 @@ describe('Chats team runs', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     const work = [
@@ -6862,6 +6949,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     const instance = container.querySelector<HTMLElement>(
@@ -6940,6 +7028,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     await act(async () => {
@@ -7027,6 +7116,7 @@ describe('Chats team runs', () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     const { client, emitItem } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     await act(async () => {
@@ -8284,6 +8374,7 @@ describe('Chats — handing a conversation to the user', () => {
     handoffApi.resolveHandoff.mockResolvedValue(command);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     await pressOpenInCli(container, 'claude');
@@ -8393,6 +8484,7 @@ describe('Chats — handing a conversation to the user', () => {
     handoffApi.resolveHandoff.mockResolvedValue(command);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Review team');
 
     await pressOpenInCli(container, 'agent-1');
@@ -8416,6 +8508,7 @@ describe('Chats — handing a conversation to the user', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     await pressOpenInCli(container, 'claude');
@@ -8437,6 +8530,7 @@ describe('Chats — handing a conversation to the user', () => {
     handoffApi.resolveHandoff.mockResolvedValue(command);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
     await act(async () => {
       container
@@ -8466,6 +8560,7 @@ describe('Chats — handing a conversation to the user', () => {
     ).mockRejectedValueOnce(new Error('no terminal app'));
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     await pressOpenInCli(container, 'claude');
@@ -13935,6 +14030,7 @@ describe('Chats sidebar list', () => {
       const { client } = makeClient();
       const container = await mount(client);
       expect(api.readRunProcesses).not.toHaveBeenCalled();
+      setInspectorOpen('r1', true);
       await clickRun(container, 'My chat');
 
       expect(api.readRunProcesses).toHaveBeenCalledWith({ runId: 'r1' });
@@ -15282,6 +15378,7 @@ describe('Chats sidebar list', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Old run');
 
     const cards = [
@@ -15328,6 +15425,7 @@ describe('Chats sidebar list', () => {
     );
     const { client, emitRunsChanged } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Live run');
     const cards = () =>
       [...container.querySelectorAll('[data-slot="agent-cards"] li')].map(
@@ -15399,6 +15497,7 @@ describe('Chats sidebar list', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Old run');
 
     const card = [
@@ -15451,6 +15550,7 @@ describe('Chats sidebar list', () => {
     });
     const { client, emitItem, emitLiveText } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Big team');
 
     // The header carries NO per-agent chips — the panel is the agents
@@ -15654,6 +15754,7 @@ describe('Chats sidebar list', () => {
     ]);
     const { client, emitLiveText } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Big team');
 
     const panel = container.querySelector(
@@ -15755,6 +15856,7 @@ describe('Chats sidebar list', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Big team');
 
     // TWO rings now carry the root's reading — the agent card's and the
@@ -15827,6 +15929,7 @@ describe('Chats sidebar list', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('w1', true);
     await clickRun(container, 'Big team');
 
     // The agent CARD still draws it; the composer does not.
@@ -16490,6 +16593,7 @@ describe('Chats — signing a server in', () => {
     agentsApi.listAgentMcpServers.mockResolvedValue(needsAuth);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
     await act(async () => {
       [
@@ -16518,6 +16622,7 @@ describe('Chats — signing a server in', () => {
     cliAuthApi.startMcpLogin.mockResolvedValue(waitingSession);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
     const signIn = await reachSignIn(container);
 
@@ -16551,6 +16656,7 @@ describe('Chats — signing a server in', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
     const signIn = await reachSignIn(container);
 
@@ -16596,6 +16702,7 @@ describe('Chats — signing a server in', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
     const signIn = await reachSignIn(container);
 
@@ -16621,6 +16728,7 @@ describe('Chats — signing a server in', () => {
     cliAuthApi.startMcpLogin.mockResolvedValue(waitingSession);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
     const signIn = await reachSignIn(container);
 
@@ -16651,6 +16759,7 @@ describe('Chats — signing a server in', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
     const signIn = await reachSignIn(container);
     await act(async () => {
@@ -16680,6 +16789,7 @@ describe('Chats — signing a server in', () => {
     agentsApi.listAgentMcpServers.mockResolvedValue(needsAuth);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
     await reachSignIn(container);
 
@@ -16700,6 +16810,7 @@ describe('Chats — signing a server in', () => {
     );
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
     const signIn = await reachSignIn(container);
 
@@ -16896,6 +17007,7 @@ describe('Chats — the MCP read waits to be asked, on every chat', () => {
     const { client } = makeClient();
     const container = await mount(client);
 
+    setInspectorOpen('r1', true);
     await clickRun(container, 'First chat');
     await openAgentsPanel(container);
     await act(async () => {
@@ -18675,6 +18787,7 @@ describe('Chats — running shells', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     // The header's counter, beside the delegates' — the two readings of work in
@@ -18755,6 +18868,7 @@ describe('Chats — running shells', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     expect(
@@ -19161,6 +19275,7 @@ describe('Chats — running shells', () => {
       const { client, emitItem: emit } = makeClient();
       emitItem = emit;
       const container = await mount(client);
+      setInspectorOpen('w9', true);
       await clickRun(container, 'Dev team');
       // Pinned open when there is a shell to list; a run with none has no chip.
       await act(async () => {
@@ -19423,6 +19538,7 @@ describe('Chats — running shells', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     expect(
@@ -19461,6 +19577,7 @@ describe('Chats — running shells', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     expect(
@@ -19735,6 +19852,7 @@ describe('Chats — background sub-agents', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     const panel = container.querySelector(
@@ -19862,6 +19980,7 @@ describe('Chats — background sub-agents', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
     expect(
       container.querySelector('aside[aria-label="Thread inspector"]')
@@ -19897,6 +20016,7 @@ describe('Chats — background sub-agents', () => {
     });
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
     const panel = container.querySelector(
       'aside[aria-label="Thread inspector"]',
@@ -20775,6 +20895,7 @@ describe('Chats — the pages a thread publishes', () => {
   it('lists a page the moment it is published', async () => {
     const { client, emitItem } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
     expect(panel(container)).toBeNull();
 
@@ -20804,6 +20925,7 @@ describe('Chats — the pages a thread publishes', () => {
     ]);
     const { client } = makeClient();
     const container = await mount(client);
+    setInspectorOpen('r1', true);
     await clickRun(container, 'My chat');
 
     const section = panel(container);

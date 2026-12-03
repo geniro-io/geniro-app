@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe('TeamNoteEntry', () => {
-  it('keeps the meta line and the actions in the column of the note text, beside the kind badge', () => {
+  it('puts the kind, author and time on one meta line above the text, with the actions under it', () => {
     mount(
       <TeamNoteEntry
         note={note()}
@@ -50,13 +50,15 @@ describe('TeamNoteEntry', () => {
       '[data-slot="team-note-body"]',
     )!;
     expect(row.className).toContain('px-');
-    expect(body.querySelector('button[aria-expanded]')).not.toBeNull();
-    expect(
-      body.querySelector('[data-slot="team-note-actions"]'),
-    ).not.toBeNull();
-    expect(body.textContent).toContain('Keep the column at 960px.');
-    expect(body.textContent).toContain('Open in chat');
-    expect(row.firstElementChild).not.toBe(body);
-    expect(body.contains(row.firstElementChild)).toBe(false);
+    expect(row.firstElementChild).toBe(body);
+    const meta = body.firstElementChild as HTMLElement;
+    expect(meta.matches('button[aria-expanded]')).toBe(true);
+    expect(meta.textContent).toContain('decision');
+    expect(meta.textContent).toContain('Nick Fury · Manager');
+    expect(meta.querySelector('time')).not.toBeNull();
+    const [, text, actions] = [...body.children] as HTMLElement[];
+    expect(text!.textContent).toContain('Keep the column at 960px.');
+    expect(actions!.dataset.slot).toBe('team-note-actions');
+    expect(actions!.textContent).toContain('Open in chat');
   });
 });

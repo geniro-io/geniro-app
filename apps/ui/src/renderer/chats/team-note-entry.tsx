@@ -8,9 +8,9 @@ import { formatClockTime, formatDateTime } from './relative-time';
 import { TeamNoteKindBadge } from './team-note-kind';
 
 /**
- * One team note as a row of a pickable list: its kind, its first three lines
- * until it is picked (then every word and the ways on from it), and its author
- * and time under the text.
+ * One team note as a row of a pickable list: one meta line (its kind, author
+ * and time), its first three lines until it is picked (then every word), and
+ * the ways on from it, all on one left edge.
  */
 export function TeamNoteEntry({
   note,
@@ -44,28 +44,21 @@ export function TeamNoteEntry({
         onSelect(note.seq);
       }}
       className={cn(
-        'group grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1 rounded-lg border-b border-border px-[10px] py-2.5 last:border-b-0 motion-safe:transition-colors',
+        'group rounded-lg border-b border-border px-3 py-2.5 last:border-b-0 motion-safe:transition-colors',
         selected ? 'bg-accent' : 'cursor-pointer hover:bg-accent',
         superseded && !selected && 'opacity-60',
       )}>
-      <TeamNoteKindBadge kind={note.kind} />
       <div
         data-slot="team-note-body"
-        className="col-start-2 flex min-w-0 flex-col gap-1">
-        <MarkdownContent
-          content={note.text}
-          className={cn(
-            'min-w-0 flex-1 text-[13px] leading-[1.45]',
-            !selected && 'line-clamp-3',
-            superseded && 'line-through decoration-muted-foreground/50',
-          )}
-        />
+        className="flex min-w-0 flex-col gap-1.5">
         <button
           type="button"
+          data-slot="team-note-meta"
           onClick={() => onSelect(note.seq)}
           aria-expanded={selected}
           aria-label={`${note.kind} note by ${author}`}
-          className="-mx-1 flex min-w-0 items-center gap-1.5 rounded px-1 text-left text-[12px] text-hint focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+          className="flex min-w-0 items-center gap-1.5 self-start rounded-sm text-left type-meta text-hint focus-outline">
+          <TeamNoteKindBadge kind={note.kind} />
           <span className="truncate">{author}</span>
           <span aria-hidden>·</span>
           <time
@@ -76,10 +69,18 @@ export function TeamNoteEntry({
           </time>
           {superseded ? (
             <span title="A newer note replaces this one" className="shrink-0">
-              superseded
+              · superseded
             </span>
           ) : null}
         </button>
+        <MarkdownContent
+          content={note.text}
+          className={cn(
+            'min-w-0 text-[13px] leading-[1.45]',
+            !selected && 'line-clamp-3',
+            superseded && 'line-through decoration-muted-foreground/50',
+          )}
+        />
         {selected ? (
           <div
             data-slot="team-note-actions"

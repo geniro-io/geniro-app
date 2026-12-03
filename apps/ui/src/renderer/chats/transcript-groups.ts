@@ -1156,7 +1156,7 @@ function ownerOf(entry: TranscriptEntry): EntryOwner | typeof NO_OWNER {
   if (
     item.kind === 'reasoning' ||
     item.kind === 'error' ||
-    item.kind === 'system'
+    (item.kind === 'system' && !isPoolHandOff(item))
   ) {
     return { memberId: item.memberId, subagentId: subagentIdOf(item) };
   }
@@ -1197,7 +1197,8 @@ function entryCreatedAt(entry: TranscriptEntry): string {
 
 /**
  * The member whose open turn a row no agent owns still belongs to: its
- * milestone, its question or approval card. Such a row joins that member's
+ * milestone, its question or approval card, the note that it moved to another
+ * pool member. Such a row joins that member's
  * block while the block is open around it, and never opens one. A call stays
  * its own card: a block around it is a second frame holding one card.
  */
@@ -1209,7 +1210,8 @@ function turnRowOwnerOf(entry: TranscriptEntry): EntryOwner | null {
   if (
     item.kind === 'milestone' ||
     item.kind === 'approval_request' ||
-    item.kind === 'approval_verdict'
+    item.kind === 'approval_verdict' ||
+    isPoolHandOff(item)
   ) {
     return { memberId: item.memberId, subagentId: subagentIdOf(item) };
   }

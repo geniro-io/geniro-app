@@ -4094,6 +4094,33 @@ describe('buildTurnBlocks', () => {
     ]);
   });
 
+  it("draws a member's pool switch as a note, never a block of its own", () => {
+    const handOff = {
+      severity: 'info',
+      member: 2,
+      nodePoolHandOff: true,
+      fromMember: 1,
+      message:
+        'Builder: switched to pool member 2 (claude · haiku) by the user — the conversation continues there in a new session.',
+    };
+    const alone = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item('system', handOff, 'builder'),
+      ]),
+    );
+    expect(alone.map((e) => e.type)).toEqual(['item', 'item']);
+
+    const midTurn = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'building it' }, 'builder'),
+        item('system', handOff, 'builder'),
+        item('message', { text: 'still building' }, 'builder'),
+      ]),
+    );
+    expect(midTurn.map((e) => e.type)).toEqual(['turn-block']);
+  });
+
   it('notes and other agents break the fold into separate blocks', () => {
     const entries = buildTurnBlocks(
       groupTranscript([

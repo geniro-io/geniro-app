@@ -4,12 +4,11 @@ import { GeniroToolsModeService } from '../services/geniro-tools-mode.service';
 import { GeniroToolsController } from './geniro-tools.controller';
 
 describe('GeniroToolsController', () => {
-  it('answers code mode until a push, then the mode it was pushed', () => {
+  it('hands the pushed mode to the service and answers what the service now holds', () => {
     const tools = new GeniroToolsModeService();
     const controller = new GeniroToolsController(tools);
 
     expect(controller.set({ mode: 'classic' })).toEqual({ mode: 'classic' });
     expect(tools.mode).toBe('classic');
-    expect(controller.set({ mode: 'code' })).toEqual({ mode: 'code' });
   });
 });

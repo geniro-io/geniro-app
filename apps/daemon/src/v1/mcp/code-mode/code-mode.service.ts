@@ -76,6 +76,10 @@ interface ScriptCall {
   calls: number;
   /** Set once `execute` answered while calls were still pending. */
   handedBack: boolean;
+  /** Stops the script itself; the calls it made go on unless `innerStop` trips. */
+  stopScript: AbortController;
+  /** Set once the hand-back time passed: the next call that waits hands back at once. */
+  deadlinePassed: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -158,14 +162,27 @@ export class CodeModeService {
       images: [],
       calls: 0,
       handedBack: false,
+      stopScript: new AbortController(),
+      deadlinePassed: false,
     };
     const limit =
       sink.toolOutputLimitChars(context.caller) ??
       claudeMcpOutputLimitChars({});
     const deadlineMs = sink.toolCallDeadlineMs(context.caller);
     const logs: string[] = [];
+    // Half the answer at most, so the result and the error still fit beside them.
+    const logBudget = Math.floor(limit / 2);
+    let logged = 0;
+    const onLog = (level: string, text: string): void => {
+      if (logged > logBudget) {
+        return;
+      }
+      const line = level === 'log' ? text : `${level}: ${text}`;
+      logged += line.length;
+      logs.push(logged > logBudget ? '[logs truncated]' : line);
+    };
     const answer = await context.whileCancellable(async (cancelled) => {
-      const stop = new AbortController();
+      const stop = script.stopScript;
       const stopAll = (): void => {
         if (!script.handedBack) {
           script.innerStop.abort();
@@ -178,9 +195,9 @@ export class CodeModeService {
       if (deadlineMs !== null) {
         handBack = setTimeout(
           () => {
+            script.deadlinePassed = true;
             if (script.pending.size > 0) {
-              script.handedBack = true;
-              stop.abort();
+              this.handBackNow(script);
             }
           },
           Math.floor(deadlineMs * HAND_BACK_FRACTION),
@@ -198,8 +215,7 @@ export class CodeModeService {
           ),
           limits: SCRIPT_LIMITS,
           onCall: (name, input) => this.innerCall(script, name, input),
-          onLog: (level, text) =>
-            logs.push(level === 'log' ? text : `${level}: ${text}`),
+          onLog,
           signal: stop.signal,
         });
         if (script.handedBack) {
@@ -212,11 +228,21 @@ export class CodeModeService {
         if (handBack !== null) {
           clearTimeout(handBack);
         }
+        // A call the script started and never awaited must not run on after
+        // the agent was told the script is over: its card closes, its wait ends.
+        if (!script.handedBack) {
+          script.innerStop.abort();
+        }
         cancelled.removeEventListener('abort', stopAll);
         context.gone?.removeEventListener('abort', stopAll);
       }
     });
     return this.answer(answer, script.images, limit);
+  }
+
+  private handBackNow(script: ScriptCall): void {
+    script.handedBack = true;
+    script.stopScript.abort();
   }
 
   /**
@@ -295,6 +321,9 @@ export class CodeModeService {
         : `geniro.${name}, which your execute script was waiting on, did not run: ${text}`,
     );
     script.pending.set(index, pending);
+    if (script.deadlinePassed && !script.handedBack) {
+      this.handBackNow(script);
+    }
     try {
       const { result, text, ran } = await run;
       await script.sink
@@ -324,8 +353,38 @@ export class CodeModeService {
     }
   }
 
-  /** Hold the call to the run's rule — a card when it asks — then serve it. */
+  /**
+   * Hold the call to the run's rule — a card when it asks — then serve it.
+   * Never rejects: a call that threw inside Geniro is an error answer, so its
+   * row is closed and the agent hears of it, after a hand-back too.
+   */
   private async decideAndServe(
+    script: ScriptCall,
+    fn: ApiFunction,
+    call: {
+      index: number;
+      name: string;
+      mcpName: string;
+      args: Record<string, unknown>;
+      pending: PendingCall;
+    },
+  ): Promise<{ result: McpToolResult | null; text: string; ran: boolean }> {
+    try {
+      return await this.holdAndServe(script, fn, call);
+    } catch (err) {
+      this.logger.error(
+        `run ${script.context.runId}: geniro.${call.name} failed inside a script: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      const text = `geniro.${call.name} failed inside Geniro`;
+      return {
+        result: { content: [{ type: 'text', text }], isError: true },
+        text,
+        ran: true,
+      };
+    }
+  }
+
+  private async holdAndServe(
     script: ScriptCall,
     fn: ApiFunction,
     call: {

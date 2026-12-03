@@ -2024,6 +2024,9 @@ describe('McpServerService', () => {
       'No page is ever attached to the card for you',
     );
     expect(tool.description).not.toContain('exact title');
+    expect(tool.description).toContain(
+      "A question tool of your CLI's own carries no page",
+    );
     expect(tool.inputSchema.properties.artifacts.description).toContain(
       'no page is ever attached for you',
     );

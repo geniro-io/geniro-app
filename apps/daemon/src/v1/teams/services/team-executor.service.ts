@@ -6836,10 +6836,10 @@ export class TeamExecutorService
       };
 
       /**
-       * geniro's own `ask_user_question`, for a turn whose CLI hands its model
-       * no question tool (`AdapterConfig.hostQuestionToolReason`). A CLI that
-       * will not hold the call open for a person is answered at once and
-       * continued with the answer later.
+       * geniro's own `ask_user_question`, offered to every member turn: a CLI
+       * with a question tool of its own still needs it to put a published page
+       * on the card. A CLI that will not hold the call open for a person is
+       * answered at once and continued with the answer later.
        */
       const deferQuestions =
         adapter.getConfig().hostQuestionDeferredReason !== null;
@@ -8489,9 +8489,7 @@ export class TeamExecutorService
       // `result`, not still owed beside it.
       this.partials.startTurn(runId, ownerKey);
       const disposeQuestions =
-        input.mcpEndpoint !== null &&
-        this.userQuestions !== undefined &&
-        adapter.getConfig().hostQuestionToolReason !== null
+        input.mcpEndpoint !== null && this.userQuestions !== undefined
           ? this.userQuestions.register(
               runId,
               caller,

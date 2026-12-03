@@ -4,8 +4,9 @@ import type { HostQuestion, HostQuestionOutcome } from '../chat.types';
 import { HostSinkBroker } from './host-sink.broker';
 
 /**
- * Puts a host-asked question (`HOST_QUESTION_TOOL`) to the user, for a CLI
- * whose own model has no way to ask one.
+ * Puts a host-asked question (`HOST_QUESTION_TOOL`) to the user, for any CLI:
+ * the only way to ask for one whose model has no question tool, and the only
+ * question that carries a published page.
  *
  * A rendezvous and nothing more — the mechanics, and why they are what they
  * are, live in {@link HostSinkBroker}. What is this tool's own: an ask PARKS.

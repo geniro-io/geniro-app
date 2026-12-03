@@ -2210,10 +2210,9 @@ export const AgentIdentityCapabilitySchema = z
     details: z.array(z.string()),
     icon: z.enum(AGENT_ICON_NAMES).meta({ id: 'AgentIconName' }),
     /**
-     * Whether a member of this CLI can put a callee's question to the USER. It
-     * needs a question tool of its own: geniro supplies its own only in chats,
-     * so a CLI whose model has none answers a callee's question itself or lets
-     * the call time out.
+     * Whether a member of this CLI puts a callee's question to the USER through
+     * a question tool its own model has; a CLI whose model has none answers a
+     * callee's question itself or lets the call time out.
      */
     callerEscalatesQuestions: z.boolean(),
     lightModel: z

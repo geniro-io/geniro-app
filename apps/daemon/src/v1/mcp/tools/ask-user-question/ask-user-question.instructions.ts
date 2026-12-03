@@ -11,7 +11,8 @@ export function askUserQuestionInstructions(answeringACall: boolean): string {
       : '') +
     'No page is ever attached to the card for you: when the answer depends on a page you published with show_artifact, pass its ' +
     'artifact_id in artifacts (at most three; an id this thread never published refuses the call) and the card shows exactly those ' +
-    'pages beside the question; otherwise pass none. ' +
+    "pages beside the question; otherwise pass none. A question tool of your CLI's own carries no page, so a question about one " +
+    'goes through this tool. ' +
     'The answer comes back as text; when it cannot be put to them the result says so and you continue in your reply instead. ' +
     'If the call times out, the card is STILL on screen and the person may still be answering it: call this tool again with the ' +
     'IDENTICAL title and questions to keep waiting — that re-attaches to the same card and returns their answer as soon as it ' +

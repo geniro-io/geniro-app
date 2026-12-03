@@ -216,8 +216,9 @@ export const MAX_QUESTION_HEADER_LENGTH = 64;
  * TWIN PARSER: apps/ui/src/renderer/chats/approval-card.tsx — the third name
  * in `ApprovalCard`'s router.
  *
- * The tool geniro REGISTERS for a CLI that gives its own model no way to ask
- * the user anything ({@link AdapterConfig.hostQuestionToolReason}). It is
+ * The question tool geniro REGISTERS for every CLI: the only way to ask for one
+ * whose model has none ({@link AdapterConfig.hostQuestionToolReason}), and for
+ * every CLI the only one that carries a published page (`artifacts`). It is
  * served over the run's MCP endpoint, so the agent sees it beside its other
  * MCP tools, and its input is deliberately the shape claude's own
  * AskUserQuestion takes — the renderer already parses that, so a host-asked

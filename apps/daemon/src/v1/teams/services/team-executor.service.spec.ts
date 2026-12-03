@@ -24545,7 +24545,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     return { ...harness, userQuestions, deferred, retired, deferredArtifacts };
   }
 
-  it('offers it to a member whose CLI has no question tool of its own, never to a claude member', async () => {
+  it('offers it to every member, a claude member beside its own AskUserQuestion included', async () => {
     const { service, userQuestions } = questionSetup();
     const run = await service.startRun({
       slug: 'q',
@@ -24563,7 +24563,7 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       prompt: 'go',
     });
     await drain();
-    expect(userQuestions.canAsk(claudeRun.id, 'a')).toBe(false);
+    expect(userQuestions.canAsk(claudeRun.id, 'a')).toBe(true);
   });
 
   it('puts a cursor member’s own question up as a standing card and stops offering the tool once the turn ends', async () => {
@@ -24684,6 +24684,50 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       expect(await answer).toEqual({ status: 'answered', answer: 'Yes' });
       await drain();
       completeTurn(cursor.starts[0]!, 'done');
+      await drain();
+    });
+
+    it('writes the pages a claude member’s question passes through geniro’s own tool', async () => {
+      const { service, claude, userQuestions, approvals, itemDao } =
+        questionSetup();
+      const run = await service.startRun({
+        slug: 'q',
+        team: teamOf([member('a')], { name: 'q' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      await publish(itemDao, run.id, -1, 'plan-page', 'Launch plan');
+
+      const answer = userQuestions.ask(
+        run.id,
+        'a',
+        [{ question: 'Ship this plan?', options: [{ label: 'Yes' }] }],
+        null,
+        new AbortController().signal,
+        ['plan-page'],
+      );
+      await drain();
+
+      expect(cardPayload(itemDao)).toMatchObject({
+        attachments: [
+          {
+            kind: 'artifact',
+            artifactId: 'plan-page',
+            title: 'Launch plan',
+            version: 1,
+          },
+        ],
+      });
+      approvals.resolve(
+        run.id,
+        approvals.listByRun(run.id)[0]!.requestId,
+        true,
+        'Yes',
+      );
+      expect(await answer).toEqual({ status: 'answered', answer: 'Yes' });
+      await drain();
+      completeTurn(claude.starts[0]!, 'done');
       await drain();
     });
 
@@ -24810,6 +24854,51 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       false,
     );
     completeTurn(cursor.starts[0]!, 'waiting on my question');
+    await drain();
+  });
+
+  it('parks a claude callee’s question on its caller, offered in that callee conversation', async () => {
+    const { service, claude, userQuestions, callBroker, itemDao } =
+      questionSetup();
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a', { agent: 'cursor-agent' }), member('callee')], {
+        name: 'q',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const inCall = callerKey('callee', 'call-1');
+    expect(userQuestions.canAsk(run.id, inCall)).toBe(true);
+
+    const stop = new AbortController();
+    const asked = userQuestions.ask(
+      run.id,
+      inCall,
+      QUESTIONS,
+      null,
+      stop.signal,
+    );
+    await drain();
+    expect(
+      JSON.parse(
+        itemDao.items.find((i) => i.kind === 'call_question')!.payload,
+      ),
+    ).toMatchObject({ callId: 'call-1', question: 'Which database?' });
+    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+      false,
+    );
+    stop.abort();
+    await asked;
+    completeTurn(claude.starts[0]!, 'done');
     await drain();
   });
 

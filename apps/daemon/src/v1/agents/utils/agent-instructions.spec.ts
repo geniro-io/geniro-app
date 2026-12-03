@@ -40,6 +40,7 @@ import {
   HOST_PROJECT_INSTRUCTIONS_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_PUBLISH_ACTION_TOOL,
+  HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
   HOST_READ_SETTINGS_TOOL,
   HOST_READ_TEAMS_TOOL,
@@ -260,10 +261,37 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
       HOST_PLUGIN_TOOL,
       ...HOST_RESOURCE_CARD_TOOLS,
       HOST_READ_SETTINGS_TOOL,
+      HOST_QUESTION_TOOL,
     ]) {
       expect(section).toContain(`\`${name}\``);
     }
   });
+
+  it('sends a question about a page or a screenshot through ask_user_question, the one tool that carries pages', () => {
+    const line = lineStartingWith(`- \`${HOST_QUESTION_TOOL}\``);
+
+    expect(line).toContain('page ids in `artifacts`');
+    expect(line).toContain('`![caption](/full/path/to/shot.png)`');
+    expect(line).toContain(
+      "A question tool of your CLI's own carries no pages",
+    );
+  });
+
+  it.each([
+    ['claude', new ClaudeAdapter()],
+    [
+      'cursor-agent',
+      new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }),
+    ],
+    ['codex', new CodexAdapter({ clientVersion: '1.0.0' })],
+  ])(
+    '%s: delivers the question-tool line in its composed block',
+    (_agent, adapter) => {
+      expect(composedBy(adapter, TURN)).toContain(
+        lineStartingWith(`- \`${HOST_QUESTION_TOOL}\``),
+      );
+    },
+  );
 
   it('tells the agent never to write the app database or files itself', () => {
     const line = lineStartingWith(`- \`${HOST_RESOURCE_CARD_TOOLS[0]}\``);

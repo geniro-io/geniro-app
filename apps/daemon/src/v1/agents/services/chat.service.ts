@@ -6791,38 +6791,23 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * a chip moved to `ask` after a turn ended go on auto-approving.
        */
       /**
-       * geniro's own MCP server for this run, per host tool that could ride it.
+       * The one name the run's own MCP server is published under, and so the
+       * name every host tool is matched against. Computed here rather than read
+       * off the endpoint built below, because the permission gate needs it and
+       * the endpoint does not exist at that point.
        *
-       * Two predicates because they answer two different questions. The
-       * QUESTION tool goes only to a CLI whose own model has no way to ask
-       * (`AdapterConfig.hostQuestionToolReason`) — claude has AskUserQuestion,
-       * and a second question tool beside it is a second way to do one thing.
-       * The RENDER tools go to every chat: a host-rendered card is a property
-       * of THIS app's transcript, so there is no CLI that already has one of
-       * its own to be duplicated.
-       *
-       * The question one is a FUNCTION because it reads `adapter`, which is
-       * resolved further down while every reader of this runs later still. Both
-       * are computed here rather than read off the endpoint built below,
-       * because the permission gate needs them and the endpoint does not exist
-       * at that point.
+       * Every host tool goes to every chat, the question tool included: a CLI
+       * whose model has a question tool of its own (claude's AskUserQuestion)
+       * still has no way to put a published page on its card, and
+       * `ask_user_question`'s `artifacts` is that way.
        */
-      const hostQuestionServer = (): string | null =>
-        adapter.getConfig().hostQuestionToolReason === null
-          ? null
-          : hostMcpServerName(runId);
-      // The one name the run's own MCP server is published under, and so the
-      // name every host tool is matched against. Unconditional where
-      // `hostQuestionServer` is not: the RENDER tools are registered for every
-      // chat, because a transcript that can draw is a property of this app
-      // rather than of the CLI behind it.
       const hostServerName = hostMcpServerName(runId);
       const autoApproves = (
         toolName: string,
         mode: ChatApprovalMode | undefined,
         input: unknown,
       ): boolean =>
-        isHostQuestionCall(hostQuestionServer(), toolName) ||
+        isHostQuestionCall(hostServerName, toolName) ||
         // A step writes one line into this run's own history: `isHostMilestoneCall`.
         isHostMilestoneCall(hostServerName, toolName) ||
         isHostChartCall(hostServerName, toolName) ||
@@ -7436,8 +7421,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         signal.addEventListener('abort', close, { once: true });
       };
       /**
-       * geniro's own question channel, for a CLI that hands its model none
-       * (`AdapterConfig.hostQuestionToolReason`).
+       * geniro's own question channel (`ask_user_question`), offered to every
+       * CLI: the only one a published page can ride (`artifacts`).
        *
        * It puts the SAME card the CLI's own questions put — one
        * `approval_request` item, one entry in the shared `ApprovalRegistry` —
@@ -7862,12 +7847,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       };
       // The endpoint is granted for the UNION of reasons a host tool could be
       // wanted here, and the listing itself stays composed per request, so an
-      // agent is only ever told about the tools it can actually use. What that
-      // works out to today is: every chat gets the endpoint, because the RENDER
-      // tools have a use in all of them, while the question tool is
-      // still registered only where `hostQuestionServer` is non-null — so
-      // claude is never offered a second question tool beside its own, which
-      // is the invariant this grant has always carried.
+      // agent is only ever told about the tools it can actually use.
       //
       // The token is REUSED across a run's turns where one was already minted:
       // it is the run's credential for its own route, and re-minting per turn
@@ -7878,7 +7858,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         this.runtime.port !== null && run.editsTeamSlug !== null
           ? await this.builderAnalysisTurn(runId, run.editsTeamSlug)
           : null;
-      const questionServer = hostQuestionServer();
       // Only where there is a port to reach: a token nobody can present is a
       // credential registered as a redaction secret and held to run teardown
       // for nothing.
@@ -7893,10 +7872,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               serverName: hostServerName,
             }
           : null;
-      const disposeAsker =
-        mcpEndpoint && questionServer !== null
-          ? this.userQuestions.register(runId, SINGLE_AGENT_NODE, askUser)
-          : null;
+      const disposeAsker = mcpEndpoint
+        ? this.userQuestions.register(runId, SINGLE_AGENT_NODE, askUser)
+        : null;
       // The listing says whether the call returns at once. Stored with the
       // sink and gone with it, so a later turn of the same run is described
       // from its own adapter.
@@ -8091,9 +8069,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           // a CLI without either capability spawns exactly as before.
           allowUserQuestions: true,
           // …and geniro's own endpoint, carrying whichever host tools this
-          // turn registered — the render tools always, the question tool only
-          // for a CLI whose own model has no way to ask. Null only where the
-          // daemon has no bound port to publish.
+          // turn registered. Null only where the daemon has no bound port to
+          // publish.
           ...(mcpEndpoint === null ? {} : { mcpEndpoint }),
           streamPartials: liveStream.partials,
           streamReasoning: liveStream.reasoning,

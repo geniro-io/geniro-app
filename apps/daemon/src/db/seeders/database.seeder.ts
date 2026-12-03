@@ -35,8 +35,6 @@ export class DatabaseSeeder extends Seeder {
   override async run(em: EntityManager): Promise<void> {
     assertDisposableDatabase();
     const scenarios = standScenariosFrom(process.env[STAND_SCENARIOS_ENV]);
-    // The README's world is the profile a user would have, so the test
-    // fixtures are only cleared beside it, never written.
     await this.call(em, [UiFixturesSeeder], {
       clearOnly: scenarios.includes('readme'),
     });

@@ -25,7 +25,7 @@ export function ChatsScene(): React.JSX.Element {
     <SceneFrame>
       <SceneLine className="justify-between">
         <b className="font-semibold">Add dark mode</b>
-        <ScenePill>{agent.shortName}</ScenePill>
+        <ScenePill>{agent.name}</ScenePill>
       </SceneLine>
       <Cue at={0}>
         <UserBubble>Add a dark mode toggle to Settings</UserBubble>

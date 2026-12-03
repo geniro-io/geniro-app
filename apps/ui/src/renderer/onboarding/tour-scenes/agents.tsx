@@ -53,7 +53,7 @@ export function AgentsScene(): React.JSX.Element {
       </SceneBox>
       <Cue at={1}>
         <SceneLine>
-          <ScenePill>Install {third.shortName}</ScenePill>
+          <ScenePill>Install {third.name}</ScenePill>
           {ready ? (
             <CircleCheck
               aria-hidden="true"
@@ -67,7 +67,7 @@ export function AgentsScene(): React.JSX.Element {
       </Cue>
       <Cue at={2}>
         <SceneLine>
-          <ScenePill>Sign in to {second.shortName}</ScenePill>
+          <ScenePill>Sign in to {second.name}</ScenePill>
           <CircleCheck
             aria-hidden="true"
             className="size-[13px] text-success"
@@ -80,9 +80,9 @@ export function AgentsScene(): React.JSX.Element {
           <SceneLine className="my-0 flex-wrap">
             <b className="font-semibold">Reviewer</b>
             <Muted>· agent pool:</Muted>
-            <ScenePill>1 {first.shortName} · work</ScenePill>
-            <ScenePill>2 {first.shortName} · personal</ScenePill>
-            <ScenePill>3 {third.shortName}</ScenePill>
+            <ScenePill>1 {first.name} · work</ScenePill>
+            <ScenePill>2 {first.name} · personal</ScenePill>
+            <ScenePill>3 {third.name}</ScenePill>
           </SceneLine>
         </SceneBox>
       </Cue>

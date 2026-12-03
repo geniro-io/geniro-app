@@ -91,15 +91,17 @@ function StepRow({
             {note === undefined || note === null ? null : (
               <span className="block">{note}</span>
             )}
-            <Button
-              variant="link"
-              size="sm"
-              aria-expanded={why}
-              aria-controls={whyId}
-              className="h-auto w-fit p-0 text-[12px] font-normal text-hint underline decoration-dotted underline-offset-2"
-              onClick={() => setWhy((open) => !open)}>
-              Why?
-            </Button>
+            <span className="block">
+              <Button
+                variant="link"
+                size="sm"
+                aria-expanded={why}
+                aria-controls={whyId}
+                className="h-auto w-fit p-0 text-[12px] font-normal text-hint underline decoration-dotted underline-offset-2"
+                onClick={() => setWhy((open) => !open)}>
+                Why?
+              </Button>
+            </span>
           </>
         }>
         {children}

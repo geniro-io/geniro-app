@@ -17,9 +17,9 @@ export const DYNAMIC_CUES: readonly number[] = [0, 700, 1900, 2600, 3200];
 export function DynamicScene(): React.JSX.Element {
   const [first, second, third] = useSceneAgents();
   const members = [
-    { name: 'Backend', agent: third.shortName, job: 'fix the rounding' },
-    { name: 'Frontend', agent: second.shortName, job: 'show the new total' },
-    { name: 'Reviewer', agent: first.shortName, job: 'review both' },
+    { name: 'Backend', agent: third.name, job: 'fix the rounding' },
+    { name: 'Frontend', agent: second.name, job: 'show the new total' },
+    { name: 'Reviewer', agent: first.name, job: 'review both' },
   ];
   return (
     <SceneFrame>

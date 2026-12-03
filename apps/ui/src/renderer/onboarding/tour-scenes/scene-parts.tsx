@@ -75,7 +75,7 @@ export function SceneLine({
   className?: string;
 }): React.JSX.Element {
   return (
-    <Row gap={1.5} className={cn('my-[5px] min-h-[20px]', className)}>
+    <Row gap={1.5} className={cn('my-[3px] min-h-[18px]', className)}>
       {children}
     </Row>
   );
@@ -89,7 +89,7 @@ export function UserBubble({
 }): React.JSX.Element {
   return (
     <SceneLine className="justify-end">
-      <span className="max-w-[80%] rounded-[9px] bg-accent px-[9px] py-[6px]">
+      <span className="max-w-[80%] rounded-[9px] bg-accent px-[9px] py-[4px]">
         {children}
       </span>
     </SceneLine>
@@ -164,7 +164,7 @@ export function SceneTick({
 }): React.JSX.Element {
   const done = useCueReached(at);
   return (
-    <SceneLine className="my-[3px]">
+    <SceneLine className="my-0 min-h-[17px]">
       {done ? (
         <Check aria-hidden="true" className="size-[13px] text-success" />
       ) : (

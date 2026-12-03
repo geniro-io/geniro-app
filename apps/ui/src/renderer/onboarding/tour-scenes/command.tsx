@@ -26,7 +26,7 @@ export function CommandScene(): React.JSX.Element {
     <SceneFrame>
       <SceneBox className="text-center">
         <b className="font-semibold">Manager</b>{' '}
-        <Muted>· {manager.shortName} · runs 4 threads</Muted>
+        <Muted>· {manager.name} · runs 4 threads</Muted>
       </SceneBox>
       <div className="mt-[8px] grid grid-cols-2 gap-[6px]">
         <SceneBox>

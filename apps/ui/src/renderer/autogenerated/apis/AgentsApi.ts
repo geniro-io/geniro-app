@@ -27,6 +27,8 @@ import type {
   AgentSkillDto,
   AgentVocabularyDto,
   CopyPluginMcpServerDto,
+  GeniroToolsConfigDto,
+  GeniroToolsConfigDtoOutput,
   KeptSessionConfigDto,
   KeptSessionConfigStateDto,
   ModelPriceAnswerDto,
@@ -90,6 +92,10 @@ export interface AgentsApiSetAgentMcpServerEnabledRequest {
 
 export interface AgentsApiSetAgentOptionsRequest {
     agentOptionsConfigDto: AgentOptionsConfigDto;
+}
+
+export interface AgentsApiSetGeniroToolsRequest {
+    geniroToolsConfigDto: GeniroToolsConfigDto;
 }
 
 export interface AgentsApiSetKeptSessionConfigRequest {
@@ -802,6 +808,53 @@ export class AgentsApi extends runtime.BaseAPI {
      */
     async setAgentOptions(requestParameters: AgentsApiSetAgentOptionsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<AgentOptionsConfigDtoOutput> {
         const response = await this.setAgentOptionsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setGeniroToolsRaw(requestParameters: AgentsApiSetGeniroToolsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<GeniroToolsConfigDtoOutput>> {
+        if (requestParameters['geniroToolsConfigDto'] == null) {
+            throw new runtime.RequiredError(
+                'geniroToolsConfigDto',
+                'Required parameter "geniroToolsConfigDto" was null or undefined when calling setGeniroTools().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/agents/geniro-tools`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['geniroToolsConfigDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setGeniroTools(requestParameters: AgentsApiSetGeniroToolsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<GeniroToolsConfigDtoOutput> {
+        const response = await this.setGeniroToolsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

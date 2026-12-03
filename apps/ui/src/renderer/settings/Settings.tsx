@@ -109,6 +109,7 @@ import {
   ARCHIVE_RETENTION_OPTIONS,
   archiveRetentionDaysOf,
   archiveRetentionValue,
+  GENIRO_TOOLS_OPTIONS,
 } from './setting-choices';
 import {
   settingsWaitingCounts,
@@ -443,6 +444,8 @@ export function Settings({
   const [agentOptions, setAgentOptions] = useState<
     Partial<Record<CliKind, Record<string, boolean>>>
   >({});
+  const [geniroTools, setGeniroTools] =
+    useState<SettingsShape['geniroTools']>('code');
   const [customInstructions, setCustomInstructions] = useState('');
   const [commandCenterInstructions, setCommandCenterInstructions] =
     useState('');
@@ -587,6 +590,7 @@ export function Settings({
         setNotificationsEnabled(s.notificationsEnabled);
         setCollapseToolSteps(s.collapseToolSteps ?? false);
         setAgentOptions(s.agentOptions ?? {});
+        setGeniroTools(s.geniroTools ?? 'code');
       }
       if (!archiveRetentionDirtyRef.current) {
         setArchiveRetentionDays(s.archiveRetentionDays);
@@ -1324,6 +1328,18 @@ export function Settings({
   );
 
   /**
+   * Pick code mode or the classic tools for every agent. Nothing to apply to a
+   * running turn: the daemon reads the mode on each turn, so this reaches the next.
+   */
+  const onGeniroToolsChange = useLatestCallback(
+    (next: SettingsShape['geniroTools']): void => {
+      setGeniroTools(next);
+      void persist({ geniroTools: next });
+    },
+    [persist],
+  );
+
+  /**
    * Flip one agent's own switch, whichever CLI declared it. Nothing to apply
    * to a running turn: every option is snapshotted onto a run as it is created
    * (or, for one that rides the daemon's own env, applied the next time the
@@ -1590,6 +1606,23 @@ export function Settings({
                         onClose={() => setNewConfigFor(null)}
                       />
                     ) : null}
+                  </SettingsGroup>
+                  <SettingsGroup title="Geniro tools">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(AGENTS_SETTINGS.geniroTools)}
+                        layout="choice"
+                        description={AGENTS_SETTINGS.geniroTools.description}>
+                        <SegmentedControl
+                          ariaLabel="Geniro tools"
+                          options={GENIRO_TOOLS_OPTIONS}
+                          value={geniroTools}
+                          onSelect={onGeniroToolsChange}
+                          size={narrowViewport ? 'touch' : 'default'}
+                          className={narrowViewport ? 'w-full' : undefined}
+                        />
+                      </SettingsPanelRow>
+                    </SettingsPanel>
                   </SettingsGroup>
                   <SettingsGroup title="Kept running">
                     {/* Beside the cards rather than in one: the window is the same

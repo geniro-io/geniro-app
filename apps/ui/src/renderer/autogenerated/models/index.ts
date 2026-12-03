@@ -7633,6 +7633,47 @@ export interface FreshSessionRepoFile {
 /**
  * 
  * @export
+ * @interface GeniroToolsConfigDto
+ */
+export interface GeniroToolsConfigDto {
+    /**
+     * 
+     * @type {GeniroToolsMode}
+     * @memberof GeniroToolsConfigDto
+     */
+    mode: GeniroToolsMode;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface GeniroToolsConfigDtoOutput
+ */
+export interface GeniroToolsConfigDtoOutput {
+    /**
+     * 
+     * @type {GeniroToolsMode}
+     * @memberof GeniroToolsConfigDtoOutput
+     */
+    mode: GeniroToolsMode;
+}
+
+
+
+/**
+ * 
+ * @export
+ */
+export const GeniroToolsMode = {
+    Code: 'code',
+    Classic: 'classic'
+} as const;
+export type GeniroToolsMode = typeof GeniroToolsMode[keyof typeof GeniroToolsMode];
+
+/**
+ * 
+ * @export
  * @interface GlobalChatSearchHit
  */
 export interface GlobalChatSearchHit {

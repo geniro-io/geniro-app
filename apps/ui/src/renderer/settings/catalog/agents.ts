@@ -11,6 +11,12 @@ export const AGENTS_SETTINGS = defineSettings('agents', {
     hint: 'Each chat, and each agent of a team, keeps its process open between messages so the next one starts at once. When a new one needs room past this number, an agent that was only called by another closes first, then the one idle the longest, and the next message there starts cold, about 10–15 s slower. A chat used recently, or an agent still working, is never closed for room: Geniro goes over the number instead. More keeps more chats quick and takes more memory.',
     desktopOnly: true,
   },
+  geniroTools: {
+    label: 'Geniro tools',
+    description:
+      'Code mode gives agents one script tool that calls every Geniro tool; Classic tools lists each tool by name.',
+    hint: "Code mode gives agents one script tool that calls every Geniro tool; Classic tools lists each tool by name. Applies from each chat's next turn.",
+  },
   preventSleep: {
     label: 'Keep the Mac awake while agents work',
     description: 'No idle sleep mid-task; a closed lid still sleeps.',

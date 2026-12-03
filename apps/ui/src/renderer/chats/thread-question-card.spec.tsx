@@ -655,10 +655,12 @@ describe('a relayed question once settled', () => {
     expect(card().dataset.folded).toBe('true');
     expect(card().dataset.state).toBe('answered');
     expect(slotText('question-card-title')).toBe('Question from Billing cache');
-    expect(slotText('question-card-question')).toBe(
-      'Which cache should I clear?',
-    );
     expect(slotText('question-card-summary')).toBe('✓ answered · Redis');
+    expect(
+      container.querySelector<HTMLElement>(
+        '[data-slot="question-card-summary"]',
+      )?.title,
+    ).toContain('Which cache should I clear?');
     expect(
       container.querySelector('[data-slot="thread-question-label"]'),
     ).toBeNull();

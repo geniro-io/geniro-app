@@ -20,7 +20,7 @@ Agents may file issues and open pull requests. The human version is [`CONTRIBUTI
 
 - Search first (`gh issue list -R geniro-io/geniro-app --state all --search "<words>"`); comment on a match instead of opening a duplicate.
 - The forms in `.github/ISSUE_TEMPLATE/` are web-only. From `gh issue create` or the API, write the body with the same `###` headings the form produces, and pass `--label bug` or `--label enhancement`.
-- Bug: `### Geniro version`, `### macOS version and chip`, `### Which agent was involved?` (claude / cursor-agent / codex / a team / none), `### Agent CLI version`, `### Steps to reproduce`, `### What happened, and what did you expect?`, `### Debug log`, `### Anything else?`. Write "unknown" rather than guessing a version.
+- Bug: `### Geniro version`, `### macOS version and chip`, `### Which agent was involved?` (claude / cursor-agent / grok / codex / a team / none), `### Agent CLI version`, `### Steps to reproduce`, `### What happened, and what did you expect?`, `### Debug log`, `### Anything else?`. Write "unknown" rather than guessing a version.
 - Feature: `### What problem are you trying to solve?`, `### What would you like to happen?`, `### What do you do today instead?`, `### Would you like to work on it?`. A request that needs a cloud service, telemetry or an account is out of scope (see _Constraints_).
 - Never paste a debug log you have not read: it can hold paths and, with `agent-stdio` on, the user's conversation.
 
@@ -54,7 +54,7 @@ geniro-app is a local-first macOS desktop app for composing and running teams of
 
 - An Electron UI (`apps/ui`) supervises a bundled NestJS daemon (`apps/daemon`) that listens on loopback only.
 - The daemon is built on packages vendored from the sibling Geniro monorepo, adapted for local use (SQLite, no Sentry/Redis/cloud).
-- Agents are driven headlessly through their CLIs only: `claude -p`, `cursor-agent acp` (ACP), and `codex app-server` (its own JSON-RPC). No SDKs, no LangGraph, no Python.
+- Agents are driven headlessly through their CLIs only: `claude -p`, `cursor-agent acp` (ACP), `grok agent --no-leader stdio` (ACP) and `codex app-server` (its own JSON-RPC). No SDKs, no LangGraph, no Python.
 - Every fact about one CLI lives in its own adapter: `v1/agents/adapters/<cli>/` in the daemon, `main/agents/<cli>.ts` in Electron main. The renderer reads per-agent facts from `GET /v1/capabilities` and never spells an agent's name.
 - Scope and milestones live in `.geniro/planning/geniro-app-v1/` (local, gitignored).
 

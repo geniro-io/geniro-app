@@ -1,3 +1,10 @@
+### New
+
+- **Grok Build:** a new agent you pick wherever you pick an agent, beside Cursor (legacy).
+
+  Its new **Auto review** mode lets Grok Build's own reviewer approve routine tool calls and ask you only about the risky ones. It needs an account with Grok Build access.
+
 ### Improved
 
-- Cursor is now Grok Build. Chats, teams and run configurations that used Cursor switch to Grok Build the first time you open the app, and a card offers to install the `grok` command if it is missing. An old Cursor chat keeps its messages, but Grok Build starts a fresh conversation from the next message and does not remember them. A saved Cursor model shows as "Auto (was <old model>)" until you pick a new one. You can also pick "Auto review" as a permission mode: Grok Build's own reviewer approves routine tool calls and asks you about risky ones. Grok Build needs an account with Grok Build access.
+- Cursor is now labelled Cursor (legacy). Its chats, teams and settings stay as they were.
+- A cursor-agent that has been switched to Grok Build fails its turn with a clear message instead of hanging.

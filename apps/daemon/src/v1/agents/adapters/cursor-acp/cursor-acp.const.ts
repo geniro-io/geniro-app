@@ -1608,3 +1608,10 @@ export const CURSOR_KEYCHAIN_TIMEOUT_MS = 5_000;
  * otherwise, and a timeout kills it.
  */
 export const CURSOR_KEYCHAIN_ITEM_NOT_FOUND_EXIT = 44;
+
+/** The failure a Cursor (legacy) turn ends with when its binary has been switched to Grok Build. */
+export const CURSOR_SWITCHED_TO_GROK_MESSAGE =
+  'This cursor-agent has been switched to Grok Build. Use Grok Build, or switch back with `cursor-agent update --channel cursor`.';
+
+/** What a switched binary is run with instead of `acp`: it prints a line and exits, so the turn never waits on Grok's terminal UI. */
+export const CURSOR_SWITCHED_PROBE_ARGS: readonly string[] = ['--version'];

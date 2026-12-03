@@ -6,11 +6,14 @@ import type { AgentEvent, AgentTurnInput } from '../adapter.types';
 import type { JsonRpcId } from '../utils/json-rpc.utils';
 import { grokSessionMeta } from './utils/grok-approval.utils';
 import { surfaceErrorData } from './utils/grok-error-frame.utils';
+import { tagSubagentLaunch } from './utils/grok-subagent.utils';
+import { hoistPromptUsage } from './utils/grok-usage.utils';
 
 /**
- * The shared ACP session with the two things grok needs that it has no hook
- * for: the approval posture on `session/new` and `session/load` (`_meta`),
- * and an error reply's string `data` read as the message.
+ * The shared ACP session with what grok needs that it has no hook for: the
+ * approval posture on `session/new` and `session/load` (`_meta`), an error
+ * reply's string `data` read as the message, the prompt reply's tokens under
+ * `_meta.usage`, and the launch marker on a `spawn_subagent` call.
  *
  * The posture is the first turn's. A kept process is keyed by posture
  * (`GrokAdapter.sessionKey`), so every later turn on it has the same one.
@@ -43,6 +46,8 @@ export class GrokAcpSession extends AcpSession {
   }
 
   override onMessage(obj: unknown): AgentEvent[] {
-    return super.onMessage(surfaceErrorData(obj));
+    return super.onMessage(
+      tagSubagentLaunch(hoistPromptUsage(surfaceErrorData(obj))),
+    );
   }
 }

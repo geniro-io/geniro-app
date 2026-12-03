@@ -152,6 +152,8 @@ import {
   CURSOR_SESSION_STORE_WAL_NAME,
   CURSOR_SILENTLY_DECLINED_METHODS,
   CURSOR_SUBAGENT_STEPS_UNAVAILABLE_REASON,
+  CURSOR_SWITCHED_PROBE_ARGS,
+  CURSOR_SWITCHED_TO_GROK_MESSAGE,
   CURSOR_TASK_LAUNCH_MARKER,
   CURSOR_TASK_METHOD,
   CURSOR_TODOS_METHOD,
@@ -217,6 +219,7 @@ import {
 } from './utils/cursor-question.utils';
 import { readCursorSessionTitle } from './utils/cursor-session-meta.utils';
 import { readSpawnedConversationIds } from './utils/cursor-spawned-conversations.utils';
+import { isSwitchedToGrok } from './utils/cursor-switched.utils';
 import {
   readCursorLaunchIsBackground,
   readCursorSubagentToolCallId,
@@ -368,7 +371,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         leftovers: ['cursor-probe', 'cursor-probe.json'],
       },
       identity: {
-        displayName: 'Cursor',
+        displayName: 'Cursor (legacy)',
         // The binary is `cursor-agent`; a row of chrome has room for one word.
         shortName: 'cursor',
         summary: 'cursor-agent CLI — honours per-member tool approvals.',
@@ -2366,6 +2369,9 @@ export class CursorAcpAdapter extends AgentAdapter {
   }
 
   protected buildArgs(_input: AgentTurnInput): string[] {
+    if (isSwitchedToGrok(this.command)) {
+      return [...CURSOR_SWITCHED_PROBE_ARGS];
+    }
     // Every per-turn parameter that has an ACP home (cwd, MCP servers, the
     // prompt, the resumed session, the mode, the model) travels in the protocol
     // instead of argv — which is also what keeps the call token off `ps`.
@@ -3474,6 +3480,14 @@ export class CursorAcpAdapter extends AgentAdapter {
   }
 
   protected override createTurnDriver(input: AgentTurnInput): TurnDriver {
+    if (isSwitchedToGrok(this.command)) {
+      return {
+        onMessage: () => [],
+        onProcessEnded: () => [
+          { type: 'error', message: CURSOR_SWITCHED_TO_GROK_MESSAGE },
+        ],
+      };
+    }
     const endpoint = input.mcpEndpoint ?? null;
     const served = this.cursorOptions.hostToolResults;
     return new AcpSession(

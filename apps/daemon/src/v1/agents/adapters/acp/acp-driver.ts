@@ -256,8 +256,8 @@ export interface AcpDelegateEndings {
  * while the adapter declared the signal did not exist.
  */
 export interface AcpDelegateProtocol {
-  /** The agent→client method carrying the announcement. */
-  method: string;
+  /** The agent→client method carrying the announcement, or absent for an agent that sends none. */
+  method?: string;
   /**
    * The `rawInput` entry that marks a tool call as a DELEGATION, so the block
    * can open at launch instead of at completion.

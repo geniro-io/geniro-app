@@ -16,18 +16,25 @@ import {
   readAcpSessionList,
   readAcpSessionReplay,
 } from '../acp/acp-sessions';
-import type {
-  AdapterConfig,
-  AdapterDaemonDeps,
-  AgentCommandOptions,
-  AgentModel,
-  AgentModelsInput,
-  AgentSessionHistory,
-  AgentSessionImportInput,
-  AgentSessionListing,
-  AgentSessionsInput,
-  AgentTurnInput,
-  TurnDriver,
+import type { ACCOUNT_SIGNED_OUT } from '../adapter.types';
+import {
+  type AccountSpendEvent,
+  type AccountSpendQuery,
+  type AccountSpendReply,
+  type AdapterConfig,
+  type AdapterDaemonDeps,
+  type AgentCommandOptions,
+  type AgentModel,
+  type AgentModelsInput,
+  type AgentPlanLimits,
+  type AgentSessionHistory,
+  type AgentSessionImportInput,
+  type AgentSessionListing,
+  type AgentSessionReadInput,
+  type AgentSessionsInput,
+  type AgentTurnInput,
+  type NO_PLAN_LIMITS,
+  type TurnDriver,
 } from '../adapter.types';
 import { AgentAdapter, type AgentAdapterOptions } from '../agent-adapter';
 import { matchSessions } from '../utils/session-search.utils';
@@ -42,7 +49,7 @@ import {
   GROK_CONFIG_DIR_ENV,
   GROK_CONTEXT_WINDOWS_REASON,
   GROK_CREDENTIAL_ENV_KEYS,
-  GROK_ENTITLEMENT_REFUSAL,
+  GROK_ENTITLEMENT_FAILURE,
   GROK_HANDOFF_REASON,
   GROK_HANDSHAKE_PROBE_TTL_MS,
   GROK_LIST_PRICE_REASON,
@@ -54,7 +61,7 @@ import {
   GROK_MCP_USER_DISABLED_REASON,
   GROK_MODEL_PROBE_TIMEOUT_MS,
   GROK_ONE_SHOT_REASON,
-  GROK_PLAN_LIMITS_REASON,
+  GROK_PLAN_LIMITS_MIN_INTERVAL_MS,
   GROK_PROMPT_CACHE_REASON,
   GROK_QUESTION_DEFERRED_REASON,
   GROK_QUESTION_TOOL_REASON,
@@ -64,13 +71,13 @@ import {
   GROK_SESSION_LOAD_TIMEOUT_MS,
   GROK_SESSION_SEARCH_REASON,
   GROK_SHELL_DETACH_REASON,
-  GROK_SHELL_LATE_END_REASON,
   GROK_SHELL_WAIT_REASON,
   GROK_SIGNED_OUT_REASON,
   GROK_SUBAGENT_STEPS_REASON,
-  GROK_SUBAGENTS_REASON,
   GROK_TOOL_CALL_UNGATED_REASON,
-  GROK_USAGE_REASON,
+  GROK_USAGE_JSON_FLAG,
+  GROK_USAGE_SUBCOMMAND,
+  GROK_USAGE_TIMEOUT_MS,
   GROK_USER_INSTRUCTIONS_REASON,
 } from './grok.const';
 import { GrokAcpSession } from './grok-session';
@@ -80,6 +87,14 @@ import {
   grokPreferredModeId,
 } from './utils/grok-approval.utils';
 import { grokModelSelection } from './utils/grok-model.utils';
+import {
+  GROK_LAUNCH_MARKER,
+  readGrokLaunchInput,
+} from './utils/grok-subagent.utils';
+import {
+  readGrokPlanLimits,
+  readGrokSessionSpend,
+} from './utils/grok-usage.utils';
 import { parseGrokVersion } from './utils/grok-version.utils';
 
 export interface GrokAdapterOptions extends AgentAdapterOptions {
@@ -89,15 +104,20 @@ export interface GrokAdapterOptions extends AgentAdapterOptions {
 
 /**
  * Drives `grok agent stdio`, Grok Build's Agent Client Protocol server, one
- * process per conversation.
- *
- * Everything unproven is declared unavailable in {@link getConfig}: the live
- * probe could not run a turn (the signed-in account got "Permission Denied:
- * Grok Build isn't available for this account yet."), so what a turn streams
- * beyond the standard ACP updates is not read.
+ * process per conversation. What a turn does beyond the standard ACP updates
+ * is built from Grok Build's own documentation; `.claude/rules/daemon-grok.md`
+ * lists which of it no live turn has confirmed yet.
  */
 export class GrokAdapter extends AgentAdapter {
   private readonly vocabularyStore: ModelVocabularyStore;
+
+  private readonly planLimitReads = new Map<
+    string,
+    {
+      at: number;
+      limits: Promise<AgentPlanLimits | typeof NO_PLAN_LIMITS | null>;
+    }
+  >();
 
   private readonly handshakeProbeCache = new ModelVocabularyCache<
     string | null | undefined
@@ -140,7 +160,7 @@ export class GrokAdapter extends AgentAdapter {
       shells: {
         unreportedDetachReason: GROK_SHELL_DETACH_REASON,
         silentWaitReason: GROK_SHELL_WAIT_REASON,
-        lateEndWakeReason: GROK_SHELL_LATE_END_REASON,
+        lateEndWakeReason: null,
       },
       questionToolName: null,
       questionsCostAskPosture: false,
@@ -149,8 +169,8 @@ export class GrokAdapter extends AgentAdapter {
       resumeKeepsInstructionsReason: null,
       hostToolCallUngatedReason: GROK_TOOL_CALL_UNGATED_REASON,
       subagents: {
-        reports: false,
-        unavailableReason: GROK_SUBAGENTS_REASON,
+        reports: true,
+        unavailableReason: null,
         stepsUnavailableReason: GROK_SUBAGENT_STEPS_REASON,
         launchToolNames: [],
       },
@@ -227,7 +247,7 @@ export class GrokAdapter extends AgentAdapter {
         ],
         rateLimitPatterns: [],
         resetsAtPatterns: [],
-        serviceRefusalMarkers: [GROK_ENTITLEMENT_REFUSAL],
+        serviceRefusalMarkers: [GROK_ENTITLEMENT_FAILURE],
         isolatedEnvKeys: [...GROK_CREDENTIAL_ENV_KEYS],
         inheritedEnvKeys: GROK_CREDENTIAL_ENV_KEYS,
       },
@@ -263,11 +283,11 @@ export class GrokAdapter extends AgentAdapter {
         ],
       },
       usage: {
-        unavailableReason: GROK_USAGE_REASON,
+        unavailableReason: null,
         listPrice: { kind: 'unavailable', reason: GROK_LIST_PRICE_REASON },
         breakdown: { kind: 'unavailable', reason: GROK_BREAKDOWN_REASON },
-        planLimits: { kind: 'unavailable', reason: GROK_PLAN_LIMITS_REASON },
-        polledSpend: false,
+        planLimits: { kind: 'reads', channel: 'account' },
+        polledSpend: true,
       },
       handoff: { kind: 'unavailable', reason: GROK_HANDOFF_REASON },
     };
@@ -334,6 +354,14 @@ export class GrokAdapter extends AgentAdapter {
         // waiting for the last config reply is correct either way.
         promptAwaitsConfig: true,
         turnOptions: (turnInput) => this.acpTurnOptions(turnInput),
+        delegate: {
+          launchMarker: GROK_LAUNCH_MARKER,
+          read: () => null,
+          // A foreground sub-agent's result is the child's own output (`16-subagents.md`).
+          resultIsBookkeeping: false,
+          stepsUnavailableReason: GROK_SUBAGENT_STEPS_REASON,
+          readLaunchInput: readGrokLaunchInput,
+        },
         logger: this.options.logger,
       },
       input,
@@ -520,6 +548,79 @@ export class GrokAdapter extends AgentAdapter {
       const droppedBefore = Math.max(0, events.length - input.limit);
       return { events: events.slice(droppedBefore), droppedBefore };
     } catch {
+      return null;
+    }
+  }
+
+  /** Each asked-about conversation's charges, from `grok usage <session-id>`. */
+  override async fetchAccountSpend(
+    query: AccountSpendQuery,
+  ): Promise<AccountSpendReply | typeof ACCOUNT_SIGNED_OUT | null> {
+    const events: AccountSpendEvent[] = [];
+    let complete = true;
+    let answered = false;
+    for (const conversationId of query.conversations) {
+      const stdout = await this.runUsage(
+        [GROK_USAGE_SUBCOMMAND, conversationId],
+        query.configDir,
+      );
+      const read =
+        stdout === null ? null : readGrokSessionSpend(stdout, conversationId);
+      if (read === null) {
+        complete = false;
+        continue;
+      }
+      answered = true;
+      events.push(
+        ...read.filter(
+          (event) => event.atMs >= query.startMs && event.atMs <= query.endMs,
+        ),
+      );
+    }
+    return answered || query.conversations.size === 0
+      ? { events, complete }
+      : null;
+  }
+
+  /** The plan's usage limit, from `grok usage --json`, reused for a minute per account. */
+  override readPlanLimits(
+    input: AgentSessionReadInput,
+  ): Promise<AgentPlanLimits | typeof NO_PLAN_LIMITS | null> {
+    const key = input.configDir?.trim() ?? '';
+    const now = Date.now();
+    const held = this.planLimitReads.get(key);
+    if (
+      held !== undefined &&
+      now - held.at < GROK_PLAN_LIMITS_MIN_INTERVAL_MS
+    ) {
+      return held.limits;
+    }
+    const limits = this.runUsage(
+      [GROK_USAGE_SUBCOMMAND, GROK_USAGE_JSON_FLAG],
+      key === '' ? null : key,
+    ).then((stdout) => (stdout === null ? null : readGrokPlanLimits(stdout)));
+    this.planLimitReads.set(key, { at: now, limits });
+    void limits.then((answer) => {
+      if (answer === null && this.planLimitReads.get(key)?.limits === limits) {
+        this.planLimitReads.delete(key);
+      }
+    });
+    return limits;
+  }
+
+  private async runUsage(
+    args: string[],
+    configDir: string | null,
+  ): Promise<string | null> {
+    try {
+      return await this.runCommand(args, {
+        env: this.agentEnv(configDir),
+        timeoutMs: GROK_USAGE_TIMEOUT_MS,
+      });
+    } catch (err) {
+      this.options.logger?.warn(
+        `grok usage failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
       return null;
     }
   }

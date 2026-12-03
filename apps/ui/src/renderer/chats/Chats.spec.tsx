@@ -24299,7 +24299,7 @@ describe('Chats — one hosted conversation', () => {
     expect(dismissDone).toHaveBeenCalledWith('thread-b', 2, null);
   });
 
-  it('draws the working threads its surface names in the corner, and opens a pressed one through the surface', async () => {
+  it('draws the working threads its surface names right above the message box, in the chat column, and opens a pressed one through the surface', async () => {
     const { client } = makeClient();
     const onOpenThread = vi.fn();
     const hosted = hostedThread({
@@ -24325,9 +24325,17 @@ describe('Chats — one hosted conversation', () => {
     expect(card?.closest('[data-slot="transcript"]')).toBeNull();
     expect(corner!.className.split(/\s+/)).not.toContain('absolute');
     expect(corner!.parentElement!.className.split(/\s+/)).not.toContain('h-0');
-    expect(corner!.previousElementSibling?.getAttribute('data-slot')).toBe(
-      'transcript',
+    expect(corner!.parentElement!.getAttribute('style')).toContain(
+      'calc((100% - 960px) / 2)',
     );
+    const composer = container.querySelector('[data-slot="composer-card"]')!;
+    expect(corner!.parentElement!.contains(composer)).toBe(true);
+    expect(
+      Boolean(
+        corner!.compareDocumentPosition(composer) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
 
     await act(async () => {
       container

@@ -325,31 +325,35 @@ export function TimelineTab({
       className="flex flex-col gap-[14px]">
       <TimelineSummary goals={goals} stages={progress} />
       <Row className="justify-between">
-      <SegmentedControl<TimelineView>
-        ariaLabel="Timeline views"
-        size="sm"
-        className="shrink-0"
-        options={[
-          {
-            id: 'timeline',
-            label: 'Timeline',
-            icon: <History aria-hidden="true" />,
-          },
-          { id: 'goals', label: 'Goals', icon: <Target aria-hidden="true" /> },
-          ...(stages === undefined
-            ? []
-            : [
-                {
-                  id: 'stages' as const,
-                  label: 'Stages',
-                  icon: <Milestone aria-hidden="true" />,
-                },
-              ]),
-        ]}
-        value={shown}
-        onSelect={setView}
-      />
-      {shown === 'timeline' ? <TimelineDensity /> : null}
+        <SegmentedControl<TimelineView>
+          ariaLabel="Timeline views"
+          size="sm"
+          className="shrink-0"
+          options={[
+            {
+              id: 'timeline',
+              label: 'Timeline',
+              icon: <History aria-hidden="true" />,
+            },
+            {
+              id: 'goals',
+              label: 'Goals',
+              icon: <Target aria-hidden="true" />,
+            },
+            ...(stages === undefined
+              ? []
+              : [
+                  {
+                    id: 'stages' as const,
+                    label: 'Stages',
+                    icon: <Milestone aria-hidden="true" />,
+                  },
+                ]),
+          ]}
+          value={shown}
+          onSelect={setView}
+        />
+        {shown === 'timeline' ? <TimelineDensity /> : null}
       </Row>
       {shown === 'timeline' ? events : null}
       {shown === 'goals' ? (

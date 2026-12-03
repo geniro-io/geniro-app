@@ -43,11 +43,17 @@ describe('TeamNoteEntry', () => {
         onJump={() => {}}
       />,
     );
-    const row = container.querySelector<HTMLElement>('[data-slot="team-note"]')!;
-    const body = row.querySelector<HTMLElement>('[data-slot="team-note-body"]')!;
+    const row = container.querySelector<HTMLElement>(
+      '[data-slot="team-note"]',
+    )!;
+    const body = row.querySelector<HTMLElement>(
+      '[data-slot="team-note-body"]',
+    )!;
     expect(row.className).toContain('px-');
     expect(body.querySelector('button[aria-expanded]')).not.toBeNull();
-    expect(body.querySelector('[data-slot="team-note-actions"]')).not.toBeNull();
+    expect(
+      body.querySelector('[data-slot="team-note-actions"]'),
+    ).not.toBeNull();
     expect(body.textContent).toContain('Keep the column at 960px.');
     expect(body.textContent).toContain('Open in chat');
     expect(row.firstElementChild).not.toBe(body);

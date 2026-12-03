@@ -68,6 +68,16 @@ describe('useTerminalShortcut', () => {
     expect(reachedTarget).toBe(false);
   });
 
+  it('toggles on ⌘J as well, as Claude Code does', async () => {
+    const onToggle = vi.fn();
+    const input = await mount(onToggle);
+
+    const { event } = press(input, { metaKey: true, code: 'KeyJ' });
+
+    expect(onToggle).toHaveBeenCalledOnce();
+    expect(event.defaultPrevented).toBe(true);
+  });
+
   it('leaves every other chord on the key alone', async () => {
     const onToggle = vi.fn();
     const input = await mount(onToggle);

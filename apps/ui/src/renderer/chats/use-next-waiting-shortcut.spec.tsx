@@ -62,14 +62,15 @@ function press(
 }
 
 describe('useNextWaitingShortcut', () => {
-  it('jumps on ⌘J before a focused field can take the chord', async () => {
+  it('jumps on ⇧⌘J before a focused field can take the chord', async () => {
     const onJump = vi.fn();
     const view = await mount(onJump);
 
     const { event, reachedTarget } = press(view.querySelector('textarea')!, {
       metaKey: true,
+      shiftKey: true,
       code: 'KeyJ',
-      key: 'j',
+      key: 'J',
     });
 
     expect(onJump).toHaveBeenCalledTimes(1);
@@ -82,10 +83,15 @@ describe('useNextWaitingShortcut', () => {
     const view = await mount(onJump);
     const input = view.querySelector('textarea')!;
 
-    press(input, { metaKey: true, shiftKey: true, code: 'KeyJ' });
-    press(input, { metaKey: true, altKey: true, code: 'KeyJ' });
-    press(input, { metaKey: true, ctrlKey: true, code: 'KeyJ' });
-    press(input, { code: 'KeyJ', key: 'j' });
+    press(input, { metaKey: true, code: 'KeyJ' });
+    press(input, { metaKey: true, shiftKey: true, altKey: true, code: 'KeyJ' });
+    press(input, {
+      metaKey: true,
+      shiftKey: true,
+      ctrlKey: true,
+      code: 'KeyJ',
+    });
+    press(input, { shiftKey: true, code: 'KeyJ', key: 'J' });
 
     expect(onJump).not.toHaveBeenCalled();
   });
@@ -111,6 +117,7 @@ describe('useNextWaitingShortcut', () => {
 
     press(view.querySelector('[aria-label="Rename"]')!, {
       metaKey: true,
+      shiftKey: true,
       code: 'KeyJ',
     });
 
@@ -125,6 +132,7 @@ describe('useNextWaitingShortcut', () => {
       view.querySelector('[aria-label="Dialog field"]')!,
       {
         metaKey: true,
+        shiftKey: true,
         code: 'KeyJ',
       },
     );

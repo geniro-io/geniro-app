@@ -193,6 +193,12 @@ After an update, Geniro opens a dialog in the middle of the window with the vers
 Press a thread's changes chip to read everything it changed as a GitHub-style diff with line numbers and highlighting. Tick files Viewed, comment on a line, a range or a whole file right in the diff, and send the comments to the agent as one review; it answers under each one. Until you send them, the changes chip says how many comments are not sent. Comments stay in Geniro, never in git.
 
 </td>
+<td valign="top">
+
+<b>⌨️ Keyboard shortcuts</b><br>
+The same keys as Claude Code: ⌘N for a new thread, ⌘W to close one, ⇧⌘] and ⇧⌘[ to move between them, ⌘B for the chat list, ⌘J for the terminal, Esc to stop the agent. ⌘/ lists them all.
+
+</td>
 </tr>
 </table>
 
@@ -534,6 +540,38 @@ Agents repeat mistakes from one thread to the next. When you **archive** a threa
 - **And the small stuff:** a message queue you can drag to reorder (or **Send now**, which asks first if it would cancel running sub-agents and says why when the agent cannot take it yet, as during a compaction; queued messages wait for your answer to a question card; an agent waiting on a background command or on sub-agents it started in the background says so and reads your message at once, while one waiting on sub-agents it started in the foreground queues it, since Claude reads it only once they return; a cursor agent whose background command finishes after its turn is started again to carry on with the result), a pull-request chip above the message box (several fold into one list), a "what changed" diff view, macOS notifications, light and dark themes, archive with optional auto-cleanup (Settings → General → Archive: delete archived chats after a day, a week, a month or up to a year, or keep them), and a debug log on <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>L</kbd>.
 
 ![A new chat: hovering New chat lists three saved run configurations (Opus with high effort, Codex, Cursor), and four fast-action buttons sit under the message box](docs/screenshots/run-configs.png)
+
+## ⌨️ Keyboard shortcuts
+
+Geniro uses the keys Claude Code's desktop app uses. ⌘/ (or Help → Keyboard Shortcuts, or Settings → General) lists every one.
+
+| Keys | What they do |
+| --- | --- |
+| ⌘N | New thread |
+| ⌘W | Close the open thread; with none open, close the window |
+| ⇧⌘W | Close the window |
+| ⇧⌘] / ⇧⌘[ , ⌃Tab / ⌃⇧Tab | Next / previous thread in the chat list |
+| ⌘1…⌘9 | The thread at that place in the chat list |
+| ⇧⌘J | Next thread waiting on you |
+| ⌥⌘A / ⌥⌘R | Archive / rename the open thread |
+| ⌘↑ / ⌘↓ | Top of the conversation / latest message |
+| ⌘F | Find in the open thread |
+| ⌘K, ⇧⌘K, ⇧⌘F | Search chats |
+| ⌘B | Show or hide the chat list beside the open thread, at any window width |
+| ⌘J or ⌃` | Show or hide the terminal |
+| ⇧⌘B | Show or hide the thread's browser |
+| ⌘, | Settings |
+| ⇧⌘H | Go to the message field |
+| ⇧⌘M, ⇧⌘I, ⇧⌘E | Mode, model and effort (one menu in Geniro) |
+| ↩ / ⇧↩ | Send / new line |
+| Esc | Stop the agent, from the message field while it works |
+| ⌥⌘L | Debug log |
+
+Keys typed in the message field, any other text field and the terminal stay theirs: Esc and the caret keys act there as before.
+
+**Where Geniro differed and now matches Claude Code:** ⌘W used to close the window and now closes the open thread first; ⌘J used to jump to the next waiting thread and now opens the terminal, with the jump on ⇧⌘J; Esc in the message field now stops a working agent. ⌘K stays chat search (Claude Code opens its command palette there) and ⇧⌘F stays search across chats (Claude Code's files panel).
+
+**Not carried over, because Geniro has no such feature:** reopening a closed session (⇧⌘T), split view, side chat (⌘;), the files panel and ⌘P, rewinding to an earlier message (Esc Esc), the transcript view toggle (⌃O), sending a task to the background (⌃B), Fast mode (⌥⌘F), forking a session, pinning, marking read or unread and copying a session link by key, picking an environment (⌥⌘1…9), and queueing with ⌘↩ (in Geniro ⌘↩ sends). The CLI's own keys (Shift+Tab for modes, ⌥P, ⌥T, ⌥O) are terminal keys and stay in the CLI.
 
 ## 🦙 Local models
 

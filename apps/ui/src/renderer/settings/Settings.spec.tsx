@@ -2618,6 +2618,7 @@ describe('Settings explains itself', () => {
     ].map((group) => group.getAttribute('aria-label'));
     expect(groups).toEqual([
       'Appearance',
+      'Keyboard shortcuts',
       'Notifications',
       'Transcript',
       'Archive',

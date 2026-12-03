@@ -9,6 +9,15 @@ export function BrowserWindowRoot({
   title,
 }: BrowserWindowRoute): React.JSX.Element {
   useEffect(() => window.geniro.onFlushLineMeasurements(answerLineFlush), []);
+  useEffect(
+    () =>
+      window.geniro.onMenuCommand((command) => {
+        if (command === 'close-thread') {
+          void window.geniro.closeWindow();
+        }
+      }),
+    [],
+  );
 
   return (
     <div

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliKind } from '../shared/contracts';
 import type { DaemonHandle, DaemonMigration } from '../shared/contracts';
+import { matchesShortcut, type MenuCommand } from '../shared/shortcuts';
 import { AgentIdentityContext, agentShortName } from './agent-identity';
 import { CHANGELOG } from './changelog/changelog-data';
 import { useWhatsNew } from './changelog/use-whats-new';
@@ -10,7 +11,7 @@ import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
 } from './chats/before-send-guards';
-import { Chats } from './chats/Chats';
+import { type ChatCommand, Chats } from './chats/Chats';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
 import { useNoticeReadingsReport } from './chats/use-notice-readings-report';
@@ -31,10 +32,11 @@ import { BottomTabBar } from './components/bottom-tab-bar';
 import { EmptyState } from './components/empty-state';
 import { MorePage } from './components/more-page';
 import { type AppView, NavRail } from './components/nav-rail';
+import { ShortcutsDialog } from './components/shortcuts-dialog';
 import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
 import { cn } from './components/ui/utils';
-import { useGlobalChord } from './components/use-global-chord';
+import { chordBlockedAt, useGlobalChord } from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import { usePhoneBackEntry } from './components/use-phone-back-entry';
@@ -113,11 +115,7 @@ const CommandCenter = lazy(() =>
 type Phase = 'loading' | 'onboarding' | 'ready';
 
 const isChatSearchChord = (event: KeyboardEvent): boolean =>
-  event.metaKey &&
-  !event.ctrlKey &&
-  !event.altKey &&
-  !event.shiftKey &&
-  event.code === 'KeyK';
+  matchesShortcut(event, 'chat-search');
 
 /**
  * The address for this shell's current state — the write half of the hash
@@ -306,6 +304,8 @@ export function App(): React.JSX.Element {
   const narrowViewport = useNarrowViewport();
   /** Bumped to open the chat search: the title bar's field and ⌘K. */
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
+  const [chatCommand, setChatCommand] = useState<ChatCommand | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // More is the phone's page; a wider window reached through its link shows Chats.
   if (view === 'more' && !narrowViewport) {
     setView('chats');
@@ -583,7 +583,7 @@ export function App(): React.JSX.Element {
     const onKey = (event: KeyboardEvent): void => {
       // `event.code`, not `event.key`: with Alt held, macOS rewrites the key
       // for an `l` to `¬`, so matching on the character never fires.
-      if (event.altKey && event.metaKey && event.code === 'KeyL') {
+      if (matchesShortcut(event, 'debug-log')) {
         event.preventDefault();
         setDebugOpen((open) => !open);
       }
@@ -656,6 +656,44 @@ export function App(): React.JSX.Element {
     setView('chats');
   }, []);
   useGlobalChord(isChatSearchChord, openChatSearch);
+  const sendChatCommand = (kind: ChatCommand['kind']): void =>
+    setChatCommand((current) => ({ kind, seq: (current?.seq ?? 0) + 1 }));
+  const runMenuCommand = useLatestCallback(
+    (command: MenuCommand): void => {
+      if (chordBlockedAt(document.activeElement)) {
+        return;
+      }
+      switch (command) {
+        case 'new-thread':
+          sendChatCommand('new-thread');
+          setView('chats');
+          return;
+        case 'close-thread':
+          if (view === 'chats' && openRunId !== null) {
+            sendChatCommand('close-thread');
+          } else {
+            void window.geniro.closeWindow();
+          }
+          return;
+        case 'toggle-sidebar':
+          if (view === 'chats') {
+            sendChatCommand('toggle-sidebar');
+          }
+          return;
+        case 'settings':
+          setView('settings');
+          return;
+        case 'shortcuts':
+          setShortcutsOpen(true);
+          return;
+      }
+    },
+    [view, openRunId],
+  );
+  useEffect(
+    () => window.geniro.onMenuCommand(runMenuCommand),
+    [runMenuCommand],
+  );
   /** Open a chat on the Chats screen from another page, with `draft` in its composer when it has none. */
   const openThreadFromPage = useLatestCallback(
     (runId: string, draft?: string): void => {
@@ -1072,6 +1110,7 @@ export function App(): React.JSX.Element {
                           onWaitingChange={setWaiting}
                           phoneHomeSignal={homeSignals.chats ?? 0}
                           chatSearchSignal={chatSearchSignal}
+                          command={chatCommand}
                           openRunId={threadRequest}
                           openRunDraft={threadDraft}
                           onRunOpened={() => {
@@ -1343,6 +1382,10 @@ export function App(): React.JSX.Element {
                   setSettingsSectionOpen(true);
                   setView('settings');
                 }}
+              />
+              <ShortcutsDialog
+                open={shortcutsOpen}
+                onClose={() => setShortcutsOpen(false)}
               />
               <HeldRunsDialog
                 open={heldRuns.open}

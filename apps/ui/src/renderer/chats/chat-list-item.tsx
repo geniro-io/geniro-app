@@ -641,6 +641,7 @@ export const ChatListItem = memo(function ChatListItem({
         {editing ? (
           <Input
             ref={inputRef}
+            data-inline-rename=""
             value={draft}
             disabled={busy}
             aria-label={`Rename ${label}`}

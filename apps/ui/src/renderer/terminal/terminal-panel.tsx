@@ -2,6 +2,7 @@ import { ChevronDown, Plus, TerminalIcon, X } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
+import { primaryKeys } from '../../shared/shortcuts';
 import { ColorRenameMenu } from '../components/color-rename-menu';
 import { InlineRenameInput } from '../components/inline-rename-input';
 import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
@@ -107,7 +108,7 @@ export function TerminalPanel({
             size="icon"
             className="shrink-0"
             aria-label="Hide the terminal panel"
-            title="Hide — the shells keep running (⌃`)"
+            title={`Hide — the shells keep running (${primaryKeys('terminal')})`}
             onClick={() => terminals.hide()}>
             <ChevronDown className="size-[14px] shrink-0" />
           </Button>

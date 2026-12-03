@@ -82,7 +82,7 @@ describe('WaitingStatus', () => {
     ]);
   });
 
-  it('keeps each state’s word in its name, and draws the ⌘J keycap', () => {
+  it('keeps each state’s word in its name, and draws the ⇧⌘J keycap', () => {
     const view = render([
       reading('a', 'unseen'),
       reading('b', 'asking'),
@@ -93,9 +93,9 @@ describe('WaitingStatus', () => {
     );
 
     expect(button?.getAttribute('aria-label')).toBe(
-      '1 asking, 2 unread — open the one that has waited longest (⌘J)',
+      '1 asking, 2 unread — open the one that has waited longest (⇧⌘J)',
     );
-    expect(button?.textContent).toContain('⌘J');
+    expect(button?.textContent).toContain('⇧⌘J');
   });
 
   it('says one thread waiting in the singular', () => {

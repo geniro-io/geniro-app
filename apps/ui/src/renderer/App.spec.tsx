@@ -34,6 +34,7 @@ vi.mock('./chats/Chats', async () => {
       onWaitingChange?: (readings: readonly WaitReading[]) => void;
       transcriptPageCap?: number;
       chatSearchSignal?: number;
+      command?: { kind: string; seq: number } | null;
     }) => {
       // Honours a thread request the way the real screen does: opens it,
       // reports it open, and clears the request.
@@ -50,6 +51,11 @@ vi.mock('./chats/Chats', async () => {
           <output data-slot="home-signal">{props.phoneHomeSignal ?? 0}</output>
           <output data-slot="chat-search-signal">
             {props.chatSearchSignal ?? 0}
+          </output>
+          <output data-slot="chat-command">
+            {props.command
+              ? `${props.command.kind}:${props.command.seq}`
+              : 'none'}
           </output>
           <output data-slot="page-cap">
             {props.transcriptPageCap ?? 'none'}
@@ -206,6 +212,7 @@ import {
   type Settings,
   type UpdateState,
 } from '../shared/contracts';
+import type { MenuCommand } from '../shared/shortcuts';
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { afterPopstate } from './__tests__/after-popstate';
 import { App } from './App';
@@ -1189,7 +1196,7 @@ describe('App — phone pages and the tab bar', () => {
   });
 });
 
-describe('App — ⌘J to what waits on the user', () => {
+describe('App — ⇧⌘J to what waits on the user', () => {
   const approval: WaitReading = {
     runId: 'approval',
     state: 'asking',
@@ -1232,8 +1239,9 @@ describe('App — ⌘J to what waits on the user', () => {
       window.dispatchEvent(
         new KeyboardEvent('keydown', {
           metaKey: true,
+          shiftKey: true,
           code: 'KeyJ',
-          key: 'j',
+          key: 'J',
           bubbles: true,
           cancelable: true,
         }),
@@ -1616,6 +1624,33 @@ describe('App — the title bar, the chat search and the notice host', () => {
     expect(chatSearchSignal()).toBe('1');
   });
 
+  for (const [keys, code, metaKey] of [
+    ['⇧⌘K', 'KeyK', true],
+    ['⇧⌘F', 'KeyF', true],
+    ['⌃⇧F', 'KeyF', false],
+  ] as const) {
+    it(`opens the same chat search on ${keys}`, async () => {
+      await bootAt('#/command-center', false);
+
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            metaKey,
+            ctrlKey: !metaKey,
+            shiftKey: true,
+            code,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await flush();
+
+      expect(railCurrent()).toBe('Chats');
+      expect(chatSearchSignal()).toBe('1');
+    });
+  }
+
   it('opens the chat search from the title bar’s field the same way', async () => {
     await bootAt('#/command-center', false);
 
@@ -1713,5 +1748,124 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
     expect(railCurrent()).toBe('Settings');
     expect(chatSearchSignal() ?? '0').toBe('0');
+  });
+});
+
+describe('App — the menu bar’s Claude Code commands', () => {
+  async function boot(): Promise<{
+    send: (command: MenuCommand) => Promise<void>;
+    closeWindow: ReturnType<typeof vi.fn>;
+  }> {
+    chatsMock.opened = [];
+    runtimeOverride.remote = false;
+    let listener: ((command: MenuCommand) => void) | null = null;
+    const closeWindow = vi.fn(() => Promise.resolve());
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+      onMenuCommand: (next) => {
+        listener = next;
+        return () => {
+          listener = null;
+        };
+      },
+      closeWindow,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    return {
+      send: async (command) => {
+        await act(async () => {
+          listener?.(command);
+        });
+        await flush();
+      },
+      closeWindow,
+    };
+  }
+
+  const chatCommand = (): string | null | undefined =>
+    container.querySelector('[data-slot="chat-command"]')?.textContent;
+  const railCurrent = (): string | null | undefined =>
+    container
+      .querySelector('[data-slot="nav-rail"] button[aria-current="page"]')
+      ?.getAttribute('aria-label');
+
+  it('closes the window on ⌘W when no thread is open, and hands the chat screen nothing', async () => {
+    const { send, closeWindow } = await boot();
+
+    await send('close-thread');
+
+    expect(closeWindow).toHaveBeenCalledTimes(1);
+    expect(chatCommand()).toBe('none');
+  });
+
+  it('hands ⌘W to the chat screen when a thread is open there, and keeps the window', async () => {
+    const { send, closeWindow } = await boot();
+    chatsMock.byHand = 'run-open';
+    await act(async () => {
+      buttonNamed('open by hand')!.click();
+    });
+
+    await send('close-thread');
+
+    expect(closeWindow).not.toHaveBeenCalled();
+    expect(chatCommand()).toBe('close-thread:1');
+  });
+
+  it('opens a new thread on ⌘N, once per press', async () => {
+    const { send } = await boot();
+
+    await send('new-thread');
+    await send('new-thread');
+
+    expect(chatCommand()).toBe('new-thread:2');
+  });
+
+  it('opens Settings on ⌘, and hands ⌘B to the chat screen', async () => {
+    const { send } = await boot();
+
+    await send('toggle-sidebar');
+    expect(chatCommand()).toBe('toggle-sidebar:1');
+
+    await send('settings');
+    expect(railCurrent()).toBe('Settings');
+  });
+
+  it('does nothing while a modal dialog holds the focus', async () => {
+    const { send, closeWindow } = await boot();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    const field = document.createElement('input');
+    dialog.appendChild(field);
+    document.body.appendChild(dialog);
+    field.focus();
+    onTestFinished(() => dialog.remove());
+
+    await send('close-thread');
+    await send('new-thread');
+
+    expect(closeWindow).not.toHaveBeenCalled();
+    expect(chatCommand()).toBe('none');
+  });
+
+  it('lists every shortcut on ⌘/', async () => {
+    const { send } = await boot();
+    expect(document.querySelector('[data-slot="shortcuts-dialog"]')).toBeNull();
+
+    await send('shortcuts');
+
+    expect(
+      document.querySelector('[data-shortcut="close-thread"]')?.textContent,
+    ).toBe('⌘W');
   });
 });

@@ -45,7 +45,8 @@ export type GeniroCardKind =
   | 'plan'
   | 'team'
   | 'thread-start'
-  | 'resource';
+  | 'resource'
+  | 'script';
 
 /**
  * The tools geniro publishes on its own server that tell their story ELSEWHERE
@@ -94,6 +95,14 @@ export const SAVE_PROJECT_INSTRUCTIONS = 'save_project_instructions';
 export const SAVE_PLUGIN = 'save_plugin';
 
 /**
+ * `execute` — the one tool a CLI calls to run a script of geniro's calls. Its
+ * card is built from the call and its result, and the calls the script made fold
+ * into it (`transcript-groups.ts`). TWIN: `HOST_EXECUTE_TOOL` in the daemon's
+ * `chat.types.ts`.
+ */
+export const EXECUTE = 'execute';
+
+/**
  * `browser_screenshot` — the one browser tool that draws a card, built from its
  * call and its result rather than from a row of its own. TWIN: the daemon's
  * `HOST_BROWSER_SCREENSHOT_TOOL` in `chat.types.ts`.
@@ -139,6 +148,9 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
   // the way the others' are (`transcript-groups.ts`).
   [BROWSER_SCREENSHOT]: 'screenshot',
   [START_THREAD]: 'thread-start',
+  // Its card is built from the call and its result, as the screenshot's is, and
+  // the calls the script made fold into it (`transcript-groups.ts`).
+  [EXECUTE]: 'script',
   show_artifact: 'artifact',
   [SAVE_PROJECT_INSTRUCTIONS]: 'patch',
   [SAVE_PLUGIN]: 'plugin',
@@ -185,6 +197,23 @@ const GENIRO_TOOLS: Readonly<Record<string, GeniroCardKind | null>> = {
 
 /** The bare tool names, for the matching below. */
 const GENIRO_TOOL_NAMES = Object.keys(GENIRO_TOOLS);
+
+/**
+ * The bare name of ANY tool a call names on this run's own geniro server, drawn
+ * or not — `list_tasks` in a script's call row, which draws no card of its own.
+ * Null for a call on any other server.
+ *
+ * TWIN PARSER: the two spellings of {@link geniroToolOf}, read without its table.
+ */
+export function geniroBareToolOf(name: string, runId: string): string | null {
+  const server = `geniro-${runId.slice(0, 8)}`;
+  const claude = new RegExp(`^mcp__${server}__(\\w+)$`).exec(name);
+  if (claude !== null) {
+    return claude[1] ?? null;
+  }
+  const cursor = new RegExp(`^${server}-(\\w+): \\1$`).exec(name);
+  return cursor?.[1] ?? null;
+}
 
 /**
  * The bare tool a call NAMES, when it is one of geniro's own on geniro's own

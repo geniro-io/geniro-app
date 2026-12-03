@@ -10,6 +10,7 @@ import { GalleryCard } from './gallery-block';
 import { LessonsBlock } from './lessons-block';
 import { MetricsCard } from './metrics-block';
 import { RecommendationsBlock } from './recommendations-block';
+import { ScriptBlock } from './script-block';
 import { TaskListCard } from './task-list';
 import { ThreadStartCard } from './thread-start-card';
 import type { CardEntry } from './transcript-groups';
@@ -74,6 +75,8 @@ export const EntryCard = memo(function EntryCard({
       );
     case 'thread-start':
       return <ThreadStartCard pair={entry.pair} />;
+    case 'script':
+      return <ScriptBlock pair={entry.pair} memoryKey={`script:${entry.id}`} />;
     case 'artifact':
       return (
         <ArtifactCard

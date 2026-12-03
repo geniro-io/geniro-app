@@ -35,6 +35,7 @@ const KINDS: GeniroCardKind[] = [
   'comparison',
   'gallery',
   'screenshot',
+  'script',
   'patch',
   'plan',
   'team',

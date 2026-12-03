@@ -626,7 +626,7 @@ Since this step the mock pages are photographed with `build/shoot.cjs` (plain CD
 ### Current inventory (stand on fresh main for onboarding; the rest from the component sources)
 
 - **Startup** (`components/startup-screen.tsx`): the logo, an indeterminate progress bar, "Starting Geniro" / "Opening your chats and teams", the elapsed seconds after 4 s, an explanation after 12 s ("Still working. A large history takes longer to open…"); a data migration reads "Updating your data…" with "Step N of M" and "This runs once…"; a failed start reads "The local engine didn't start", the reason in a mono box and Retry. A stale bundle reads "Loading the updated app…"; the root error boundary reads "Something went wrong." with the error in a `pre` and Reload.
-- **Onboarding** (`onboarding/`, desktop only; owner, 2026-12-01: first run only, no way back in from Settings and no Close guide): a left rail (logo, "A little setup. A lot you can build.", four steps with a number or a check, "On your computer. In your control."), a main column with "STEP N OF 4 · NAME", a progress bar, Close guide, a large headline, a lead and the step body, and a footer with Back and Continue. The content is centred vertically, so the step header sits at a different height on each step (328, 442, 447, 380, 146 px on the stand).
+- **Onboarding** (`onboarding/`, desktop only; owner, 2026-12-01: first run only, no way back in from Settings and no Close guide; 2026-12-03: first run only stays for setup, and only the tour reopens, from Help → Geniro guide, see Step 12b): a left rail (logo, "A little setup. A lot you can build.", four steps with a number or a check, "On your computer. In your control."), a main column with "STEP N OF 4 · NAME", a progress bar, Close guide, a large headline, a lead and the step body, and a footer with Back and Continue. The content is centred vertically, so the step header sits at a different height on each step (328, 442, 447, 380, 146 px on the stand).
   - Step 1 How it works: an "Example team" card (Plan — Build — Review as circles joined by a line) and three concepts (Agent, Profile, Team).
   - Step 2 Agents: the agent cards with their states, "Installed one just now? Geniro finds it on its own.", Re-check; footer "Set up later".
   - Step 3 Profiles: a row per agent ("Default setup" / "Default setup + N profiles" / "Profiles aren't available for this agent" / "Checking profile support…"), Add profile; footer "Skip for now".
@@ -638,7 +638,7 @@ Since this step the mock pages are photographed with `build/shoot.cjs` (plain CD
 
 ### Kept
 
-The four onboarding steps and every branch of step 4; every text of startup, errors, pairing and notifications; nothing installs without a press; What's new opens once per update and only in a packaged build; system banners stay the OS's; the alert actions; onboarding, the update control and What's new are desktop only, a paired device sees pairing, startup, the connection strip and the error screens.
+The six onboarding steps (Step 12b) and every branch of the last one, Where to start; every text of startup, errors, pairing and notifications; nothing installs without a press; What's new opens once per update and only in a packaged build; system banners stay the OS's; the alert actions; onboarding, the update control and What's new are desktop only, a paired device sees pairing, startup, the connection strip and the error screens.
 
 ### Proposal (direction A, the two user rules)
 
@@ -685,6 +685,38 @@ The four onboarding steps and every branch of step 4; every text of startup, err
 - Only onboarding was captured on the stand. Startup, a failed start, pairing, the update control, What's new, the strips and the notices are drawn from the component sources; the connection strip was seen on the stand for a moment but not photographed.
 - The texts of the in-app notices on the page are examples, not the app's own.
 - The current phone and tablet look of these screens was not captured.
+
+## Step 12b — onboarding tour and settings (decided 2026-12-03)
+
+Page `redesign-step-12b` (file `step-12b-onboarding.html`, screenshots `shots/step-12b/`, references in `references.md`). The frames and the scene and settings data are the approved plan page v6; the Russian narrative, the callouts, the side panel and the Today / Proposed switch are left out.
+
+Colours are the neutral surfaces and the meaning hues of the approved prototype, which Part 0 shipped: sky `#4ab3f4` / `#0b78b8`, green `#1fb46a` / `#0f8546`, violet `#8468e8` / `#5b3fd0`, caramel `#e0aa68` / `#a2671f`, crimson `#f0506e` / `#d6304f` (dark / light).
+
+### Decisions
+
+1. **Structure: six steps.** What is Geniro (`intro`) → What you can do, the tour (`tour`) → Agents → Profiles → Settings (`settings`) → Where to start (`start`). Agents and Profiles keep their approved bodies; "First launch" is renamed "Where to start". The tour's "Skip tour" skips to Agents; progress is saved per step. User, 2026-12-03: "A · 6 шагов".
+2. **Settings step: 17 settings in seven groups**: Memory and learning, Search, While agents work, Access and sharing, How agents answer you, Appearance, Housekeeping. The user chose 17 over the recommended 14 (adds the theme, the idle-agent time and archived chats).
+3. **The tour's scenes are animated.** A scene plays once when its feature opens; Replay plays it again; under reduced motion the last frame shows at once. Nothing else loops, except the busy spinner.
+4. **Only the tour reopens**, from Help → Geniro guide, in a window over the app. The setup steps stay first run only, with no way back in from Settings. This revises the 2026-12-01 "first launch only" decision for the tour alone.
+5. **The "обучалка" (help, knowledge base) request** is met by the tour, which shows Geniro's own features: Knowledge, memory and lessons. No built-in help centre.
+6. **Remote access starts off for new installs only.** A profile keeps its stored value: the settings migration writes `remoteAccessEnabled: true` only into a settings file that lacks the key.
+7. **Search by meaning downloads its model at once** when it is switched on from the settings step, as it does on the Settings page; the row shows the download line with Cancel.
+8. **The tour once after an update.** A profile that finished onboarding before this release sees the tour once: What's new opens first, and the tour opens right after it closes (8.1). A profile that finishes the new onboarding never sees it by itself.
+9. **The tour is eight animated scenes and one static card**: Chats, Your agents, Teams, Team on the fly, Command center, Task board, Memory and knowledge, Lessons and analysis, then "And more" (browser, pages and cards, stats, phone).
+10. **The saved step is stored by name** (`intro`, `agents`, `settings` …). The old numbers 0–3 are mapped once by a settings migration.
+
+### Changed in earlier steps
+
+- Step 12, Onboarding (owner note): first run only stays for setup; only the tour reopens, from Help → Geniro guide (2026-12-03). The old frame's Close guide becomes the guide window.
+- Step 12, Kept: the onboarding steps are six now, see Step 12b.
+
+### Shots
+
+Twenty references in `shots/step-12b/`: intro, tour (the Chats scene at its last frame), settings, start and the guide window, each in light and dark, as the desktop frame and the narrow frame. Agents and Profiles have no shot here: their bodies are the approved step-12 bodies, and only their step count changes (3 and 4 of 6).
+
+### Not verified
+
+The shots are the mock. Their match on the app is checked on the stand (the implementation plan, section 9).
 
 ## Step 13 — Design system and the final spec (decided 2026-11-29)
 

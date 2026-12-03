@@ -330,17 +330,22 @@ export function Onboarding({
     [handle],
   );
   useEffect(() => {
-    const nav = rail.current;
-    const step = nav?.querySelector<HTMLElement>('[aria-current="step"]');
-    if (!nav || !step) {
-      return;
-    }
-    const right = step.offsetLeft + step.offsetWidth;
-    if (step.offsetLeft < nav.scrollLeft) {
-      nav.scrollLeft = step.offsetLeft;
-    } else if (right > nav.scrollLeft + nav.clientWidth) {
-      nav.scrollLeft = right - nav.clientWidth;
-    }
+    const reveal = (): void => {
+      const nav = rail.current;
+      const step = nav?.querySelector<HTMLElement>('[aria-current="step"]');
+      if (!nav || !step) {
+        return;
+      }
+      const right = step.offsetLeft + step.offsetWidth;
+      if (step.offsetLeft < nav.scrollLeft) {
+        nav.scrollLeft = step.offsetLeft;
+      } else if (right > nav.scrollLeft + nav.clientWidth) {
+        nav.scrollLeft = right - nav.clientWidth;
+      }
+    };
+    reveal();
+    window.addEventListener('resize', reveal);
+    return () => window.removeEventListener('resize', reveal);
   }, [progress.step]);
   const { capabilities, loading } = useSharedCapabilities(
     apis?.capabilities ?? null,

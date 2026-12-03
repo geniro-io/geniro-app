@@ -319,7 +319,7 @@ export function OnboardingSettings({
       </SettingsGroups>
       <p className="flex items-center gap-[8px] text-[12.5px] text-hint">
         <SettingsIcon aria-hidden="true" className="size-3.5 shrink-0" />
-        Everything here is also in Settings, with the same words.
+        Everything here is also in Settings.
       </p>
     </div>
   );

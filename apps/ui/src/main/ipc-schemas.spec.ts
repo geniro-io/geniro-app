@@ -9,6 +9,7 @@ import {
   memoryExportSaveSchema,
   notificationSchema,
   pullRequestRefsSchema,
+  settingsDeepPatchSchema,
   settingsPatchSchema,
   storageEntryNameSchema,
   taskIdSchema,
@@ -419,5 +420,28 @@ describe('notificationSchema', () => {
       notificationSchema.safeParse({ ...banner, runId: 'r'.repeat(129) })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('settingsDeepPatchSchema', () => {
+  it('takes a nested setting object carrying only the field it changes, and fills in nothing else', () => {
+    const parsed = settingsDeepPatchSchema.safeParse({
+      sharing: { agentsMayShare: true },
+    });
+
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toEqual({ sharing: { agentsMayShare: true } });
+  });
+
+  it('refuses a nested setting object with a field no such setting has', () => {
+    expect(
+      settingsDeepPatchSchema.safeParse({ memory: { bogus: true } }).success,
+    ).toBe(false);
+  });
+
+  it('refuses a top-level key no settings patch carries', () => {
+    expect(settingsDeepPatchSchema.safeParse({ bogus: true }).success).toBe(
+      false,
+    );
   });
 });

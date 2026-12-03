@@ -55,6 +55,7 @@ const FEATURE_NAMESPACES = {
   'stats/charts': 'Stats/',
   'command-center': 'Command center/',
   changelog: 'Changelog/',
+  onboarding: 'Onboarding/',
 };
 
 /**

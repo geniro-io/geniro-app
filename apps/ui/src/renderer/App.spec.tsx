@@ -191,6 +191,7 @@ import {
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { afterPopstate } from './__tests__/after-popstate';
 import { App } from './App';
+import { CHANGELOG } from './changelog/changelog-data';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
 import { DaemonClient } from './daemon-client';
@@ -499,6 +500,134 @@ describe('App — What’s new across an in-app update', () => {
     expect(
       writes.filter((patch) => 'lastSeenChangelogVersion' in patch),
     ).toEqual([]);
+  });
+});
+
+describe('App — the Geniro guide', () => {
+  const READY = {
+    onboardingComplete: true,
+    daemon: { connected: false, handle: null, migrating: null },
+    isPackaged: true,
+    appVersion: '9.0.0',
+  };
+  type Overrides = Parameters<typeof createPreloadStub>[0];
+
+  async function boot(
+    settings: Partial<Settings>,
+    overrides: Overrides = {},
+  ): Promise<void> {
+    runtimeOverride.remote = false;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => new Promise<DaemonHandle>(() => {}),
+      getStatus: () => Promise.resolve(READY),
+      getSettings: () =>
+        Promise.resolve({
+          ...DEFAULT_SETTINGS,
+          onboardingComplete: true,
+          lastSeenChangelogVersion: READY.appVersion,
+          ...settings,
+        }),
+      ...overrides,
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    await flush();
+  }
+
+  const guide = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>('[data-slot="geniro-guide"]');
+
+  it('opens once for a profile that finished onboarding and has not seen the guide', async () => {
+    await boot({ featureGuideShown: false });
+
+    expect(guide()).not.toBeNull();
+  });
+
+  it('stays shut for a profile that has seen the guide', async () => {
+    await boot({ featureGuideShown: true });
+
+    expect(guide()).toBeNull();
+  });
+
+  it('stays shut while onboarding is still running', async () => {
+    await boot(
+      { onboardingComplete: false, featureGuideShown: false },
+      {
+        getStatus: () =>
+          Promise.resolve({ ...READY, onboardingComplete: false }),
+      },
+    );
+
+    expect(guide()).toBeNull();
+  });
+
+  it('records featureGuideShown when it is closed', async () => {
+    const writes: Partial<Settings>[] = [];
+    await boot(
+      { featureGuideShown: false },
+      {
+        updateSettings: (patch) => {
+          writes.push(patch);
+          return Promise.resolve(DEFAULT_SETTINGS);
+        },
+      },
+    );
+    const close = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Close guide',
+    );
+
+    await act(async () => {
+      close?.click();
+    });
+
+    expect(writes).toContainEqual({ featureGuideShown: true });
+    expect(guide()).toBeNull();
+  });
+
+  it('waits while What’s new is open, and opens once it is dismissed', async () => {
+    const current = CHANGELOG[0]?.version ?? '0.0.0';
+    await boot(
+      { featureGuideShown: false, lastSeenChangelogVersion: '0.0.1' },
+      {
+        getStatus: () => Promise.resolve({ ...READY, appVersion: current }),
+      },
+    );
+    const gotIt = () =>
+      [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Got it',
+      );
+    expect(gotIt()).toBeDefined();
+    expect(guide()).toBeNull();
+
+    await act(async () => {
+      gotIt()?.click();
+    });
+    await flush();
+    await flush();
+
+    expect(guide()).not.toBeNull();
+  });
+
+  it('opens when the Help menu sends the guide channel', async () => {
+    let pushGuide: (() => void) | null = null;
+    await boot(
+      { featureGuideShown: true },
+      {
+        onOpenGuide: (listener) => {
+          pushGuide = listener;
+          return () => undefined;
+        },
+      },
+    );
+    expect(guide()).toBeNull();
+
+    await act(async () => {
+      pushGuide?.();
+    });
+
+    expect(guide()).not.toBeNull();
   });
 });
 

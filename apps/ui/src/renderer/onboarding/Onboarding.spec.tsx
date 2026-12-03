@@ -102,7 +102,7 @@ async function mount(
     mountedRoot.render(<Onboarding onDone={onDone} identities={identities} />);
   });
   if (agentsStep) {
-    await click(buttonByText('Continue'));
+    await click(railStep('Agents'));
   }
 }
 
@@ -137,6 +137,20 @@ function buttonByText(text: string): HTMLButtonElement {
   );
   if (!button) {
     throw new Error(`button not found: ${text}`);
+  }
+  return button;
+}
+
+function railStep(name: string): HTMLButtonElement {
+  const button = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      'nav[aria-label="Setup steps"] button',
+    ),
+  ].find(
+    (step) => step.querySelector('.flex-col > span')?.textContent === name,
+  );
+  if (!button) {
+    throw new Error(`step not found: ${name}`);
   }
   return button;
 }
@@ -285,6 +299,7 @@ describe('Onboarding', () => {
 
     await click(buttonByText('Continue'));
     await click(buttonByText('Skip for now'));
+    await click(buttonByText('Continue'));
     await click(buttonByText('Open chat'));
 
     expect(geniro.completeOnboarding).toHaveBeenCalledTimes(1);
@@ -298,12 +313,13 @@ describe('Onboarding', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  it('asks which agent to start with on the first-launch step, not on the agents step', async () => {
+  it('asks which agent to start with on Where to start, not on the agents step', async () => {
     await mount();
     expect(container.querySelector('#first-agent')).toBeNull();
 
     await click(buttonByText('Continue'));
     await click(buttonByText('Skip for now'));
+    await click(buttonByText('Continue'));
     await click(container.querySelector<HTMLButtonElement>('#first-agent')!);
     const cursor = [
       ...document.querySelectorAll<HTMLElement>('[role="option"]'),
@@ -321,17 +337,71 @@ describe('Onboarding', () => {
     );
   });
 
-  it('explains the three concepts before agent setup, with four steps', async () => {
+  it('introduces Geniro on step one with the three ways to work and no example team', async () => {
     await mount([], false);
     expect(container.querySelector('h1')?.textContent).toBe(
-      'Your agents. One place to build.',
+      'Your coding agents, working as a team — right on your Mac.',
     );
-    expect(container.textContent).toContain('Profile');
     expect(
-      container.querySelectorAll('nav[aria-label="Setup steps"] button'),
-    ).toHaveLength(4);
-    expect(container.textContent).not.toContain('Workspace');
+      [...container.querySelectorAll('ul[aria-label="Ways to work"] li')].map(
+        (way) => way.querySelector('.flex-col > span')?.textContent,
+      ),
+    ).toEqual(['Chat', 'Team', 'Board']);
+    expect(
+      [...container.querySelectorAll('dl dt')].map((term) => term.textContent),
+    ).toEqual(['On your Mac', 'Your agents', 'You decide']);
+    expect(container.textContent).not.toContain('Planner');
     expect(geniro.completeOnboarding).not.toHaveBeenCalled();
+  });
+
+  it('walks six steps in order, each with its count and the footer it carries', async () => {
+    await mount([], false);
+    const footer = () =>
+      [...container.querySelectorAll('footer button')].map((button) =>
+        button.textContent?.trim(),
+      );
+    expect(
+      [
+        ...container.querySelectorAll('nav[aria-label="Setup steps"] button'),
+      ].map((step) => step.querySelector('.flex-col > span')?.textContent),
+    ).toEqual([
+      'What is Geniro',
+      'What you can do',
+      'Agents',
+      'Profiles',
+      'Settings',
+      'Where to start',
+    ]);
+    const footers = [
+      ['Back', 'Continue'],
+      ['Back', 'Skip tour', 'Continue'],
+      ['Back', 'Set up later', 'Continue'],
+      ['Back', 'Skip for now', 'Continue'],
+      ['Back', 'Continue'],
+      ['Back', 'Open chat'],
+    ];
+    for (const [at, labels] of footers.entries()) {
+      expect(container.textContent).toContain(`Step ${at + 1} of 6`);
+      expect(footer()).toEqual(labels);
+      if (at < footers.length - 1) {
+        await click(buttonByText('Continue'));
+      }
+    }
+    expect(container.textContent).toContain(
+      'The tour opens again any time from Help → Geniro guide.',
+    );
+  });
+
+  it('opens Agents from Skip tour and Settings from Skip for now on Profiles', async () => {
+    await mount([], false);
+    await click(buttonByText('Continue'));
+    await click(buttonByText('Skip tour'));
+    expect(container.querySelector('h1')?.textContent).toBe(
+      'Connect your agents',
+    );
+    await click(railStep('Profiles'));
+    await click(buttonByText('Skip for now'));
+    expect(container.querySelector('h1')?.textContent).toBe('Choose what’s on');
   });
 
   it('allows exploring without an installed agent, but blocks starting a chat', async () => {
@@ -342,6 +412,7 @@ describe('Onboarding', () => {
     expect(buttonByText('Continue').disabled).toBe(true);
     await click(buttonByText('Set up later'));
     await click(buttonByText('Skip for now'));
+    await click(buttonByText('Continue'));
     await click(buttonByText('Start a chat'));
     expect(buttonByText('Open chat').disabled).toBe(true);
     await click(buttonByText('Explore Geniro'));
@@ -359,7 +430,7 @@ describe('Onboarding', () => {
       ...DEFAULT_SETTINGS,
       cliPaths: { claude: '/custom/claude' },
       onboardingProgress: {
-        step: 1,
+        step: 'agents',
         agent: 'claude',
         route: 'team',
         teamMethod: 'graph',
@@ -371,6 +442,7 @@ describe('Onboarding', () => {
     expect(pathInput('claude')?.value).toBe('/custom/claude');
     await click(buttonByText('Continue'));
     await click(buttonByText('Skip for now'));
+    await click(buttonByText('Continue'));
     expect(buttonByText('Start empty').getAttribute('aria-pressed')).toBe(
       'true',
     );
@@ -393,6 +465,7 @@ describe('Onboarding', () => {
     await mount();
     await click(buttonByText('Continue'));
     await click(buttonByText('Skip for now'));
+    await click(buttonByText('Continue'));
     await click(buttonByText('Open chat'));
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'Your choices are still here',
@@ -427,12 +500,12 @@ describe('Onboarding', () => {
     expect(lit()).toBe(2);
     expect(
       container.querySelector('[aria-current="step"]')?.textContent,
-    ).toContain('Agents');
+    ).toContain('What you can do');
     expect(document.activeElement).toBe(container.querySelector('h1'));
     await click(buttonByText('Back'));
     expect(
       container.querySelector('[aria-current="step"]')?.textContent,
-    ).toContain('How it works');
+    ).toContain('What is Geniro');
     expect(buttonByText('Back').disabled).toBe(true);
   });
 
@@ -457,7 +530,7 @@ describe('Onboarding', () => {
     });
     expect(geniro.updateSettings).toHaveBeenCalledTimes(1);
     expect(geniro.updateSettings).toHaveBeenCalledWith({
-      onboardingProgress: expect.objectContaining({ step: 1 }),
+      onboardingProgress: expect.objectContaining({ step: 'tour' }),
     });
   });
 
@@ -482,11 +555,11 @@ describe('Onboarding', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('shows no "graph" wording on any step and the new concept and method copy', async () => {
+  it('shows the team method copy on Where to start without "graph" wording', async () => {
     geniro.getSettings.mockResolvedValue({
       ...DEFAULT_SETTINGS,
       onboardingProgress: {
-        step: 0,
+        step: 'start',
         agent: null,
         route: 'team',
         teamMethod: 'graph',
@@ -494,13 +567,6 @@ describe('Onboarding', () => {
       },
     });
     await mount([], false);
-    expect(container.textContent).toContain(
-      'Agents with clear roles that hand work to each other.',
-    );
-    for (let step = 0; step < 3; step++) {
-      expect(container.textContent).not.toMatch(/graph/i);
-      await click(buttonByText('Continue'));
-    }
     expect(container.textContent).not.toMatch(/graph/i);
     expect(container.textContent).toContain('Add the members yourself.');
     expect(buttonByText('Start empty')).toBeDefined();
@@ -511,7 +577,7 @@ describe('Onboarding', () => {
     geniro.getSettings.mockResolvedValue({
       ...DEFAULT_SETTINGS,
       onboardingProgress: {
-        step: 2,
+        step: 'profiles',
         agent: 'claude',
         route: 'chat',
         teamMethod: 'ai',
@@ -532,7 +598,7 @@ describe('Onboarding', () => {
     geniro.getSettings.mockResolvedValue({
       ...DEFAULT_SETTINGS,
       onboardingProgress: {
-        step: 2,
+        step: 'profiles',
         agent: 'claude',
         route: 'chat',
         teamMethod: 'ai',
@@ -561,7 +627,7 @@ describe('Onboarding', () => {
     geniro.getSettings.mockResolvedValue({
       ...DEFAULT_SETTINGS,
       onboardingProgress: {
-        step: 3,
+        step: 'start',
         agent: 'claude',
         route: 'chat',
         teamMethod: 'ai',
@@ -577,7 +643,7 @@ describe('Onboarding', () => {
     geniro.getSettings.mockResolvedValue({
       ...DEFAULT_SETTINGS,
       onboardingProgress: {
-        step: 3,
+        step: 'start',
         agent: null,
         route: 'chat',
         teamMethod: 'ai',
@@ -587,7 +653,7 @@ describe('Onboarding', () => {
     await mount([], false);
     const alert = container.querySelector('[role="alert"]');
     expect(alert?.textContent).toBe(
-      'Connect an agent in step 2 first, or choose Explore Geniro.',
+      'Connect an agent in step 3 first, or choose Explore Geniro.',
     );
     expect(container.querySelector('footer')?.contains(alert)).toBe(false);
     expect(container.querySelector('.overflow-y-auto')?.contains(alert)).toBe(

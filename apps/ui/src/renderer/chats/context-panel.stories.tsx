@@ -74,10 +74,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The composer ring's readout: the window by category, then Compaction with Compact now. */
+/** The composer ring's readout: the window by category, then the auto-compact line with Compact now. */
 export const FullReadout: Story = {};
 
-/** A thread that was never compacted offers Compact now with no last-compaction line. */
+/** A thread that was never compacted offers Compact now with no last-compaction text. */
 export const NeverCompacted: Story = {
   args: { compaction: { onCompactNow: () => {}, last: null } },
 };

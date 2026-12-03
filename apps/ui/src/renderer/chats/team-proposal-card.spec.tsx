@@ -7,7 +7,7 @@ import {
   RECORDED_NEW_PROPOSAL as LEGACY_NEW_PROPOSAL,
   REPLACE_TO_AUTO_PROPOSAL as LEGACY_REPLACE_TO_AUTO_PROPOSAL,
 } from '../__fixtures__/team-proposals';
-import { verdictOf } from '../__tests__/receipt';
+import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
 import {
   BIG_TEAM_CHANGE,
   BIG_TEAM_PROPOSAL,
@@ -126,6 +126,11 @@ const chipOf = (el: HTMLElement, key: string): HTMLButtonElement | null =>
     '[data-slot="team-change-chips"] button[data-change="' + key + '"]',
   );
 
+const changeRow = (el: HTMLElement, key: string): HTMLElement =>
+  el.querySelector<HTMLElement>(
+    'li[data-slot="team-change-entry"][data-change="' + key + '"]',
+  )!;
+
 const blockRow = (el: HTMLElement, id: string): HTMLElement =>
   el.querySelector<HTMLElement>('li[data-block="' + id + '"]')!;
 
@@ -169,36 +174,33 @@ describe('TeamProposalCard', () => {
 
     const el = render(card({ input: LEGACY_REPLACE_TO_AUTO_PROPOSAL }));
     expect(el.textContent).toContain('Agent proposes a change to Review Pair');
-    openMember(el, 'coder');
-    expect(memberRow(el, 'coder').textContent).toContain('Style');
+    expect(changeRow(el, 'member:coder').textContent).toContain(
+      'Approval: Asks first → Runs without asking',
+    );
     expect(chipKeys(el)[0]).toBe('member:tester');
   });
 
-  it('shows a member’s public role in its roster row and keeps its private instructions off the card', () => {
+  it('shows an added agent’s public role in its entry and keeps its private instructions off the card', () => {
     const el = render(card());
-    expect(memberRow(el, 'coder').textContent).toContain('Writes the change');
-    expect(memberRow(el, 'coder').textContent).not.toContain(
-      'Implement the change the trigger describes',
+    expect(changeRow(el, 'member:tester').textContent).toContain(
+      'Runs the suite',
     );
-    openMember(el, 'tester');
-    expect(memberRow(el, 'tester').textContent).toContain('Runs the suite');
     expect(el.textContent).not.toContain('Run the suite and report failures.');
   });
 
-  it('marks every auto agent in its roster row', () => {
+  it('marks every agent that runs unasked in its entry', () => {
     const el = render(card());
-    expect(memberRow(el, 'coder').textContent).toContain('Runs without asking');
-    expect(memberRow(el, 'reviewer').textContent).toContain('Asks first');
     expect(
-      memberRow(el, 'coder').querySelector('.text-warning'),
+      changeRow(el, 'member:coder').querySelector('.text-warning'),
     ).not.toBeNull();
-    expect(memberRow(el, 'reviewer').querySelector('.text-warning')).toBeNull();
-    openMember(el, 'tester');
-    expect(memberRow(el, 'tester').textContent).toContain(
+    expect(
+      changeRow(el, 'member:tester').querySelector('.text-warning'),
+    ).not.toBeNull();
+    expect(
+      changeRow(el, 'member:reviewer').querySelector('.text-warning'),
+    ).toBeNull();
+    expect(changeRow(el, 'member:tester').textContent).toContain(
       'Accepts edits, asks for the rest',
-    );
-    expect(memberRow(el, 'tester').textContent).toContain(
-      'Runs without asking',
     );
   });
 
@@ -220,14 +222,14 @@ describe('TeamProposalCard', () => {
     expect(
       chips.slice(2).every((chip) => chip.dataset.toAuto === undefined),
     ).toBe(true);
-    expect(memberRow(el, 'coder').textContent).toContain(
+    expect(changeRow(el, 'member:coder').textContent).toContain(
       'Approval: Asks first → Runs without asking',
     );
   });
 
   it('marks an added instruction block New, with its title and whom it addresses', () => {
     const el = render(card());
-    const block = blockRow(el, 'style');
+    const block = changeRow(el, 'block:style');
     expect(block.textContent).toContain('Style');
     expect(block.querySelector('[data-slot="change-tag"]')?.textContent).toBe(
       'New',
@@ -237,7 +239,7 @@ describe('TeamProposalCard', () => {
 
   it('shows what an added instruction block says', () => {
     const el = render(card());
-    expect(blockRow(el, 'style').textContent).toContain(
+    expect(changeRow(el, 'block:style').textContent).toContain(
       'Follow the repository conventions in AGENTS.md.',
     );
   });
@@ -280,15 +282,18 @@ describe('TeamProposalCard', () => {
         },
       }),
     );
-    expect(blockRow(el, 'style').textContent).toContain(text);
-    expect(blockRow(el, 'merge').textContent).toContain(old);
+    const added = changeRow(el, 'block:style').textContent ?? '';
+    for (const line of text.split('\n')) {
+      expect(added).toContain(line);
+    }
+    expect(changeRow(el, 'block:merge').textContent).toContain(old);
   });
 
   it('marks an added agent New, on a card recorded before removed entries were quoted too', () => {
     const el = render(card({ input: LEGACY_REPLACE_TO_AUTO_PROPOSAL }));
-    expect(memberRow(el, 'tester').textContent).toContain('Tester');
+    expect(changeRow(el, 'member:tester').textContent).toContain('Tester');
     expect(
-      memberRow(el, 'tester').querySelector('[data-slot="change-tag"]')
+      changeRow(el, 'member:tester').querySelector('[data-slot="change-tag"]')
         ?.textContent,
     ).toBe('New');
   });
@@ -326,7 +331,8 @@ describe('TeamProposalCard', () => {
       }),
     );
     expect(
-      blockRow(el, 'scope').querySelector('span.line-through')?.textContent,
+      changeRow(el, 'block:scope').querySelector('span.line-through')
+        ?.textContent,
     ).toBe('Scope');
     expect(el.querySelector('[data-slot="team-line"]')?.textContent).toContain(
       'Description: A coder and a reviewer. → A coder, a tester and a reviewer.',
@@ -358,12 +364,12 @@ describe('TeamProposalCard', () => {
         },
       }),
     );
-    expect(blockRow(el, 'scope').textContent).toContain(
+    expect(changeRow(el, 'block:scope').textContent).toContain(
       'Touch only the files the task names.',
     );
   });
 
-  it('marks a removed instruction block data-gone', () => {
+  it('marks a removed instruction block Removed, its name struck through', () => {
     const el = render(
       card({
         input: {
@@ -382,7 +388,14 @@ describe('TeamProposalCard', () => {
         },
       }),
     );
-    expect(blockRow(el, 'scope').getAttribute('data-gone')).toBe('true');
+    expect(
+      changeRow(el, 'block:scope').querySelector('[data-slot="change-tag"]')
+        ?.textContent,
+    ).toBe('Removed');
+    expect(
+      changeRow(el, 'block:scope').querySelector('span.line-through')
+        ?.textContent,
+    ).toBe('Scope');
   });
 
   it('says what a new team is, with no diff and no overwrite warning', () => {
@@ -741,23 +754,24 @@ describe('TeamProposalCard', () => {
     expect(buttonNamed(el, 'Approve')!.disabled).toBe(false);
   });
 
-  it('draws the stages a proposal walks and names each stage change', () => {
+  it('draws each stage change as its own entry: added, changed and removed', () => {
     const el = render(card({ input: STAGES_PROPOSAL }));
-    const path = el.querySelector('[data-slot="team-proposal-stages"]')!;
+    expect(el.querySelector('[data-slot="team-proposal-stages"]')).toBeNull();
     expect(
-      [...path.querySelectorAll('li[data-stage-id]')].map((row) =>
-        row.getAttribute('data-stage-id'),
-      ),
-    ).toEqual(['plan', 'build', 'review', 'ship']);
+      changeRow(el, 'stage:review').querySelector('[data-slot="change-tag"]')
+        ?.textContent,
+    ).toBe('New');
     expect(
-      path.querySelector('li[data-stage-id="ship"]')?.getAttribute('data-gone'),
-    ).toBe('true');
+      changeRow(el, 'stage:ship').querySelector('[data-slot="change-tag"]')
+        ?.textContent,
+    ).toBe('Removed');
     expect(
-      path.querySelector('li[data-stage-id="build"] s')?.textContent,
-    ).toContain('Ship');
-    expect(
-      path.querySelector('li[data-stage-id="build"]')?.textContent,
-    ).toContain('Review');
+      changeRow(el, 'stage:ship').querySelector('span.line-through')
+        ?.textContent,
+    ).toBe('Ship');
+    expect(changeRow(el, 'stage:build').textContent).toContain(
+      'Next: Ship → Review',
+    );
     expect(chipKeys(el)).toEqual(['stage:review', 'stage:build', 'stage:ship']);
   });
 
@@ -833,63 +847,34 @@ describe('TeamProposalCard', () => {
     expect(buttonNamed(el, 'Approve')!.disabled).toBe(true);
   });
 
-  it('folds the members, still showing the ones a replacement changes', () => {
+  it('draws only the members a replacement changes, and no fold over the unchanged ones', () => {
     const el = render(card({ input: BIG_TEAM_CHANGE }));
-    const shown = () =>
+    expect(
       [
         ...el.querySelectorAll<HTMLElement>(
-          '[data-slot="team-proposal-members"] li[data-member]',
+          'li[data-slot="team-change-entry"][data-change^="member:"]',
         ),
-      ].map((row) => row.dataset.member);
-    expect(foldOf(el, 'team-proposal-members')?.textContent).toBe(
-      'Show 3 more unchanged',
-    );
-    expect(shown()).toEqual([
-      'intake',
-      'mira',
-      'fixer',
-      'release',
-      'scribe',
-      'legacy-bot',
-    ]);
+      ].map((li) => li.dataset.change),
+    ).toEqual(['member:scribe', 'member:release', 'member:legacy-bot']);
+    expect(el.querySelector('[data-member="intake"]')).toBeNull();
+    expect(foldOf(el, 'team-proposal-members')).toBeNull();
     expect(
-      memberRow(el, 'release').querySelector('[data-slot="change-tag"]')
+      changeRow(el, 'member:release').querySelector('[data-slot="change-tag"]')
         ?.textContent,
     ).toBe('Changed');
-    click(foldOf(el, 'team-proposal-members')!);
-    expect(foldOf(el, 'team-proposal-members')?.textContent).toBe('Show fewer');
-    expect(shown()).toEqual([
-      'intake',
-      'mira',
-      'fixer',
-      'docwriter',
-      'verifier',
-      'reviewer',
-      'release',
-      'scribe',
-      'legacy-bot',
-    ]);
   });
 
-  it('marks the agents a replacement adds and names their instruction blocks', () => {
+  it('marks the agents a replacement adds or changes, and names whom an added block addresses', () => {
     const el = render(card());
     expect(
-      memberRow(el, 'coder').querySelector('[data-slot="change-tag"]')
+      changeRow(el, 'member:coder').querySelector('[data-slot="change-tag"]')
         ?.textContent,
     ).toBe('Changed');
     expect(
-      memberRow(el, 'tester').querySelector('[data-slot="change-tag"]')
+      changeRow(el, 'member:tester').querySelector('[data-slot="change-tag"]')
         ?.textContent,
     ).toBe('New');
-    openMember(el, 'coder');
-    expect(memberRow(el, 'coder').textContent).toContain(
-      'Team instructions it gets',
-    );
-    expect(memberRow(el, 'coder').textContent).toContain('Style');
-    openMember(el, 'tester');
-    expect(memberRow(el, 'tester').textContent).not.toContain(
-      'Team instructions it gets',
-    );
+    expect(changeRow(el, 'block:style').textContent).toContain('Coder');
   });
 
   it('draws the agents of a new team unfolded, none of them marked', () => {
@@ -899,7 +884,7 @@ describe('TeamProposalCard', () => {
     expect(memberRow(created, 'coder').textContent).toContain('Coder');
   });
 
-  it('draws a long changed value as its two sides, one under the other', () => {
+  it('draws a long changed value as its own diff, with the changed words marked', () => {
     const input = REPLACE_TO_AUTO_PROPOSAL as { diff: Record<string, unknown> };
     const before =
       '…report the result. ' + 'Never push to main. '.repeat(4) + '…';
@@ -927,17 +912,14 @@ describe('TeamProposalCard', () => {
         },
       }),
     );
-    expect(memberRow(el, 'reviewer').textContent).toContain(
-      'Instructions changed — open to see',
+    const text = changeRow(el, 'member:reviewer').querySelector(
+      '[data-slot="team-change-text"]',
     );
-    openMember(el, 'reviewer');
-    const sides = memberRow(el, 'reviewer').querySelector(
-      '[data-slot="team-change-sides"]',
-    );
-    expect(sides?.textContent).toBe(
-      '− before: ' + before + '+ after: ' + after,
-    );
-    expect(memberRow(el, 'reviewer').textContent).not.toContain('→');
+    expect(text?.querySelector('[data-slot="diff"]')).not.toBeNull();
+    expect(text?.textContent).toContain(before);
+    expect(text?.textContent).toContain(after);
+    expect(text?.querySelectorAll('[data-changed]').length).toBeGreaterThan(0);
+    expect(text?.textContent ?? '').not.toContain('→');
   });
 
   it('names who proposes each card and counts what it holds, Agent when no one is named', () => {
@@ -983,13 +965,17 @@ describe('TeamProposalCard', () => {
     ).toBe('3 changes');
   });
 
-  it('draws members as rows with their role, cli · model · effort and approval', () => {
+  it('draws a changed member as its entry, each changed field as was → now', () => {
     const el = render(card());
-    const coder = memberRow(el, 'coder');
-    expect(coder.getAttribute('data-slot')).toBe('member-disclosure-row');
-    expect(coder.textContent).toContain('Writes the change');
-    expect(coder.textContent).toContain('claude · sonnet · high');
-    expect(coder.textContent).toContain('Runs without asking');
+    const coder = changeRow(el, 'member:coder');
+    expect(coder.querySelector('[data-slot="change-tag"]')?.textContent).toBe(
+      'Changed',
+    );
+    expect(coder.textContent).toContain(
+      'Approval: Asks first → Runs without asking',
+    );
+    expect(coder.textContent).toContain('Model: not set → sonnet');
+    expect(coder.textContent).toContain('Effort: not set → high');
   });
 
   it('opens a member onto its character, pool and team instructions, never its private instructions whole', () => {
@@ -1010,12 +996,18 @@ describe('TeamProposalCard', () => {
     expect(memberRow(el, 'mira').textContent).not.toContain('MIRA-PRIVATE');
   });
 
-  it('pressing a change chip unfolds a folded member list', () => {
+  it('pressing a change chip folds and unfolds no entry, it only reaches its row', () => {
     const el = render(card({ input: BIG_TEAM_CHANGE }));
-    expect(el.querySelector('li[data-member="docwriter"]')).toBeNull();
+    const heads = () =>
+      [
+        ...el.querySelectorAll<HTMLButtonElement>(
+          'li[data-slot="team-change-entry"] > button[aria-expanded]',
+        ),
+      ].map((head) => head.getAttribute('aria-expanded'));
+    const before = heads();
+    expect(before.length).toBeGreaterThan(0);
     click(chipOf(el, 'member:release')!);
-    expect(el.querySelector('li[data-member="docwriter"]')).not.toBeNull();
-    expect(foldOf(el, 'team-proposal-members')?.textContent).toBe('Show fewer');
+    expect(heads()).toEqual(before);
   });
 
   it('brings the row a chip names into view and flashes it, for a member, a stage, a block and the team line', () => {
@@ -1025,31 +1017,33 @@ describe('TeamProposalCard', () => {
     };
     const changeEl = render(card({ input: BIG_TEAM_CHANGE }));
     click(chipOf(changeEl, 'member:release')!);
-    const release = memberRow(changeEl, 'release');
+    const release = changeRow(changeEl, 'member:release');
     expect(scrolled.at(-1)).toBe(release);
     expect(release.className).toContain('cc-flash');
     unmount();
 
     const autoEl = render(card());
     click(chipOf(autoEl, 'block:style')!);
-    expect(scrolled.at(-1)).toBe(blockRow(autoEl, 'style'));
-    expect(blockRow(autoEl, 'style').className).toContain('cc-flash');
+    expect(scrolled.at(-1)).toBe(changeRow(autoEl, 'block:style'));
+    expect(changeRow(autoEl, 'block:style').className).toContain('cc-flash');
     click(chipOf(autoEl, 'team:description')!);
     const line = autoEl.querySelector('[data-slot="team-line"]')!;
     expect(scrolled.at(-1)).toBe(line);
     expect(line.className).toContain('cc-flash');
-    expect(blockRow(autoEl, 'style').className).not.toContain('cc-flash');
+    expect(changeRow(autoEl, 'block:style').className).not.toContain(
+      'cc-flash',
+    );
     unmount();
 
     const stagesEl = render(card({ input: STAGES_PROPOSAL }));
     click(chipOf(stagesEl, 'stage:review')!);
-    const review = stagesEl.querySelector('li[data-stage-id="review"]')!;
+    const review = changeRow(stagesEl, 'stage:review');
     expect(scrolled.at(-1)).toBe(review);
     expect(review.className).toContain('cc-flash');
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
-  it('names on each chip what a change touches, and draws a removed block with the members it reached', () => {
+  it('names on each chip what a change touches, and lists a removed block with the members it reached', () => {
     const el = render(card({ input: BIG_TEAM_CHANGE }));
     expect(chipOf(el, 'member:release')?.textContent).toContain(
       '— technical settings',
@@ -1060,7 +1054,7 @@ describe('TeamProposalCard', () => {
     expect(chipOf(el, 'block:old-note')?.textContent).toContain(
       '− instruction block “Old note”',
     );
-    expect(blockRow(el, 'old-note').textContent).toContain('Legacy bot');
+    expect(changeRow(el, 'block:old-note').textContent).toContain('Legacy bot');
   });
 
   it('shows seven members whole, and folds an eighth into Show 2 more', () => {
@@ -1084,34 +1078,37 @@ describe('TeamProposalCard', () => {
     expect(eight.querySelectorAll('li[data-member]')).toHaveLength(6);
   });
 
-  it('lists a removed member, stage and block struck through, after the kept rows', () => {
+  it('lists a removed member, stage and block struck through, after the kept entries of their kind', () => {
     const el = render(card({ input: BIG_TEAM_CHANGE }));
-    const legacy = el.querySelector<HTMLElement>(
-      'li[data-member="legacy-bot"]',
-    )!;
-    expect(legacy.dataset.gone).toBe('true');
+    const legacy = changeRow(el, 'member:legacy-bot');
+    expect(legacy.querySelector('[data-slot="change-tag"]')?.textContent).toBe(
+      'Removed',
+    );
     expect(legacy.querySelector('span.line-through')?.textContent).toBe(
       'Legacy bot',
     );
-    const stage = el.querySelector<HTMLElement>(
-      'li[data-stage-id="legacy-gate"]',
-    )!;
-    expect(stage.dataset.gone).toBe('true');
-    expect(stage.querySelector('span.line-through')?.textContent).toBe(
+    const gate = changeRow(el, 'stage:legacy-gate');
+    expect(gate.querySelector('[data-slot="change-tag"]')?.textContent).toBe(
+      'Removed',
+    );
+    expect(gate.querySelector('span.line-through')?.textContent).toBe(
       'Legacy gate',
     );
     expect(
-      blockRow(el, 'old-note').querySelector('span.line-through')?.textContent,
+      changeRow(el, 'block:old-note').querySelector('span.line-through')
+        ?.textContent,
     ).toBe('Old note');
-    const members = [
-      ...el.querySelectorAll<HTMLElement>(
-        '[data-slot="team-proposal-members"] li[data-member]',
-      ),
-    ].map((row) => row.dataset.member);
-    expect(members.at(-1)).toBe('legacy-bot');
+    const keysOf = (prefix: string) =>
+      [
+        ...el.querySelectorAll<HTMLElement>(
+          'li[data-slot="team-change-entry"][data-change^="' + prefix + '"]',
+        ),
+      ].map((li) => li.dataset.change);
+    expect(keysOf('member:').at(-1)).toBe('member:legacy-bot');
+    expect(keysOf('stage:').at(-1)).toBe('stage:legacy-gate');
   });
 
-  it('draws the stage path: the first message names its member, a fork reads X or Y, the last stage ends the run', () => {
+  it('draws a new team’s stage path: the first message names its member, a fork reads X or Y, the last stage ends the run', () => {
     const el = render(card({ input: BIG_TEAM_PROPOSAL }));
     const path = el.querySelector('[data-slot="stage-path"]')!;
     const entry = path.querySelector('li')!;
@@ -1133,11 +1130,10 @@ describe('TeamProposalCard', () => {
     unmount();
 
     const changed = render(card({ input: BIG_TEAM_CHANGE }));
-    const approve = changed.querySelector(
-      '[data-slot="stage-path"] li[data-stage-id="approve"]',
-    )!;
-    expect(approve.querySelector('s')?.textContent).toContain('Ship');
-    expect(approve.textContent).toContain('Ship or Notify');
+    expect(changed.querySelector('[data-slot="stage-path"]')).toBeNull();
+    expect(changeRow(changed, 'stage:approve').textContent).toContain(
+      'Next: Ship → Ship, Notify',
+    );
   });
 
   it('lists each team instruction block with Everyone or the members it reaches', () => {
@@ -1146,72 +1142,44 @@ describe('TeamProposalCard', () => {
     expect(blockRow(el, 'fix-notes').textContent).toContain('Fixer, Docs');
   });
 
-  it('folds the stages, still showing the ones a replacement adds or changes', () => {
+  it('draws only the stages a replacement adds, changes or removes, as entries', () => {
     const el = render(card({ input: BIG_TEAM_CHANGE }));
-    const stages = () =>
+    expect(
       [
         ...el.querySelectorAll<HTMLElement>(
-          '[data-slot="team-proposal-stages"] li[data-stage-id]',
+          'li[data-slot="team-change-entry"][data-change^="stage:"]',
         ),
-      ].map((row) => row.dataset.stageId);
-    expect(foldOf(el, 'team-proposal-stages')?.textContent).toBe(
-      'Show 3 more unchanged',
-    );
-    expect(stages()).toEqual([
-      'intake',
-      'triage',
-      'docs',
-      'fix',
-      'review',
-      'approve',
-      'legacy-gate',
-    ]);
-    click(foldOf(el, 'team-proposal-stages')!);
-    expect(stages()).toEqual([
-      'intake',
-      'triage',
-      'docs',
-      'fix',
-      'verify',
-      'review',
-      'approve',
-      'ship',
-      'notify',
-      'legacy-gate',
-    ]);
-    expect(
-      el.querySelector('li[data-stage-id="approve"]')?.textContent,
-    ).toContain('Ship or Notify');
+      ].map((li) => li.dataset.change),
+    ).toEqual(['stage:review', 'stage:approve', 'stage:legacy-gate']);
+    expect(el.querySelector('[data-slot="team-proposal-stages"]')).toBeNull();
   });
 
-  it('folds the stages of a replacement that changes none of them, without unchanged wording', () => {
-    const input = BIG_TEAM_CHANGE as { diff: Record<string, unknown> };
-    const el = render(
-      card({
-        input: {
-          ...input,
-          diff: {
-            identical: false,
-            teamFields: [],
-            addedMembers: [],
-            removedMembers: [],
-            changedMembers: [],
-            addedBlocks: [],
-            removedBlocks: [],
-            changedBlocks: [],
-            addedStages: [],
-            removedStages: [],
-            changedStages: [],
-          },
-        },
-      }),
-    );
-    expect(foldOf(el, 'team-proposal-stages')?.textContent).toBe('Show 2 more');
+  it('draws a new team’s stage path: the first message names its member, a fork reads X or Y, the last stage ends the run', () => {
+    const el = render(card({ input: BIG_TEAM_PROPOSAL }));
+    const path = el.querySelector('[data-slot="stage-path"]')!;
+    const entry = path.querySelector('li')!;
+    expect(entry.textContent).toContain('First message');
+    expect(entry.textContent).toContain('Intake');
     expect(
-      el.querySelector(
-        '[data-slot="team-proposal-stages"] [data-slot="change-tag"]',
-      ),
-    ).toBeNull();
+      path.querySelector('li[data-stage-id="triage"]')?.textContent,
+    ).toContain('Fix or Docs');
+    expect(
+      path.querySelector('li[data-stage-id="fix"]')?.textContent,
+    ).toContain('3a');
+    expect(
+      path.querySelector('li[data-stage-id="docs"]')?.textContent,
+    ).toContain('3b');
+    click(foldOf(el, 'team-proposal-stages')!);
+    expect(
+      el.querySelector('li[data-stage-id="notify"]')?.textContent,
+    ).toContain('ends the run');
+    unmount();
+
+    const changed = render(card({ input: BIG_TEAM_CHANGE }));
+    expect(changed.querySelector('[data-slot="stage-path"]')).toBeNull();
+    expect(changeRow(changed, 'stage:approve').textContent).toContain(
+      'Next: Ship → Ship, Notify',
+    );
   });
 
   it('falls back to the permission body for an unparseable payload', () => {
@@ -1233,11 +1201,12 @@ describe('TeamProposalCard', () => {
           onOpenTeam,
         }),
       );
+      openFold(el);
       expect(verdictOf(el).dataset.outcome).toBe('yes');
       expect(verdictOf(el).textContent).toContain('Saved as “review-pair”');
       click(buttonNamed(el, 'Open team')!);
       expect(onOpenTeam).toHaveBeenCalledWith('review-pair');
-      expect(memberRow(el, 'coder')).not.toBeNull();
+      expect(changeRow(el, 'member:coder')).not.toBeNull();
       expect(
         el.querySelector('[data-slot="team-change-chips"]'),
       ).not.toBeNull();
@@ -1255,6 +1224,7 @@ describe('TeamProposalCard', () => {
           onOpenProject,
         }),
       );
+      openFold(el);
       expect(verdictOf(el).dataset.outcome).toBe('yes');
       expect(verdictOf(el).textContent).toContain('Saved Billing’s overlay');
       expect(verdictOf(el).textContent).not.toContain('Saved as');
@@ -1275,6 +1245,7 @@ describe('TeamProposalCard', () => {
           onOpenTeam: vi.fn(),
         }),
       );
+      openFold(el);
       expect(buttonNamed(el, 'Open project')).toBeUndefined();
       expect(buttonNamed(el, 'Open team')).toBeUndefined();
     });
@@ -1286,6 +1257,7 @@ describe('TeamProposalCard', () => {
           outcome: { kind: 'saved', slug: 'review-pair' },
         }),
       );
+      openFold(el);
       expect(buttonNamed(el, 'Open team')).toBeUndefined();
     });
 
@@ -1311,6 +1283,7 @@ describe('TeamProposalCard', () => {
         const el = render(
           card({ verdict: true, outcome: { kind: 'not-saved', cause } }),
         );
+        openFold(el);
         expect(verdictOf(el).dataset.outcome).toBe('no');
         expect(verdictOf(el).textContent).toContain('Not saved');
         expect(
@@ -1322,6 +1295,7 @@ describe('TeamProposalCard', () => {
 
     it('reads an approval with no outcome on its row as approved, not saved', () => {
       const el = render(card({ verdict: true }));
+      openFold(el);
       expect(verdictOf(el).dataset.outcome).toBe('yes');
       expect(verdictOf(el).textContent).toContain('You approved');
       expect(verdictOf(el).textContent).not.toContain('Saved');
@@ -1329,6 +1303,7 @@ describe('TeamProposalCard', () => {
 
     it('reads a declined card with the note it carried', () => {
       const el = render(card({ verdict: false, answer: 'one reviewer only' }));
+      openFold(el);
       expect(verdictOf(el).dataset.outcome).toBe('no');
       expect(verdictOf(el).textContent).toContain('You declined');
       expect(verdictOf(el).textContent).toContain('one reviewer only');
@@ -1346,11 +1321,12 @@ describe('TeamProposalCard', () => {
           outcome: { kind: 'saved', slug: 'review-pair' },
         }),
       );
+      openFold(el);
       expect(el.textContent).not.toContain('Sending…');
       expect(verdictOf(el).textContent).toContain('Saved as “review-pair”');
     });
 
-    it('keeps a settled proposal drawn whole, its members on screen, with no receipt to open, and its verdict carries the answer’s time', () => {
+    it('folds a settled proposal to its summary; a press opens its changes and verdict, the verdict carrying the answer’s time', () => {
       const answeredAt = '2026-11-30T15:31:00';
       const el = render(
         card({
@@ -1359,9 +1335,16 @@ describe('TeamProposalCard', () => {
           outcome: { kind: 'saved', slug: 'review-pair' },
         }),
       );
-      expect(memberRow(el, 'coder')).not.toBeNull();
+      expect(
+        el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+      ).toContain('You approved');
+      expect(el.querySelector('[data-slot="team-change-list"]')).toBeNull();
+      pressFold(el);
+      expect(changeRow(el, 'member:coder')).not.toBeNull();
       expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
       expect(verdictOf(el).textContent).toContain(formatClockTime(answeredAt));
+      pressFold(el);
+      expect(el.querySelector('[data-slot="team-change-list"]')).toBeNull();
     });
 
     it('says a card taken down unanswered expired', () => {
@@ -1539,10 +1522,17 @@ describe('run_team cards', () => {
     expect(memberRow(el, 'coder').textContent).not.toContain(after);
   });
 
-  it('keeps a settled start drawn whole, its plan and agents on screen, with no receipt to open', () => {
+  it('folds a settled start to its summary; a press opens its plan and agents, with no receipt', () => {
     const el = render(
       startCard({ verdict: true, outcome: { kind: 'started' } }),
     );
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).toContain('You approved');
+    expect(el.querySelectorAll('[data-slot="run-team-plan"] li')).toHaveLength(
+      0,
+    );
+    pressFold(el);
     expect(el.querySelectorAll('[data-slot="run-team-plan"] li')).toHaveLength(
       3,
     );
@@ -1554,6 +1544,7 @@ describe('run_team cards', () => {
     const el = render(
       startCard({ verdict: true, outcome: { kind: 'started' } }),
     );
+    openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('yes');
     expect(verdictOf(el).textContent).toContain('Team started');
 
@@ -1577,6 +1568,7 @@ describe('run_team cards', () => {
     const el = render(
       changeCard({ verdict: true, outcome: { kind: 'changed' } }),
     );
+    openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('yes');
     expect(verdictOf(el).textContent).toContain('Applied');
 

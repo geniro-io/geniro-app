@@ -28,6 +28,24 @@ export function openFold(el: HTMLElement): HTMLElement {
   return el;
 }
 
+/** The fold toggle a card draws: a settled card's header, or a question card's. */
+export function foldToggleOf(el: HTMLElement): HTMLButtonElement | null {
+  return el.querySelector<HTMLButtonElement>(
+    '[data-slot="question-card-toggle"], [data-slot="settled-card-toggle"]',
+  );
+}
+
+/** One press on the card's fold toggle: opens a folded card, folds an open one. */
+export function pressFold(el: HTMLElement): HTMLElement {
+  const toggle = foldToggleOf(el);
+  if (toggle !== null) {
+    act(() => {
+      toggle.click();
+    });
+  }
+  return el;
+}
+
 /** A card's verdict line, drawn at its foot: who answered, what came of it, the note sent. */
 export function verdictOf(el: HTMLElement): HTMLElement {
   return el.querySelector<HTMLElement>('[data-slot="card-verdict"]')!;

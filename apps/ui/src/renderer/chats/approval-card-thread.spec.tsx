@@ -3,7 +3,12 @@ import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import { answerButtonsOf, verdictOf } from '../__tests__/receipt';
+import {
+  answerButtonsOf,
+  openFold,
+  pressFold,
+  verdictOf,
+} from '../__tests__/receipt';
 import { ApprovalCard } from './approval-card';
 import { formatClockTime } from './relative-time';
 
@@ -73,12 +78,13 @@ describe('a message to another thread, as an approval card', () => {
       />,
     );
     expect(answerButtonsOf(el)).toHaveLength(0);
+    openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('yes');
     expect(verdictOf(el).textContent).toContain('You approved');
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
   });
 
-  it('keeps a settled message’s text on screen, with no receipt to open, and its verdict carries the answer’s time', () => {
+  it('folds a settled message to its summary; one press opens its text and a verdict carrying the answer’s time', () => {
     const answeredAt = '2026-11-30T15:31:00';
     const el = render(
       <ApprovalCard
@@ -92,9 +98,16 @@ describe('a message to another thread, as an approval card', () => {
         onRespond={() => {}}
       />,
     );
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).toContain('You approved');
+    expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
+    pressFold(el);
     expect(el.textContent).toContain(SEND.message);
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
     expect(verdictOf(el).textContent).toContain(formatClockTime(answeredAt));
+    pressFold(el);
+    expect(el.querySelector('[data-slot="card-verdict"]')).toBeNull();
   });
 
   it('holds Approve until a direction override in the title is acknowledged', () => {

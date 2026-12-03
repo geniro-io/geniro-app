@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { verdictOf } from '../__tests__/receipt';
+import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
@@ -200,6 +200,7 @@ describe('PlanCard', () => {
     const el = render(
       card({ verdict: false, answer: 'leave the parser alone' }),
     );
+    openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('no');
     expect(verdictOf(el).textContent).toContain('You declined');
     expect(verdictOf(el).textContent).toContain('leave the parser alone');
@@ -208,11 +209,21 @@ describe('PlanCard', () => {
     expect(el.querySelector('textarea')).toBeNull();
   });
 
-  it('keeps a settled plan drawn whole, its steps on screen, with no receipt to open', () => {
+  it('folds a settled plan to its summary; one press opens its steps on screen', () => {
     const el = render(card({ verdict: true }));
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).toContain('You approved');
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).toContain('Make the queue test deterministic');
+    expect(el.textContent).not.toContain('Reproduce it');
+    pressFold(el);
     expect(el.textContent).toContain('Reproduce it');
     expect(el.textContent).toContain('Replace the sleep with a wait-for');
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
+    pressFold(el);
+    expect(el.textContent).not.toContain('Reproduce it');
   });
 
   it('says so when the turn ended before an answer', () => {

@@ -9,8 +9,8 @@ import { type CliUpdatesController, useCliUpdates } from './use-cli-updates';
 export interface CliAttention {
   updatesAvailable: number;
   signInsNeeded: number;
-  /** Null until the first reading lands. */
-  detections: readonly CliDetection[] | null;
+  /** Null until a reading lands in this window. */
+  detections: CliDetection[] | null;
   updates: CliUpdatesController;
   adopt: (detections: CliDetection[]) => void;
   /** Read again: `fresh` probes the CLIs, otherwise main may answer from its cache. */
@@ -47,10 +47,7 @@ export function signInsNeededText(count: number): string {
     : `${count} accounts need sign-in`;
 }
 
-type CliReadingListener = (
-  request: number,
-  detections: readonly CliDetection[],
-) => void;
+type CliReadingListener = (request: number, detections: CliDetection[]) => void;
 
 /**
  * Every reading of the CLIs this window takes reaches every hook, newest by
@@ -59,40 +56,44 @@ type CliReadingListener = (
  */
 const cliReadingListeners = new Set<CliReadingListener>();
 let cliReadingRequests = 0;
+/** The newest reading of the window, so a hook mounted later draws it on its first render. */
+let latestCliReading: {
+  request: number;
+  detections: CliDetection[];
+} | null = null;
 
-function publishCliReading(
-  request: number,
-  detections: readonly CliDetection[],
-): void {
+function publishCliReading(request: number, detections: CliDetection[]): void {
+  latestCliReading = { request, detections };
   for (const listener of cliReadingListeners) {
     listener(request, detections);
   }
 }
 
+function summarizeCliReading(
+  detections: CliDetection[] | null,
+): Pick<CliAttention, 'updatesAvailable' | 'signInsNeeded' | 'detections'> {
+  return {
+    updatesAvailable:
+      detections === null ? 0 : countCliUpdatesAvailable(detections),
+    signInsNeeded: detections === null ? 0 : countCliSignInsNeeded(detections),
+    detections,
+  };
+}
+
 export function useCliAttention(): CliAttention {
-  const [readings, setReadings] = useState<{
-    updatesAvailable: number;
-    signInsNeeded: number;
-    detections: readonly CliDetection[] | null;
-  }>({
-    updatesAvailable: 0,
-    signInsNeeded: 0,
-    detections: null,
-  });
+  const [readings, setReadings] = useState(() =>
+    summarizeCliReading(latestCliReading?.detections ?? null),
+  );
   const live = useRef(true);
-  const shown = useRef(0);
+  const shown = useRef(latestCliReading?.request ?? 0);
 
   const show = useLatestCallback(
-    (request: number, detections: readonly CliDetection[]): void => {
+    (request: number, detections: CliDetection[]): void => {
       if (request < shown.current) {
         return;
       }
       shown.current = request;
-      setReadings({
-        updatesAvailable: countCliUpdatesAvailable(detections),
-        signInsNeeded: countCliSignInsNeeded(detections),
-        detections,
-      });
+      setReadings(summarizeCliReading(detections));
     },
     [],
   );

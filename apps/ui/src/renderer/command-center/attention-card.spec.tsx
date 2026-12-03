@@ -52,7 +52,7 @@ function drawGalleryQuestion(onOpen: (runId: string) => void): HTMLElement {
 }
 
 describe('AttentionCardBody in the gallery', () => {
-  it('draws a question with no fold control, its thread title and Go to thread in the card header', () => {
+  it('heads a question with the chat card’s own thread block: Open chat, the thread and its messages, and no fold control', () => {
     const onOpen = vi.fn();
     const container = drawGalleryQuestion(onOpen);
     const card = container.querySelector<HTMLElement>(
@@ -63,8 +63,13 @@ describe('AttentionCardBody in the gallery', () => {
       container.querySelector('[data-slot="question-card-toggle"]'),
     ).toBeNull();
     const go = card!.querySelector<HTMLButtonElement>(
-      '[data-slot="attention-request-go"]',
+      '[data-slot="attention-request-open-chat"]',
     );
+    expect(
+      card!.querySelector(
+        '[data-slot="attention-request-context"] [data-slot="attention-request-head"]',
+      ),
+    ).not.toBeNull();
     expect(go).not.toBeNull();
     expect(card!.textContent).toContain('Fix the login redirect');
     go!.click();

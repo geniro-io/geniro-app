@@ -13,6 +13,7 @@ import { ToolGroup } from './tool-group';
 import {
   type CallBlockEntry,
   isCardEntry,
+  isPoolHandOff,
   type TranscriptEntry,
   type TurnBlockEntry,
 } from './transcript-groups';
@@ -170,6 +171,9 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
     ownNodeId === null &&
     (entry.type === 'turn-block' ||
       (entry.type === 'item' && entry.item.kind !== 'call_question'));
+  // A member's move to another pool member names the member in its own words,
+  // so it is a note in the flow, never a sender frame around one line.
+  const memberNote = entry.type === 'item' && isPoolHandOff(entry.item);
   const solo =
     soloAgent ||
     nested ||
@@ -178,7 +182,7 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
   // Every member's block is framed (no member's rows sit bare), so a row the
   // run owns starts where the frames' cards do, not in their avatar gutter.
   const inMemberColumn =
-    runOwned &&
+    (runOwned || memberNote) &&
     !soloAgent &&
     !nested &&
     soloNodeId === null &&
@@ -268,7 +272,7 @@ export const TranscriptEntryView = memo(function TranscriptEntryView({
     );
   }
   const item = entry.item;
-  if (!SENDER_KINDS.has(item.kind)) {
+  if (!SENDER_KINDS.has(item.kind) || memberNote) {
     return inMemberColumn ? (
       <div
         data-slot="member-column"

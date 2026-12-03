@@ -276,7 +276,40 @@ describe('useCliAttention', () => {
     expect(shown('updates')).toBe('0');
   });
 
-  it('hands over the detections themselves, null until the first reading lands', async () => {
+  it('draws the newest reading of the window on the first render of a later hook', async () => {
+    detectClis.mockResolvedValueOnce([
+      det('claude', { update: updateAvailable() }),
+    ]);
+    await act(async () => {
+      root.render(<Probe />);
+    });
+
+    const later = document.createElement('div');
+    document.body.appendChild(later);
+    const laterRoot = createRoot(later);
+    detectClis.mockReturnValueOnce(new Promise<CliDetection[]>(() => {}));
+    try {
+      await act(async () => {
+        laterRoot.render(<Probe />);
+      });
+
+      expect(later.querySelector('[data-slot="updates"]')?.textContent).toBe(
+        '1',
+      );
+    } finally {
+      act(() => laterRoot.unmount());
+      later.remove();
+    }
+  });
+
+  it('hands over the detections themselves, null until the first reading of the window lands', async () => {
+    vi.resetModules();
+    const fresh = await import('./use-cli-attention');
+    const seen: { latest: CliAttention | null } = { latest: null };
+    function FreshProbe(): null {
+      seen.latest = fresh.useCliAttention();
+      return null;
+    }
     let answer: (detections: CliDetection[]) => void = () => undefined;
     detectClis.mockReturnValueOnce(
       new Promise<CliDetection[]>((resolve) => {
@@ -284,16 +317,16 @@ describe('useCliAttention', () => {
       }),
     );
     await act(async () => {
-      root.render(<Probe />);
+      root.render(<FreshProbe />);
     });
-    expect(attention.detections).toBeNull();
+    expect(seen.latest?.detections).toBeNull();
 
     const read = [det('claude', { loggedIn: false })];
     await act(async () => {
       answer(read);
     });
 
-    expect(attention.detections).toEqual(read);
+    expect(seen.latest?.detections).toEqual(read);
   });
 
   it('probes the CLIs afresh on refresh(true) and asks the cache on refresh(false)', async () => {

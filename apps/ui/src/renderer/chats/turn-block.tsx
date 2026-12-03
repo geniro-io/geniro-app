@@ -6,7 +6,6 @@ import { cn } from '../components/ui/utils';
 import { ApprovalRequestBodyContext } from './approval-request-body';
 import { useWorkFold } from './block-shell';
 import { CallActivityBlock, CallBlock, ContinuedBelowMark } from './call-block';
-import { ContextFigures, MemberTurnReadingContext } from './context-figures';
 import { EntryCard } from './entry-card';
 import { jumpAnchorProps } from './jump-target';
 import { liveRowKind, ThoughtFor, thoughtLeadOf } from './live-row';
@@ -26,7 +25,6 @@ import {
   ReasoningRunFold,
   ThinkingDisclosure,
 } from './thinking-block';
-import { ThreadUiMemoryContext } from './thread-ui-memory';
 import { ToolGroup } from './tool-group';
 import {
   type CallBlockEntry,
@@ -34,7 +32,6 @@ import {
   isCardEntry,
   type TranscriptEntry,
   type TurnBlockEntry,
-  turnBlockFigures,
 } from './transcript-groups';
 import {
   payloadString,
@@ -42,7 +39,6 @@ import {
   type TranscriptNodeMeta,
 } from './transcript-item';
 import { JUMP_MARK_CLASS, TranscriptRow } from './transcript-row';
-import { formatDuration } from './turn-duration';
 import { JumpMarkContext } from './use-transcript-jump';
 
 /** A framed member block's avatar, the gap after it, and the inset of its card they make. */
@@ -76,8 +72,6 @@ export const TurnBlock = memo(function TurnBlock({
   soloAgent?: boolean;
 }): React.JSX.Element {
   const nested = useContext(NestedThreadContext);
-  const runId = useContext(ThreadUiMemoryContext);
-  const readMemberTurn = useContext(MemberTurnReadingContext);
   const approvalRequestBody = useContext(ApprovalRequestBodyContext);
   const folded = useWorkFold({
     memoryKey: `turn-block:${block.id}`,
@@ -275,45 +269,6 @@ export const TurnBlock = memo(function TurnBlock({
   // drawn from `block.nodeId`, which every delegate row carries as the
   // DELEGATING agent's — so a delegate's tool run was captioned as the chat
   // agent's own work, one line under a header naming the delegate.
-  const settled = turnBlockFigures(block);
-  const running =
-    settled === null && block.open === true && block.memberId !== null
-      ? (readMemberTurn?.(block.memberId) ?? null)
-      : null;
-  const figures =
-    settled === null && running === null ? null : (
-      <span
-        data-slot="turn-figures"
-        className="flex shrink-0 items-center gap-[8px] text-[12px] font-normal tracking-normal text-hint normal-case max-sm:[&_[data-slot=turn-figures-tokens]]:hidden">
-        {settled?.durationMs ? (
-          <span data-slot="turn-figures-duration" className="tabular-nums">
-            {formatDuration(settled.durationMs)}
-          </span>
-        ) : null}
-        <ContextFigures
-          slot="turn-figures"
-          runId={runId}
-          memberId={block.memberId}
-          contextTokens={
-            settled?.contextTokens ?? running?.contextTokens ?? null
-          }
-          contextWindowTokens={
-            settled?.contextWindowTokens ?? running?.contextWindowTokens ?? null
-          }
-          contextEstimated={
-            settled?.contextEstimated ?? running?.contextEstimated ?? false
-          }
-          costUsd={settled?.costUsd ?? running?.runningCost?.costUsd ?? null}
-          estimatedCostUsd={
-            settled === null
-              ? (running?.runningCost?.estimatedCostUsd ?? null)
-              : null
-          }
-          runningCost={running?.runningCost ?? null}
-          live={running !== null}
-        />
-      </span>
-    );
   if (soloAgent || nested) {
     return (
       <div
@@ -334,7 +289,6 @@ export const TurnBlock = memo(function TurnBlock({
         )}>
         {subagentLabel}
         {renderUnits(block.entries)}
-        {figures === null || nested ? null : figures}
       </div>
     );
   }
@@ -390,9 +344,6 @@ export const TurnBlock = memo(function TurnBlock({
         {continuesIn === null ? (
           <div data-slot="turn-block-header" className={headerClass}>
             {identity}
-            {figures === null ? null : (
-              <span className="ml-auto shrink-0">{figures}</span>
-            )}
           </div>
         ) : (
           <div data-slot="turn-block-header" className={headerClass}>

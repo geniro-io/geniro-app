@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliKind } from '../shared/contracts';
 import type { DaemonHandle, DaemonMigration } from '../shared/contracts';
+import { matchesShortcut, type MenuCommand } from '../shared/shortcuts';
 import { AgentIdentityContext, agentShortName } from './agent-identity';
 import { CHANGELOG } from './changelog/changelog-data';
 import { useWhatsNew } from './changelog/use-whats-new';
@@ -10,7 +11,7 @@ import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
 } from './chats/before-send-guards';
-import { Chats } from './chats/Chats';
+import { type ChatCommand, Chats } from './chats/Chats';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import { useNextWaitingShortcut } from './chats/use-next-waiting-shortcut';
 import { useNoticeReadingsReport } from './chats/use-notice-readings-report';
@@ -31,10 +32,11 @@ import { BottomTabBar } from './components/bottom-tab-bar';
 import { EmptyState } from './components/empty-state';
 import { MorePage } from './components/more-page';
 import { type AppView, NavRail } from './components/nav-rail';
+import { ShortcutsDialog } from './components/shortcuts-dialog';
 import { StartupScreen } from './components/startup-screen';
 import { TitleBar } from './components/title-bar';
 import { cn } from './components/ui/utils';
-import { useGlobalChord } from './components/use-global-chord';
+import { chordBlockedAt, useGlobalChord } from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import { usePhoneBackEntry } from './components/use-phone-back-entry';
@@ -114,11 +116,7 @@ const CommandCenter = lazy(() =>
 type Phase = 'loading' | 'onboarding' | 'ready';
 
 const isChatSearchChord = (event: KeyboardEvent): boolean =>
-  event.metaKey &&
-  !event.ctrlKey &&
-  !event.altKey &&
-  !event.shiftKey &&
-  event.code === 'KeyK';
+  matchesShortcut(event, 'chat-search');
 
 /**
  * The address for this shell's current state — the write half of the hash
@@ -133,13 +131,16 @@ const isChatSearchChord = (event: KeyboardEvent): boolean =>
  *
  * `teams`/`tasks` pick their own open item internally (the builder's
  * selection, the board's project), so from here they are addressed by view
- * alone. `projects` is addressed by the project its page reports on show.
+ * alone. `projects` is addressed by the project its page reports on show, and
+ * `settings` by its section only while that section is open, the list being the
+ * bare view.
  */
 function currentRoute(
   view: AppView,
   openRunId: string | null,
   shownProjectId: string | null,
   shownDocumentId: string | null,
+  settingsPage: SettingsSection | null,
 ): Route {
   switch (view) {
     case 'chats':
@@ -155,7 +156,7 @@ function currentRoute(
     case 'command-center':
       return { view: 'command-center' };
     case 'settings':
-      return { view: 'settings' };
+      return { view: 'settings', section: settingsPage };
     case 'stats':
       return { view: 'stats' };
     case 'more':
@@ -172,7 +173,9 @@ export function App(): React.JSX.Element {
   const [chatLaunch, setChatLaunch] = useState<CliKind | null>(null);
   const [teamLaunch, setTeamLaunch] = useState<TeamLaunch | null>(null);
   // A library team the chat screen asked the builder to open.
-  const [teamRequest, setTeamRequest] = useState<string | null>(null);
+  const [teamRequest, setTeamRequest] = useState<string | null>(() =>
+    initialRoute?.view === 'teams' ? initialRoute.slug : null,
+  );
   const [view, setView] = useState<AppView>(
     () => initialRoute?.view ?? 'chats',
   );
@@ -221,7 +224,7 @@ export function App(): React.JSX.Element {
     initialRoute?.view === 'projects' ? initialRoute.projectId : null,
   );
   const [boardProjectRequest, setBoardProjectRequest] = useState<string | null>(
-    null,
+    () => (initialRoute?.view === 'tasks' ? initialRoute.projectId : null),
   );
   /** Inbound and one-shot; `shownDocumentId` is its outbound twin. */
   const [knowledgeRequest, setKnowledgeRequest] =
@@ -250,8 +253,11 @@ export function App(): React.JSX.Element {
    * section it remembered privately would be forgotten between visits and,
    * worse, could not be set from outside at all.
    */
-  const [settingsSection, setSettingsSection] =
-    useState<SettingsSection>('general');
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(() =>
+    initialRoute?.view === 'settings' && initialRoute.section !== null
+      ? initialRoute.section
+      : 'general',
+  );
   if (view === 'teams' && !teamsMounted) {
     setTeamsMounted(true);
   }
@@ -299,6 +305,8 @@ export function App(): React.JSX.Element {
   const narrowViewport = useNarrowViewport();
   /** Bumped to open the chat search: the title bar's field and ⌘K. */
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
+  const [chatCommand, setChatCommand] = useState<ChatCommand | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // More is the phone's page; a wider window reached through its link shows Chats.
   if (view === 'more' && !narrowViewport) {
     setView('chats');
@@ -322,7 +330,9 @@ export function App(): React.JSX.Element {
    * Settings is unmounted while hidden, and a jump from another screen
    * ("Manage fast actions") must land in the section, not on the list.
    */
-  const [settingsSectionOpen, setSettingsSectionOpen] = useState(false);
+  const [settingsSectionOpen, setSettingsSectionOpen] = useState(
+    () => initialRoute?.view === 'settings' && initialRoute.section !== null,
+  );
   const [memoryFocus, setMemoryFocus] = useState<string | null>(null);
   const [memoryConflictsRequest, setMemoryConflictsRequest] = useState(false);
   /** Leaves the section for the list — see `usePhoneBackEntry`. */
@@ -617,7 +627,7 @@ export function App(): React.JSX.Element {
     const onKey = (event: KeyboardEvent): void => {
       // `event.code`, not `event.key`: with Alt held, macOS rewrites the key
       // for an `l` to `¬`, so matching on the character never fires.
-      if (event.altKey && event.metaKey && event.code === 'KeyL') {
+      if (matchesShortcut(event, 'debug-log')) {
         event.preventDefault();
         setDebugOpen((open) => !open);
       }
@@ -690,6 +700,44 @@ export function App(): React.JSX.Element {
     setView('chats');
   }, []);
   useGlobalChord(isChatSearchChord, openChatSearch);
+  const sendChatCommand = (kind: ChatCommand['kind']): void =>
+    setChatCommand((current) => ({ kind, seq: (current?.seq ?? 0) + 1 }));
+  const runMenuCommand = useLatestCallback(
+    (command: MenuCommand): void => {
+      if (chordBlockedAt(document.activeElement)) {
+        return;
+      }
+      switch (command) {
+        case 'new-thread':
+          sendChatCommand('new-thread');
+          setView('chats');
+          return;
+        case 'close-thread':
+          if (view === 'chats' && openRunId !== null) {
+            sendChatCommand('close-thread');
+          } else {
+            void window.geniro.closeWindow();
+          }
+          return;
+        case 'toggle-sidebar':
+          if (view === 'chats') {
+            sendChatCommand('toggle-sidebar');
+          }
+          return;
+        case 'settings':
+          setView('settings');
+          return;
+        case 'shortcuts':
+          setShortcutsOpen(true);
+          return;
+      }
+    },
+    [view, openRunId],
+  );
+  useEffect(
+    () => window.geniro.onMenuCommand(runMenuCommand),
+    [runMenuCommand],
+  );
   /** Open a chat on the Chats screen from another page, with `draft` in its composer when it has none. */
   const openThreadFromPage = useLatestCallback(
     (runId: string, draft?: string): void => {
@@ -778,9 +826,21 @@ export function App(): React.JSX.Element {
    * click merely passed through onto the back stack.
    */
   const lastWrittenHashRef = useRef<string | null>(null);
+  /**
+   * Bumped by each link that moves the app: a link to the view already on show
+   * changes none of the dependencies below, and its address still has to be
+   * written back to what is shown.
+   */
+  const [linkArrivals, setLinkArrivals] = useState(0);
   useEffect(() => {
     const hash = formatRoute(
-      currentRoute(view, openRunId, shownProjectId, shownDocumentId),
+      currentRoute(
+        view,
+        openRunId,
+        shownProjectId,
+        shownDocumentId,
+        settingsSectionOpen ? settingsSection : null,
+      ),
     );
     if (hash !== window.location.hash) {
       // `history.state` is kept: it carries the phone back-entry marks
@@ -788,7 +848,15 @@ export function App(): React.JSX.Element {
       history.replaceState(history.state, '', hash);
     }
     lastWrittenHashRef.current = hash;
-  }, [view, openRunId, shownProjectId, shownDocumentId]);
+  }, [
+    view,
+    openRunId,
+    shownProjectId,
+    shownDocumentId,
+    settingsSection,
+    settingsSectionOpen,
+    linkArrivals,
+  ]);
 
   // A link pasted into this SAME already-open tab fires `hashchange` rather
   // than a reload, so this is what makes that act like a navigation. Guarded
@@ -817,6 +885,17 @@ export function App(): React.JSX.Element {
       if (route.view === 'knowledge' && route.documentId !== null) {
         setKnowledgeRequest({ documentId: route.documentId });
       }
+      if (route.view === 'teams' && route.slug !== null) {
+        setTeamRequest(route.slug);
+      }
+      if (route.view === 'tasks' && route.projectId !== null) {
+        setBoardProjectRequest(route.projectId);
+      }
+      if (route.view === 'settings' && route.section !== null) {
+        setSettingsSection(route.section);
+        setSettingsSectionOpen(true);
+      }
+      setLinkArrivals((count) => count + 1);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -1075,6 +1154,7 @@ export function App(): React.JSX.Element {
                           onWaitingChange={setWaiting}
                           phoneHomeSignal={homeSignals.chats ?? 0}
                           chatSearchSignal={chatSearchSignal}
+                          command={chatCommand}
                           openRunId={threadRequest}
                           openRunDraft={threadDraft}
                           onRunOpened={() => {
@@ -1262,7 +1342,6 @@ export function App(): React.JSX.Element {
                               setMemoryConflictsRequest(false)
                             }
                             memoryWaiting={memoryWaiting}
-                            onClisDetected={cliAttention.adopt}
                             onOpenThread={openThreadFromPage}
                             section={settingsSection}
                             onSectionChange={setSettingsSection}
@@ -1349,6 +1428,10 @@ export function App(): React.JSX.Element {
                 }}
               />
               <GuideDialog open={guideOpen} onClose={closeGuide} />
+              <ShortcutsDialog
+                open={shortcutsOpen}
+                onClose={() => setShortcutsOpen(false)}
+              />
               <HeldRunsDialog
                 open={heldRuns.open}
                 runs={heldRuns.runs}

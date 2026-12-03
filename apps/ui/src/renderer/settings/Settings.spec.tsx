@@ -231,7 +231,6 @@ let root: Root | null;
 async function mount(
   section?: SettingsSection,
   memoryWaiting: number | null = null,
-  onClisDetected?: (detections: CliDetection[]) => void,
   onOpenThread?: (runId: string) => void,
 ): Promise<void> {
   container = document.createElement('div');
@@ -244,7 +243,6 @@ async function mount(
         handle={handle}
         section={section}
         memoryWaiting={memoryWaiting}
-        onClisDetected={onClisDetected}
         onOpenThread={onOpenThread}
       />,
     );
@@ -349,7 +347,7 @@ describe('Settings system analysis section', () => {
       next: null,
     });
     const onOpenThread = vi.fn();
-    await mount('system-analysis', null, undefined, onOpenThread);
+    await mount('system-analysis', null, onOpenThread);
     await settle();
 
     await act(async () => {
@@ -375,7 +373,7 @@ describe('Settings system analysis section', () => {
       next: null,
     });
     const onOpenThread = vi.fn();
-    await mount('system-analysis', null, undefined, onOpenThread);
+    await mount('system-analysis', null, onOpenThread);
     await settle();
 
     await act(async () => {
@@ -1926,6 +1924,26 @@ describe('Settings — sections', () => {
     expect(container.textContent).not.toContain('Check for updates');
   });
 
+  it('draws the Agents count on the first render of a reopened Settings, before its own probe answers', async () => {
+    geniro.detectClis.mockResolvedValue([
+      det('claude', {
+        update: {
+          available: true,
+          latestVersion: '2.1.400',
+          checkUnavailableReason: null,
+        },
+      }),
+    ]);
+    await mount('fast-actions');
+    act(() => root?.unmount());
+    container.remove();
+
+    geniro.detectClis.mockReturnValue(new Promise(() => {}));
+    await mount('fast-actions');
+
+    expect(sectionCount('agents')).toBe('1');
+  });
+
   it('counts the agent CLIs with an update waiting on the Agents row', async () => {
     geniro.detectClis.mockResolvedValue([
       det('claude', {
@@ -1971,11 +1989,10 @@ describe('Settings — sections', () => {
     expect(sectionCount('agents')).toBeUndefined();
   });
 
-  it('hands each fresh detection to its owner, so the nav warning follows Re-check', async () => {
-    const onClisDetected = vi.fn();
+  it('shows the Agents count from the fresh reading Re-check lands', async () => {
     let detections: CliDetection[] = [det('claude')];
     geniro.detectClis.mockImplementation(async () => detections);
-    await mount('agents', null, onClisDetected);
+    await mount('agents');
 
     detections = [det('claude', { loggedIn: false })];
     const recheck = [...container.querySelectorAll('button')].find(
@@ -1985,7 +2002,7 @@ describe('Settings — sections', () => {
       recheck.click();
     });
 
-    expect(onClisDetected).toHaveBeenLastCalledWith(detections);
+    expect(sectionCount('agents')).toBe('1');
   });
 
   it('draws no Memory count while nothing waits', async () => {
@@ -2601,6 +2618,7 @@ describe('Settings explains itself', () => {
     ].map((group) => group.getAttribute('aria-label'));
     expect(groups).toEqual([
       'Appearance',
+      'Keyboard shortcuts',
       'Notifications',
       'Transcript',
       'Archive',

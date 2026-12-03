@@ -390,6 +390,17 @@ describe('TimelineTab', () => {
     ].map((button) => button.textContent?.trim() ?? '');
   };
 
+  it('stands the views and the Timeline filter on one row, the filter only with the Timeline view', () => {
+    open(someGoals({}));
+    const views = document.querySelector('[aria-label="Timeline views"]')!;
+    const row = views.parentElement!;
+    expect(row.getAttribute('data-slot')).toBe('row');
+    expect(row.textContent).toContain('Key steps');
+    act(() => pressView('Goals'));
+    expect(views.parentElement!.textContent).not.toContain('Key steps');
+    expect(document.body.textContent).not.toContain('Key steps');
+  });
+
   it('offers the Stages view in a run with stages', () => {
     expect(
       viewLabels({ progress: progress(), definitions: null, archived: false }),
@@ -469,11 +480,14 @@ describe('TimelineTab', () => {
         }}
       />,
     );
-    act(() => {
-      [...document.querySelectorAll<HTMLButtonElement>('button')]
-        .find((button) => button.textContent === 'Everything')
-        ?.click();
-    });
+    act(() =>
+      document.querySelector<HTMLButtonElement>('[data-menu-trigger]')?.click(),
+    );
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.includes('Everything'))
+        ?.click(),
+    );
     const tab = (): string | null =>
       document
         .querySelector('[data-slot="timeline-tab"]')

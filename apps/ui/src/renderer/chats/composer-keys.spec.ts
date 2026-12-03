@@ -1,6 +1,54 @@
 import { describe, expect, it } from 'vitest';
 
-import { isComposerSendKey } from './composer-keys';
+import { shortcutOf } from '../../shared/shortcuts';
+import { isComposerSendKey, isComposerStopKey } from './composer-keys';
+
+const escape = (
+  init: Partial<Parameters<typeof isComposerStopKey>[0]> = {},
+): Parameters<typeof isComposerStopKey>[0] => ({
+  key: 'Escape',
+  code: 'Escape',
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  ...init,
+});
+
+describe('the composer keys the shortcut list shows', () => {
+  it('sends on the keys the table names Send, and not on the one it names New line', () => {
+    for (const chord of shortcutOf('send').chords) {
+      expect(
+        isComposerSendKey({ key: chord.code, shiftKey: chord.shift ?? false }),
+      ).toBe(true);
+    }
+    for (const chord of shortcutOf('newline').chords) {
+      expect(
+        isComposerSendKey({ key: chord.code, shiftKey: chord.shift ?? false }),
+      ).toBe(false);
+    }
+  });
+});
+
+describe('isComposerStopKey', () => {
+  it('stops on a bare Escape', () => {
+    expect(isComposerStopKey(escape())).toBe(true);
+  });
+
+  it('leaves Escape with a modifier, and every other key, alone', () => {
+    expect(isComposerStopKey(escape({ shiftKey: true }))).toBe(false);
+    expect(isComposerStopKey(escape({ metaKey: true }))).toBe(false);
+    expect(isComposerStopKey(escape({ key: 'Enter', code: 'Enter' }))).toBe(
+      false,
+    );
+  });
+
+  it('does not stop while an IME composition is being cancelled', () => {
+    expect(
+      isComposerStopKey(escape({ nativeEvent: { isComposing: true } })),
+    ).toBe(false);
+  });
+});
 
 describe('isComposerSendKey', () => {
   it('sends on a bare Enter', () => {

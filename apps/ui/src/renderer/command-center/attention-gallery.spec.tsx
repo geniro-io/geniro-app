@@ -434,7 +434,7 @@ describe('AttentionGallery', () => {
 });
 
 describe('AttentionGallery as one large card', () => {
-  it("gives every slide the card's width, narrower than the track, so a neighbour shows at each side, dimmed", () => {
+  it("gives every slide the card's width in a column that leaves a neighbour the same thin sliver at each side, dimmed", () => {
     paint([QUESTION, APPROVAL, FINISHED]);
     const slides = [
       ...document.body.querySelectorAll<HTMLElement>(
@@ -447,10 +447,11 @@ describe('AttentionGallery as one large card', () => {
       expect(slide.className).not.toContain('w-full');
     }
     expect(slides[1]!.className).toContain('opacity-40');
-    expect(
-      document.body.querySelector('[data-slot="attention-gallery-column"]')!
-        .className,
-    ).toContain('[--slide:min(620px,calc(100cqw-200px))]');
+    const column = document.body.querySelector(
+      '[data-slot="attention-gallery-column"]',
+    )!.className;
+    expect(column).toContain('max-w-[872px]');
+    expect(column).toContain('[--slide:calc(100cqw-152px)]');
   });
 
   it('centres each card on its slide at its own height, with no stretch to fill it', () => {

@@ -202,6 +202,27 @@ describe('GENIRO_UI_PREAMBLE', () => {
   });
 });
 
+describe('GENIRO_UI_PREAMBLE — links into Geniro', () => {
+  it('says a link to a Geniro screen opens it, and where each id it carries comes from', () => {
+    const link = lineStartingWith('- A link to `#/');
+    expect(link).toContain('`#/<view>`');
+    expect(link).toContain('`#/chats/<runId>`');
+    expect(link).toContain('search_chats');
+    expect(link).toContain('`#/teams/<slug>`');
+    expect(link).toContain('read_teams');
+    expect(link).toContain('`#/projects/<id>`');
+    expect(link).toContain('list_projects');
+    expect(link).toContain('`#/settings/<section>`');
+  });
+
+  it('keeps that line with what renders, above the list of what does not', () => {
+    const [renders, doesNotRender] =
+      GENIRO_UI_PREAMBLE.split('Does not render:');
+    expect(renders).toContain(lineStartingWith('- A link to `#/'));
+    expect(doesNotRender).not.toContain('#/');
+  });
+});
+
 describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
   it('sends a request for a team to do a job now to run_team, and only a team to save to propose_team', () => {
     const lineOf = (name: string) =>

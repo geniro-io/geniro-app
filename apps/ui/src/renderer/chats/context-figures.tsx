@@ -1,5 +1,3 @@
-import { createContext } from 'react';
-
 import {
   CONTEXT_ESTIMATE_NOTE,
   costEstimateTitle,
@@ -10,22 +8,6 @@ import {
 } from './agent-activity';
 import type { LiveCost } from './call-context';
 import { ContextMeter } from './context-meter';
-
-/** A member's own running turn, as the live plane and its node row state it. */
-export interface MemberTurnReading {
-  contextTokens: number | null;
-  contextWindowTokens: number | null;
-  contextEstimated: boolean;
-  runningCost: LiveCost | null;
-}
-
-/**
- * What a member's own turn reads while it runs, or null when it does not run
- * (or nothing measured it). Null for a surface with no team run.
- */
-export const MemberTurnReadingContext = createContext<
-  ((memberId: string) => MemberTurnReading | null) | null
->(null);
 
 /**
  * An agent conversation's context ring, the ring's figure in words, and its

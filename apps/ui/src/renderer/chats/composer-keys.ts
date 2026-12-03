@@ -1,3 +1,5 @@
+import { matchesShortcut } from '../../shared/shortcuts';
+
 /**
  * Whether a composer keystroke means "send this message".
  *
@@ -24,6 +26,20 @@
  * Callers run their menu-first protocol (`handleSkillMenuKeys`) BEFORE this, so
  * a bare Enter that picks a skill from the `/` autocomplete never reaches here.
  */
+export function isComposerStopKey(event: {
+  key: string;
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  nativeEvent?: { isComposing?: boolean };
+}): boolean {
+  return (
+    event.nativeEvent?.isComposing !== true && matchesShortcut(event, 'stop')
+  );
+}
+
 export function isComposerSendKey(event: {
   key: string;
   shiftKey: boolean;

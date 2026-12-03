@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, StrictMode } from 'react';
+import { act, type ComponentProps, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   afterEach,
@@ -46,6 +46,7 @@ vi.mock('./chats/Chats', async () => {
       onWaitingChange?: (readings: readonly WaitReading[]) => void;
       transcriptPageCap?: number;
       chatSearchSignal?: number;
+      command?: { kind: string; seq: number } | null;
     }) => {
       // Honours a thread request the way the real screen does: opens it,
       // reports it open, and clears the request.
@@ -62,6 +63,11 @@ vi.mock('./chats/Chats', async () => {
           <output data-slot="home-signal">{props.phoneHomeSignal ?? 0}</output>
           <output data-slot="chat-search-signal">
             {props.chatSearchSignal ?? 0}
+          </output>
+          <output data-slot="chat-command">
+            {props.command
+              ? `${props.command.kind}:${props.command.seq}`
+              : 'none'}
           </output>
           <output data-slot="page-cap">
             {props.transcriptPageCap ?? 'none'}
@@ -186,10 +192,28 @@ vi.mock('./command-center/CommandCenter', async () => {
   };
 });
 vi.mock('./teams/Teams', () => ({
-  Teams: (props: { phoneHomeSignal?: number }) => (
-    <output data-slot="teams-home-signal">{props.phoneHomeSignal ?? 0}</output>
+  Teams: (props: { phoneHomeSignal?: number; openRequest?: string | null }) => (
+    <>
+      <output data-slot="teams-home-signal">
+        {props.phoneHomeSignal ?? 0}
+      </output>
+      <output data-slot="teams-open-request">{props.openRequest ?? ''}</output>
+    </>
   ),
 }));
+const tasksMock = vi.hoisted(() => ({ projectRequests: [] as string[] }));
+vi.mock('./tasks/Tasks', async (importOriginal) => {
+  const actual = await importOriginal<typeof tasksModule>();
+  return {
+    ...actual,
+    Tasks: (props: ComponentProps<typeof actual.Tasks>) => {
+      if (props.projectRequest) {
+        tasksMock.projectRequests.push(props.projectRequest);
+      }
+      return <actual.Tasks {...props} />;
+    },
+  };
+});
 vi.mock('./terminal/terminal-panel', () => ({ TerminalPanel: () => null }));
 vi.mock('./debug/debug-panel', () => ({ DebugPanel: () => null }));
 
@@ -201,6 +225,7 @@ import {
   type Settings,
   type UpdateState,
 } from '../shared/contracts';
+import type { MenuCommand } from '../shared/shortcuts';
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { afterPopstate } from './__tests__/after-popstate';
 import { App } from './App';
@@ -209,6 +234,7 @@ import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
+import type * as tasksModule from './tasks/Tasks';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1057,10 +1083,49 @@ describe('App — phone pages and the tab bar', () => {
     await afterPopstate(go);
     await flush();
   };
+  const waitUntil = async (done: () => boolean): Promise<void> => {
+    for (let tries = 0; tries < 250 && !testOver && !done(); tries += 1) {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+    }
+  };
+  /** A link moves the app as a pasted one does: its `hashchange`, in this same tab. */
+  const followLink = async (hash: string): Promise<void> => {
+    await act(async () => {
+      location.hash = hash;
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+    await flush();
+  };
+  const launchAt = async (hash: string): Promise<void> => {
+    act(() => root.unmount());
+    root = createRoot(container);
+    history.replaceState(null, '', hash);
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+  };
+  const currentSection = (): string | null | undefined =>
+    sectionsNav()
+      ?.querySelector('[aria-current="page"]')
+      ?.getAttribute('data-section');
+  const currentTab = (): string | null | undefined =>
+    tabBar()
+      ?.querySelector('button[aria-current="page"]')
+      ?.getAttribute('aria-label');
+  const teamRequestShown = (): string | null | undefined =>
+    container.querySelector('[data-slot="teams-open-request"]')?.textContent;
 
   beforeEach(async () => {
     // App opens on the view the address names, and an earlier spec leaves
     // its own there.
+    tasksMock.projectRequests.length = 0;
     history.replaceState(null, '', '#/chats');
     stubMatchMedia(true);
     const handle: DaemonHandle = {
@@ -1299,9 +1364,71 @@ describe('App — phone pages and the tab bar', () => {
     expect(sectionsNav()).toBeNull();
     expect(container.querySelector('[data-slot="more-page"]')).not.toBeNull();
   });
+
+  it('opens the Settings section a link names, on the phone’s section page', async () => {
+    await followLink('#/settings/fast-actions');
+    await waitUntil(() => sectionsNav() !== null);
+
+    expect(sectionOpen()).toBe(true);
+    expect(currentSection()).toBe('fast-actions');
+    expect(location.hash).toBe('#/settings/fast-actions');
+  });
+
+  it('leaves the view as it is for a Settings section a link names that does not exist', async () => {
+    await followLink('#/settings/nowhere');
+
+    expect(sectionsNav()).toBeNull();
+    expect(currentTab()).toBe('Chats');
+  });
+
+  it('hands the team a link names to the Teams view', async () => {
+    await followLink('#/teams/stand-team');
+    await waitUntil(() => teamRequestShown() !== undefined);
+
+    expect(teamRequestShown()).toBe('stand-team');
+    expect(currentTab()).toBe('Teams');
+  });
+
+  it('selects the project a link names on the board', async () => {
+    await followLink('#/tasks/p1');
+    await waitUntil(() => tasksMock.projectRequests.includes('p1'));
+
+    expect(tasksMock.projectRequests).toContain('p1');
+  });
+
+  it('writes the address back to the view when a link opens a team while Teams is on show', async () => {
+    await followLink('#/teams');
+    await waitUntil(() => teamRequestShown() !== undefined);
+    await followLink('#/teams/stand-team');
+
+    expect(teamRequestShown()).toBe('stand-team');
+    expect(location.hash).toBe('#/teams');
+  });
+
+  it('opens on the Settings section a launch address names', async () => {
+    await launchAt('#/settings/fast-actions');
+    await waitUntil(() => sectionsNav() !== null);
+
+    expect(sectionOpen()).toBe(true);
+    expect(currentSection()).toBe('fast-actions');
+  });
+
+  it('opens on the team a launch address names', async () => {
+    await launchAt('#/teams/stand-team');
+    await waitUntil(() => teamRequestShown() !== undefined);
+
+    expect(teamRequestShown()).toBe('stand-team');
+  });
+
+  it('selects the project a launch address names on the board', async () => {
+    await launchAt('#/tasks/p1');
+    await waitUntil(() => tasksMock.projectRequests.includes('p1'));
+
+    expect(tasksMock.projectRequests).toContain('p1');
+  });
 });
 
-describe('App — ⌘J to what waits on the user', () => {
+describe('App — ⇧⌘J to what waits on the user', () => {
   const approval: WaitReading = {
     runId: 'approval',
     state: 'asking',
@@ -1344,8 +1471,9 @@ describe('App — ⌘J to what waits on the user', () => {
       window.dispatchEvent(
         new KeyboardEvent('keydown', {
           metaKey: true,
+          shiftKey: true,
           code: 'KeyJ',
-          key: 'j',
+          key: 'J',
           bubbles: true,
           cancelable: true,
         }),
@@ -1365,7 +1493,7 @@ describe('App — ⌘J to what waits on the user', () => {
     ).toContain('1 asking, 1 unread');
     expect(
       container.querySelector('[data-slot="waiting-total"]')?.textContent,
-    ).toBe('2 need you');
+    ).toBe('2 threads waiting');
 
     await pressJump();
     expect(chatsMock.opened).toEqual(['approval']);
@@ -1728,6 +1856,33 @@ describe('App — the title bar, the chat search and the notice host', () => {
     expect(chatSearchSignal()).toBe('1');
   });
 
+  for (const [keys, code, metaKey] of [
+    ['⇧⌘K', 'KeyK', true],
+    ['⇧⌘F', 'KeyF', true],
+    ['⌃⇧F', 'KeyF', false],
+  ] as const) {
+    it(`opens the same chat search on ${keys}`, async () => {
+      await bootAt('#/command-center', false);
+
+      await act(async () => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            metaKey,
+            ctrlKey: !metaKey,
+            shiftKey: true,
+            code,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await flush();
+
+      expect(railCurrent()).toBe('Chats');
+      expect(chatSearchSignal()).toBe('1');
+    });
+  }
+
   it('opens the chat search from the title bar’s field the same way', async () => {
     await bootAt('#/command-center', false);
 
@@ -1825,5 +1980,124 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
     expect(railCurrent()).toBe('Settings');
     expect(chatSearchSignal() ?? '0').toBe('0');
+  });
+});
+
+describe('App — the menu bar’s Claude Code commands', () => {
+  async function boot(): Promise<{
+    send: (command: MenuCommand) => Promise<void>;
+    closeWindow: ReturnType<typeof vi.fn>;
+  }> {
+    chatsMock.opened = [];
+    runtimeOverride.remote = false;
+    let listener: ((command: MenuCommand) => void) | null = null;
+    const closeWindow = vi.fn(() => Promise.resolve());
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+      onMenuCommand: (next) => {
+        listener = next;
+        return () => {
+          listener = null;
+        };
+      },
+      closeWindow,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    return {
+      send: async (command) => {
+        await act(async () => {
+          listener?.(command);
+        });
+        await flush();
+      },
+      closeWindow,
+    };
+  }
+
+  const chatCommand = (): string | null | undefined =>
+    container.querySelector('[data-slot="chat-command"]')?.textContent;
+  const railCurrent = (): string | null | undefined =>
+    container
+      .querySelector('[data-slot="nav-rail"] button[aria-current="page"]')
+      ?.getAttribute('aria-label');
+
+  it('closes the window on ⌘W when no thread is open, and hands the chat screen nothing', async () => {
+    const { send, closeWindow } = await boot();
+
+    await send('close-thread');
+
+    expect(closeWindow).toHaveBeenCalledTimes(1);
+    expect(chatCommand()).toBe('none');
+  });
+
+  it('hands ⌘W to the chat screen when a thread is open there, and keeps the window', async () => {
+    const { send, closeWindow } = await boot();
+    chatsMock.byHand = 'run-open';
+    await act(async () => {
+      buttonNamed('open by hand')!.click();
+    });
+
+    await send('close-thread');
+
+    expect(closeWindow).not.toHaveBeenCalled();
+    expect(chatCommand()).toBe('close-thread:1');
+  });
+
+  it('opens a new thread on ⌘N, once per press', async () => {
+    const { send } = await boot();
+
+    await send('new-thread');
+    await send('new-thread');
+
+    expect(chatCommand()).toBe('new-thread:2');
+  });
+
+  it('opens Settings on ⌘, and hands ⌘B to the chat screen', async () => {
+    const { send } = await boot();
+
+    await send('toggle-sidebar');
+    expect(chatCommand()).toBe('toggle-sidebar:1');
+
+    await send('settings');
+    expect(railCurrent()).toBe('Settings');
+  });
+
+  it('does nothing while a modal dialog holds the focus', async () => {
+    const { send, closeWindow } = await boot();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    const field = document.createElement('input');
+    dialog.appendChild(field);
+    document.body.appendChild(dialog);
+    field.focus();
+    onTestFinished(() => dialog.remove());
+
+    await send('close-thread');
+    await send('new-thread');
+
+    expect(closeWindow).not.toHaveBeenCalled();
+    expect(chatCommand()).toBe('none');
+  });
+
+  it('lists every shortcut on ⌘/', async () => {
+    const { send } = await boot();
+    expect(document.querySelector('[data-slot="shortcuts-dialog"]')).toBeNull();
+
+    await send('shortcuts');
+
+    expect(
+      document.querySelector('[data-shortcut="close-thread"]')?.textContent,
+    ).toBe('⌘W');
   });
 });

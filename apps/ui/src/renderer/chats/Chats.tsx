@@ -33,6 +33,11 @@ import {
   DEFAULT_HISTORY_PAGE_SIZE,
   PROFILE_COLORS,
 } from '../../shared/contracts';
+import {
+  chordIndex,
+  matchesShortcut,
+  primaryKeys,
+} from '../../shared/shortcuts';
 // Value imports: the generated enum OBJECTS are what validate a stored mode
 // string before it reaches a run, and what name the mirror kinds.
 import type {
@@ -73,11 +78,13 @@ import { Button } from '../components/ui/button';
 import { Chip } from '../components/ui/chip';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
+import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
+import { typingAt, useShortcuts } from '../components/use-global-chord';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -137,7 +144,11 @@ import {
   conversationTaskLists,
   type InstanceTaskList,
 } from './agent-instances';
-import type { AgentsPanelPopup, AgentTerminalTarget } from './agents-panel';
+import {
+  type AgentsPanelPopup,
+  type AgentTerminalTarget,
+  RunPopups,
+} from './agents-panel';
 import {
   type AnalysisSubject,
   AnalyzeThreadDialog,
@@ -182,6 +193,7 @@ import type { CallMessageChannel } from './call-message-box';
 import { memberCallWaits } from './call-waits';
 import { cancelRun } from './cancel-run';
 import { ChangesReviewDialog } from './changes-review-dialog';
+import { DOCK_COLUMN_GUTTER, TRANSCRIPT_COLUMN_GUTTER } from './chat-column';
 import {
   chatContextFigures,
   type ContextFigures,
@@ -196,7 +208,7 @@ import { ChatMetricsLoaderContext, useChatMetricsLoader } from './chat-metrics';
 import { ChatProviders, TranscriptContexts } from './chat-providers';
 import { ChatScopeFilter } from './chat-scope-filter';
 import { compactionFacts } from './compaction-payload';
-import { isComposerSendKey } from './composer-keys';
+import { isComposerSendKey, isComposerStopKey } from './composer-keys';
 import {
   followUpPlaceholder,
   questionWaitingPlaceholder,
@@ -222,7 +234,6 @@ import {
   targetAgentKind,
   teamSlugOf,
 } from './composer-values';
-import type { MemberTurnReading } from './context-figures';
 import { AutoCompactHint, ContextMeter } from './context-meter';
 import { useContextReadings } from './context-reading';
 import {
@@ -289,7 +300,6 @@ import {
 } from './panel-flags';
 import {
   awaitingKindOf,
-  DOCK_COLUMN_GUTTER,
   PinnedRequests,
   waitingNoteOf,
 } from './pinned-requests';
@@ -348,7 +358,9 @@ import {
   displayRunStatus,
   heldActivityOf,
   isSettledRunStatus,
+  isWorkingFilterStatus,
   isWorkingRunStatus,
+  needsUser,
   type RunStatusKind,
 } from './run-status';
 import {
@@ -670,7 +682,6 @@ function PaneRoom({
   onCollapseList,
   onRestoreList,
   onShutInspector,
-  onInspectorFits,
 }: {
   runId: string;
   inspectorOpen: boolean;
@@ -682,7 +693,6 @@ function PaneRoom({
   onCollapseList: () => void;
   onRestoreList: () => void;
   onShutInspector: () => void;
-  onInspectorFits: (fits: boolean) => void;
 }): React.JSX.Element {
   const [browserOpen] = useThreadFlag(BROWSER_PANE_OPEN_KEY, false);
   const browser = useDockedBrowserWidth();
@@ -754,9 +764,6 @@ function PaneRoom({
       }
       return;
     }
-    onInspectorFits(
-      width >= list + THREAD_MIN_PX + INSPECTOR_COLUMN_PX + browser,
-    );
   }, [
     width,
     runId,
@@ -769,7 +776,6 @@ function PaneRoom({
     onCollapseList,
     onRestoreList,
     onShutInspector,
-    onInspectorFits,
     browser,
   ]);
   return <span ref={anchor} hidden />;
@@ -985,6 +991,11 @@ function runTriggersOf(team: Team): RunTrigger[] {
       ];
 }
 
+export interface ChatCommand {
+  kind: 'new-thread' | 'close-thread' | 'toggle-sidebar';
+  seq: number;
+}
+
 export function Chats({
   client,
   handle,
@@ -1009,6 +1020,7 @@ export function Chats({
   heldRunIds = NO_HELD_RUNS,
   phoneHomeSignal = 0,
   chatSearchSignal = 0,
+  command = null,
   firstLaunchAgent = null,
   onFirstLaunchHandled,
   transcriptPageCap,
@@ -1137,6 +1149,8 @@ export function Chats({
   phoneHomeSignal?: number;
   /** Bumped by the shell to open the chat search (the title bar's field, ⌘K). */
   chatSearchSignal?: number;
+  /** A menu command the shell hands this screen, acted on once per `seq`. */
+  command?: ChatCommand | null;
 }): React.JSX.Element {
   const apis = useMemo(() => createDaemonApis(handle), [handle]);
   const projectRefs = useProjectRefs(apis, client);
@@ -1196,10 +1210,11 @@ export function Chats({
   const narrowViewport = useNarrowViewport() && !isHosted;
   const tabletMatch = useMediaQuery('(max-width: 1100px)');
   const tabletViewport = tabletMatch && !narrowViewport;
-  const [inspectorFits, setInspectorFits] = useState(true);
   const [listAutoHidden, setListAutoHidden] = useState(false);
   const [listPinned, setListPinned] = useState(false);
+  const [listHiddenByUser, setListHiddenByUser] = useState(false);
   const [listRenameRequest, setListRenameRequest] = useState(0);
+  const [composerSettingsRequest, setComposerSettingsRequest] = useState(0);
   /**
    * Whether a phone shows the new-chat COMPOSER page rather than the chat
    * list. A phone has three pages — the list, the composer, an open thread —
@@ -3781,13 +3796,11 @@ export function Chats({
       return;
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (!(event.metaKey || event.ctrlKey) || event.code !== 'KeyF') {
+      if (!matchesShortcut(event, 'find-in-thread')) {
         return;
       }
       event.preventDefault();
-      if (event.shiftKey) {
-        setGlobalSearchOpen(true);
-      } else if (activeRunId !== null) {
+      if (activeRunId !== null) {
         setSearchOpen(true);
       }
     };
@@ -5970,32 +5983,6 @@ export function Chats({
     }),
     [liveText, nodeReadings, ownToolSeqs, callClocks],
   );
-  const resolveMemberTurnReading = useLatestCallback(
-    (memberId: string): MemberTurnReading | null => {
-      const live = liveText.get(memberId);
-      const row = nodeReadings.get(memberId);
-      if (live === undefined && row?.status !== 'running') {
-        return null;
-      }
-      const ownRow = row !== undefined && row.calls.length === 0 ? row : null;
-      const contextTokens =
-        live?.contextTokens ?? ownRow?.contextTokens ?? null;
-      const runningCost = liveCostOf(live);
-      if (contextTokens === null && runningCost === null) {
-        return null;
-      }
-      return {
-        contextTokens,
-        contextWindowTokens:
-          live?.contextWindowTokens ?? ownRow?.contextWindowTokens ?? null,
-        contextEstimated:
-          (live?.contextTokens === null || live?.contextTokens === undefined) &&
-          ownRow?.contextEstimated === true,
-        runningCost,
-      };
-    },
-    [liveText, nodeReadings],
-  );
   /**
    * The direct line to a running call's callee, past the agent that called it.
    * Team runs only — a chat holds no calls. The queues live here, above
@@ -7795,20 +7782,22 @@ export function Chats({
   const inspectorOpen =
     activeRunId !== null &&
     hosted?.hideHeader !== true &&
-    (inspectorShut === false ||
-      (inspectorShut === null &&
-        inspectorPlacement === 'column' &&
-        !compactComposer &&
-        inspectorFits));
+    inspectorShut === false;
   const showAgentsPanel = inspectorOpen && inspectorPlacement === 'column';
   const listCollapsed =
     activeRunId !== null &&
     !isHosted &&
     !narrowViewport &&
-    (tabletViewport ? !listPinned : listAutoHidden && !listPinned);
+    (listHiddenByUser ||
+      (tabletViewport ? !listPinned : listAutoHidden && !listPinned));
   const showList = useLatestCallback((): void => {
     setListPinned(true);
     setListAutoHidden(false);
+    setListHiddenByUser(false);
+  }, []);
+  const hideList = useLatestCallback((): void => {
+    setListPinned(false);
+    setListHiddenByUser(true);
   }, []);
   const collapseList = useLatestCallback((): void => {
     setListPinned(false);
@@ -7842,22 +7831,41 @@ export function Chats({
     (): void => toggleInspector(false),
     [toggleInspector],
   );
-  const [agentsPopupRequest, setAgentsPopupRequest] =
-    useState<AgentsPanelPopup | null>(null);
-  const agentsPopupRequestShown: AgentsPanelPopup | null =
-    processesRequest !== null && processesRequest === activeRunId
-      ? 'processes'
-      : agentsPopupRequest;
-  const openAgentsPopup = useLatestCallback(
+  /**
+   * The run popup open now — "Where the run went" or "Processes" — and the run
+   * it is about. Drawn beside the inspector, so opening one never opens the
+   * panel. A popup is for looking at now: a change of thread closes it.
+   */
+  const [runPopup, setRunPopup] = useState<{
+    popup: AgentsPanelPopup;
+    runId: string;
+  } | null>(null);
+  const runPopupShown: AgentsPanelPopup | null =
+    runPopup !== null && runPopup.runId === activeRunId ? runPopup.popup : null;
+  const openRunPopup = useLatestCallback(
     (popup: AgentsPanelPopup): void => {
-      openInspector('agents');
-      setAgentsPopupRequest(popup);
+      if (activeRunId !== null) {
+        setRunPopup({ popup, runId: activeRunId });
+      }
     },
-    [openInspector],
+    [activeRunId],
+  );
+  const closeRunPopup = useLatestCallback((): void => setRunPopup(null), []);
+  useEffect(() => {
+    setRunPopup(null);
+  }, [activeRunId]);
+  const openRequestedProcesses = useLatestCallback(
+    (runId: string): void => {
+      setRunPopup({ popup: 'processes', runId });
+      onProcessesOpened?.();
+    },
+    [onProcessesOpened],
   );
   useEffect(() => {
-    setAgentsPopupRequest(null);
-  }, [activeRunId]);
+    if (processesRequest !== null && processesRequest === activeRunId) {
+      openRequestedProcesses(processesRequest);
+    }
+  }, [processesRequest, activeRunId, openRequestedProcesses]);
   /** The team note the inspector's Notes tab opens on, read when that tab mounts. */
   const [notesSelected, setNotesSelected] = useState<number | null>(null);
   const openNotes = useLatestCallback(
@@ -8053,17 +8061,6 @@ export function Chats({
     [activeRunId, chatApi, refreshRunState, setError],
   );
 
-  /**
-   * The timeline as the agents panel takes it — its markers plus the jump.
-   *
-   * Memoized rather than built inline at the call site: the panel draws this
-   * control twice (the row and the folded rail), and a fresh object per render
-   * would churn both on every streamed token.
-   */
-  const timelinePanel = useMemo(
-    () => ({ onOpen: openProgressTimeline, onJump: jumpToSeq }),
-    [openProgressTimeline, jumpToSeq],
-  );
   /**
    * What the header states about the thread as a WHOLE — the daemon's answer
    * where it has one, this component's fold where it does not.
@@ -9560,10 +9557,10 @@ export function Chats({
     return [...byKey.values()];
   }, [inspectorOpen, agents]);
   /**
-   * Which of the agents panel's popups is open, as the panel itself reports
-   * it. Held here only to decide which reads to pay for.
+   * Whether the Agents tab's Processes section is on screen, as the panel
+   * reports it. Held here only to decide which reads to pay for.
    */
-  const [panelPopup, setPanelPopup] = useState<AgentsPanelPopup | null>(null);
+  const [processesShown, setProcessesShown] = useState(false);
   /**
    * This run folded into money, order and timing — read only while its popup
    * is open, for `mcpScopes`' reason above: the daemon walks the run's whole
@@ -9572,13 +9569,13 @@ export function Chats({
   const runWaterfall = useRunWaterfall(
     apis,
     activeRun?.id ?? null,
-    panelPopup === 'waterfall',
+    runPopupShown === 'waterfall',
   );
-  /** The thread's live processes, polled only while their popup is open. */
+  /** The thread's live processes, polled while its popup or its section shows them. */
   const runProcesses = useRunProcesses(
     apis,
     activeRun?.id ?? null,
-    panelPopup === 'processes',
+    processesShown || runPopupShown === 'processes',
   );
   // Read only while a list is actually open. The read health-checks each
   // server — it LAUNCHES the user's own MCP processes — so doing it on mount
@@ -10246,8 +10243,8 @@ export function Chats({
   const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean => {
     const status = sidebarRunStatus(run);
     return filter === 'needs-you'
-      ? status === 'needs-input' || status === 'failed' || unseen.has(run.id)
-      : isWorkingRunStatus(status) || status === 'monitoring';
+      ? needsUser(status, unseen.has(run.id))
+      : isWorkingFilterStatus(status);
   };
   const listCounts = { needsYou: 0, working: 0 };
   for (const section of sections) {
@@ -10274,6 +10271,155 @@ export function Chats({
             ),
           }))
           .filter((section) => section.runs.length > 0);
+
+  // A long section is folded to its WORKING set — the threads that are running
+  // or waiting on the user, plus the one that is open — and the rest go behind
+  // "Show all". The PINNED band leads the section and the fold is computed over
+  // what is left, so `Show all` can never hide a pin.
+  const sectionLayouts = shownSections.map((section) => {
+    const sectionKey = section.system
+      ? 'system'
+      : (section.group?.id ?? 'loose');
+    const { pinned, rest } = splitPinnedRuns(section.runs);
+    const folded = previewSectionRuns(rest, {
+      keep: (run) => {
+        if (run.id === activeRunId) {
+          return true;
+        }
+        const status = sidebarRunStatus(run);
+        return status === 'running' || status === 'needs-input';
+      },
+    });
+    const showingAll = expandedSections.has(sectionKey);
+    const ungroupedLabel =
+      section.group === null &&
+      !section.system &&
+      groups.length > 0 &&
+      section.runs.length > 0;
+    const sectionCollapsed = section.system
+      ? !systemOpen
+      : ungroupedLabel && !ungroupedOpen;
+    return {
+      ...section,
+      sectionKey,
+      drawn: [...pinned, ...(showingAll ? rest : folded.visible)],
+      folded,
+      showingAll,
+      ungroupedLabel,
+      sectionCollapsed,
+    };
+  });
+  const drawnRunIds = sectionLayouts.flatMap((layout) =>
+    (layout.group?.collapsed ?? layout.sectionCollapsed)
+      ? []
+      : layout.drawn.map((run) => run.id),
+  );
+
+  const runCommand = useLatestCallback(
+    (kind: ChatCommand['kind']): void => {
+      if (kind === 'toggle-sidebar') {
+        if (listCollapsed) {
+          showList();
+        } else if (activeRunId !== null && !narrowViewport) {
+          hideList();
+        }
+        return;
+      }
+      newChat();
+    },
+    [listCollapsed, activeRunId, narrowViewport, showList, hideList, newChat],
+  );
+  const commandSeen = useRef(command?.seq ?? 0);
+  useEffect(() => {
+    if (command === null || command.seq === commandSeen.current || isHosted) {
+      return;
+    }
+    commandSeen.current = command.seq;
+    runCommand(command.kind);
+  }, [command, isHosted, runCommand]);
+
+  const openDrawnRun = (runId: string | undefined): void => {
+    if (runId !== undefined && runId !== activeRunId) {
+      handleActivateRun(runId);
+    }
+  };
+  const stepDrawnRun = (delta: 1 | -1): void => {
+    const count = drawnRunIds.length;
+    if (count === 0) {
+      return;
+    }
+    const at = activeRunId === null ? -1 : drawnRunIds.indexOf(activeRunId);
+    openDrawnRun(
+      drawnRunIds[
+        at === -1 ? (delta === 1 ? 0 : count - 1) : (at + delta + count) % count
+      ],
+    );
+  };
+  useShortcuts(
+    {
+      'next-thread': () => stepDrawnRun(1),
+      'previous-thread': () => stepDrawnRun(-1),
+      'thread-by-number': (event) =>
+        openDrawnRun(drawnRunIds[chordIndex(event, 'thread-by-number')]),
+      'archive-thread': () => {
+        if (activeRunId === null) {
+          return false;
+        }
+        handleArchiveRun(activeRunId);
+      },
+      'rename-thread': () => {
+        if (activeRunId === null || narrowViewport) {
+          return false;
+        }
+        showList();
+        setListRenameRequest((count) => count + 1);
+      },
+      browser: () => {
+        if (!browserEnabled || activeRunId === null) {
+          return false;
+        }
+        writeThreadFlag(
+          activeRunId,
+          BROWSER_PANE_OPEN_KEY,
+          !(readThreadFlag(activeRunId, BROWSER_PANE_OPEN_KEY) ?? false),
+        );
+      },
+      'focus-composer': () => {
+        if (composerFieldRef.current === null) {
+          return false;
+        }
+        composerFieldRef.current.focus();
+      },
+      'composer-settings': () => {
+        if (
+          activeRun !== null &&
+          (activeRun.teamId !== null || !activeRun.agentKind)
+        ) {
+          return false;
+        }
+        setComposerSettingsRequest((count) => count + 1);
+      },
+      'transcript-top': (event) => {
+        const scroller = transcriptEndRef.current?.parentElement;
+        if (typingAt(event.target) || !scroller) {
+          return false;
+        }
+        followingRef.current = false;
+        scroller.scrollTop = 0;
+      },
+      'transcript-bottom': (event) => {
+        if (typingAt(event.target) || activeRunId === null) {
+          return false;
+        }
+        if (awayFromTail) {
+          backToTail();
+        } else {
+          jumpToLatest();
+        }
+      },
+    },
+    active && !isHosted && !isRemoteRuntime(),
+  );
 
   /** Show this section in full, or fold it back to its working set. */
   const handleToggleSectionAll = useLatestCallback((sectionKey: string) => {
@@ -10494,16 +10640,6 @@ export function Chats({
             agentNameOf={activeRun?.teamId ? shelfAgentName : undefined}
             onStop={handleStopMonitor}
           />
-          {activeRun?.teamId ? (
-            <WorkingAgentsChip
-              rows={startedAgents}
-              runId={activeRun.id}
-              api={chatApi}
-              client={client}
-              work={startedAgentsWork}
-              onOpenConversation={(row) => setCallPopup({ row, target: null })}
-            />
-          ) : null}
           <RunningSubagentChips
             running={sidePanelLive.subagents}
             threads={sidePanelLive.subagentThreads}
@@ -10555,6 +10691,16 @@ export function Chats({
               onOpen={openProgressTimeline}
             />
           )}
+          {activeRun?.teamId ? (
+            <WorkingAgentsChip
+              rows={startedAgents}
+              runId={activeRun.id}
+              api={chatApi}
+              client={client}
+              work={startedAgentsWork}
+              onOpenConversation={(row) => setCallPopup({ row, target: null })}
+            />
+          ) : null}
         </>
       }>
       {/* FIRST in the row, and the one chip here that is
@@ -10743,9 +10889,6 @@ export function Chats({
           signIn={resolveSignIn}
           retry={retryActiveRun}
           callContext={resolveCallReading}
-          memberTurnReading={
-            activeRun?.teamId ? resolveMemberTurnReading : null
-          }
           approvalRequestBody={approvalRequestBody}
           callChannel={callChannel}
           artifactUrl={artifactUrl}
@@ -10813,12 +10956,14 @@ export function Chats({
                         listCollapsed={listCollapsed}
                         listPinned={listPinned}
                         listFoldedForRoom={
-                          listAutoHidden && !listPinned && !tabletViewport
+                          listAutoHidden &&
+                          !listPinned &&
+                          !listHiddenByUser &&
+                          !tabletViewport
                         }
                         onCollapseList={collapseList}
                         onRestoreList={restoreList}
                         onShutInspector={shutInspector}
-                        onInspectorFits={setInspectorFits}
                       />
                     ) : null}
                     {/* On a phone the list is a PAGE of its own: hidden (and its
@@ -10862,7 +11007,7 @@ export function Chats({
                                 variant="ghost"
                                 size="icon"
                                 aria-label="Search all chats"
-                                title="Search all chats (⌘⇧F / Ctrl+Shift+F)"
+                                title={`Search all chats (${primaryKeys('chat-search')})`}
                                 onClick={() => setGlobalSearchOpen(true)}>
                                 <Search className="shrink-0" />
                               </Button>
@@ -10931,8 +11076,18 @@ export function Chats({
                             </li>
                           ) : (
                             <>
-                              {shownSections.map(
-                                ({ group, system, runs: sectionRuns }) => {
+                              {sectionLayouts.map(
+                                ({
+                                  group,
+                                  system,
+                                  runs: sectionRuns,
+                                  sectionKey,
+                                  drawn,
+                                  folded,
+                                  showingAll,
+                                  ungroupedLabel,
+                                  sectionCollapsed,
+                                }) => {
                                   // From the statuses the ROWS are showing, never from
                                   // the daemon column: a header computed from the row
                                   // would contradict its own children in exactly the
@@ -10942,58 +11097,11 @@ export function Chats({
                                     sectionRuns.map(sidebarRunStatus),
                                   );
                                   const sectionId = group?.id ?? null;
-                                  const sectionKey = system
-                                    ? 'system'
-                                    : (sectionId ?? 'loose');
                                   const isDropTarget =
                                     !system &&
                                     drag?.kind === 'run' &&
                                     dropSectionId === sectionId;
-                                  // A long section is folded to its WORKING set — the
-                                  // threads that are running or waiting on the user,
-                                  // plus the one that is open — and the rest go behind
-                                  // "Show all". A group of a hundred finished chats
-                                  // otherwise pushed every group below it off the
-                                  // screen, so the next group could only be reached by
-                                  // scrolling past conversations nobody was returning
-                                  // to. The header's count stays the section's TOTAL,
-                                  // so what the fold holds back is never in doubt.
-                                  // The PINNED band leads the section and the fold is
-                                  // computed over what is left. Two reasons it is
-                                  // taken out first rather than kept and `keep`-ed
-                                  // through: the fold preserves the caller's order, so
-                                  // a pinned row would sit wherever activity had put
-                                  // it — pinned and third — and `Show all` could
-                                  // otherwise hide one, which is the one thing a pin
-                                  // is a promise against.
-                                  const { pinned, rest } =
-                                    splitPinnedRuns(sectionRuns);
-                                  const folded = previewSectionRuns(rest, {
-                                    keep: (run) => {
-                                      if (run.id === activeRunId) {
-                                        return true;
-                                      }
-                                      const status = sidebarRunStatus(run);
-                                      return (
-                                        status === 'running' ||
-                                        status === 'needs-input'
-                                      );
-                                    },
-                                  });
-                                  const showingAll =
-                                    expandedSections.has(sectionKey);
-                                  const ungroupedLabel =
-                                    group === null &&
-                                    !system &&
-                                    groups.length > 0 &&
-                                    sectionRuns.length > 0;
-                                  const sectionCollapsed = system
-                                    ? !systemOpen
-                                    : ungroupedLabel && !ungroupedOpen;
-                                  const rows = [
-                                    ...pinned,
-                                    ...(showingAll ? rest : folded.visible),
-                                  ].map((run) => (
+                                  const rows = drawn.map((run) => (
                                     <ChatListItem
                                       key={run.id}
                                       runId={run.id}
@@ -11424,6 +11532,7 @@ export function Chats({
                                     </Button>
                                   }>
                                   <WhoChip
+                                    openRequest={composerSettingsRequest}
                                     target={target}
                                     teams={teams}
                                     cliDetections={cliDetections}
@@ -11728,8 +11837,8 @@ export function Chats({
                             }
                             onSearch={openChatSearch}
                             onTimeline={openProgressTimeline}
-                            onWaterfall={() => openAgentsPopup('waterfall')}
-                            onProcesses={() => openAgentsPopup('processes')}
+                            onWaterfall={() => openRunPopup('waterfall')}
+                            onProcesses={() => openRunPopup('processes')}
                             onNotes={() => openNotes(null)}
                             notesCount={
                               teamNotes.length > 0 ? teamNotes.length : null
@@ -11912,7 +12021,8 @@ export function Chats({
                             }>
                             <div
                               data-slot="transcript"
-                              className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto px-[max(16px,calc((100%_-_720px)/2))] py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
+                              style={TRANSCRIPT_COLUMN_GUTTER}
+                              className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto py-4 [overflow-anchor:none] [&>*:first-child]:mt-auto">
                               {/* A chat opens on its newest 1,000 items, so a long one
                     begins part-way through itself. SAID, rather than left as a
                     conversation that appears to start mid-sentence — and it is
@@ -12107,18 +12217,6 @@ export function Chats({
                               )}
                               <div ref={transcriptEndRef} />
                             </div>
-                            {activeRun === null ||
-                            hosted?.workingThreads === undefined ||
-                            hosted.workingThreads.length === 0 ? null : (
-                              <div
-                                data-slot="transcript-corner"
-                                className="flex shrink-0 justify-end px-4 pt-2">
-                                <WorkingThreadsCard
-                                  threads={hosted.workingThreads}
-                                  onOpenThread={hosted.onOpenThread}
-                                />
-                              </div>
-                            )}
 
                             {/* Between the scroller and the composer, and drawn OVER
                   the transcript from a zero-height row — see
@@ -12223,12 +12321,25 @@ export function Chats({
                         boundary of anything. The transcript's own scroll and
                         the card's elevation are what separate the two. */}
                         <div
-                          className={`flex flex-col gap-2 py-3 ${DOCK_COLUMN_GUTTER}`}>
+                          style={DOCK_COLUMN_GUTTER}
+                          className="flex flex-col gap-2 py-3">
                           <WaitingMessagesStrip
                             messages={waitingMessages.messages}
                             onDeliver={waitingMessages.deliver}
                             onRemove={waitingMessages.remove}
                           />
+                          {activeRun === null ||
+                          hosted?.workingThreads === undefined ||
+                          hosted.workingThreads.length === 0 ? null : (
+                            <div
+                              data-slot="transcript-corner"
+                              className="flex justify-end">
+                              <WorkingThreadsCard
+                                threads={hosted.workingThreads}
+                                onOpenThread={hosted.onOpenThread}
+                              />
+                            </div>
+                          )}
                           {/* The queue and the shelf share ONE reserved line. The
                           shelf keeps its row's height even when it holds no
                           chip (so a chip coming or going never moves the
@@ -12350,6 +12461,17 @@ export function Chats({
                                     if (isComposerSendKey(event)) {
                                       event.preventDefault();
                                       void sendFollowUp();
+                                      return;
+                                    }
+                                    if (
+                                      streaming &&
+                                      !isHosted &&
+                                      !searchOpen &&
+                                      isComposerStopKey(event) &&
+                                      !hasEscapeLayer()
+                                    ) {
+                                      event.preventDefault();
+                                      void cancel();
                                     }
                                   },
                                 }}
@@ -12418,6 +12540,7 @@ export function Chats({
                                   activeRun.agentKind ? (
                                   <>
                                     <WhoChip
+                                      openRequest={composerSettingsRequest}
                                       oneLine={docked || compactComposer}
                                       settings={{
                                         configProfiles: configProfiles.filter(
@@ -12601,7 +12724,6 @@ export function Chats({
                           publishedArtifacts,
                           workflows: runWorkflows,
                           onRevealWorkflow: revealWorkflow,
-                          timeline: timelinePanel,
                           tasksByAgent,
                           shellsByAgent,
                           workByAgent,
@@ -12612,15 +12734,8 @@ export function Chats({
                           terminalReasons,
                           metricsRunId: activeRun.id,
                           metricsByNode: Boolean(activeRun.teamId),
-                          waterfall: runWaterfall,
-                          waterfallSubtitle: runLabel(activeRun, teamNames),
                           processes: runProcesses,
-                          onPopupChange: setPanelPopup,
-                          popupRequest: agentsPopupRequestShown,
-                          onPopupRequestHandled: () => {
-                            setAgentsPopupRequest(null);
-                            onProcessesOpened?.();
-                          },
+                          onProcessesShown: setProcessesShown,
                           mcpByScope: mcp.byScope,
                           mcpLoading: mcp.loading,
                           onRefreshMcp: mcp.refresh,
@@ -12717,6 +12832,17 @@ export function Chats({
                           initialSelected: notesSelected,
                           onJump: jumpToSeq,
                         }}
+                      />
+                    ) : null}
+
+                    {activeRun ? (
+                      <RunPopups
+                        popup={runPopupShown}
+                        onClose={closeRunPopup}
+                        waterfall={runWaterfall}
+                        waterfallSubtitle={runLabel(activeRun, teamNames)}
+                        processes={runProcesses}
+                        onJump={jumpToSeq}
                       />
                     ) : null}
 

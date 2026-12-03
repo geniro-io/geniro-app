@@ -61,11 +61,10 @@ describe('MessageComposer actions', () => {
 });
 
 describe('MessageComposer one-line look', () => {
-  it('keeps the paperclip, the field, the chip and Send in one row on every width', () => {
+  it('keeps the paperclip, the field, the chip and Send in one row while the field is empty', () => {
     const card = render('line');
-    expect(card.className).not.toContain('flex-wrap');
-    expect(card.querySelector('textarea')!.className).not.toContain(
-      'basis-full',
+    expect(card.querySelector('textarea')!.className).not.toMatch(
+      /(^|\s)basis-full/,
     );
     const attach = card.querySelector('input[type="file"]')!;
     const field = card.querySelector('textarea')!;
@@ -89,6 +88,18 @@ describe('MessageComposer one-line look', () => {
         chip.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
+  });
+
+  it('gives a typed message the whole first row, the paperclip, chips and Send wrapping under it', () => {
+    const card = render('line');
+    const field = card.querySelector('textarea')!;
+    expect(card.className).toContain('flex-wrap');
+    expect(field.className).toContain('not-placeholder-shown:basis-full');
+    expect(field.className).toContain('not-placeholder-shown:order-first');
+    const send = [...card.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Send',
+    )!;
+    expect(send.parentElement!.className).toContain('ml-auto');
   });
 
   it('keeps the thread look on two rows, field first', () => {

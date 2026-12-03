@@ -21,7 +21,6 @@ import {
   BlockShell,
   BlockStateMark,
   type BlockStatus,
-  BlockToolFooter,
   REVEALABLE_CARD_CLASS,
   useWorkFold,
   WorkChip,
@@ -287,6 +286,31 @@ function CallTaskChip({
   );
 }
 
+/** A call's clock as the figures state it; nothing when it has none. */
+function CallClock({
+  slot,
+  clockMs,
+  clockRunning,
+}: {
+  slot: 'call-summary' | 'call-footer';
+  clockMs: number | null;
+  /** Whether the clock is still running — a call of it open, waits on its own work included. */
+  clockRunning: boolean;
+}): React.JSX.Element | null {
+  if (clockMs === null || clockMs <= 0) {
+    return null;
+  }
+  return (
+    <span
+      data-slot={`${slot}-worked`}
+      title={callClockTitle(clockMs, clockRunning)}
+      className="flex shrink-0 items-center gap-1 tabular-nums">
+      <Timer aria-hidden="true" className="size-3" />
+      {clockRunning ? formatElapsed(clockMs) : formatDuration(clockMs)}
+    </span>
+  );
+}
+
 /**
  * The callee's figures — its task chip, how full its window is, and what it
  * spent — drawn ONE way whether the card is shut or open.
@@ -339,15 +363,7 @@ function CallFigures({
 }): React.JSX.Element {
   return (
     <>
-      {clockMs === null || clockMs <= 0 ? null : (
-        <span
-          data-slot={`${slot}-worked`}
-          title={callClockTitle(clockMs, clockRunning)}
-          className="flex shrink-0 items-center gap-1 tabular-nums">
-          <Timer aria-hidden="true" className="size-3" />
-          {clockRunning ? formatElapsed(clockMs) : formatDuration(clockMs)}
-        </span>
-      )}
+      <CallClock slot={slot} clockMs={clockMs} clockRunning={clockRunning} />
       {/* WHAT IT IS ON, without opening the card — asked for beside the
           figures ("also current tasks icon with popover"). The list is the
           callee's own, folded out of this block. */}
@@ -371,6 +387,7 @@ function CallFigures({
 /** What a call card states about its callee's conversation, the daemon's figures first. */
 interface CallReadings {
   clockMs: number | null;
+  clockRunning: boolean;
   figures: (slot: 'call-summary' | 'call-footer') => React.JSX.Element;
   hasFigures: boolean;
   /** The ring, its words and the spend alone, for the shut row beside its clock. */
@@ -481,6 +498,7 @@ function useCallReadings(block: CallBlockEntry, callee: string): CallReadings {
         />
       ),
     clockMs,
+    clockRunning,
     hasFigures,
     /**
      * Every tool the callee ran in this CONVERSATION, on the same rule — the
@@ -495,6 +513,40 @@ function useCallReadings(block: CallBlockEntry, callee: string): CallReadings {
     costUsd: usage.costUsd,
     estimatedCostUsd: usage.estimatedCostUsd ?? null,
   };
+}
+
+/**
+ * A call's message field with its figures under it, shared by the card's open
+ * row and the whole-conversation popup. The figures stay when there is no field.
+ */
+function CallMessageFooter({
+  block,
+  callee,
+  caller,
+  calleeAgent,
+  figures,
+}: {
+  block: CallBlockEntry;
+  callee: string;
+  caller: string | null;
+  calleeAgent: string | null;
+  figures: React.ReactNode;
+}): React.JSX.Element {
+  if (block.calleeMemberId === null) {
+    return <>{figures}</>;
+  }
+  return (
+    <CallMessagePanel
+      blockId={block.id}
+      callId={block.callId}
+      calleeMemberId={block.calleeMemberId}
+      callee={callee}
+      calleeAgent={calleeAgent}
+      caller={caller}
+      running={block.status === 'running'}
+      figures={figures}
+    />
+  );
 }
 
 /**
@@ -517,50 +569,45 @@ function CallFooterRow({
   readings: CallReadings;
   className?: string;
 }): React.JSX.Element {
-  // The block's own status, not the card's: a call still pending — queued
-  // under the run's cap, or not yet started — has no turn to join yet.
-  const callRunning = block.status === 'running';
   const failed = block.status === 'failed';
+  const figures = readings.hasFigures ? readings.figures('call-footer') : null;
+  const line =
+    readings.toolCount === 0 && figures === null && !failed ? null : (
+      <div
+        data-slot="block-footer"
+        className={cn(
+          'flex min-w-0 items-center gap-[12px] whitespace-nowrap type-meta text-hint tabular-nums',
+          className,
+        )}>
+        {failed ? <span>finished with an error</span> : null}
+        {readings.toolCount === 0 ? null : (
+          <span
+            data-slot="block-footer-count"
+            title={
+              readings.toolCountIsConversation
+                ? `Every tool ${callee} has run in this conversation, its sub-agents' not included`
+                : undefined
+            }>
+            {readings.toolCount} tool{readings.toolCount === 1 ? '' : 's'}
+          </span>
+        )}
+        {figures === null ? null : (
+          <span
+            data-slot="call-footer-figures"
+            className="ml-auto flex items-center gap-[12px]">
+            {figures}
+          </span>
+        )}
+      </div>
+    );
   return (
-    <>
-      {block.calleeMemberId !== null ? (
-        <CallMessagePanel
-          blockId={block.id}
-          callId={block.callId}
-          calleeMemberId={block.calleeMemberId}
-          callee={callee}
-          calleeAgent={calleeAgent}
-          caller={caller}
-          running={callRunning}
-        />
-      ) : null}
-      <BlockToolFooter
-        count={readings.toolCount}
-        className={className}
-        {...(readings.toolCountIsConversation
-          ? {
-              countTitle: `Every tool ${callee} has run in this conversation, its sub-agents' not included`,
-            }
-          : {})}
-        // The SAME figures the shut band draws — task chip, ring and cost,
-        // in the band's own size — pushed to the right as they sit
-        // there, so opening the card never changes how its numbers look.
-        note={
-          failed || readings.hasFigures ? (
-            <>
-              {failed ? <span>finished with an error</span> : null}
-              {readings.hasFigures ? (
-                <span
-                  data-slot="call-footer-figures"
-                  className="ml-auto flex items-center gap-2 whitespace-nowrap text-xs">
-                  {readings.figures('call-footer')}
-                </span>
-              ) : null}
-            </>
-          ) : undefined
-        }
-      />
-    </>
+    <CallMessageFooter
+      block={block}
+      callee={callee}
+      caller={caller}
+      calleeAgent={calleeAgent}
+      figures={line}
+    />
   );
 }
 
@@ -745,6 +792,84 @@ export function CallConversationBody({
   );
 }
 
+/** Whether a call's own work is still running: the state its row's spinner reads. */
+function isRunningBlock(block: CallBlockEntry): boolean {
+  return (
+    blockStatusOf(
+      block.calleeWorking ? 'running' : block.status,
+      block.queued === true,
+    ) === 'running'
+  );
+}
+
+/**
+ * The call the team activity header states: the newest running one, else the
+ * newest. `blocks` come in the order the turn made them.
+ */
+function headerCallOf(blocks: readonly CallBlockEntry[]): CallBlockEntry {
+  const newestFirst = [...blocks].reverse();
+  return newestFirst.find(isRunningBlock) ?? newestFirst[0]!;
+}
+
+/**
+ * One call's stats — the agent it ran on, its clock, its context ring and its
+ * spend — drawn in the team activity header. The rows carry none of them.
+ */
+function CallStatsCluster({
+  block,
+  nodes,
+}: {
+  block: CallBlockEntry;
+  nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
+}): React.JSX.Element | null {
+  const identities = useContext(AgentIdentityContext);
+  const { callee } = callPartiesOf(block, nodes);
+  const readings = useCallReadings(block, callee);
+  const poolTotal =
+    (block.calleeMemberId === null
+      ? undefined
+      : nodes?.get(block.calleeMemberId)?.pool?.length) ?? 0;
+  const poolMember = poolTotal > 1 ? (block.member ?? null) : null;
+  const poolTitle =
+    poolMember === null
+      ? undefined
+      : `Pool member ${poolMember} of ${poolTotal}`;
+  const calleeKind = calleeAgentOf(block, nodes);
+  const calleeAgent =
+    calleeKind === null ? null : agentShortName(identities, calleeKind);
+  const agentBadge =
+    poolMember !== null
+      ? `${calleeAgent ?? 'agent'} · ${poolMember}/${poolTotal}`
+      : calleeAgent === callee
+        ? null
+        : calleeAgent;
+  const clockDrawn = readings.clockMs !== null && readings.clockMs > 0;
+  if (agentBadge === null && !clockDrawn && readings.contextFigures === null) {
+    return null;
+  }
+  return (
+    <span
+      data-slot="call-header-figures"
+      className="flex shrink-0 items-center gap-[8px]">
+      {agentBadge === null ? null : (
+        <WorkChip title={poolTitle} aria-label={poolTitle}>
+          {agentBadge}
+        </WorkChip>
+      )}
+      <CallClock
+        slot="call-summary"
+        clockMs={readings.clockMs}
+        clockRunning={readings.clockRunning}
+      />
+      {readings.contextFigures === null ? null : (
+        <span className="flex items-center gap-[8px] text-[12px] text-hint max-sm:hidden">
+          {readings.contextFigures}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /**
  * The team activity of one turn: every agent-to-agent call it made is a row of
  * one block. A row opens in place to the callee's conversation, its message box
@@ -762,13 +887,7 @@ export function CallActivityBlock({
   if (blocks.length === 0) {
     return null;
   }
-  const running = blocks.filter(
-    (block) =>
-      blockStatusOf(
-        block.calleeWorking ? 'running' : block.status,
-        block.queued === true,
-      ) === 'running',
-  ).length;
+  const running = blocks.filter(isRunningBlock).length;
   const queued = blocks.filter((block) => block.queued === true).length;
   const meta = [
     `${blocks.length} call${blocks.length === 1 ? '' : 's'}`,
@@ -782,7 +901,10 @@ export function CallActivityBlock({
       eyebrow="Team activity"
       eyebrowIcon={<UsersRound aria-hidden="true" />}
       title="Team activity"
-      meta={meta}>
+      meta={meta}
+      headerAction={
+        <CallStatsCluster block={headerCallOf(blocks)} nodes={nodes} />
+      }>
       <WorkRows>
         {blocks.map((block) => (
           <CallRow
@@ -807,28 +929,10 @@ const CallRow = memo(function CallRow({
   nodes?: ReadonlyMap<string, TranscriptNodeMeta>;
   chatAgentName?: string | null;
 }): React.JSX.Element {
-  const identities = useContext(AgentIdentityContext);
   const avatarOf = (id: string | null): AvatarLook | undefined =>
     id === null ? undefined : nodes?.get(id)?.avatar;
   const { callee, caller } = callPartiesOf(block, nodes);
   const calleeKind = calleeAgentOf(block, nodes);
-  const calleeAgent =
-    calleeKind === null ? null : agentShortName(identities, calleeKind);
-  const poolTotal =
-    (block.calleeMemberId === null
-      ? undefined
-      : nodes?.get(block.calleeMemberId)?.pool?.length) ?? 0;
-  const poolMember = poolTotal > 1 ? (block.member ?? null) : null;
-  const poolTitle =
-    poolMember === null
-      ? undefined
-      : `Pool member ${poolMember} of ${poolTotal}`;
-  const agentBadge =
-    poolMember !== null
-      ? `${calleeAgent ?? 'agent'} · ${poolMember}/${poolTotal}`
-      : calleeAgent === callee
-        ? null
-        : calleeAgent;
   // A callee carrying on by itself after the call settled is working IN this
   // row — its live row is drawn inside it — so the row's state spins with it.
   // The call itself stays settled: `CallFooterRow` still reads the call.
@@ -919,12 +1023,6 @@ const CallRow = memo(function CallRow({
                 ? `${callee} is running ${activity}`
                 : `${callee} is ${calleeWord.toLowerCase()}...`;
   const tasks = callBlockTasks(block);
-  const clockText =
-    readings.clockMs !== null && readings.clockMs > 0
-      ? status === 'running'
-        ? formatElapsed(readings.clockMs)
-        : formatDuration(readings.clockMs)
-      : null;
   const lineSaysIt = folded.open && status === 'running';
   const heldMark =
     heldText === null || lineSaysIt ? null : (
@@ -1029,21 +1127,11 @@ const CallRow = memo(function CallRow({
               callee={callee}
             />
           ) : null}
-          {agentBadge ? (
-            <WorkChip title={poolTitle} aria-label={poolTitle}>
-              {agentBadge}
-            </WorkChip>
-          ) : null}
         </>
       }
       state={
         <BlockStateMark
           status={waiting === null ? status : 'waiting'}
-          time={
-            clockText === null ? null : (
-              <span data-slot="call-summary-worked">{clockText}</span>
-            )
-          }
           title={waitingTitle}
         />
       }
@@ -1053,14 +1141,6 @@ const CallRow = memo(function CallRow({
         onToggle: folded.toggle,
         onCollapse: folded.collapse,
         rootRef: folded.rootRef,
-        headerAction:
-          folded.open || readings.contextFigures === null ? undefined : (
-            <span
-              data-slot="call-summary-figures"
-              className="flex shrink-0 items-center gap-[8px] text-[12px] text-hint max-sm:hidden">
-              {readings.contextFigures}
-            </span>
-          ),
       }}>
       <div data-slot="call-expanded" className="flex flex-col gap-[8px]">
         <CallRecentMessages
@@ -1090,41 +1170,38 @@ const CallRow = memo(function CallRow({
             />
           ),
         )}
-        {block.calleeMemberId === null ? null : (
-          <CallMessagePanel
-            blockId={block.id}
-            callId={block.callId}
-            calleeMemberId={block.calleeMemberId}
-            callee={callee}
-            calleeAgent={calleeKind}
-            caller={caller}
-            running={block.status === 'running'}
-          />
-        )}
-        <CallFiguresLine
-          toolCount={readings.toolCount}
-          toolsTitle={
-            readings.toolCountIsConversation
-              ? `Every tool ${callee} has run in this conversation, its sub-agents' not included`
-              : undefined
-          }
-          contextTokens={readings.contextTokens}
-          contextWindowTokens={readings.contextWindowTokens}
-          contextEstimated={readings.contextEstimated}
-          costUsd={readings.costUsd}
-          estimatedCostUsd={readings.estimatedCostUsd}
-          onShowWhole={
-            detailHost === null
-              ? undefined
-              : () =>
-                  detailHost.openConversation(
-                    conversationRowOf(block, {
-                      callee,
-                      caller,
-                      nodes,
-                      status: waiting === null ? status : 'waiting',
-                    }),
-                  )
+        <CallMessageFooter
+          block={block}
+          callee={callee}
+          caller={caller}
+          calleeAgent={calleeKind}
+          figures={
+            <CallFiguresLine
+              toolCount={readings.toolCount}
+              toolsTitle={
+                readings.toolCountIsConversation
+                  ? `Every tool ${callee} has run in this conversation, its sub-agents' not included`
+                  : undefined
+              }
+              contextTokens={readings.contextTokens}
+              contextWindowTokens={readings.contextWindowTokens}
+              contextEstimated={readings.contextEstimated}
+              costUsd={readings.costUsd}
+              estimatedCostUsd={readings.estimatedCostUsd}
+              onShowWhole={
+                detailHost === null
+                  ? undefined
+                  : () =>
+                      detailHost.openConversation(
+                        conversationRowOf(block, {
+                          callee,
+                          caller,
+                          nodes,
+                          status: waiting === null ? status : 'waiting',
+                        }),
+                      )
+              }
+            />
           }
         />
       </div>

@@ -193,6 +193,7 @@ export function installRemoteBridge(): void {
     onDaemonMigrating: () => noSubscription(),
     onClearAgentCaches: () => noSubscription(),
     onOpenGuide: () => noSubscription(),
+    onMenuCommand: () => noSubscription(),
     onFlushLineMeasurements: () => noSubscription(),
     onSettingsChanged: () => noSubscription(),
     pickProjectFolder: (defaultPath?: string) =>
@@ -403,6 +404,8 @@ export function installRemoteBridge(): void {
       invoke(IPC.restartDaemon) as ReturnType<GeniroApi['restartDaemon']>,
     toggleDevTools: () =>
       invoke(IPC.toggleDevTools) as ReturnType<GeniroApi['toggleDevTools']>,
+    closeWindow: () =>
+      invoke(IPC.closeWindow) as ReturnType<GeniroApi['closeWindow']>,
     notify: (notification) =>
       invoke(IPC.notify, [notification]) as ReturnType<GeniroApi['notify']>,
     retractNotification: (runId) =>

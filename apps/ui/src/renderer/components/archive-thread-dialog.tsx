@@ -218,6 +218,40 @@ export function stillRunningLines(
 }
 
 /**
+ * What the lessons row shows: no estimate will come (`off`), one is being read
+ * (`checking`), or it has answered, with `estimate` null when the read failed.
+ */
+export type ArchiveLessons =
+  | { state: 'off' }
+  | { state: 'checking' }
+  | { state: 'answered'; estimate: ThreadLessonEstimateDto | null };
+
+/** The estimate of a thread that offers its lessons: one with signals to learn from. */
+function offeredLessons(
+  lessons: ArchiveLessons,
+): ThreadLessonEstimateDto | null {
+  return lessons.state === 'answered' &&
+    lessons.estimate !== null &&
+    lessons.estimate.signals > 0
+    ? lessons.estimate
+    : null;
+}
+
+/** The line under the lessons box: what it says about the thread's lessons. */
+function lessonsLine(
+  lessons: ArchiveLessons,
+  offered: ThreadLessonEstimateDto | null,
+  lessonModel: string | null,
+): string {
+  if (offered !== null) {
+    return lessonTypicalLabel(offered.typical, lessonModel);
+  }
+  return lessons.state === 'checking'
+    ? 'Checking this thread for lessons…'
+    : 'No lessons to extract from this thread';
+}
+
+/**
  * The one confirm every archive asks. A settled thread is only filed away, so
  * it is told what that costs (the row) and what it does not (the
  * conversation); a thread with work in flight has that work stopped, the one
@@ -243,7 +277,7 @@ export function ArchiveThreadDialog({
   processes?: readonly ArchiveProcess[] | null;
   busy: boolean;
   error: string | null;
-  lessons: ThreadLessonEstimateDto | null;
+  lessons: ArchiveLessons;
   extractLessons: boolean;
   lessonModel: string | null;
   onExtractLessonsChange: (extract: boolean) => void;
@@ -251,6 +285,7 @@ export function ArchiveThreadDialog({
   onConfirm: () => void;
 }): React.JSX.Element {
   const copy = archiveDialogCopy(target);
+  const offered = offeredLessons(lessons);
   const label = target?.label ?? '';
   const stops = archiveStopsWork(target);
   const lines =
@@ -308,25 +343,30 @@ export function ArchiveThreadDialog({
           )}
         </>
       )}
-      {lessons !== null && lessons.signals > 0 ? (
+      {lessons.state === 'off' ? null : (
         <label
           data-slot="archive-extract-lessons"
-          title={lessonExtractionTitle(lessons, lessonModel)}
+          title={
+            offered === null
+              ? undefined
+              : lessonExtractionTitle(offered, lessonModel)
+          }
           className="mt-3 grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-0.5 text-foreground">
           <input
             type="checkbox"
             className="size-4 accent-primary"
-            checked={extractLessons}
+            disabled={offered === null}
+            checked={offered !== null && extractLessons}
             onChange={(event) => onExtractLessonsChange(event.target.checked)}
           />
           <span>Extract lessons first</span>
           <span
             data-slot="archive-lessons-typical"
             className="col-start-2 text-xs text-muted-foreground">
-            {lessonTypicalLabel(lessons.typical, lessonModel)}
+            {lessonsLine(lessons, offered, lessonModel)}
           </span>
         </label>
-      ) : null}
+      )}
     </ConfirmDialog>
   );
 }
@@ -364,7 +404,9 @@ export function useArchiveThread({
   const [target, setTarget] = useState<ArchiveTarget | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lessons, setLessons] = useState<ThreadLessonEstimateDto | null>(null);
+  const [lessonsAnswer, setLessonsAnswer] = useState<ArchiveLessons>({
+    state: 'off',
+  });
   const [extractChoice, setExtractChoice] = useState<boolean | null>(null);
   const [workers, setWorkers] = useState<readonly string[] | null>(null);
   const [processes, setProcesses] = useState<readonly ArchiveProcess[] | null>(
@@ -436,29 +478,32 @@ export function useArchiveThread({
       .estimateLessons({ runId: targetId })
       .then((answer) => {
         if (live) {
-          setLessons(answer);
+          setLessonsAnswer({ state: 'answered', estimate: answer });
         }
       })
       .catch(() => {
         if (live) {
-          setLessons(null);
+          setLessonsAnswer({ state: 'answered', estimate: null });
         }
       });
     return () => {
       live = false;
     };
   }, [lessonsApi, targetId]);
+  const offered = offeredLessons(lessonsAnswer);
   const lessonModel = useModelDisplayName(
     agentsApi,
-    lessons?.estimate.agentKind ?? null,
-    lessons?.estimate.model ?? null,
+    offered?.estimate.agentKind ?? null,
+    offered?.estimate.model ?? null,
   );
-  const offersLessons = lessons !== null && lessons.signals > 0;
-  const extractLessons = extractChoice ?? lessons?.lessonsOn ?? false;
+  const offersLessons = offered !== null;
+  const extractLessons = extractChoice ?? offered?.lessonsOn ?? false;
 
   const ask = useLatestCallback((next: ArchiveTarget): void => {
     setError(null);
-    setLessons(null);
+    setLessonsAnswer(
+      lessonsApi === null ? { state: 'off' } : { state: 'checking' },
+    );
     setExtractChoice(null);
     setWorkers(null);
     setProcesses(null);
@@ -493,7 +538,7 @@ export function useArchiveThread({
         processes={processes}
         busy={busy}
         error={error}
-        lessons={lessons}
+        lessons={lessonsAnswer}
         extractLessons={extractLessons}
         lessonModel={lessonModel}
         onExtractLessonsChange={setExtractChoice}

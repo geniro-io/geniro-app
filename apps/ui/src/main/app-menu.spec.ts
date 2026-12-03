@@ -179,14 +179,9 @@ describe('applicationMenuTemplate', () => {
     // The three halves that do not change are role menus, so they keep the
     // platform's labels, accelerators and behaviour for free — a hand-built
     // Edit menu is how Paste and Match Style or the Speech submenu go missing.
-    expect(applicationMenuTemplate(APP).map((item) => item.role)).toEqual([
-      undefined, // the app menu — spelled out for the version row
-      'fileMenu',
-      'editMenu',
-      undefined, // View — spelled out, being the one that changes
-      'windowMenu',
-      'help',
-    ]);
+    expect(
+      applicationMenuTemplate(APP).map((item) => item.role ?? item.label),
+    ).toEqual(['Geniro', 'File', 'editMenu', 'View', 'windowMenu', 'help']);
     // The app menu keeps every row Electron's own `appMenu` role builds, in
     // order, with only the version added — so a role dropped from it (Services,
     // Hide Others) has to be stated here rather than going missing in silence.
@@ -195,6 +190,8 @@ describe('applicationMenuTemplate', () => {
     ).toEqual([
       'about',
       `Version ${VERSION}`,
+      'separator',
+      'Settings…',
       'separator',
       'services',
       'separator',
@@ -220,10 +217,12 @@ describe('applicationMenuTemplate', () => {
       'zoomOut',
       'separator',
       'togglefullscreen',
+      'separator',
+      'Toggle Sidebar',
     ]);
   });
 
-  it('gives Help one row, Geniro guide, and that row opens the guide', () => {
+  it('leads Help with Geniro guide, and that row opens the guide', () => {
     const openGuide = vi.fn();
     const help = applicationMenuTemplate({ ...APP, openGuide }).find(
       (item) => item.role === 'help',
@@ -231,7 +230,10 @@ describe('applicationMenuTemplate', () => {
     const submenu = help?.submenu;
     const rows = Array.isArray(submenu) ? submenu : [];
 
-    expect(rows.map((row) => row.label)).toEqual(['Geniro guide']);
+    expect(rows.map((row) => row.label)).toEqual([
+      'Geniro guide',
+      'Keyboard Shortcuts',
+    ]);
     (rows[0]?.click as (() => void) | undefined)?.();
     expect(openGuide).toHaveBeenCalledOnce();
   });
@@ -407,6 +409,61 @@ describe('applicationMenuTemplate', () => {
     row?.click?.(null as never, undefined, null as never);
 
     expect(mocks.sent).toEqual([IPC.onClearAgentCaches]);
+  });
+
+  const submenuOf = (label: string): MenuItemConstructorOptions[] => {
+    const menu = applicationMenuTemplate(APP).find(
+      (item) => item.label === label || item.role === label,
+    );
+    if (!menu || !Array.isArray(menu.submenu)) {
+      throw new Error(`the template has no ${label} submenu`);
+    }
+    return menu.submenu;
+  };
+
+  it('puts Claude Code’s thread keys in File: ⌘N, ⌘W for the thread, ⇧⌘W for the window', () => {
+    const file = submenuOf('File');
+
+    expect(
+      file.map((item) => [
+        item.role ?? item.type ?? item.label,
+        item.accelerator,
+      ]),
+    ).toEqual([
+      ['New Thread', 'Cmd+N'],
+      ['separator', undefined],
+      ['Close Thread', 'Cmd+W'],
+      ['close', 'Cmd+Shift+W'],
+    ]);
+  });
+
+  it.each([
+    ['File', 'New Thread', 'new-thread'],
+    ['File', 'Close Thread', 'close-thread'],
+    ['View', 'Toggle Sidebar', 'toggle-sidebar'],
+    ['help', 'Keyboard Shortcuts', 'shortcuts'],
+    ['Geniro', 'Settings…', 'settings'],
+  ])('sends %s → %s to the focused window as %s', (menu, label, command) => {
+    const row = submenuOf(menu).find((item) => item.label === label);
+    const sent: unknown[][] = [];
+    mocks.focused = {
+      webContents: {
+        send: (...args: unknown[]) => sent.push(args),
+      },
+    };
+
+    row?.click?.(null as never, undefined, null as never);
+
+    expect(sent).toEqual([[IPC.onMenuCommand, command]]);
+  });
+
+  it('binds ⌘B, ⌘, and ⌘/ to their rows', () => {
+    const accelerator = (menu: string, label: string): unknown =>
+      submenuOf(menu).find((item) => item.label === label)?.accelerator;
+
+    expect(accelerator('View', 'Toggle Sidebar')).toBe('Cmd+B');
+    expect(accelerator('Geniro', 'Settings…')).toBe('Cmd+,');
+    expect(accelerator('help', 'Keyboard Shortcuts')).toBe('Cmd+/');
   });
 });
 

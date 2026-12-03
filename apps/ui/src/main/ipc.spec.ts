@@ -562,6 +562,16 @@ describe('registerIpc daemon configuration refresh', () => {
     expect(mocks.updateSettings).not.toHaveBeenCalled();
   });
 
+  it('closes the calling window only', async () => {
+    const close = vi.fn();
+    mocks.fromWebContents.mockReturnValueOnce({ close } as never);
+
+    await handler(IPC.closeWindow)(event);
+
+    expect(mocks.fromWebContents).toHaveBeenCalledWith(event.sender);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('toggles DevTools on the calling window only', async () => {
     await handler(IPC.toggleDevTools)(event);
 

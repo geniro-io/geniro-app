@@ -57,7 +57,7 @@ export function FastActionsButton({
         aria-expanded={open}
         data-slot="fast-actions-button"
         className="rounded-full text-muted-foreground"
-        onClick={() => setOpen(true)}>
+        onClick={() => setOpen((was) => !was)}>
         <Zap aria-hidden="true" className="size-4" />
       </Button>
       <Menu

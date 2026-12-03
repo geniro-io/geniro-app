@@ -201,6 +201,68 @@ export interface RelayedQuestionLine {
 }
 
 /**
+ * What a thread's waiting request is about: the way into its chat, the thread
+ * as its node shows it (faces, title, labels) and the messages it sent right
+ * before it. One block for the manager chat's card and the Needs you gallery,
+ * so both say the same about the thread.
+ */
+export function ThreadRequestContext({
+  threadRunId,
+  threadRequestId,
+  title,
+  attached,
+  closed = false,
+  asked = null,
+  slot = 'thread-question',
+}: {
+  threadRunId: string;
+  threadRequestId: string | null;
+  /** The thread's title, until its identity is known. */
+  title: string;
+  attached?: QuestionAttachmentSet;
+  /** No longer open: its messages are read only when asked for. */
+  closed?: boolean;
+  /** Drawn between the thread and its messages: a closed question's own line. */
+  asked?: React.ReactNode;
+  slot?: string;
+}): React.JSX.Element {
+  const known = useThreadIdentity(threadRunId);
+  const open = useContext(ThreadOpenContext);
+  const identity = known ?? bareThreadIdentity(title);
+  return (
+    <>
+      {open === null ? null : (
+        <div
+          data-slot={`${slot}-actions`}
+          className="-mx-1 flex flex-wrap items-center gap-1">
+          <ThreadActionButton
+            slot={`${slot}-open-chat`}
+            label={`Open the chat of ${identity.title}`}
+            title="Show this thread and open its chat"
+            icon={<MessageSquareText aria-hidden="true" />}
+            onClick={() => open(threadRunId)}>
+            Open chat
+          </ThreadActionButton>
+        </div>
+      )}
+      <ThreadHead
+        identity={identity}
+        slot={slot}
+        onOpen={open === null ? undefined : () => open(threadRunId)}
+      />
+      {asked}
+      <QuestionContextMessages
+        threadRunId={threadRunId}
+        threadRequestId={threadRequestId}
+        attachments={attached}
+        attachmentsVariant="chips"
+        folded={closed}
+      />
+    </>
+  );
+}
+
+/**
  * A managed thread's question or approval, drawn in the command center
  * manager's chat: headed by the thread as its node on the graph shows it,
  * with the thread's own card under it — answering that answers the thread.
@@ -229,9 +291,6 @@ export function ThreadQuestionCard({
   question?: RelayedQuestionLine | null;
   children: React.ReactNode;
 }): React.JSX.Element {
-  const known = useThreadIdentity(relay.threadRunId);
-  const open = useContext(ThreadOpenContext);
-  const identity = known ?? bareThreadIdentity(relay.threadTitle);
   const state = stateOf(verdict, expired);
   const meta = STATE_META[state];
   const note = verdict === null ? null : deliveryNote(outcome);
@@ -272,50 +331,33 @@ export function ThreadQuestionCard({
         handle={relay.handle}
         waiting={state === 'waiting'}
       />
-      {open === null ? null : (
-        <div
-          data-slot="thread-question-actions"
-          className="-mx-1 flex flex-wrap items-center gap-1">
-          <ThreadActionButton
-            slot="thread-question-open-chat"
-            label={`Open the chat of ${identity.title}`}
-            title="Show this thread and open its chat"
-            icon={<MessageSquareText aria-hidden="true" />}
-            onClick={() => open(relay.threadRunId)}>
-            Open chat
-          </ThreadActionButton>
-        </div>
-      )}
-      <ThreadHead
-        identity={identity}
-        slot="thread-question"
-        onOpen={open === null ? undefined : () => open(relay.threadRunId)}
-      />
-      {state === 'closed' && question !== null ? (
-        <Row
-          gap={1.5}
-          data-slot="thread-question-asked"
-          title={
-            question.heading === null
-              ? question.line
-              : `${question.heading} · ${question.line}`
-          }>
-          {question.heading === null ? null : (
-            <RowText className="shrink-0 max-w-[45%] text-xs font-medium text-foreground">
-              {question.heading}
-            </RowText>
-          )}
-          <RowText className="flex-1 text-xs text-muted-foreground">
-            {question.line}
-          </RowText>
-        </Row>
-      ) : null}
-      <QuestionContextMessages
+      <ThreadRequestContext
         threadRunId={relay.threadRunId}
         threadRequestId={relay.threadRequestId ?? null}
-        attachments={relay.attached}
-        attachmentsVariant="chips"
-        folded={state === 'closed'}
+        title={relay.threadTitle}
+        attached={relay.attached}
+        closed={state === 'closed'}
+        asked={
+          state === 'closed' && question !== null ? (
+            <Row
+              gap={1.5}
+              data-slot="thread-question-asked"
+              title={
+                question.heading === null
+                  ? question.line
+                  : `${question.heading} · ${question.line}`
+              }>
+              {question.heading === null ? null : (
+                <RowText className="shrink-0 max-w-[45%] text-xs font-medium text-foreground">
+                  {question.heading}
+                </RowText>
+              )}
+              <RowText className="flex-1 text-xs text-muted-foreground">
+                {question.line}
+              </RowText>
+            </Row>
+          ) : null
+        }
       />
       {state === 'closed' ? (
         <p className="text-xs text-muted-foreground">

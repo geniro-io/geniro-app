@@ -8,6 +8,7 @@ import {
 } from 'electron';
 
 import { IPC } from '../shared/contracts';
+import { acceleratorOf, type MenuCommand } from '../shared/shortcuts';
 
 /**
  * Where `pnpm storybook` serves the component catalog.
@@ -90,6 +91,8 @@ export function applicationMenuTemplate({
         { role: 'about' },
         { label: `Version ${version}`, enabled: false },
         { type: 'separator' },
+        commandItem('settings', 'Settings…'),
+        { type: 'separator' },
         { role: 'services', submenu: [] },
         { type: 'separator' },
         { role: 'hide' },
@@ -99,7 +102,19 @@ export function applicationMenuTemplate({
         { role: 'quit' },
       ],
     },
-    { role: 'fileMenu' },
+    {
+      label: 'File',
+      submenu: [
+        commandItem('new-thread', 'New Thread'),
+        { type: 'separator' },
+        commandItem('close-thread', 'Close Thread'),
+        {
+          role: 'close',
+          label: 'Close Window',
+          accelerator: acceleratorOf('close-window'),
+        },
+      ],
+    },
     { role: 'editMenu' },
     {
       label: 'View',
@@ -148,12 +163,17 @@ export function applicationMenuTemplate({
         { role: 'zoomOut' },
         { type: 'separator' },
         { role: 'togglefullscreen' },
+        { type: 'separator' },
+        commandItem('toggle-sidebar', 'Toggle Sidebar'),
       ],
     },
     { role: 'windowMenu' },
     {
       role: 'help',
-      submenu: [{ label: 'Geniro guide', click: () => openGuide() }],
+      submenu: [
+        { label: 'Geniro guide', click: () => openGuide() },
+        commandItem('shortcuts', 'Keyboard Shortcuts'),
+      ],
     },
   ];
 }
@@ -192,6 +212,17 @@ export function showGuideIn(
   );
 }
 
+function commandItem(
+  command: MenuCommand,
+  label: string,
+): MenuItemConstructorOptions {
+  return {
+    label,
+    accelerator: acceleratorOf(command),
+    click: () => sendToFocusedWindow(IPC.onMenuCommand, command),
+  };
+}
+
 /**
  * Hand one menu press to the window the user is actually looking at.
  *
@@ -201,8 +232,8 @@ export function showGuideIn(
  * there is none — a menu is reachable while every window is closed, and the
  * work belongs to a renderer.
  */
-function sendToFocusedWindow(channel: string): void {
-  BrowserWindow.getFocusedWindow()?.webContents.send(channel);
+function sendToFocusedWindow(channel: string, ...args: unknown[]): void {
+  BrowserWindow.getFocusedWindow()?.webContents.send(channel, ...args);
 }
 
 /**

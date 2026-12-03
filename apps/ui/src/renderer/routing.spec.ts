@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { formatRoute, parseRoute, type Route } from './routing';
+import { SETTINGS_SECTIONS } from './settings/settings-sections';
 
 /** One example per arm, plus an id needing percent-encoding on both sides. */
 const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
@@ -47,7 +48,12 @@ const EXAMPLES: readonly { label: string; hash: string; route: Route }[] = [
   {
     label: 'settings',
     hash: '#/settings',
-    route: { view: 'settings' },
+    route: { view: 'settings', section: null },
+  },
+  {
+    label: 'one settings section',
+    hash: '#/settings/search',
+    route: { view: 'settings', section: 'search' },
   },
   {
     label: 'the knowledge list',
@@ -106,9 +112,18 @@ describe('parseRoute', () => {
     expect(parseRoute('#/nowhere/123')).toBeNull();
   });
 
-  it('answers null for a settings/stats hash carrying a stray id', () => {
-    expect(parseRoute('#/settings/general')).toBeNull();
+  it('answers null for a stats hash carrying a stray id', () => {
     expect(parseRoute('#/stats/today')).toBeNull();
+  });
+
+  it('opens every settings section by its name, and no other name', () => {
+    for (const section of SETTINGS_SECTIONS) {
+      expect(parseRoute(`#/settings/${section}`)).toEqual({
+        view: 'settings',
+        section,
+      });
+    }
+    expect(parseRoute('#/settings/nowhere')).toBeNull();
   });
 
   it('answers null for malformed percent-encoding in the id segment', () => {

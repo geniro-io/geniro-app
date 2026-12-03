@@ -1026,6 +1026,16 @@ export function registerIpc(
     },
   );
 
+  handle(
+    IPC.closeWindow,
+    denyRemotely(
+      'closes the calling window — there is no window behind a remote call',
+    ),
+    (event) => {
+      BrowserWindow.fromWebContents(event.sender)?.close();
+    },
+  );
+
   // Whether this becomes a banner is the notifications module's call, reading
   // the setting at the moment of the post — the renderer reports the event and
   // never the verdict. Acts on the SENDER's own window, like toggleDevTools: a

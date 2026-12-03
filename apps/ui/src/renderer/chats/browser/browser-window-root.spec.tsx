@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BrowserRunState, GeniroApi } from '../../../shared/contracts';
+import type { MenuCommand } from '../../../shared/shortcuts';
 import { createPreloadStub } from '../../__fixtures__/preload-stub';
 import { stubResizeObserver } from '../../__tests__/stub-resize-observer';
 import { browserWindowApp } from './browser-window-root';
@@ -43,6 +44,8 @@ let root: Root;
 let setBounds: ReturnType<typeof vi.fn<GeniroApi['browserSetBounds']>>;
 let flushed: ReturnType<typeof vi.fn<GeniroApi['lineMeasurementsFlushed']>>;
 let askFlush: ((requestId: string) => void) | null;
+let menuCommand: ((command: MenuCommand) => void) | null;
+let closeWindow: ReturnType<typeof vi.fn<GeniroApi['closeWindow']>>;
 
 beforeEach(() => {
   container = document.createElement('div');
@@ -51,7 +54,16 @@ beforeEach(() => {
   setBounds = vi.fn(() => Promise.resolve());
   flushed = vi.fn(() => Promise.resolve());
   askFlush = null;
+  menuCommand = null;
+  closeWindow = vi.fn(() => Promise.resolve());
   window.geniro = createPreloadStub({
+    closeWindow,
+    onMenuCommand: (listener) => {
+      menuCommand = listener;
+      return () => {
+        menuCommand = null;
+      };
+    },
     browserState: () => Promise.resolve(POPPED_OUT),
     browserSetBounds: setBounds,
     lineMeasurementsFlushed: flushed,
@@ -105,6 +117,16 @@ describe('browser window root', () => {
       width: 800,
       height: 500,
     });
+  });
+
+  it('closes itself on ⌘W, and ignores the commands that act on the chat screen', async () => {
+    await renderWindow();
+
+    await act(async () => menuCommand?.('new-thread'));
+    expect(closeWindow).not.toHaveBeenCalled();
+
+    await act(async () => menuCommand?.('close-thread'));
+    expect(closeWindow).toHaveBeenCalledOnce();
   });
 
   it('answers a line-measurement flush at once, holding none', async () => {

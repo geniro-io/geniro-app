@@ -1,11 +1,4 @@
-import {
-  Check,
-  ChevronRight,
-  History,
-  Minimize2,
-  RefreshCw,
-  X,
-} from 'lucide-react';
+import { Check, ChevronRight, RefreshCw, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
 import type {
@@ -19,6 +12,7 @@ import { ErrorText } from '../components/error-text';
 import { ModelPrice } from '../components/model-price';
 import { SegmentBreakdown } from '../components/segment-breakdown';
 import { Button } from '../components/ui/button';
+import { Row, RowText } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useFlash } from '../components/use-flash';
@@ -37,11 +31,6 @@ import {
   planReadingIsStale,
 } from './chat-metrics';
 import { shortenPath } from './directory-select';
-import {
-  InspectorList,
-  InspectorRow,
-  InspectorSection,
-} from './inspector-parts';
 import { formatClockTime, formatRelativeTime } from './relative-time';
 import { formatDuration } from './turn-duration';
 
@@ -106,9 +95,9 @@ export function ContextPanel({
    * ask.
    */
   onRefresh?: () => void;
-  /** `full`: the window as a stacked bar by category with its legend and the compaction block — the composer ring's readout. */
+  /** `full`: the window as a stacked bar by category with its legend and the auto-compact line — the composer ring's readout. */
   layout?: ContextPanelLayout;
-  /** What the Compaction block offers; absent draws only the auto-compact line. */
+  /** What the auto-compact line offers; absent draws its words alone. */
   compaction?: ContextCompaction;
 }): React.JSX.Element {
   const full = layout === 'full';
@@ -148,7 +137,7 @@ export function ContextPanel({
     <div
       data-slot="context-panel"
       data-layout={layout}
-      className={cn('flex flex-col text-xs', full ? 'gap-4' : 'gap-2')}>
+      className={cn('flex flex-col text-xs', full ? 'gap-3' : 'gap-2')}>
       {full && metrics?.context ? (
         <InspectorBreakdown
           context={metrics.context}
@@ -193,7 +182,7 @@ export function ContextPanel({
         <div
           data-slot="plan-limits-loading"
           aria-busy="true"
-          className="flex flex-col gap-1.5 border-t border-border pt-2">
+          className="flex flex-col gap-1.5 border-t border-border pt-1.5">
           <span className="font-medium text-foreground">Plan limits</span>
           <span className="flex items-center gap-1.5 text-muted-foreground">
             <Spinner />
@@ -208,7 +197,7 @@ export function ContextPanel({
         <div
           data-slot="plan-limits-reason"
           aria-busy={loading}
-          className="flex flex-col gap-0.5 border-t border-border pt-2">
+          className="flex flex-col gap-0.5 border-t border-border pt-1.5">
           <PlanHeader {...header} plan={null} />
           <span className="text-muted-foreground">{metrics.planReason}</span>
         </div>
@@ -776,7 +765,7 @@ function Plan({
     <div
       data-slot="plan-limits"
       aria-busy={refreshing}
-      className="flex flex-col gap-1.5 border-t border-border pt-2">
+      className="flex flex-col gap-1.5 border-t border-border pt-1.5">
       <PlanHeader {...header} plan={plan.plan} />
       {model === null ? null : <ModelLine model={model} />}
       {/* An allowance is a countdown, so a percentage from an hour ago undated
@@ -890,7 +879,7 @@ function Totals({
   return (
     <div
       data-slot="thread-totals"
-      className="flex flex-col gap-1.5 border-t border-border pt-2">
+      className="flex flex-col gap-1.5 border-t border-border pt-1.5">
       <div className="flex items-baseline gap-1.5">
         <span className="font-medium text-foreground">This thread</span>
         {costUsd === null ? null : (
@@ -1107,11 +1096,11 @@ function InspectorBreakdown({
         aria-busy={refreshing}
         className="flex flex-col">
         <div className="flex items-baseline gap-[6px] px-[2px]">
-          <span className="text-[19px] leading-tight font-semibold tracking-[-0.01em] text-foreground">
+          <span className="type-page-header text-foreground">
             {formatTokens(used)}
           </span>
           {window === null ? null : (
-            <span className="text-[13px] text-muted-foreground">
+            <span className="type-meta text-muted-foreground">
               of {formatTokens(window)}
               {percent === null ? null : ' · ' + percent + '%'}
             </span>
@@ -1120,7 +1109,7 @@ function InspectorBreakdown({
         </div>
         <div
           data-slot="segment-bar"
-          className="my-[10px] flex h-[8px] w-full overflow-hidden rounded-[4px] bg-accent">
+          className="my-[8px] flex h-[8px] w-full overflow-hidden rounded-[4px] bg-accent">
           {rows.map((row, index) => (
             <span
               key={row.name}
@@ -1137,7 +1126,7 @@ function InspectorBreakdown({
           {rows.map((row, index) => (
             <li
               key={row.name}
-              className="flex min-h-[26px] items-center gap-[8px] px-[2px] text-[12.5px]">
+              className="flex min-h-[22px] items-center gap-[8px] px-[2px] text-[12.5px]">
               <span
                 aria-hidden="true"
                 className={cn(
@@ -1152,7 +1141,7 @@ function InspectorBreakdown({
             </li>
           ))}
           {free === null ? null : (
-            <li className="flex min-h-[26px] items-center gap-[8px] px-[2px] text-[12.5px] text-muted-foreground">
+            <li className="flex min-h-[22px] items-center gap-[8px] px-[2px] text-[12.5px] text-muted-foreground">
               <span
                 aria-hidden="true"
                 className="size-[8px] shrink-0 rounded-[2px] bg-accent"
@@ -1164,49 +1153,40 @@ function InspectorBreakdown({
             </li>
           )}
         </ul>
-      </div>
-      {context.autoCompactEnabled === null &&
-      compaction?.last === undefined &&
-      compaction?.onCompactNow === undefined ? null : (
-        <InspectorSection label="Compaction">
-          <InspectorList label="Compaction">
-            <InspectorRow
-              icon={Minimize2}
-              trailing={
-                compaction?.onCompactNow === undefined ? undefined : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="text-[12.5px] text-foreground"
-                    onClick={compaction.onCompactNow}>
-                    Compact now
-                  </Button>
-                )
-              }>
+        {context.autoCompactEnabled === null &&
+        compaction?.last === undefined &&
+        compaction?.onCompactNow === undefined ? null : (
+          <Row
+            data-slot="context-autocompact"
+            className="type-meta text-muted-foreground">
+            <RowText>
               {context.autoCompactEnabled === false
                 ? 'Auto-compact off'
                 : compactPercent === null
                   ? 'Auto-compact on'
                   : 'Auto-compact at ' + compactPercent + '%'}
-            </InspectorRow>
-            {compaction?.last === undefined ||
-            compaction.last === null ? null : (
-              <InspectorRow
-                icon={History}
-                trailing={
+              {compaction?.last
+                ? ' · Last compacted ' +
                   formatClockTime(compaction.last.at) +
                   ' · ' +
                   formatTokens(compaction.last.before) +
                   ' → ' +
                   formatTokens(compaction.last.after)
-                }>
-                Last compacted
-              </InspectorRow>
+                : null}
+            </RowText>
+            {compaction?.onCompactNow === undefined ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="ml-auto"
+                onClick={compaction.onCompactNow}>
+                Compact now
+              </Button>
             )}
-          </InspectorList>
-        </InspectorSection>
-      )}
+          </Row>
+        )}
+      </div>
     </>
   );
 }

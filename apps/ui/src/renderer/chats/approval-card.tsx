@@ -549,6 +549,18 @@ function startsCollapsed(press: boolean | null, verdict: boolean | null) {
   return press ?? verdict !== null;
 }
 
+/**
+ * Where a question card's fold press is kept: a press made while it waited is
+ * kept apart from one made after the answer, so an answered card starts folded
+ * whatever the reader did before answering.
+ */
+function questionFoldKey(
+  key: string | undefined,
+  verdict: boolean | null,
+): string | undefined {
+  return key === undefined || verdict === null ? key : `${key}:answered`;
+}
+
 function QuestionCard({
   questions,
   requester,
@@ -614,7 +626,7 @@ function QuestionCard({
     settled card starts folded; the reader's own press overrides that.
   */
   const [foldPress, setFoldPress] = useThreadOverride(
-    fold === undefined ? memoryKey : undefined,
+    fold === undefined ? questionFoldKey(memoryKey, verdict) : undefined,
   );
   const cardId = useId();
   const secretHintId = `${cardId}-secret-hint`;
@@ -884,9 +896,21 @@ function QuestionCard({
         </span>
       }
       meta={
-        questions.length > 1
-          ? `· ${questions.length} questions`
-          : (active.header ?? null)
+        collapsed && settled ? (
+          <span
+            data-slot="question-card-summary"
+            title={`${settledQuestion}\n${summary}`}
+            className={cn(
+              'block truncate',
+              verdict === true ? 'text-success' : 'text-destructive',
+            )}>
+            {summary}
+          </span>
+        ) : questions.length > 1 ? (
+          `· ${questions.length} questions`
+        ) : (
+          (active.header ?? null)
+        )
       }
       aside={
         docked ? undefined : (
@@ -925,206 +949,199 @@ function QuestionCard({
           {headerRow}
         </button>
       )}
-      <TranscriptCardBody className="flex flex-col gap-[8px]">
-        {attached === undefined || !runId ? null : (
-          <QuestionAttachments
-            threadRunId={runId}
-            set={attached}
-            variant="chips"
-          />
-        )}
-        {collapsed ? (
-          <div className="flex min-w-0 flex-col gap-0.5">
-            {settled ? (
+      {collapsed && settled && (attached === undefined || !runId) ? null : (
+        <TranscriptCardBody className="flex flex-col gap-[8px]">
+          {attached === undefined || !runId ? null : (
+            <QuestionAttachments
+              threadRunId={runId}
+              set={attached}
+              variant="chips"
+            />
+          )}
+          {collapsed && settled ? null : collapsed ? (
+            <div className="flex min-w-0 flex-col gap-0.5">
               <p
-                data-slot="question-card-question"
-                title={settledQuestion}
-                className="m-0 truncate text-xs text-muted-foreground">
-                {settledQuestion}
+                data-slot="question-card-summary"
+                title={summary}
+                className={cn(
+                  'm-0 truncate text-xs',
+                  verdict === true
+                    ? 'text-success'
+                    : verdict === false
+                      ? 'text-destructive'
+                      : 'text-muted-foreground',
+                )}>
+                {summary}
               </p>
-            ) : null}
-            <p
-              data-slot="question-card-summary"
-              title={summary}
-              className={cn(
-                'm-0 truncate text-xs',
-                verdict === true
-                  ? 'text-success'
-                  : verdict === false
-                    ? 'text-destructive'
-                    : 'text-muted-foreground',
-              )}>
-              {summary}
-            </p>
-          </div>
-        ) : (
-          <>
-            {showTabs ? (
-              <div
-                role="tablist"
-                aria-label="Questions"
-                className="flex flex-wrap gap-[4px] pb-[6px]">
-                {questions.map((q, qi) => {
-                  const selected = qi === activeIndex;
-                  const answered = answerAt(qi).length > 0;
-                  return (
-                    // Index-composite keys: one payload may repeat a question.
-                    <button
-                      key={`${qi}-${q.question}`}
-                      ref={(node) => {
-                        tabRefs.current[qi] = node;
-                      }}
-                      type="button"
-                      role="tab"
-                      id={`${cardId}-tab-${qi}`}
-                      aria-selected={selected}
-                      aria-controls={`${cardId}-panel-${qi}`}
-                      // Roving tabindex: the strip is ONE tab stop, arrows move
-                      // within it — the pattern `role="tab"` promises.
-                      tabIndex={selected ? 0 : -1}
-                      data-answered={answered}
-                      onKeyDown={(e) => {
-                        if (e.key === 'ArrowRight') {
-                          focusTab(activeIndex + 1);
-                        } else if (e.key === 'ArrowLeft') {
-                          focusTab(activeIndex - 1);
-                        } else if (e.key === 'Home') {
-                          focusTab(0);
-                        } else if (e.key === 'End') {
-                          focusTab(questions.length - 1);
-                        } else {
-                          return;
-                        }
-                        e.preventDefault();
-                      }}
-                      onClick={() => setActiveTab(qi)}
-                      className={cn(
-                        'inline-flex h-[24px] cursor-pointer items-center gap-[5px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap focus-outline',
-                        selected
-                          ? 'bg-accent text-foreground'
-                          : 'text-muted-foreground is-hover:text-foreground',
-                      )}>
-                      {tabLabel(q, qi)}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-            {pending ? (
-              <div
-                role={showTabs ? 'tabpanel' : undefined}
-                id={showTabs ? `${cardId}-panel-${activeIndex}` : undefined}
-                aria-labelledby={
-                  showTabs ? `${cardId}-tab-${activeIndex}` : undefined
-                }
-                className="flex flex-col gap-1.5">
-                <MarkdownContent content={active.question} />
-                {/* Under the question and ABOVE the options, where a settled card
+            </div>
+          ) : (
+            <>
+              {showTabs ? (
+                <div
+                  role="tablist"
+                  aria-label="Questions"
+                  className="flex flex-wrap gap-[4px] pb-[6px]">
+                  {questions.map((q, qi) => {
+                    const selected = qi === activeIndex;
+                    const answered = answerAt(qi).length > 0;
+                    return (
+                      // Index-composite keys: one payload may repeat a question.
+                      <button
+                        key={`${qi}-${q.question}`}
+                        ref={(node) => {
+                          tabRefs.current[qi] = node;
+                        }}
+                        type="button"
+                        role="tab"
+                        id={`${cardId}-tab-${qi}`}
+                        aria-selected={selected}
+                        aria-controls={`${cardId}-panel-${qi}`}
+                        // Roving tabindex: the strip is ONE tab stop, arrows move
+                        // within it — the pattern `role="tab"` promises.
+                        tabIndex={selected ? 0 : -1}
+                        data-answered={answered}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowRight') {
+                            focusTab(activeIndex + 1);
+                          } else if (e.key === 'ArrowLeft') {
+                            focusTab(activeIndex - 1);
+                          } else if (e.key === 'Home') {
+                            focusTab(0);
+                          } else if (e.key === 'End') {
+                            focusTab(questions.length - 1);
+                          } else {
+                            return;
+                          }
+                          e.preventDefault();
+                        }}
+                        onClick={() => setActiveTab(qi)}
+                        className={cn(
+                          'inline-flex h-[24px] cursor-pointer items-center gap-[5px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap focus-outline',
+                          selected
+                            ? 'bg-accent text-foreground'
+                            : 'text-muted-foreground is-hover:text-foreground',
+                        )}>
+                        {tabLabel(q, qi)}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {pending ? (
+                <div
+                  role={showTabs ? 'tabpanel' : undefined}
+                  id={showTabs ? `${cardId}-panel-${activeIndex}` : undefined}
+                  aria-labelledby={
+                    showTabs ? `${cardId}-tab-${activeIndex}` : undefined
+                  }
+                  className="flex flex-col gap-1.5">
+                  <MarkdownContent content={active.question} />
+                  {/* Under the question and ABOVE the options, where a settled card
               already draws them: a preview is the explanation the choice rests
               on — an agent routinely puts its whole plan there — so options
               drawn first were read before what they decide, and the list
               under them looked like an afterthought. */}
-                <OptionPreviews previews={active.previews} />
-                {active.options.length > 0 ? (
-                  <>
-                    {/* Multi-select says how many may be picked; a single pick needs no line. */}
-                    {optionArity === 'one' ? null : (
-                      <p className="m-0 text-xs text-muted-foreground">
-                        {arityHint(optionArity)}
-                        {optionArity === 'many' && chosen.length > 0
-                          ? ` · ${chosen.length} selected`
-                          : ''}
-                      </p>
-                    )}
-                    <OptionList
-                      options={active.options}
-                      details={active.details}
-                      selected={chosen}
-                      arity={optionArity}
-                      disabled={responded}
-                      label={
-                        questions.length > 1
-                          ? `Options: ${tabLabel(active, activeIndex)}`
-                          : 'Options'
-                      }
-                      onPick={(label) => pickOption(activeIndex, label)}
-                    />
-                  </>
-                ) : null}
-                {/* On EVERY tab, not just a lone question: it is the only way to
+                  <OptionPreviews previews={active.previews} />
+                  {active.options.length > 0 ? (
+                    <>
+                      {/* Multi-select says how many may be picked; a single pick needs no line. */}
+                      {optionArity === 'one' ? null : (
+                        <p className="m-0 text-xs text-muted-foreground">
+                          {arityHint(optionArity)}
+                          {optionArity === 'many' && chosen.length > 0
+                            ? ` · ${chosen.length} selected`
+                            : ''}
+                        </p>
+                      )}
+                      <OptionList
+                        options={active.options}
+                        details={active.details}
+                        selected={chosen}
+                        arity={optionArity}
+                        disabled={responded}
+                        label={
+                          questions.length > 1
+                            ? `Options: ${tabLabel(active, activeIndex)}`
+                            : 'Options'
+                        }
+                        onPick={(label) => pickOption(activeIndex, label)}
+                      />
+                    </>
+                  ) : null}
+                  {/* On EVERY tab, not just a lone question: it is the only way to
               answer one the agent offered no options for, and the only way
               to qualify a pick. */}
-                {/* Above the field, exactly as the composer stages its own pastes —
+                  {/* Above the field, exactly as the composer stages its own pastes —
               the same component, so a thumbnail and its remove control cannot
               come to look different in the two places a screenshot is
               attached. */}
-                <AttachmentStrip
-                  attachments={imagesAt(activeIndex)}
-                  onRemove={attachments.remove}
-                />
-                {attachments.error ? (
-                  /* `ErrorText`, not a hand-rolled <p>: it supplies role="alert", so
+                  <AttachmentStrip
+                    attachments={imagesAt(activeIndex)}
+                    onRemove={attachments.remove}
+                  />
+                  {attachments.error ? (
+                    /* `ErrorText`, not a hand-rolled <p>: it supplies role="alert", so
                a failed paste is ANNOUNCED rather than only drawn. The className
                keeps this instance at the card's own text size. */
-                  <ErrorText className="m-0 text-xs">
-                    {attachments.error}
-                  </ErrorText>
-                ) : null}
-                <Input
-                  value={texts[activeIndex] ?? ''}
-                  type={active.secret ? 'password' : 'text'}
-                  autoComplete={active.secret ? 'off' : undefined}
-                  maxLength={typedBudget}
-                  disabled={responded}
-                  // Sized to the options above it rather than to a form field: at the
-                  // default height it was the tallest thing on the card and read as
-                  // the primary way to answer, when for a card that offers options it
-                  // is the qualifier beside them.
-                  onPaste={(event) => {
-                    // A paste carrying FILES is intercepted — images stage as
-                    // attachments, anything else becomes its absolute path, exactly
-                    // as in the composer. Plain text keeps the field's own
-                    // behaviour, which is what typing an answer is.
-                    //
-                    // The images are tagged with the tab they landed in — see
-                    // `imagesAt`. Read HERE rather than inside the hook's async
-                    // read, which the user is free to change tabs during.
-                    const staged = attachments.addFromClipboard(
-                      event.clipboardData,
-                      activeIndex,
-                    );
-                    const pathed = insertPastedFilePaths(event.clipboardData);
-                    if (staged || pathed) {
-                      event.preventDefault();
+                    <ErrorText className="m-0 text-xs">
+                      {attachments.error}
+                    </ErrorText>
+                  ) : null}
+                  <Input
+                    value={texts[activeIndex] ?? ''}
+                    type={active.secret ? 'password' : 'text'}
+                    autoComplete={active.secret ? 'off' : undefined}
+                    maxLength={typedBudget}
+                    disabled={responded}
+                    // Sized to the options above it rather than to a form field: at the
+                    // default height it was the tallest thing on the card and read as
+                    // the primary way to answer, when for a card that offers options it
+                    // is the qualifier beside them.
+                    onPaste={(event) => {
+                      // A paste carrying FILES is intercepted — images stage as
+                      // attachments, anything else becomes its absolute path, exactly
+                      // as in the composer. Plain text keeps the field's own
+                      // behaviour, which is what typing an answer is.
+                      //
+                      // The images are tagged with the tab they landed in — see
+                      // `imagesAt`. Read HERE rather than inside the hook's async
+                      // read, which the user is free to change tabs during.
+                      const staged = attachments.addFromClipboard(
+                        event.clipboardData,
+                        activeIndex,
+                      );
+                      const pathed = insertPastedFilePaths(event.clipboardData);
+                      if (staged || pathed) {
+                        event.preventDefault();
+                      }
+                    }}
+                    aria-label={
+                      questions.length > 1
+                        ? `Answer: ${tabLabel(active, activeIndex)}`
+                        : "Answer the agent's question"
                     }
-                  }}
-                  aria-label={
-                    questions.length > 1
-                      ? `Answer: ${tabLabel(active, activeIndex)}`
-                      : "Answer the agent's question"
-                  }
-                  aria-describedby={active.secret ? secretHintId : undefined}
-                  placeholder={
-                    active.options.length > 0 && !active.secret
-                      ? 'Or type your own answer…'
-                      : 'Type your answer…'
-                  }
-                  onChange={(e) =>
-                    setTexts((previous) => ({
-                      ...previous,
-                      [activeIndex]: e.target.value,
-                    }))
-                  }
-                  onKeyDown={(e) => {
-                    // The verdict is one-shot — an Enter that merely confirms an
-                    // IME composition must not submit a half-composed answer.
-                    if (e.nativeEvent.isComposing) {
-                      return;
+                    aria-describedby={active.secret ? secretHintId : undefined}
+                    placeholder={
+                      active.options.length > 0 && !active.secret
+                        ? 'Or type your own answer…'
+                        : 'Type your answer…'
                     }
-                    if (e.key !== 'Enter') {
-                      return;
+                    onChange={(e) =>
+                      setTexts((previous) => ({
+                        ...previous,
+                        [activeIndex]: e.target.value,
+                      }))
                     }
-                    /*
+                    onKeyDown={(e) => {
+                      // The verdict is one-shot — an Enter that merely confirms an
+                      // IME composition must not submit a half-composed answer.
+                      if (e.nativeEvent.isComposing) {
+                        return;
+                      }
+                      if (e.key !== 'Enter') {
+                        return;
+                      }
+                      /*
                 Enter ADVANCES before it submits, which is the second half of
                 the report ("when i press enter - it should go to next tab
                 automatically").
@@ -1144,119 +1161,122 @@ function QuestionCard({
                 Submit button (which lists what is still empty) stays the way to
                 finish.
               */
-                    if (nextTab !== null) {
-                      e.preventDefault();
-                      focusTab(nextTab);
-                      return;
-                    }
-                    if (canSubmit) {
-                      respond(true, submission, attachments.toWire());
-                    }
-                  }}
-                />
-                {/* Under the field, not in its placeholder, which is gone on the
+                      if (nextTab !== null) {
+                        e.preventDefault();
+                        focusTab(nextTab);
+                        return;
+                      }
+                      if (canSubmit) {
+                        respond(true, submission, attachments.toWire());
+                      }
+                    }}
+                  />
+                  {/* Under the field, not in its placeholder, which is gone on the
                   first keystroke and cut off at phone width. Linked as the
                   field's description, since a placeholder is no accessible
                   one. */}
-                {active.secret ? (
-                  <p
-                    id={secretHintId}
-                    className="m-0 text-xs text-muted-foreground">
-                    Masked — this answer is not saved in the chat.
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              // A settled card keeps the previews and the options: they are what the
-              // user decided on, and the rest of the conversation refers back to
-              // them. The options are inert; the pick they resolved to is marked.
-              questions.map((q, qi) => (
-                <div
-                  key={`${qi}-${q.question}`}
-                  className="flex flex-col gap-1.5">
-                  <MarkdownContent content={q.question} />
-                  <OptionPreviews previews={q.previews} />
-                  {settled && q.options.length > 0 ? (
-                    <OptionList
-                      options={q.options}
-                      details={q.details}
-                      selected={pickedLabelsOf(questions, answer, qi)}
-                      arity={q.multiSelect ? 'many' : 'one'}
-                      inert
-                      label={
-                        questions.length > 1
-                          ? `Options: ${tabLabel(q, qi)}`
-                          : 'Options'
-                      }
-                      onPick={() => undefined}
-                    />
+                  {active.secret ? (
+                    <p
+                      id={secretHintId}
+                      className="m-0 text-xs text-muted-foreground">
+                      Masked — this answer is not saved in the chat.
+                    </p>
                   ) : null}
                 </div>
-              ))
-            )}
-            {expired && verdict === null ? (
-              <p className="text-xs text-muted-foreground">
-                ⏱ expired — the turn ended before an answer
-              </p>
-            ) : sending ? (
-              <p className="text-xs text-muted-foreground">Sending…</p>
-            ) : verdict === null ? (
-              <>
-                {blockedReason ? (
-                  <p className="m-0 text-xs text-warning">{blockedReason}</p>
-                ) : null}
-                {/* Decline is the way out, not one of the choices: a quiet action at the far end of the row. */}
-                <TranscriptCardFooter className="px-0 pb-0">
-                  {showTabs && nextTab !== null ? (
+              ) : (
+                // A settled card keeps the previews and the options: they are what the
+                // user decided on, and the rest of the conversation refers back to
+                // them. The options are inert; the pick they resolved to is marked.
+                questions.map((q, qi) => (
+                  <div
+                    key={`${qi}-${q.question}`}
+                    className="flex flex-col gap-1.5">
+                    <MarkdownContent content={q.question} />
+                    <OptionPreviews previews={q.previews} />
+                    {settled && q.options.length > 0 ? (
+                      <OptionList
+                        options={q.options}
+                        details={q.details}
+                        selected={pickedLabelsOf(questions, answer, qi)}
+                        arity={q.multiSelect ? 'many' : 'one'}
+                        inert
+                        label={
+                          questions.length > 1
+                            ? `Options: ${tabLabel(q, qi)}`
+                            : 'Options'
+                        }
+                        onPick={() => undefined}
+                      />
+                    ) : null}
+                  </div>
+                ))
+              )}
+              {expired && verdict === null ? (
+                <p className="text-xs text-muted-foreground">
+                  ⏱ expired — the turn ended before an answer
+                </p>
+              ) : sending ? (
+                <p className="text-xs text-muted-foreground">Sending…</p>
+              ) : verdict === null ? (
+                <>
+                  {blockedReason ? (
+                    <p className="m-0 text-xs text-warning">{blockedReason}</p>
+                  ) : null}
+                  {/* Decline is the way out, not one of the choices: a quiet action at the far end of the row. */}
+                  <TranscriptCardFooter className="px-0 pb-0">
+                    {showTabs && nextTab !== null ? (
+                      <Button
+                        type="button"
+                        disabled={responded || !answeredCurrent}
+                        className={gallery ? GALLERY_ACTION_CLASS : undefined}
+                        onClick={() => focusTab(nextTab)}>
+                        Next question
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        disabled={!canSubmit}
+                        className={gallery ? GALLERY_ACTION_CLASS : undefined}
+                        onClick={() =>
+                          respond(true, submission, attachments.toWire())
+                        }>
+                        {staged ? 'Submit answers' : 'Send answer'}
+                      </Button>
+                    )}
+                    {footerNote === null ? null : (
+                      <span className="text-[12px] text-hint">
+                        {footerNote}
+                      </span>
+                    )}
                     <Button
                       type="button"
-                      disabled={responded || !answeredCurrent}
-                      className={gallery ? GALLERY_ACTION_CLASS : undefined}
-                      onClick={() => focusTab(nextTab)}>
-                      Next question
+                      variant="ghost"
+                      className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
+                      onClick={() => respond(false)}>
+                      Decline
                     </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      disabled={!canSubmit}
-                      className={gallery ? GALLERY_ACTION_CLASS : undefined}
-                      onClick={() =>
-                        respond(true, submission, attachments.toWire())
-                      }>
-                      {staged ? 'Submit answers' : 'Send answer'}
-                    </Button>
-                  )}
-                  {footerNote === null ? null : (
-                    <span className="text-[12px] text-hint">{footerNote}</span>
-                  )}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className={cn(gallery && GALLERY_ACTION_CLASS, 'ml-auto')}
-                    onClick={() => respond(false)}>
-                    Decline
-                  </Button>
-                  <CardAge>{age}</CardAge>
-                </TranscriptCardFooter>
-              </>
-            ) : (
-              <CardVerdict
-                outcome={verdict}
-                verb={verdict ? 'You answered' : 'You declined'}
-                detail={
-                  verdict && questions.some((q) => q.secret)
-                    ? // The whole card, not the secret question: the daemon
-                      // records none of a card's answers once any one is secret.
-                      'answers are not saved when a question is secret'
-                    : null
-                }
-                time={verdictTime}
-                note={verdict ? answer : null}
-              />
-            )}
-          </>
-        )}
-      </TranscriptCardBody>
+                    <CardAge>{age}</CardAge>
+                  </TranscriptCardFooter>
+                </>
+              ) : (
+                <CardVerdict
+                  outcome={verdict}
+                  verb={verdict ? 'You answered' : 'You declined'}
+                  detail={
+                    verdict && questions.some((q) => q.secret)
+                      ? // The whole card, not the secret question: the daemon
+                        // records none of a card's answers once any one is secret.
+                        'answers are not saved when a question is secret'
+                      : null
+                  }
+                  time={verdictTime}
+                  note={verdict ? answer : null}
+                />
+              )}
+            </>
+          )}
+        </TranscriptCardBody>
+      )}
     </TranscriptCard>
   );
   return card;
@@ -2133,7 +2153,9 @@ function RelayedRequestCard({
               : firstLineOf(plainMarkdownText(first.question)),
         };
   const [press, setPress] = useThreadOverride(
-    asksQuestion ? questionMemoryKey(requestId) : undefined,
+    asksQuestion
+      ? questionFoldKey(questionMemoryKey(requestId), verdict)
+      : undefined,
   );
   const known = useThreadIdentity(relay.threadRunId);
   const fold: QuestionFold | undefined = asksQuestion

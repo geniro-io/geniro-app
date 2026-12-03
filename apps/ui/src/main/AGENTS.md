@@ -70,6 +70,7 @@ Background loops in main (main hosts them because a renderer timer dies with the
 Smaller rules:
 
 - `app-menu.ts`: **Toggle Developer Tools** is hidden, not deleted, so ⌥⌘I stays bound.
+- New Thread, Close Thread, Toggle Sidebar, Settings… and Help → Keyboard Shortcuts send `onMenuCommand` to the focused window; their accelerators come from `shared/shortcuts.ts` (`acceleratorOf`), never a literal. `closeWindow` (`denyRemotely`) closes the sender's own window.
 - **Clear Agent Cache** runs in the focused renderer. It reloads only after the daemon has answered, and never on a failure. It acts on the press alone, with no confirmation strip.
 - **Component Catalog** appears only when `isDev` (`ELECTRON_RENDERER_URL`) is passed in, and is omitted otherwise. Its port is a twin of `apps/ui/package.json`'s `storybook` script. Main never starts Storybook.
 - `reveal-path.ts` reveals in Finder and never opens.
@@ -89,7 +90,7 @@ Smaller rules:
 - The root `dev` script must stay `turbo run dev --filter=@geniro/ui`. Turbo's `^build` edge, plus the otherwise-unused `@geniro/daemon` dependency in `apps/ui/package.json`, is what rebuilds `dist/` before launch.
 - Every spawned daemon gets `GENIRO_IDLE_EXIT_MS`, so a daemon the app no longer owns can stop itself.
 - `ensureDaemon()` is the one path that both launch and `activate` take.
-- On darwin, ⌘W hides the window rather than destroying it, because notification decisions live in the renderer. `activate` re-shows that window.
+- On darwin, closing the window (⇧⌘W, or ⌘W with no thread open) hides it rather than destroying it, because notification decisions live in the renderer. `activate` re-shows that window.
 - An owned daemon that exits unexpectedly is respawned with a capped backoff (1s → 30s, then Retry). Exits the app asked for are left alone: stop, restart, quit, and idle.
 - A crash leaves its pid in `<userData>/daemon-crashed` (`consumeCrashMark`).
 - Before signalling a daemon, write the cause to `<userData>/daemon-stop-cause` (`quit`, `self-update`, `restart`, `crash`). The daemon's boot reconcile reads it. Write it only for a daemon seen serving (`handle !== null`): one still booting has not read the previous note, and overwriting an unread `crash` lets the autopilot restart crash-cut cards unattended.

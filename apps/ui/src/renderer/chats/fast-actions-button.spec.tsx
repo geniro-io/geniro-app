@@ -62,6 +62,19 @@ describe('FastActionsButton', () => {
     );
   });
 
+  it('closes its menu on a second press, and opens it again on the third', () => {
+    mount(<FastActionsButton actions={[action()]} onPress={() => {}} />);
+    act(() => trigger()?.click());
+    expect(trigger()?.getAttribute('aria-expanded')).toBe('true');
+    expect(rowNamed('Review the branch')).toBeDefined();
+    act(() => trigger()?.click());
+    expect(trigger()?.getAttribute('aria-expanded')).toBe('false');
+    expect(rowNamed('Review the branch')).toBeUndefined();
+    act(() => trigger()?.click());
+    expect(trigger()?.getAttribute('aria-expanded')).toBe('true');
+    expect(rowNamed('Review the branch')).toBeDefined();
+  });
+
   it('opens the fast-actions editor from its own menu entry', () => {
     const onManage = vi.fn();
     mount(

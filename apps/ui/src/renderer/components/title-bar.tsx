@@ -1,12 +1,12 @@
 import { Search } from 'lucide-react';
 
 import { TITLEBAR_CONTENT_INSET } from '../../shared/contracts';
+import { primaryKeys } from '../../shared/shortcuts';
 import type { FooterUpdate } from '../updates/update-status';
 import { Kbd } from './ui/kbd';
 import { UpdateControl } from './update-control';
 
-/** The chord that opens the chat search; `use-chat-search-shortcut.ts` listens for it. */
-export const CHAT_SEARCH_KEYS = '⌘K';
+export const CHAT_SEARCH_KEYS = primaryKeys('chat-search');
 
 /**
  * The look every pressable control in the bar shares: out of the drag region,

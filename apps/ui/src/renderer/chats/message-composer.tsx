@@ -20,20 +20,28 @@ type TextareaProps = Omit<ComponentProps<typeof Textarea>, 'onPaste'>;
  */
 export type ComposerLook = 'start' | 'thread' | 'dock' | 'line';
 
-const CARD_CLASS: Record<ComposerLook, string> = {
+export const CARD_CLASS: Record<ComposerLook, string> = {
   start:
     'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
   thread:
     'rounded-[14px] bg-card pt-[14px] pr-[10px] pb-[10px] pl-[16px] shadow-[0_0_0_1px_var(--border)]',
   dock: 'rounded-[20px] bg-card pt-[12px] pr-[8px] pb-[8px] pl-[14px] shadow-[0_0_0_1px_var(--border)]',
-  line: 'flex items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[6px] shadow-[0_0_0_1px_var(--border)]',
+  line: 'flex flex-wrap items-center gap-[4px] rounded-[12px] bg-card py-[6px] pr-[8px] pl-[6px] shadow-[0_0_0_1px_var(--border)]',
 };
 
-const FIELD_CLASS: Record<ComposerLook, string> = {
+/** A composer card's ring while its field holds the focus. */
+export const CARD_FOCUS_CLASS =
+  'transition-shadow duration-fast ease-standard has-[textarea:focus]:shadow-[0_0_0_1px_var(--ring)]';
+
+/** A composer field drawn bare inside its card, which carries the look. */
+export const FIELD_RESET_CLASS =
+  'rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:border-0 focus-visible:ring-0';
+
+export const FIELD_CLASS: Record<ComposerLook, string> = {
   start: 'min-h-[52px] text-[14px]/[21px]',
   thread: 'min-h-[44px] text-[14px]/[21px]',
   dock: 'min-h-[30px] text-[16px]/[24px]',
-  line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px]',
+  line: 'min-h-[24px] min-w-0 flex-1 text-[14px]/[21px] not-placeholder-shown:order-first not-placeholder-shown:basis-full not-placeholder-shown:px-[6px]',
 };
 
 const isFileDrag = (event: React.DragEvent): boolean =>
@@ -70,7 +78,7 @@ export function MessageComposer({
     ...textareaProps,
     className: cn(
       COMPOSER_TEXTAREA_GROWTH,
-      'rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:border-0 focus-visible:ring-0',
+      FIELD_RESET_CLASS,
       FIELD_CLASS[look],
       textareaProps.className,
     ),
@@ -157,7 +165,7 @@ export function MessageComposer({
         data-slot="composer-card"
         data-look={look}
         className={cn(
-          'transition-shadow duration-fast ease-standard has-[textarea:focus]:shadow-[0_0_0_1px_var(--ring)]',
+          CARD_FOCUS_CLASS,
           CARD_CLASS[look],
           dragging && 'hidden',
         )}>
@@ -169,7 +177,7 @@ export function MessageComposer({
               {fastActions}
               {children}
             </div>
-            <span className="flex shrink-0 items-center gap-[12px]">
+            <span className="ml-auto flex shrink-0 items-center gap-[12px]">
               {actions}
             </span>
           </>

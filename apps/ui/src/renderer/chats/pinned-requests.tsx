@@ -10,10 +10,8 @@ import {
 } from '../components/tab-strip';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { cn } from '../components/ui/utils';
+import { DOCK_COLUMN_GUTTER } from './chat-column';
 import { useThreadFlag } from './thread-ui-memory';
-
-/** The dock's gutter: the chat column is 720px and centred, and the dock lines up with the composer under it. */
-export const DOCK_COLUMN_GUTTER = 'px-[max(12px,calc((100%_-_720px)/2))]';
 
 export const pinnedRequestsFoldedKey = (pinnedId: string): string =>
   `pinned-requests:folded:${pinnedId}`;
@@ -218,7 +216,8 @@ export function PinnedRequests<T extends { id: string; payload?: unknown }>({
       }
       // Half of the chat column at most, so the conversation always keeps the
       // other half however short the column is.
-      className={`flex max-h-[50%] min-h-0 shrink flex-col ${DOCK_COLUMN_GUTTER}`}>
+      style={DOCK_COLUMN_GUTTER}
+      className="flex max-h-[50%] min-h-0 shrink flex-col">
       <div
         data-slot="pinned-request-panel"
         data-open={folded ? undefined : ''}

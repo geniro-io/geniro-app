@@ -1150,6 +1150,23 @@ export function costEstimateNote(
   costUsd: number | null,
   estimatedUsd: number | null | undefined,
 ): string | null {
+  const part = estimatedCostPart(costUsd, estimatedUsd);
+  if (part === null) {
+    return null;
+  }
+  return part === 'all'
+    ? "geniro's estimate — priced from token counts at list price, not the agent's own bill"
+    : `includes ≈${formatExactUsd(part)} geniro estimated from token counts at list price`;
+}
+
+/**
+ * How much of a cost is geniro's estimate: `'all'`, the estimated amount, or
+ * null when all of it is the agent's own bill.
+ */
+export function estimatedCostPart(
+  costUsd: number | null,
+  estimatedUsd: number | null | undefined,
+): 'all' | number | null {
   if (!isEstimatedCost(estimatedUsd)) {
     return null;
   }
@@ -1161,9 +1178,9 @@ export function costEstimateNote(
     costUsd - estimatedUsd <
       Math.min(ESTIMATE_WHOLE_SLACK_USD, costUsd * ESTIMATE_WHOLE_FRACTION)
   ) {
-    return "geniro's estimate — priced from token counts at list price, not the agent's own bill";
+    return 'all';
   }
-  return `includes ≈${formatExactUsd(estimatedUsd)} geniro estimated from token counts at list price`;
+  return estimatedUsd;
 }
 
 /** {@link costEstimateNote} as a `title` attribute — absent when none. */

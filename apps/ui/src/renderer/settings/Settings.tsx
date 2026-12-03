@@ -9,7 +9,6 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { DaemonHandle } from '../../shared/contracts';
 import {
   CLI_KINDS,
-  type CliDetection,
   type CliKind,
   type ConfigProfile,
   DAEMON_INSPECT_PORT,
@@ -32,6 +31,7 @@ import {
   type ResourceAlertSettings,
   type Settings as SettingsShape,
 } from '../../shared/contracts';
+import { primaryKeys } from '../../shared/shortcuts';
 import {
   DEFAULT_THEME_PREFERENCE,
   type ThemePreference,
@@ -55,6 +55,7 @@ import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { SaveState } from '../components/save-state';
 import { SettingsGroup, SettingsGroups } from '../components/settings-group';
 import { SettingsPanel, SettingsPanelRow } from '../components/settings-panel';
+import { ShortcutsDialog } from '../components/shortcuts-dialog';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Kbd } from '../components/ui/kbd';
@@ -128,11 +129,7 @@ import {
 import { Sharing } from './sharing';
 import { Storage } from './storage';
 import { SystemAnalysisPage } from './system-analysis';
-import {
-  countCliSignInsNeeded,
-  countCliUpdatesAvailable,
-} from './use-cli-attention';
-import { useCliUpdates } from './use-cli-updates';
+import { useCliAttention } from './use-cli-attention';
 
 /**
  * The transcript page sizes, as the select offers them — the list itself is
@@ -245,7 +242,6 @@ export function Settings({
   memoryConflicts = false,
   onMemoryConflictsOpened,
   memoryWaiting = null,
-  onClisDetected,
   onOpenThread,
   onLeave,
   onOpenKnowledge,
@@ -279,7 +275,6 @@ export function Settings({
    */
   sectionOpen?: boolean;
   onSectionOpenChange?: (open: boolean) => void;
-  onClisDetected?: (detections: CliDetection[]) => void;
   /** Open a chat on the Chats screen — a system analysis's report. */
   onOpenThread?: (runId: string) => void;
 }): React.JSX.Element {
@@ -289,7 +284,11 @@ export function Settings({
     [handle],
   );
   const projects = useProjects(apis, client).projects ?? NO_PROJECTS;
-  const [clis, setClis] = useState<CliDetection[] | null>(null);
+  const cliAttention = useCliAttention();
+  const showClis = cliAttention.adopt;
+  const [rechecking, setRechecking] = useState(false);
+  const detections = cliAttention.detections;
+  const clis = rechecking ? null : detections;
   /** A system analysis's report: its chat on the Chats screen, brought back from the archive first. */
   const openSystemReport = useLatestCallback(
     (run: Pick<RunDto, 'id'> & { archivedAt?: string | null }): void => {
@@ -300,19 +299,10 @@ export function Settings({
     },
     [apis, onOpenThread],
   );
-  const showClis = useLatestCallback(
-    (detected: CliDetection[]): void => {
-      setClis(detected);
-      onClisDetected?.(detected);
-    },
-    [onClisDetected],
-  );
-  const cliUpdates = useCliUpdates(() => {
-    void window.geniro.detectClis().then(showClis);
-  });
+  const cliUpdates = cliAttention.updates;
   const waitingInput = {
-    cliUpdatesAvailable: clis === null ? 0 : countCliUpdatesAvailable(clis),
-    cliSignInsNeeded: clis === null ? 0 : countCliSignInsNeeded(clis),
+    cliUpdatesAvailable: cliAttention.updatesAvailable,
+    cliSignInsNeeded: cliAttention.signInsNeeded,
     memoryWaiting,
   };
   const waiting = settingsWaitingCounts(waitingInput);
@@ -326,9 +316,10 @@ export function Settings({
     memory: waitingTitles.memory,
   };
   const readyAgents =
-    clis === null
+    detections === null
       ? null
-      : clis.filter((cli) => cli.found && signedOutAccounts(cli) === 0).length;
+      : detections.filter((cli) => cli.found && signedOutAccounts(cli) === 0)
+          .length;
   const [remoteAccessOn, setRemoteAccessOn] = useState(false);
   useEffect(
     () =>
@@ -353,6 +344,7 @@ export function Settings({
       />
     );
   const [searchQuery, setSearchQuery] = useState('');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const searchResults = useMemo(
     () =>
       searchSettings(SETTINGS_CATALOG, searchQuery, isRemoteRuntime()).filter(
@@ -885,8 +877,12 @@ export function Settings({
   }, []);
 
   const refreshClis = useLatestCallback(async (): Promise<void> => {
-    setClis(null);
-    showClis(await window.geniro.detectClis());
+    setRechecking(true);
+    try {
+      showClis(await window.geniro.detectClis());
+    } finally {
+      setRechecking(false);
+    }
   }, [showClis]);
 
   /**
@@ -1831,6 +1827,24 @@ export function Settings({
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>
+                  <SettingsGroup title="Keyboard shortcuts">
+                    <SettingsPanel>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.keyboardShortcuts)}
+                        description="The same keys as Claude Code.">
+                        <Button
+                          variant="secondary"
+                          title="Every keyboard shortcut, grouped by where it acts"
+                          onClick={() => setShortcutsOpen(true)}>
+                          Show all
+                        </Button>
+                      </SettingsPanelRow>
+                    </SettingsPanel>
+                    <ShortcutsDialog
+                      open={shortcutsOpen}
+                      onClose={() => setShortcutsOpen(false)}
+                    />
+                  </SettingsGroup>
                   <SettingsGroup title="Notifications">
                     <SettingsPanel>
                       <SettingsPanelRow
@@ -2036,7 +2050,7 @@ export function Settings({
                       <SettingsPanelRow
                         label="Debug log"
                         description="The daemon, agent and UI lines you can copy into a bug report.">
-                        <Kbd>⌥⌘L</Kbd>
+                        <Kbd>{primaryKeys('debug-log')}</Kbd>
                       </SettingsPanelRow>
                     </SettingsPanel>
                   </SettingsGroup>

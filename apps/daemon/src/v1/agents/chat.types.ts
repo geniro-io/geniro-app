@@ -1945,6 +1945,12 @@ export interface AnalysisSink {
 export const HOST_CHART_TOOL = 'show_chart';
 
 /**
+ * Code mode's one tool: it runs an agent-written script whose `geniro` object
+ * calls every other tool the agent is offered (`mcp/code-mode/`).
+ */
+export const HOST_EXECUTE_TOOL = 'execute';
+
+/**
  * The plot kinds the card can draw.
  *
  * Three, and no pie. A pie encodes magnitude as angle, which is the hardest

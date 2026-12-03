@@ -1,0 +1,60 @@
+import type { McpListContext, McpTool, McpToolListing } from '../mcp.types';
+import { jsonSchemaToTypeScript } from './json-schema-to-ts';
+
+/** The one tool code mode offers in place of every other. */
+export const CODE_MODE_TOOL = 'execute';
+
+/** The longest first sentence the index line keeps of a tool's description. */
+const INDEX_SUMMARY_MAX = 160;
+
+/** One function of the `geniro` object: the tool that serves it and what it is listed as. */
+export interface ApiFunction {
+  tool: McpTool;
+  listing: McpToolListing;
+}
+
+/**
+ * Every tool this asker is offered right now, by name, in listing order —
+ * read off each tool's own `list`, so a script reaches exactly what the
+ * classic listing would have shown, no more.
+ */
+export function offeredFunctions(
+  tools: readonly McpTool[],
+  context: McpListContext,
+): Map<string, ApiFunction> {
+  const functions = new Map<string, ApiFunction>();
+  for (const tool of tools) {
+    for (const listing of tool.list(context)) {
+      if (listing.name !== CODE_MODE_TOOL) {
+        functions.set(listing.name, { tool, listing });
+      }
+    }
+  }
+  return functions;
+}
+
+/** The first sentence of a description, on one line. */
+export function firstSentence(description: string): string {
+  const line = description.trim().split('\n')[0]?.trim() ?? '';
+  const end = line.search(/[.!?](\s|$)/);
+  const sentence = end === -1 ? line : line.slice(0, end + 1);
+  return sentence.length > INDEX_SUMMARY_MAX
+    ? `${sentence.slice(0, INDEX_SUMMARY_MAX - 1)}…`
+    : sentence;
+}
+
+/** One line per function, as `execute`'s description lists them. */
+export function apiIndex(functions: ReadonlyMap<string, ApiFunction>): string {
+  return [...functions.entries()]
+    .map(
+      ([name, { listing }]) =>
+        `geniro.${name}(input) — ${firstSentence(listing.description)}`,
+    )
+    .join('\n');
+}
+
+/** What `geniro.describe(name)` answers: the function's TypeScript signature, then the tool's whole description. */
+export function describeFunction(name: string, fn: ApiFunction): string {
+  const input = jsonSchemaToTypeScript(fn.listing.inputSchema);
+  return `geniro.${name}(input: ${input}): Promise<unknown>\n\n${fn.listing.description}`;
+}

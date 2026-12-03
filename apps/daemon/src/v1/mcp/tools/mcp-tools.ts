@@ -11,6 +11,7 @@ import type { ComparisonBroker } from '../../agents/services/comparison.broker';
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { GalleryBroker } from '../../agents/services/gallery.broker';
 import type { GalleryImageService } from '../../agents/services/gallery-image.service';
+import type { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import type { GlobalChatSearchService } from '../../agents/services/global-chat-search.service';
 import type { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { GoalsService } from '../../agents/services/goals.service';
@@ -53,6 +54,7 @@ import type { TeamOverlayService } from '../../teams/services/team-overlay.servi
 import type { TeamProposalService } from '../../teams/services/team-proposal.service';
 import type { TeamStoreService } from '../../teams/services/team-store.service';
 import type { ThreadDeliveryService } from '../../teams/services/thread-delivery.service';
+import type { CodeModeService } from '../code-mode/code-mode.service';
 import type { McpTool } from '../mcp.types';
 import { AnswerAgentTool } from './answer-agent/answer-agent.tool';
 import { AnswerReviewCommentTool } from './answer-review-comment/answer-review-comment.tool';
@@ -70,6 +72,7 @@ import { DeleteLabelInstructionsTool } from './delete-label-instructions/delete-
 import { DeletePluginTool } from './delete-plugin/delete-plugin.tool';
 import { DeleteProjectTool } from './delete-project/delete-project.tool';
 import { DeleteTeamTool } from './delete-team/delete-team.tool';
+import { ExecuteTool } from './execute/execute.tool';
 import { ExportTeamTool } from './export-team/export-team.tool';
 import { FlagIssueTool } from './flag-issue/flag-issue.tool';
 import { GoalsTool } from './goals/goals.tool';
@@ -127,6 +130,7 @@ import { StopMonitorTool } from './stop-monitor/stop-monitor.tool';
 import { TeamNoteTool } from './team-note/team-note.tool';
 import { TeamNotesTool } from './team-notes/team-notes.tool';
 import { TellThreadsTool } from './tell-threads/tell-threads.tool';
+import { gatedForToolsMode } from './tools-mode-gate';
 
 /** The DI token the ordered tool list is provided under. */
 export const MCP_TOOLS = Symbol('MCP_TOOLS');
@@ -191,6 +195,11 @@ export interface McpToolDeps {
   resources?: ResourceCardService;
   /** The settings copy the window pushed, for `read_settings`; optional for the positional specs. */
   appSettings?: AppSettingsSnapshotService;
+  /**
+   * Code mode: the user's pick and the script runner behind `execute`. Without
+   * them every tool is listed by name, as the positional specs expect.
+   */
+  codeMode?: { mode: GeniroToolsModeService; scripts: CodeModeService };
 }
 
 /**
@@ -204,9 +213,17 @@ export interface McpToolDeps {
  * agent's own notification last.
  */
 export function createMcpTools(deps: McpToolDeps): McpTool[] {
-  return allMcpTools(deps).map((tool) =>
+  const tools = allMcpTools(deps).map((tool) =>
     gatedForHiddenLessons(tool, deps.analysis),
   );
+  const codeMode = deps.codeMode;
+  if (codeMode === undefined) {
+    return tools;
+  }
+  return [
+    new ExecuteTool(codeMode.scripts, codeMode.mode, () => tools),
+    ...tools.map((tool) => gatedForToolsMode(tool, codeMode.mode)),
+  ];
 }
 
 function allMcpTools(deps: McpToolDeps): McpTool[] {

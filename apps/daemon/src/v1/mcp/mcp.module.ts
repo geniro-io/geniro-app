@@ -14,6 +14,7 @@ import { ComparisonBroker } from '../agents/services/comparison.broker';
 import { FlagBroker } from '../agents/services/flag.broker';
 import { GalleryBroker } from '../agents/services/gallery.broker';
 import { GalleryImageService } from '../agents/services/gallery-image.service';
+import { GeniroToolsModeService } from '../agents/services/geniro-tools-mode.service';
 import { GlobalChatSearchService } from '../agents/services/global-chat-search.service';
 import { GoalWritersBroker } from '../agents/services/goal-writers.broker';
 import { GoalsService } from '../agents/services/goals.service';
@@ -65,6 +66,8 @@ import { TeamProposalService } from '../teams/services/team-proposal.service';
 import { TeamStoreService } from '../teams/services/team-store.service';
 import { ThreadDeliveryService } from '../teams/services/thread-delivery.service';
 import { TeamsModule } from '../teams/teams.module';
+import { CodeModeService } from './code-mode/code-mode.service';
+import { ScriptSandbox } from './code-mode/script-sandbox';
 import { McpController } from './controllers/mcp.controller';
 import { McpServerService } from './services/mcp-server.service';
 import { ToolFailureFlagsService } from './services/tool-failure-flags.service';
@@ -157,6 +160,8 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         resourceCards: ResourceCardBroker,
         resources: ResourceCardService,
         appSettings: AppSettingsSnapshotService,
+        geniroTools: GeniroToolsModeService,
+        scripts: CodeModeService,
       ) =>
         createMcpTools({
           calls,
@@ -214,6 +219,7 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
           resourceCards,
           resources,
           appSettings,
+          codeMode: { mode: geniroTools, scripts },
         }),
       inject: [
         CallBroker,
@@ -271,10 +277,14 @@ import { createMcpTools, MCP_TOOLS } from './tools/mcp-tools';
         ResourceCardBroker,
         ResourceCardService,
         AppSettingsSnapshotService,
+        GeniroToolsModeService,
+        CodeModeService,
       ],
     },
     McpServerService,
     ToolFailureFlagsService,
+    ScriptSandbox,
+    CodeModeService,
   ],
 })
 export class McpModule {}

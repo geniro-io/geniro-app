@@ -19,35 +19,13 @@ import { UsageRegistryService } from '../../stats/services/usage-registry.servic
 import type { CallEnvelope } from '../../teams/teams.types';
 import { callerKey } from '../../teams/utils/caller-key';
 import { closeQuietly } from '../../teams/utils/close-quietly';
-import type { McpCallContext, McpTool, McpToolResult } from '../mcp.types';
+import type { McpCallContext, McpTool } from '../mcp.types';
 import { MCP_TOOLS } from '../tools/mcp-tools';
+import { serveToolCall, wireResult } from '../utils/serve-tool-call';
 import {
   type ServedToolCall,
   ToolFailureFlagsService,
 } from './tool-failure-flags.service';
-
-/** A refusal is an error answer geniro served without a failure of its own. */
-function answerOutcome(result: McpToolResult): 'ok' | 'refused' | 'failed' {
-  if (result.failure !== undefined) {
-    return 'failed';
-  }
-  return result.isError === true ? 'refused' : 'ok';
-}
-
-/** A tool's answer as the MCP wire carries it: its pictures become `image` parts after the text. */
-function wireResult({ failure: _, ...result }: McpToolResult): CallToolResult {
-  if (result.images === undefined) {
-    return result;
-  }
-  const { images, ...answer } = result;
-  return {
-    ...answer,
-    content: [
-      ...answer.content,
-      ...images.map((image) => ({ type: 'image' as const, ...image })),
-    ],
-  };
-}
 
 /**
  * The MCP protocol host behind the per-run endpoint
@@ -365,21 +343,13 @@ export class McpServerService implements OnModuleInit {
         tool: name,
         startedAt: Date.now(),
       };
-      let result: McpToolResult;
-      try {
-        result = await tool.call(name, args, context);
-      } catch (err) {
-        this.toolFailures.threw(served, err);
-        throw err;
-      }
-      this.toolFailures.answered(served, result);
-      this.bus.publishUsageSignal({
-        kind: 'geniro_tool_answered',
-        runId,
-        memberId,
-        tool: name,
-        outcome: answerOutcome(result),
-      });
+      const result = await serveToolCall(
+        { toolFailures: this.toolFailures, bus: this.bus },
+        tool,
+        args,
+        context,
+        served,
+      );
       return answer(wireResult(result));
     });
 

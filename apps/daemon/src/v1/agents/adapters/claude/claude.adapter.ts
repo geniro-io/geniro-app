@@ -175,6 +175,7 @@ import {
   CLAUDE_TOOLS_FLAG,
   CLAUDE_URL_MATCHED_MCP_TRANSPORTS,
   CLAUDE_USER_DATA_TMP_DIR_NAME,
+  claudeMcpOutputLimitChars,
 } from './claude.const';
 import type { ClaudeAdapterOptions, ClaudeModeProbe } from './claude.types';
 import {
@@ -759,6 +760,7 @@ export class ClaudeAdapter extends AgentAdapter {
          * `request_timeout_ms` hint at the same 300000 (`Math.min(e, ql)`).
          */
         toolCallDeadlineMs: 300_000,
+        toolOutputLimitChars: claudeMcpOutputLimitChars(process.env),
       },
       auth: {
         /** `claude auth login` — read from `claude auth --help` on 2.1.227. */

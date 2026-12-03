@@ -2520,3 +2520,17 @@ export const CLAUDE_DETACHED_LAUNCH_KEYS: ReadonlyMap<string, string> = new Map(
  * reach the API's own id — see `canonicalClaudeModel`.
  */
 export const CLAUDE_MODEL_VARIANT = /\[.*$/;
+
+/**
+ * Claude Code's cap on one MCP tool answer: `MAX_MCP_OUTPUT_TOKENS`, 25,000
+ * tokens unless the user's environment sets it (geniro never does, and the
+ * variable reaches the CLI's child env unchanged). Counted at four characters
+ * a token, the CLI's own rough measure for text.
+ */
+export function claudeMcpOutputLimitChars(
+  env: Readonly<Record<string, string | undefined>>,
+): number {
+  const set = Number(env.MAX_MCP_OUTPUT_TOKENS);
+  const tokens = Number.isInteger(set) && set > 0 ? set : 25_000;
+  return tokens * 4;
+}

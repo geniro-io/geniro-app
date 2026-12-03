@@ -5206,6 +5206,13 @@ export interface AdapterConfig {
      * adapter's `getConfig()` for what was measured.
      */
     readonly toolCallDeadlineMs: number;
+    /**
+     * The longest answer, in characters, this CLI keeps of one MCP tool call
+     * before it cuts it — what code mode caps `execute`'s answer to, so the
+     * agent reads a marker rather than a silently shortened result. Null when
+     * not known for this CLI; code mode then uses claude's figure.
+     */
+    readonly toolOutputLimitChars: number | null;
   };
 
   // ── Signing the CLI itself in ───────────────────────────────────────────

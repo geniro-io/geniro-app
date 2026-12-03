@@ -882,6 +882,7 @@ export class CursorAcpAdapter extends AgentAdapter {
          * socket geniro would notice.
          */
         toolCallDeadlineMs: 60_000,
+        toolOutputLimitChars: null,
       },
       auth: {
         /**

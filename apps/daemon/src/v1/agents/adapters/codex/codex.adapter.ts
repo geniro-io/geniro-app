@@ -356,6 +356,7 @@ export class CodexAdapter extends AgentAdapter {
          * wait is what binds.
          */
         toolCallDeadlineMs: CODEX_GENIRO_MCP_TOOL_TIMEOUT_SEC * 1000,
+        toolOutputLimitChars: null,
       },
       auth: {
         loginArgs: ['login'],

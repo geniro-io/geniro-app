@@ -100,6 +100,7 @@ import { ChatTitleService } from './services/chat-title.service';
 import { ChatUploadStoreService } from './services/chat-upload-store.service';
 import { ChatWaterfallService } from './services/chat-waterfall.service';
 import { CliSessionsService } from './services/cli-sessions.service';
+import { CodeModeBroker } from './services/code-mode.broker';
 import { CommandCenterBroker } from './services/command-center.broker';
 import { CommandCenterOpsBroker } from './services/command-center-ops.broker';
 import { CommandEndWakeService } from './services/command-end-wake.service';
@@ -332,6 +333,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     CommandCenterBroker,
     CommandCenterOpsBroker,
     ChartBroker,
+    CodeModeBroker,
     ComparisonBroker,
     MetricsBroker,
     GalleryBroker,
@@ -773,6 +775,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     // `show_chart` and its siblings — through these brokers, and the turn
     // that can actually persist the row registers here.
     ChartBroker,
+    // `execute`: the turn lends a code-mode script its approval rule and writers here.
+    CodeModeBroker,
     ProjectInstructionsBroker,
     // For `v1/plugins`, which writes an approved plugin through it, and the
     // MCP host's `save_plugin`.

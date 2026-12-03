@@ -23,9 +23,9 @@ import { notSavedOf, refusalOf } from '../../agents/utils/resource-card-values';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import type { Team } from '../teams.types';
 import { isAbsoluteYamlPath } from '../utils/team-file-paths';
+import { isUnattendedApproval } from '../utils/unattended';
 import { TeamChatService } from './team-chat.service';
 import { TeamStoreService } from './team-store.service';
-import { isUnattendedApproval } from '../utils/unattended';
 
 export interface DeleteTeamArgs {
   slug: string;

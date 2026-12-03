@@ -7,6 +7,7 @@ import {
   type ResourceCardInput,
   type ResourceCardVocabulary,
 } from '../../agents/chat.types';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 import {
   APP_SETTINGS_FIELDS,
   type AppSettingsField,
@@ -18,7 +19,6 @@ import {
   type SettingsPatchInput,
 } from '../app-settings.types';
 import { isConfigDirToken } from './app-settings-tokens';
-import { isUnattendedApproval } from '../../teams/utils/unattended';
 
 /** A refusal the card is never raised for: its code and the words the agent reads. */
 export interface PlanRefusal {

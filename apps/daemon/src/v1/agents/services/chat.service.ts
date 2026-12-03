@@ -36,6 +36,7 @@ import {
   type ItemKind,
   type RunStatus,
 } from '../../runs/runs.types';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 import {
   type AgentEvent,
   type AgentMcpServer,
@@ -352,7 +353,6 @@ import { TurnFolderService } from './turn-folder.service';
 import { UserQuestionBroker } from './user-question.broker';
 import { WallWorkService } from './wall-work.service';
 import { WriteFailureNotices } from './write-failure.notices';
-import { isUnattendedApproval } from '../../teams/utils/unattended';
 
 /** A deferred card another module raised — one that stands across turns. */
 /** The sentence under the badge while a turn is held for `count` units. */

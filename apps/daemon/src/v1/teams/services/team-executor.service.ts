@@ -410,13 +410,13 @@ import {
 import { runTeamHashOf, teamSnapshotOf } from '../utils/team-snapshot';
 import { assertValidTeam } from '../utils/team-validate';
 import { createTurnSemaphore, type TurnSlot } from '../utils/turn-semaphore';
+import { isUnattendedApproval } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
 import { RunTeamService } from './run-team.service';
 import { StageService } from './stage.service';
 import { TeamHealthService } from './team-health.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
-import { isUnattendedApproval } from '../utils/unattended';
 
 /** How one member's turn ended (the run-level rollup derives from these). */
 type NodeOutcome = 'completed' | 'failed' | 'cancelled' | 'skipped';

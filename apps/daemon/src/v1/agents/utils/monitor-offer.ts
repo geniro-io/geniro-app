@@ -1,5 +1,5 @@
-import type { AdapterConfig } from '../adapters/adapter.types';
 import { isUnattendedApproval } from '../../teams/utils/unattended';
+import type { AdapterConfig } from '../adapters/adapter.types';
 
 /**
  * Whether a turn may be offered the monitor tools. Their command runs in no

@@ -47,7 +47,7 @@ const APPROVAL_MEANING: Record<ApprovalMode, string> = {
 /** What a project overlay may hold, as every chat that writes one is told. */
 export const OVERLAY_FORMAT = `The overlay is YAML with these optional sections, all keyed by the team's
 own ids:
-- \`allMembers\`: per CLI (\`claude\`, \`grok\`, \`codex\`), the Model group
+- \`allMembers\`: per CLI (\`claude\`, \`cursor-agent\`, \`grok\`, \`codex\`), the Model group
   every member and team pool entry of that CLI runs with here: \`model\`,
   \`effort\`, \`contextWindow\`, \`modelParameters\`, \`autoCompactPercent\`,
   \`approval\`, \`configDir\`.

@@ -453,7 +453,7 @@ Long guides do not belong in instructions every run pays for. Put them in a docu
 - Agents write, and you choose what every chat starts with. By default `knowledge_save` saves an agent's document at once: other agents find it by search right away, and the page marks it **Search only** until you choose **Load into every chat** in its More menu, which puts it in the index; **Search only** in the same menu takes one back out. Settings → Knowledge can instead make agent writes wait for review — a new document or a change waits under **Waiting**, and the document itself shows who proposed it and from which thread, with the diff and its added and removed lines, **Reject** and **Approve**; other agents keep reading the current text until then — let agents only read, or switch the tools off. A change whose document moved on cannot overwrite it.
 - Every save is a version, and invisible characters in text you save are removed: the document's **History** tab lists every version with its added and removed lines and shows the diff from the one before, and a restore becomes a new version. A document can be archived, or exported as Markdown.
 - The project page shows how many documents it holds. Deleting a project or team that holds documents asks whether to move them to Global or delete them.
-- It works on all three CLIs and from your phone: read, edit and approve there. Export happens on the Mac.
+- It works on every agent CLI and from your phone: read, edit and approve there. Export happens on the Mac.
 
 ## 🧠 Shared memory
 

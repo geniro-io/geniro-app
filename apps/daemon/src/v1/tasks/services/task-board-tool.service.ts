@@ -36,6 +36,7 @@ import { TaskBoardBroker } from '../../teams/services/task-board.broker';
 import { TeamStoreService } from '../../teams/services/team-store.service';
 import type { BoardCaller, TaskBoardToolAnswer } from '../../teams/teams.types';
 import { configDirToken } from '../../teams/utils/config-dir-redaction';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 import { LabelInstructionDao } from '../dao/label-instruction.dao';
 import { TaskDao } from '../dao/task.dao';
 import { createTaskSchema, updateTaskSchema } from '../dto/task.dto';
@@ -74,7 +75,6 @@ import { parseLabels } from '../utils/task-labels';
 import { TaskBoardVocabularyService } from './task-board-vocabulary.service';
 import { TaskFilesService } from './task-files.service';
 import { TasksService } from './tasks.service';
-import { isUnattendedApproval } from '../../teams/utils/unattended';
 
 /**
  * The card fields `update_task` writes through `updateTaskSchema` — every

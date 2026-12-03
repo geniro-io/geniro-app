@@ -481,7 +481,7 @@ describe('CursorAcpAdapter — a binary switched to Grok Build', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cursor-switched-spec-'));
     dirs.push(dir);
     const host = join(dir, 'agent-host-2.0.9-macos-aarch64');
-    writeFileSync(host, '');
+    writeFileSync(host, '', { mode: 0o755 });
     const link = join(dir, 'cursor-agent');
     symlinkSync(host, link);
     return link;
@@ -523,7 +523,7 @@ describe('CursorAcpAdapter — a binary switched to Grok Build', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cursor-ordinary-spec-'));
     dirs.push(dir);
     const binary = join(dir, 'cursor-agent');
-    writeFileSync(binary, '');
+    writeFileSync(binary, '', { mode: 0o755 });
     vi.stubEnv('GENIRO_CLI_PATHS', JSON.stringify({ 'cursor-agent': binary }));
     const { spawn, captured } = fakeSpawn();
     new CursorAcpAdapter({

@@ -561,7 +561,7 @@ export class GrokAdapter extends AgentAdapter {
     let answered = false;
     for (const conversationId of query.conversations) {
       const stdout = await this.runUsage(
-        [GROK_USAGE_SUBCOMMAND, conversationId],
+        [GROK_USAGE_SUBCOMMAND, '--', conversationId],
         query.configDir,
       );
       const read =

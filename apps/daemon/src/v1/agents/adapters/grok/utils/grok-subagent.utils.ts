@@ -15,10 +15,22 @@ function namesSpawnTool(value: unknown): boolean {
   return record !== null && Object.values(record).some(namesSpawnTool);
 }
 
+/** `spawn_subagent`'s documented parameters (`16-subagents.md`, Spawning Subagents). */
+const SPAWN_PARAMS: ReadonlySet<string> = new Set([
+  'prompt',
+  'description',
+  'run_in_background',
+  'isolation',
+  'resume_from',
+  'cwd',
+  'subagent_type',
+  'model',
+]);
+
 /**
  * Whether a tool call starts a sub-agent: its `_meta` names `spawn_subagent`,
  * or its input has the tool's documented shape — a `prompt` and a
- * `description` and no `command` (`16-subagents.md`, Spawning Subagents).
+ * `description`, and no key the tool does not take.
  */
 function isSpawnCall(update: Record<string, unknown>): boolean {
   if (
@@ -32,7 +44,7 @@ function isSpawnCall(update: Record<string, unknown>): boolean {
     input !== null &&
     asString(input.prompt) !== null &&
     asString(input.description) !== null &&
-    !('command' in input)
+    Object.keys(input).every((key) => SPAWN_PARAMS.has(key))
   );
 }
 

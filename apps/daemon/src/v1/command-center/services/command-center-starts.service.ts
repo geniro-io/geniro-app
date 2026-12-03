@@ -29,6 +29,7 @@ import { TaskEventBus } from '../../tasks/services/task-events.bus';
 import { TaskRunsService } from '../../tasks/services/task-runs.service';
 import { TasksService } from '../../tasks/services/tasks.service';
 import type { ProjectRunStart } from '../../tasks/tasks.types';
+import { isUnattendedApproval } from '../../teams/utils/unattended';
 import type {
   CommandCenterStart,
   CommandCenterThreadStartState,
@@ -39,7 +40,6 @@ import type { CommandCenterThreadStart } from '../entity/command-center-thread-s
 import { managerWake } from '../utils/manager-wake';
 import { CommandCenterChatService } from './command-center-chat.service';
 import { CommandCenterEventBus } from './command-center-events.bus';
-import { isUnattendedApproval } from '../../teams/utils/unattended';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

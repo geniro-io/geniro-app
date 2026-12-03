@@ -850,7 +850,7 @@ describe('GrokAdapter account reads', () => {
     });
     expect(calls).toEqual([
       {
-        args: ['usage', ASKED],
+        args: ['usage', '--', ASKED],
         env: expect.objectContaining({ GROK_HOME: '/profiles/second' }),
       },
     ]);

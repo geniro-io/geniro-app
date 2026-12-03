@@ -4594,8 +4594,8 @@ export interface AdapterConfig {
    */
   readonly questionsCostAskPosture: boolean;
   /**
-   * Why geniro must SUPPLY this CLI's agent a question tool of its own, or
-   * null when the CLI already gives its model one.
+   * Why this CLI's model has no question tool of its own, or null when the
+   * CLI gives it one.
    *
    * {@link questionToolName} answers a different question — whether geniro can
    * RECEIVE a question this CLI raises — and the two came apart the moment one
@@ -4608,10 +4608,10 @@ export interface AdapterConfig {
    * exactly one ACP client capability, `_meta.parameterizedModelPicker`, so
    * there is no flag to set and no capability to advertise.
    *
-   * Non-null therefore means: register geniro's own `ask_user_question` over
-   * the run's MCP endpoint, so the agent has a tool to reach the user with.
-   * Null means the CLI's own tool is already there and a second one would be a
-   * duplicate the model has to choose between.
+   * Non-null therefore means the agent's only way to ask the user is geniro's
+   * own `ask_user_question`, which every CLI is offered over the run's MCP
+   * endpoint; null means the CLI's own tool is there beside it. Only geniro's
+   * carries a published page (`artifacts`), so neither value withholds it.
    */
   readonly hostQuestionToolReason: string | null;
   /**

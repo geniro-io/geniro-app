@@ -54,9 +54,9 @@ function wireResult({ failure: _, ...result }: McpToolResult): CallToolResult {
  * (`POST /v1/mcp/<runId>/<memberId>`, see McpController), serving the tools THIS
  * member can use over the streamable-http transport: the call surface
  * (call_agent / await_agent / answer_agent) to a member with teammates to call,
- * `ask_user_question` to a turn whose CLI cannot ask its user anything on its
- * own, and the RENDER family — `show_chart`, `show_metrics`, `show_comparison`,
- * `show_gallery` and `propose_plan` — to a turn whose transcript can draw them.
+ * `ask_user_question` to a turn that registered an asker, and the RENDER
+ * family — `show_chart`, `show_metrics`, `show_comparison`, `show_gallery`
+ * and `propose_plan` — to a turn whose transcript can draw them.
  * The listing is composed per request rather than fixed, so a chat is
  * never offered agents to call and a team member is never offered a card
  * nobody is watching. Stateless by design: every POST builds a fresh
@@ -310,8 +310,8 @@ export class McpServerService implements OnModuleInit {
     server.setRequestHandler(ListToolsRequestSchema, async () => {
       // Composed per request from what this member can actually DO rather than
       // fixed: each tool decides whether it is offered (a team member has
-      // callees to reach, a chat on a CLI that cannot ask its user anything
-      // has a question to put). An asker with neither should not
+      // callees to reach, a turn that registered an asker has a question to
+      // put). An asker with neither should not
       // have been handed an endpoint at all, and an empty list says so
       // honestly.
       const context = { runId, memberId, conversationId };

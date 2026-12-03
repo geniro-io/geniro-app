@@ -7,17 +7,27 @@ import { ClampedText } from '../components/clamped-text';
 import { AvatarStack } from '../components/member-avatar';
 import { MemberDisclosureRow } from '../components/member-row';
 import { SettingsList } from '../components/settings-panel';
-import {
-  TranscriptCard,
-  TranscriptCardHeader,
-} from '../components/transcript-card';
+import { TranscriptCard } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { UnifiedDiff } from './diff-view';
 import { QueuedMessagesContext } from './queued-messages-context';
-import { TeamChangeChips } from './team-change-chips';
+import {
+  type CardFold,
+  cardFoldKey,
+  SettledCardHeader,
+  settledSummary,
+  useSettledFold,
+} from './settled-fold';
+import { chipText, TeamChangeChips } from './team-change-chips';
+import {
+  changeLineCounts,
+  entryText,
+  TeamChangeList,
+  useChangeFolds,
+} from './team-change-list';
 import {
   ApprovalText,
   ChangeLines,
@@ -161,6 +171,8 @@ interface TeamProposalCardProps {
   expired: boolean;
   /** The approval request's id: folds are remembered per thread under it. */
   memoryKey?: string;
+  /** The answered card's fold, when the card around it owns it. */
+  fold?: CardFold;
   onRespond: (allow: boolean, answer?: string) => void;
   /** Open the saved team in the editor; absent, nothing offers to. */
   onOpenTeam?: (slug: string) => void;
@@ -186,12 +198,12 @@ export function TeamProposalCard({
 }
 
 /**
- * A library card: the team as its page shows it — the members open as rows,
- * the stages as a path, the team instructions — and, for a replacement, what
- * changes in words: chips on top that bring their row into view, and marks
- * and "was → now" lines in the rows. Changed rows always show; only unchanged
- * ones fold. Once answered it keeps all of it, and says what became of an
- * approval: saved (with a way to open it) or not.
+ * A library card. A new team is drawn as its page shows it — the members as
+ * rows, the stages as a path, the team instructions. A replacement shows only
+ * what changes: chips naming each change with the lines it adds and removes,
+ * then one entry per change, a long text as its line diff. Once answered it
+ * folds to its header, saying what changed and what became of the approval;
+ * a press opens it with the verdict at its foot.
  */
 function LibraryTeamCard({
   proposal,
@@ -200,6 +212,7 @@ function LibraryTeamCard({
   outcome = null,
   expired,
   memoryKey,
+  fold,
   onRespond,
   onOpenTeam,
   onOpenProject,
@@ -237,6 +250,7 @@ function LibraryTeamCard({
   );
   const scanText = useMemo(() => proposalScanText(proposal), [proposal]);
   const gate = useHazardGate(scanText);
+  const changeFolds = useChangeFolds(memoryKey);
   const unfold = useLatestCallback(
     (change: PhrasedChange) => {
       if (change.scope === 'member' || teamTarget(change.id) === 'members') {
@@ -245,8 +259,11 @@ function LibraryTeamCard({
       if (change.scope === 'stage') {
         setAllStages(true);
       }
+      if (changeFolds.isOpen(change.key)) {
+        changeFolds.toggle(change.key);
+      }
     },
-    [setAllMembers, setAllStages],
+    [setAllMembers, setAllStages, changeFolds],
   );
   const { jump, flashKey } = useJumpToChange(rootRef, unfold);
   const lineChanges = changes.list
@@ -259,29 +276,67 @@ function LibraryTeamCard({
   const teamBody = (
     <>
       {proposal.mode === 'replace' ? (
-        <TeamChangeChips changes={changes.list} onJump={jump} detailed />
-      ) : null}
-      <TeamPortrait
-        team={team}
-        changes={changes}
-        memoryKey={memoryKey}
-        flashKey={flashKey}
-        allMembers={allMembers}
-        setAllMembers={setAllMembers}
-        allStages={allStages}
-        setAllStages={setAllStages}
-      />
+        <>
+          <TeamChangeChips
+            changes={changes.list}
+            onJump={jump}
+            detailed
+            lineCounts={(change) =>
+              changeLineCounts(change, entryText(change, team, changes))
+            }
+          />
+          <TeamChangeList
+            changes={changes}
+            team={team}
+            folds={changeFolds}
+            flashKey={flashKey}
+          />
+        </>
+      ) : (
+        <TeamPortrait
+          team={team}
+          changes={changes}
+          memoryKey={memoryKey}
+          flashKey={flashKey}
+          allMembers={allMembers}
+          setAllMembers={setAllMembers}
+          allStages={allStages}
+          setAllStages={setAllStages}
+        />
+      )}
     </>
   );
+  const notSaved = verdict === true && outcome?.kind === 'not-saved';
+  const verb = verdict ? 'You approved' : 'You declined';
+  const verdictDetail = !verdict
+    ? null
+    : outcome?.kind === 'saved'
+      ? savedText(proposal, outcome.slug)
+      : notSaved
+        ? 'Not saved'
+        : null;
+  const settledFold = useSettledFold(cardFoldKey(memoryKey), verdict, fold);
+  const what =
+    proposal.mode === 'create'
+      ? `new team ${team.name}`
+      : changes.list.length > 0
+        ? changes.list.map((change) => chipText(change, true)).join(', ')
+        : [overlay?.projectName, project?.projectName]
+            .filter((name): name is string => name !== undefined)
+            .join(', ');
 
   return (
     <TranscriptCard
       role="group"
-      aria-labelledby={titleId}
+      aria-labelledby={settledFold.collapsed ? undefined : titleId}
+      aria-label={settledFold.collapsed ? team.name : undefined}
       data-slot="team-proposal-card"
       data-mode={proposal.mode}
       needsYou={verdict === null && !expired}>
-      <TranscriptCardHeader
+      <SettledCardHeader
+        fold={settledFold}
+        outcome={verdict === true && !notSaved}
+        summary={settledSummary(verb, verdictDetail?.replace(/^✓ /, ''), what)}
         icon={<TeamIcon aria-hidden="true" />}
         title={
           proposal.mode === 'create'
@@ -301,150 +356,146 @@ function LibraryTeamCard({
           </span>
         }
       />
-      <div
-        ref={rootRef}
-        className="flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px] text-[13px] max-sm:text-[15px]">
+      {settledFold.collapsed ? null : (
         <div
-          data-slot="team-line"
-          data-jump-key="team:line"
-          className={cn(
-            'flex min-w-0 flex-col gap-[4px] rounded-sm',
-            flashKey === 'team:line' && 'cc-flash',
-          )}>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-[10px] gap-y-[6px]">
-            {team.members.length > 0 ? (
-              <AvatarStack
-                size={24}
-                max={5}
-                ringClassName="ring-card"
-                people={team.members.map((member) => ({
-                  key: member.id,
-                  name: member.name,
-                  avatar: member.avatar,
-                }))}
-              />
-            ) : null}
-            <span
-              id={titleId}
-              className="min-w-0 text-[15px] leading-[20px] font-semibold break-words max-sm:text-[17px]">
-              {team.name}
-            </span>
-            {proposal.mode === 'create' ? (
-              <Tag variant="type" hue="green">
-                New
-              </Tag>
-            ) : (
-              <Tag className="max-w-full truncate">
-                {diff?.identical === true
-                  ? `${proposal.replacesName} stays as it is`
-                  : `Replaces ${proposal.replacesName}`}
-              </Tag>
-            )}
-          </div>
-          {team.description?.trim() ? (
-            <p className="m-0 text-[12.5px] break-words text-muted-foreground max-sm:text-[13.5px]">
-              {team.description}
-            </p>
-          ) : null}
-          <ChangeLines lines={lineChanges} />
-        </div>
-        <ProposalWords proposal={proposal} />
-        <HazardWarning hazards={gate.hazards} subject="this proposal" />
-        {overlay === null && project === null ? (
-          teamBody
-        ) : (
-          <>
-            {diff?.identical === true ? null : (
-              <ProposalSection title="Shared team" slot="team-proposal-shared">
-                {teamBody}
-              </ProposalSection>
-            )}
-            {overlay === null ? null : (
-              <ProposalSection
-                title={`${overlay.projectName} overlay`}
-                slot="team-proposal-overlay">
-                <UnifiedDiff diff={overlay.diffText} />
-              </ProposalSection>
-            )}
-            {project === null ? null : (
-              <ProposalSection
-                title={`${project.projectName} instructions`}
-                slot="team-proposal-project">
-                <UnifiedDiff diff={project.diffText} />
-              </ProposalSection>
-            )}
-          </>
-        )}
-        {expired && verdict === null ? (
-          <p className="m-0 text-xs text-muted-foreground">
-            ⏱ expired — a newer proposal replaced it, or the chat was archived
-          </p>
-        ) : sending ? (
-          <p className="m-0 text-xs text-muted-foreground">Sending…</p>
-        ) : verdict === null ? (
-          <VerdictForm
-            above={
-              <p
-                data-slot="team-proposal-writes"
-                className="m-0 text-[12px] text-muted-foreground">
-                {proposal.mode === 'replace'
-                  ? approvalNote(proposal)
-                  : `Approving saves it as ${proposal.slug}.team.yaml in your teams.`}
+          ref={rootRef}
+          className="flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px] text-[13px] max-sm:text-[15px]">
+          <div
+            data-slot="team-line"
+            data-jump-key="team:line"
+            className={cn(
+              'flex min-w-0 flex-col gap-[4px] rounded-sm',
+              flashKey === 'team:line' && 'cc-flash',
+            )}>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-[10px] gap-y-[6px]">
+              {team.members.length > 0 ? (
+                <AvatarStack
+                  size={24}
+                  max={5}
+                  ringClassName="ring-card"
+                  people={team.members.map((member) => ({
+                    key: member.id,
+                    name: member.name,
+                    avatar: member.avatar,
+                  }))}
+                />
+              ) : null}
+              <span
+                id={titleId}
+                className="min-w-0 text-[15px] leading-[20px] font-semibold break-words max-sm:text-[17px]">
+                {team.name}
+              </span>
+              {proposal.mode === 'create' ? (
+                <Tag variant="type" hue="green">
+                  New
+                </Tag>
+              ) : (
+                <Tag className="max-w-full truncate">
+                  {diff?.identical === true
+                    ? `${proposal.replacesName} stays as it is`
+                    : `Replaces ${proposal.replacesName}`}
+                </Tag>
+              )}
+            </div>
+            {team.description?.trim() ? (
+              <p className="m-0 text-[12.5px] break-words text-muted-foreground max-sm:text-[13.5px]">
+                {team.description}
               </p>
-            }
-            note={verdictNote}
-            gate={gate}
-            approveLabel="Approve"
-          />
-        ) : (
-          <CardVerdict
-            outcome={verdict && outcome?.kind !== 'not-saved'}
-            verb={verdict ? 'You approved' : 'You declined'}
-            detail={
-              !verdict
-                ? null
-                : outcome?.kind === 'saved'
-                  ? savedText(proposal, outcome.slug)
-                  : outcome?.kind === 'not-saved'
-                    ? 'Not saved'
-                    : null
-            }
-            time={verdictTime}
-            note={note}>
-            {verdict && outcome?.kind === 'saved' ? (
-              <div className="flex flex-wrap items-center gap-2 empty:hidden">
-                {savedProject !== null ? (
-                  onOpenProject ? (
+            ) : null}
+            <ChangeLines lines={lineChanges} />
+          </div>
+          <ProposalWords proposal={proposal} />
+          <HazardWarning hazards={gate.hazards} subject="this proposal" />
+          {overlay === null && project === null ? (
+            teamBody
+          ) : (
+            <>
+              {diff?.identical === true ? null : (
+                <ProposalSection
+                  title="Shared team"
+                  slot="team-proposal-shared">
+                  {teamBody}
+                </ProposalSection>
+              )}
+              {overlay === null ? null : (
+                <ProposalSection
+                  title={`${overlay.projectName} overlay`}
+                  slot="team-proposal-overlay">
+                  <UnifiedDiff diff={overlay.diffText} />
+                </ProposalSection>
+              )}
+              {project === null ? null : (
+                <ProposalSection
+                  title={`${project.projectName} instructions`}
+                  slot="team-proposal-project">
+                  <UnifiedDiff diff={project.diffText} />
+                </ProposalSection>
+              )}
+            </>
+          )}
+          {expired && verdict === null ? (
+            <p className="m-0 text-xs text-muted-foreground">
+              ⏱ expired — a newer proposal replaced it, or the chat was archived
+            </p>
+          ) : sending ? (
+            <p className="m-0 text-xs text-muted-foreground">Sending…</p>
+          ) : verdict === null ? (
+            <VerdictForm
+              above={
+                <p
+                  data-slot="team-proposal-writes"
+                  className="m-0 text-[12px] text-muted-foreground">
+                  {proposal.mode === 'replace'
+                    ? approvalNote(proposal)
+                    : `Approving saves it as ${proposal.slug}.team.yaml in your teams.`}
+                </p>
+              }
+              note={verdictNote}
+              gate={gate}
+              approveLabel="Approve"
+            />
+          ) : (
+            <CardVerdict
+              outcome={verdict && !notSaved}
+              verb={verb}
+              detail={verdictDetail}
+              time={verdictTime}
+              note={note}>
+              {verdict && outcome?.kind === 'saved' ? (
+                <div className="flex flex-wrap items-center gap-2 empty:hidden">
+                  {savedProject !== null ? (
+                    onOpenProject ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="max-sm:min-h-11"
+                        onClick={() => onOpenProject(savedProject.projectId)}>
+                        Open project
+                      </Button>
+                    ) : null
+                  ) : onOpenTeam ? (
                     <Button
                       type="button"
                       variant="secondary"
                       size="sm"
                       className="max-sm:min-h-11"
-                      onClick={() => onOpenProject(savedProject.projectId)}>
-                      Open project
+                      onClick={() => onOpenTeam(outcome.slug)}>
+                      Open team
                     </Button>
-                  ) : null
-                ) : onOpenTeam ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="max-sm:min-h-11"
-                    onClick={() => onOpenTeam(outcome.slug)}>
-                    Open team
-                  </Button>
-                ) : null}
-              </div>
-            ) : verdict && outcome?.kind === 'not-saved' ? (
-              <p
-                data-slot="team-not-saved"
-                className="m-0 rounded-md bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive">
-                {notSavedText(outcome.cause, proposal)}
-              </p>
-            ) : null}
-          </CardVerdict>
-        )}
-      </div>
+                  ) : null}
+                </div>
+              ) : verdict && outcome?.kind === 'not-saved' ? (
+                <p
+                  data-slot="team-not-saved"
+                  className="m-0 rounded-md bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive">
+                  {notSavedText(outcome.cause, proposal)}
+                </p>
+              ) : null}
+            </CardVerdict>
+          )}
+        </div>
+      )}
     </TranscriptCard>
   );
 }
@@ -677,6 +728,7 @@ function RunTeamCard({
   outcome = null,
   expired,
   memoryKey,
+  fold,
   onRespond,
   requester = null,
   verdictTime = null,
@@ -703,6 +755,12 @@ function RunTeamCard({
   );
   const queueHold = proposal.mode === 'run-start' && queued > 0;
   const outcomeLine = runOutcomeLine(outcome);
+  const verb = verdict ? 'You approved' : 'You declined';
+  const settledFold = useSettledFold(cardFoldKey(memoryKey), verdict, fold);
+  const what =
+    proposal.mode === 'run-start'
+      ? plural(proposal.members.length, 'agent', 'agents')
+      : changes.list.map((change) => chipText(change)).join(', ');
   const rowOf = (
     key: string,
     props: Omit<
@@ -726,7 +784,10 @@ function RunTeamCard({
       data-slot="team-proposal-card"
       data-mode={proposal.mode}
       needsYou={verdict === null && !expired}>
-      <TranscriptCardHeader
+      <SettledCardHeader
+        fold={settledFold}
+        outcome={verdict === true && outcomeLine.failure === null}
+        summary={settledSummary(verb, verdict ? outcomeLine.text : null, what)}
         icon={<TeamIcon aria-hidden="true" />}
         title={
           <span id={titleId}>
@@ -742,183 +803,185 @@ function RunTeamCard({
           </span>
         }
       />
-      <div
-        ref={rootRef}
-        className="flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px] text-[13px] max-sm:text-[15px]">
-        <ProposalWords proposal={proposal} />
-        <HazardWarning hazards={gate.hazards} subject="this proposal" />
-        {proposal.mode === 'run-start' ? (
-          <>
-            <section
-              data-slot="run-team-plan"
-              className="flex min-w-0 flex-col gap-[6px]">
-              <SectionHead
-                title="Plan"
-                detail={plural(proposal.plan.length, 'step', 'steps')}
-                jumpKey="team:plan"
-                flash={false}
-              />
-              <ol className="m-0 flex list-none flex-col gap-[4px] p-0">
-                {proposal.plan.map((line, index) => (
-                  <li key={index} className="flex min-w-0 gap-[8px]">
-                    <span className="mt-[1px] flex size-[18px] shrink-0 items-center justify-center rounded-pill bg-secondary text-[10.5px] tabular-nums">
-                      {index + 1}
-                    </span>
-                    <span className="min-w-0 break-words">{line}</span>
-                  </li>
-                ))}
-              </ol>
-            </section>
-            <section
-              data-slot="run-team-roster"
-              className="flex min-w-0 flex-col gap-[6px]">
-              <SectionHead
-                title="Agents"
-                count={proposal.members.length}
-                jumpKey="team:agents"
-                flash={false}
-              />
-              <SettingsList
-                aria-label="Agents in this chat team"
-                className="overflow-hidden rounded-lg bg-background">
-                {rowOf('lead', {
-                  member: proposal.lead,
-                  face: faces.get(proposal.lead.memberId),
-                  label: 'This chat',
-                  avatar: (
-                    <span
-                      aria-hidden="true"
-                      className="flex size-[24px] items-center justify-center rounded-full bg-accent text-muted-foreground">
-                      <MessageSquare className="size-[12px]" />
-                    </span>
-                  ),
-                })}
-                {proposal.members.map(({ member, task }) =>
-                  rowOf(`member:${member.memberId}`, {
-                    member,
-                    face: faces.get(member.memberId),
-                    label: member.name,
-                    task,
-                  }),
-                )}
-              </SettingsList>
-            </section>
-          </>
-        ) : (
-          <>
-            <TeamChangeChips changes={changes.list} onJump={jump} />
-            <section
-              data-slot="run-team-changes"
-              className="flex min-w-0 flex-col gap-[6px]">
-              <SectionHead
-                title="Agents"
-                count={
-                  proposal.changes.filter((change) => change.op !== 'remove')
-                    .length
-                }
-                jumpKey="team:agents"
-                flash={false}
-              />
-              <SettingsList
-                aria-label="Agents this change touches"
-                className="overflow-hidden rounded-lg bg-background">
-                {[...proposal.changes]
-                  .sort((a, b) => RUN_ROW_ORDER[a.op] - RUN_ROW_ORDER[b.op])
-                  .map((change) => {
-                    switch (change.op) {
-                      case 'add':
-                        return rowOf(`member:${change.member.memberId}`, {
-                          member: change.member,
-                          face: faces.get(change.member.memberId),
-                          label: change.member.name,
-                          task: change.task,
-                          change: changes.byKey.get(
-                            `member:${change.member.memberId}`,
-                          ),
-                        });
-                      case 'remove': {
-                        const face = faces.get(change.memberId);
-                        return rowOf(`member:${change.memberId}`, {
-                          member: {
-                            memberId: change.memberId,
-                            ...(face === undefined
-                              ? {}
-                              : {
-                                  agent: face.agent,
-                                  model: face.model ?? null,
-                                  approval: face.approval,
-                                }),
-                            role: face?.role ?? null,
-                          },
-                          face,
-                          label: change.name,
-                          change: changes.byKey.get(
-                            `member:${change.memberId}`,
-                          ),
-                          note: 'Finishes its current call, then leaves',
-                        });
-                      }
-                      case 'update': {
-                        const face = faces.get(change.memberId);
-                        return rowOf(`member:${change.memberId}`, {
-                          member: {
-                            memberId: change.memberId,
-                            ...(face === undefined
-                              ? {}
-                              : {
-                                  agent: face.agent,
-                                  model: face.model ?? null,
-                                  approval: face.approval,
-                                }),
-                            role: face?.role ?? null,
-                          },
-                          face,
-                          label: change.name,
-                          task: change.task,
-                          change: changes.byKey.get(
-                            `member:${change.memberId}`,
-                          ),
-                        });
-                      }
-                    }
+      {settledFold.collapsed ? null : (
+        <div
+          ref={rootRef}
+          className="flex min-w-0 flex-col gap-[12px] px-[12px] pb-[12px] text-[13px] max-sm:text-[15px]">
+          <ProposalWords proposal={proposal} />
+          <HazardWarning hazards={gate.hazards} subject="this proposal" />
+          {proposal.mode === 'run-start' ? (
+            <>
+              <section
+                data-slot="run-team-plan"
+                className="flex min-w-0 flex-col gap-[6px]">
+                <SectionHead
+                  title="Plan"
+                  detail={plural(proposal.plan.length, 'step', 'steps')}
+                  jumpKey="team:plan"
+                  flash={false}
+                />
+                <ol className="m-0 flex list-none flex-col gap-[4px] p-0">
+                  {proposal.plan.map((line, index) => (
+                    <li key={index} className="flex min-w-0 gap-[8px]">
+                      <span className="mt-[1px] flex size-[18px] shrink-0 items-center justify-center rounded-pill bg-secondary text-[10.5px] tabular-nums">
+                        {index + 1}
+                      </span>
+                      <span className="min-w-0 break-words">{line}</span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+              <section
+                data-slot="run-team-roster"
+                className="flex min-w-0 flex-col gap-[6px]">
+                <SectionHead
+                  title="Agents"
+                  count={proposal.members.length}
+                  jumpKey="team:agents"
+                  flash={false}
+                />
+                <SettingsList
+                  aria-label="Agents in this chat team"
+                  className="overflow-hidden rounded-lg bg-background">
+                  {rowOf('lead', {
+                    member: proposal.lead,
+                    face: faces.get(proposal.lead.memberId),
+                    label: 'This chat',
+                    avatar: (
+                      <span
+                        aria-hidden="true"
+                        className="flex size-[24px] items-center justify-center rounded-full bg-accent text-muted-foreground">
+                        <MessageSquare className="size-[12px]" />
+                      </span>
+                    ),
                   })}
-              </SettingsList>
-            </section>
-          </>
-        )}
-        {expired && verdict === null ? (
-          <p className="m-0 text-xs text-muted-foreground">
-            ⏱ expired — a newer proposal replaced it, or the chat was archived
-          </p>
-        ) : sending ? (
-          <p className="m-0 text-xs text-muted-foreground">Sending…</p>
-        ) : verdict === null ? (
-          <VerdictForm
-            note={verdictNote}
-            gate={gate}
-            approveLabel={proposal.mode === 'run-start' ? 'Start' : 'Apply'}
-            approveHeld={queueHold}
-            approveHint={
-              queueHold ? 'Send or clear the queued messages first' : null
-            }
-          />
-        ) : (
-          <CardVerdict
-            outcome={verdict && outcomeLine.failure === null}
-            verb={verdict ? 'You approved' : 'You declined'}
-            detail={verdict ? outcomeLine.text : null}
-            time={verdictTime}
-            note={note}>
-            {verdict && outcomeLine.failure !== null ? (
-              <p
-                data-slot="run-team-outcome"
-                className="m-0 rounded-md bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive">
-                {outcomeLine.failure}
-              </p>
-            ) : null}
-          </CardVerdict>
-        )}
-      </div>
+                  {proposal.members.map(({ member, task }) =>
+                    rowOf(`member:${member.memberId}`, {
+                      member,
+                      face: faces.get(member.memberId),
+                      label: member.name,
+                      task,
+                    }),
+                  )}
+                </SettingsList>
+              </section>
+            </>
+          ) : (
+            <>
+              <TeamChangeChips changes={changes.list} onJump={jump} />
+              <section
+                data-slot="run-team-changes"
+                className="flex min-w-0 flex-col gap-[6px]">
+                <SectionHead
+                  title="Agents"
+                  count={
+                    proposal.changes.filter((change) => change.op !== 'remove')
+                      .length
+                  }
+                  jumpKey="team:agents"
+                  flash={false}
+                />
+                <SettingsList
+                  aria-label="Agents this change touches"
+                  className="overflow-hidden rounded-lg bg-background">
+                  {[...proposal.changes]
+                    .sort((a, b) => RUN_ROW_ORDER[a.op] - RUN_ROW_ORDER[b.op])
+                    .map((change) => {
+                      switch (change.op) {
+                        case 'add':
+                          return rowOf(`member:${change.member.memberId}`, {
+                            member: change.member,
+                            face: faces.get(change.member.memberId),
+                            label: change.member.name,
+                            task: change.task,
+                            change: changes.byKey.get(
+                              `member:${change.member.memberId}`,
+                            ),
+                          });
+                        case 'remove': {
+                          const face = faces.get(change.memberId);
+                          return rowOf(`member:${change.memberId}`, {
+                            member: {
+                              memberId: change.memberId,
+                              ...(face === undefined
+                                ? {}
+                                : {
+                                    agent: face.agent,
+                                    model: face.model ?? null,
+                                    approval: face.approval,
+                                  }),
+                              role: face?.role ?? null,
+                            },
+                            face,
+                            label: change.name,
+                            change: changes.byKey.get(
+                              `member:${change.memberId}`,
+                            ),
+                            note: 'Finishes its current call, then leaves',
+                          });
+                        }
+                        case 'update': {
+                          const face = faces.get(change.memberId);
+                          return rowOf(`member:${change.memberId}`, {
+                            member: {
+                              memberId: change.memberId,
+                              ...(face === undefined
+                                ? {}
+                                : {
+                                    agent: face.agent,
+                                    model: face.model ?? null,
+                                    approval: face.approval,
+                                  }),
+                              role: face?.role ?? null,
+                            },
+                            face,
+                            label: change.name,
+                            task: change.task,
+                            change: changes.byKey.get(
+                              `member:${change.memberId}`,
+                            ),
+                          });
+                        }
+                      }
+                    })}
+                </SettingsList>
+              </section>
+            </>
+          )}
+          {expired && verdict === null ? (
+            <p className="m-0 text-xs text-muted-foreground">
+              ⏱ expired — a newer proposal replaced it, or the chat was archived
+            </p>
+          ) : sending ? (
+            <p className="m-0 text-xs text-muted-foreground">Sending…</p>
+          ) : verdict === null ? (
+            <VerdictForm
+              note={verdictNote}
+              gate={gate}
+              approveLabel={proposal.mode === 'run-start' ? 'Start' : 'Apply'}
+              approveHeld={queueHold}
+              approveHint={
+                queueHold ? 'Send or clear the queued messages first' : null
+              }
+            />
+          ) : (
+            <CardVerdict
+              outcome={verdict && outcomeLine.failure === null}
+              verb={verb}
+              detail={verdict ? outcomeLine.text : null}
+              time={verdictTime}
+              note={note}>
+              {verdict && outcomeLine.failure !== null ? (
+                <p
+                  data-slot="run-team-outcome"
+                  className="m-0 rounded-md bg-destructive-soft px-2.5 py-1.5 text-xs text-destructive">
+                  {outcomeLine.failure}
+                </p>
+              ) : null}
+            </CardVerdict>
+          )}
+        </div>
+      )}
     </TranscriptCard>
   );
 }

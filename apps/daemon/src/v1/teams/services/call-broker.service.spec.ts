@@ -1238,6 +1238,36 @@ describe('CallBroker — parked questions (M4)', () => {
     ).toBe('ok');
   });
 
+  it('names a question’s pages to the working caller it is passed to, and tells it to pass them on', async () => {
+    const told: string[] = [];
+    const { broker } = harness({
+      launch: 'defer',
+      tellLiveNode: (_nodeId, prompt) => {
+        told.push(prompt);
+        return true;
+      },
+    });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'async',
+    });
+
+    broker.parkQuestion('run-1', 'call-1', {
+      question: 'Ship this plan?',
+      options: ['Yes'],
+      payload: { questions: [{ question: 'Ship this plan?' }] },
+      pages: [{ artifact_id: 'plan-page', title: 'Launch plan', version: 1 }],
+      deliver: () => true,
+      fail: () => {},
+    });
+
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('"Launch plan" (artifact_id: "plan-page")');
+    expect(told[0]).toContain("ask_user_question's artifacts");
+  });
+
   it('an await that timed out stops listening: a later question from another call still reaches the working caller', async () => {
     // A caller polling with `timeout_ms` left its waiter registered; the next
     // question from ANOTHER call was handed to that dead reply and marked

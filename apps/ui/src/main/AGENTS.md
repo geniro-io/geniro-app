@@ -69,6 +69,7 @@ Background loops in main (main hosts them because a renderer timer dies with the
 
 Smaller rules:
 
+- Every show, restore and focus of a window goes through `headless.ts` (`showWindow`, `raiseWindow`). Under `GENIRO_UI_HEADLESS=1` (a dev stand; ignored when packaged) they do nothing and the app is an accessory app with no Dock icon: a window that is never shown still paints and reads `visible`, while one shown and then hidden or covered stops painting.
 - `app-menu.ts`: **Toggle Developer Tools** is hidden, not deleted, so ⌥⌘I stays bound.
 - New Thread, Close Thread, Toggle Sidebar, Settings… and Help → Keyboard Shortcuts send `onMenuCommand` to the focused window; their accelerators come from `shared/shortcuts.ts` (`acceleratorOf`), never a literal. `closeWindow` (`denyRemotely`) closes the sender's own window.
 - **Clear Agent Cache** runs in the focused renderer. It reloads only after the daemon has answered, and never on a failure. It acts on the press alone, with no confirmation strip.

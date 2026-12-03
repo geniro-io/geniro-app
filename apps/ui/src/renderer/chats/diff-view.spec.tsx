@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   DIFF_ROW_LIMIT,
+  diffLineCounts,
   diffRows,
   DiffView,
   editDiffOf,
@@ -338,5 +339,73 @@ describe('editDiffOf', () => {
   it('answers null for a tool that is not a file edit at all', () => {
     expect(editDiffOf('Bash', { command: 'ls' })).toBeNull();
     expect(editDiffOf('Edit', null)).toBeNull();
+  });
+});
+
+describe('DiffView — changed words, row limit and line counts', () => {
+  it('marks only the changed words of a paired removed and added row, and nothing when asked not to', () => {
+    act(() =>
+      root.render(
+        <DiffView
+          oldText="the quick brown fox jumps"
+          newText="the quick red fox jumps"
+          wordLevel
+        />,
+      ),
+    );
+    expect(
+      [...container.querySelectorAll('[data-changed]')].map(
+        (span) => span.textContent,
+      ),
+    ).toEqual(['brown', 'red']);
+
+    act(() =>
+      root.render(
+        <DiffView
+          oldText="the quick brown fox jumps"
+          newText="the quick red fox jumps"
+        />,
+      ),
+    );
+    expect(container.querySelectorAll('[data-changed]')).toHaveLength(0);
+  });
+
+  it('draws no changed-word mark on an added line with no removed line to pair it with', () => {
+    act(() => root.render(<DiffView newText="brand new line" wordLevel />));
+    expect(container.querySelectorAll('[data-changed]')).toHaveLength(0);
+  });
+
+  it('caps the rows at rowLimit and draws the rest once Show all is pressed', () => {
+    const newText = Array.from(
+      { length: 10 },
+      (_, index) => `line ${index + 1}`,
+    ).join('\n');
+    act(() => root.render(<DiffView newText={newText} rowLimit={4} />));
+    expect(container.querySelectorAll('[data-slot="diff"] > div')).toHaveLength(
+      4,
+    );
+    expect(container.textContent).not.toContain('line 10');
+    const showAll = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Show all 10 rows',
+    )!;
+    act(() => showAll.click());
+    expect(container.querySelectorAll('[data-slot="diff"] > div')).toHaveLength(
+      10,
+    );
+    expect(container.textContent).toContain('line 10');
+  });
+});
+
+describe('diffLineCounts', () => {
+  it('counts the lines a change adds and removes', () => {
+    expect(diffLineCounts('a\nb\nc', 'a\nB\nc\nd')).toEqual({
+      added: 2,
+      removed: 1,
+    });
+  });
+
+  it('counts every line of a new text as added, and an unchanged text as none', () => {
+    expect(diffLineCounts(null, 'x\ny')).toEqual({ added: 2, removed: 0 });
+    expect(diffLineCounts('same', 'same')).toEqual({ added: 0, removed: 0 });
   });
 });

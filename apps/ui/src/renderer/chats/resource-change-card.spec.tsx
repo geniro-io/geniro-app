@@ -8,7 +8,7 @@ import type {
   SettingsChangeResult,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
-import { verdictOf } from '../__tests__/receipt';
+import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
 import type { VerdictAck } from '../daemon-client';
 import { setThemePreference } from '../theme/apply-theme';
 import { ApprovalCard } from './approval-card';
@@ -379,11 +379,16 @@ describe('the card body', () => {
 });
 
 describe('a settled card', () => {
-  it('draws its body whole once settled, with its verdict at the foot and no receipt', () => {
+  it('folds a settled card to its summary; one press draws its body and verdict at the foot, with no receipt', () => {
     const { el } = renderCard('save_project', createInput, {
       verdict: true,
       verdictTime: null,
     });
+    expect(el.querySelector('[data-slot="resource-change-body"]')).toBeNull();
+    expect(
+      el.querySelector('[data-slot="settled-card-summary"]')?.textContent,
+    ).toContain('You approved');
+    pressFold(el);
     expect(
       el.querySelector('[data-slot="resource-change-body"]'),
     ).not.toBeNull();
@@ -417,6 +422,7 @@ describe('a settled card', () => {
       outcome: 'not-confirmed',
       answer: 'the app did not confirm the change, so it may have been applied',
     });
+    openFold(el);
     expect(verdictOf(el).dataset.outcome).toBe('no');
     expect(verdictOf(el).textContent).toContain('Not confirmed');
     expect(verdictOf(el).textContent).toContain('it may have been applied');
@@ -709,6 +715,7 @@ describe('a settings card this window applied', () => {
       verdict: true,
       verdictTime: null,
     });
+    openFold(el);
     expect(el.textContent).toContain('Applied by this window.');
   });
 

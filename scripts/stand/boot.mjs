@@ -48,20 +48,22 @@ import {
   slotPorts,
   splitSeedList,
   standStatePath,
+  standUiEnv,
 } from './lib.mjs';
 
 const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [options]
   --slot k          port slot 0-9 (default: the lowest free one)
   --profile <dir>   scratch userData (default: ${STANDS_ROOT}/<worktree>-slot<k>)
   --fresh           wipe the default profile first
-  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, relay-thread, working-threads, working-terminals, working-subagents, working-team, all, or fixtures
+  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, relay-thread, readme (not in all), working-threads, working-terminals, working-subagents, working-team, all, or fixtures
                     (working-threads starts two live threads on the agent's light model once the stand is up;
                     working-terminals starts one thread of the command-center stub claude with three background commands;
                     working-subagents starts two threads of that stub that play sub-agents;
                     working-team starts a team run of that stub whose builder and reviewer work until release)
   --working-agent <cli>  the CLI for working-threads: claude (default), codex or cursor-agent
   --timeout <s>     how long to wait for the stand (default 300)
-  --no-build        skip building the daemon`;
+  --no-build        skip building the daemon
+  --headed          show the window; by default the stand runs headless: no window, no Dock icon, no focus taken`;
 
 const tail = (path, lines = 25) => {
   try {
@@ -572,6 +574,7 @@ async function main() {
       seed: { type: 'string' },
       timeout: { type: 'string', default: '300' },
       'no-build': { type: 'boolean', default: false },
+      headed: { type: 'boolean', default: false },
       'working-agent': { type: 'string', default: 'claude' },
       help: { type: 'boolean' },
     },
@@ -665,12 +668,11 @@ async function main() {
     [electronVite, 'dev', '--', `--remote-debugging-port=${ports.cdp}`],
     {
       cwd: join(worktree, 'apps', 'ui'),
-      env: {
-        ...env,
-        GENIRO_UI_USER_DATA: profile,
-        GENIRO_USER_DATA: profile,
-        GENIRO_PORT: String(ports.daemon),
-      },
+      env: standUiEnv(env, {
+        profile,
+        daemonPort: ports.daemon,
+        headless: !values.headed,
+      }),
       detached: true,
       stdio: ['ignore', out, out],
     },
@@ -797,6 +799,7 @@ async function main() {
         health: `${daemonUrl}/health/check`,
       },
       daemonJson: pidfile,
+      headless: !values.headed,
       seeded: values.seed ?? null,
       workingThreads,
       terminalsThread,

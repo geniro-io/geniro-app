@@ -28,7 +28,7 @@ import { AttachmentStrip } from './attachment-strip';
 import { plainMarkdownText } from './brief-text';
 import { BrowserHostCard, readBrowserHostRequest } from './browser-host-card';
 import {
-  diffRows,
+  diffLineCounts,
   DiffView,
   editDiffOf,
   projectInstructionsCardOf,
@@ -59,6 +59,14 @@ import {
   settingsWaitForMac,
   wasAppliedByThisWindow,
 } from './resource-change-card';
+import {
+  type CardFold,
+  cardFoldKey,
+  SettledCardHeader,
+  settledSummary,
+  useCardFold,
+  useSettledFold,
+} from './settled-fold';
 import { TeamProposalCard } from './team-proposal-card';
 import { readProposalOutcome, readTeamProposal } from './team-proposal-payload';
 import { HazardWarning, useHazardGate } from './text-hazard-gate';
@@ -69,7 +77,6 @@ import {
   type ThreadQuestionRelay,
 } from './thread-question-card';
 import { useThreadIdentity } from './thread-title';
-import { useThreadOverride } from './thread-ui-memory';
 import { disclosesInput } from './tool-render';
 import { recordOf } from './tool-result-text';
 import { type StagedAttachment, useAttachments } from './use-attachments';
@@ -534,33 +541,6 @@ export function imagesAttachedNote(count: number): string {
     : `\n(${count === 1 ? '1 image' : `${count} images`} attached — sent as the next message)`;
 }
 
-/**
- * The one fold of a question drawn inside another card — a relayed question
- * and its thread's card open and close together.
- */
-export interface QuestionFold {
-  collapsed: boolean;
-  setCollapsed: (collapsed: boolean) => void;
-  /** Named in the folded header in place of the agent. */
-  askedBy: string;
-}
-
-function startsCollapsed(press: boolean | null, verdict: boolean | null) {
-  return press ?? verdict !== null;
-}
-
-/**
- * Where a question card's fold press is kept: a press made while it waited is
- * kept apart from one made after the answer, so an answered card starts folded
- * whatever the reader did before answering.
- */
-function questionFoldKey(
-  key: string | undefined,
-  verdict: boolean | null,
-): string | undefined {
-  return key === undefined || verdict === null ? key : `${key}:answered`;
-}
-
 function QuestionCard({
   questions,
   requester,
@@ -595,7 +575,7 @@ function QuestionCard({
   /** Where the card's fold is remembered within the thread. */
   memoryKey: string | undefined;
   /** Given, the card around it owns the fold and `memoryKey` is not read. */
-  fold: QuestionFold | undefined;
+  fold: CardFold | undefined;
   /**
    * `images` are NOT part of the answer string — they cannot be. The answer
    * reaches the model as a plain string inside the CLI's own tool input
@@ -625,9 +605,7 @@ function QuestionCard({
     transcript fold, so a card folded in one visit stays folded in the next. A
     settled card starts folded; the reader's own press overrides that.
   */
-  const [foldPress, setFoldPress] = useThreadOverride(
-    fold === undefined ? questionFoldKey(memoryKey, verdict) : undefined,
-  );
+  const [folded, setCollapsed] = useCardFold(memoryKey, verdict, fold);
   const cardId = useId();
   const secretHintId = `${cardId}-secret-hint`;
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -663,11 +641,7 @@ function QuestionCard({
   const layout = useCardLayout();
   const gallery = layout === 'gallery';
   const docked = layout === 'docked';
-  const collapsed =
-    gallery || docked
-      ? false
-      : (fold?.collapsed ?? startsCollapsed(foldPress, verdict));
-  const setCollapsed = fold?.setCollapsed ?? setFoldPress;
+  const collapsed = gallery || docked ? false : folded;
   // One tab per question, and only while the card can still be answered —
   // a settled card is a transcript row, so it lists every question instead.
   const showTabs = pending && questions.length > 1;
@@ -1290,11 +1264,7 @@ function QuestionCard({
 type EditDiff = NonNullable<ReturnType<typeof editDiffOf>>;
 
 function diffFiguresOf(diff: EditDiff): { added: number; removed: number } {
-  const rows = diffRows(diff.oldText, diff.newText);
-  return {
-    added: rows.filter((row) => row.kind === 'added').length,
-    removed: rows.filter((row) => row.kind === 'removed').length,
-  };
+  return diffLineCounts(diff.oldText, diff.newText);
 }
 
 /** The server and the tool an `mcp__<server>__<tool>` call names, or null. */
@@ -1447,14 +1417,17 @@ function PermissionCard({
   expired,
   headline,
   age,
+  fold,
   onRespond,
 }: {
   toolName: string;
   input: unknown;
   /** Who asks, as the card names it; absent, "Agent". */
   requester: string | null;
-  /** The request's id: a settled settings card names this window's own Apply. */
+  /** The request's id: a settled settings card names this window's own Apply, and the card's fold is kept under it. */
   requestId: string | null;
+  /** The fold, when the card around it owns it. */
+  fold?: CardFold;
   /** The gallery's title row, drawn in place of the card's own header. */
   headline?: React.ReactNode;
   /** The gallery's age, drawn at the end of the footer bar. */
@@ -1591,18 +1564,24 @@ function PermissionCard({
           : 'You denied';
   const appliedHere =
     verdict === true && requestId !== null && wasAppliedByThisWindow(requestId);
+  const verdictDetail = notSaved
+    ? [unwritten, answer].filter((part) => part !== null).join(' — ')
+    : (verdictOption ??
+      (verdict === true && changeCard
+        ? (answer ?? (outcome === 'saved' ? 'Saved' : null))
+        : null));
+  // A plain tool call answered in its own thread keeps its receipt (below).
+  const foldsItself = changeCard || fold !== undefined;
+  const settledFold = useSettledFold(
+    cardFoldKey(requestId),
+    foldsItself ? verdict : null,
+    fold,
+  );
   const verdictLine = (
     <CardVerdict
       outcome={verdict === true && !notSaved}
       verb={verdictVerb}
-      detail={
-        notSaved
-          ? [unwritten, answer].filter((part) => part !== null).join(' — ')
-          : (verdictOption ??
-            (verdict === true && changeCard
-              ? (answer ?? (outcome === 'saved' ? 'Saved' : null))
-              : null))
-      }
+      detail={verdictDetail}
       time={verdictTime}>
       {appliedHere ? (
         <p className="m-0 text-[12.5px] text-hint">Applied by this window.</p>
@@ -1612,161 +1591,175 @@ function PermissionCard({
   const headerTitle =
     resourceHeader?.title ??
     permissionTitleOf(requester ?? 'Agent', toolName, input, proposal, diff);
+  const headerIcon =
+    resource === null ? (
+      <ShieldQuestion aria-hidden="true" />
+    ) : (
+      resourceIconOf(resource)
+    );
+  const headerMeta =
+    resourceHeader?.meta ??
+    (headerTitle === `${requester ?? 'Agent'} wants to run a tool` ? (
+      <Tag>{toolName}</Tag>
+    ) : undefined);
+  const headerAside =
+    diff === null ? undefined : (
+      <>
+        <span className="text-success">+{diffFiguresOf(diff).added}</span>
+        <span className="text-destructive">−{diffFiguresOf(diff).removed}</span>
+      </>
+    );
   const card = (
     <TranscriptCard needsYou={verdict === null && !expired}>
       {headline ?? (
-        <TranscriptCardHeader
-          icon={
-            resource === null ? (
-              <ShieldQuestion aria-hidden="true" />
-            ) : (
-              resourceIconOf(resource)
-            )
-          }
+        <SettledCardHeader
+          fold={settledFold}
+          outcome={verdict === true && !notSaved}
+          summary={settledSummary(
+            verdictVerb,
+            verdictDetail,
+            resource !== null
+              ? null
+              : changeCard
+                ? proposal
+                : permissionReceiptDetail,
+          )}
+          icon={headerIcon}
           title={headerTitle}
-          meta={
-            resourceHeader?.meta ??
-            (headerTitle === `${requester ?? 'Agent'} wants to run a tool` ? (
-              <Tag>{toolName}</Tag>
-            ) : undefined)
-          }
-          aside={
-            diff === null ? undefined : (
-              <>
-                <span className="text-success">
-                  +{diffFiguresOf(diff).added}
-                </span>
-                <span className="text-destructive">
-                  −{diffFiguresOf(diff).removed}
-                </span>
-              </>
-            )
-          }
+          meta={headerMeta}
+          aside={headerAside}
         />
       )}
-      <TranscriptCardBody className="flex flex-col gap-[8px]">
-        {/* Sits OUTSIDE the diff/pre ternary below on purpose: both arms are one
+      {settledFold.collapsed ? null : (
+        <TranscriptCardBody className="flex flex-col gap-[8px]">
+          {/* Sits OUTSIDE the diff/pre ternary below on purpose: both arms are one
           call's input under review, and a hazard hiding in either one must
           not depend on which arm happened to render. */}
-        <HazardWarning hazards={gate.hazards} subject="this input" />
-        {resource !== null ? (
-          <ResourceChangeBody card={resource} pending={verdict === null} />
-        ) : diff ? (
-          <div className="flex flex-col gap-1.5">
-            {filePath ? (
-              <Row
-                gap={2}
-                data-slot="edit-file"
-                className="min-h-[24px] font-mono text-[12px] text-muted-foreground">
-                <FileText aria-hidden="true" className="size-[14px] shrink-0" />
-                <RowText>{filePath}</RowText>
-              </Row>
-            ) : null}
-            {projectCard !== null && projectCard.ids.length > 0 ? (
-              <div className="text-xs text-muted-foreground">
-                Carries out {projectCard.ids.join(', ')}
+          <HazardWarning hazards={gate.hazards} subject="this input" />
+          {resource !== null ? (
+            <ResourceChangeBody card={resource} pending={verdict === null} />
+          ) : diff ? (
+            <div className="flex flex-col gap-1.5">
+              {filePath ? (
+                <Row
+                  gap={2}
+                  data-slot="edit-file"
+                  className="min-h-[24px] font-mono text-[12px] text-muted-foreground">
+                  <FileText
+                    aria-hidden="true"
+                    className="size-[14px] shrink-0"
+                  />
+                  <RowText>{filePath}</RowText>
+                </Row>
+              ) : null}
+              {projectCard !== null && projectCard.ids.length > 0 ? (
+                <div className="text-xs text-muted-foreground">
+                  Carries out {projectCard.ids.join(', ')}
+                </div>
+              ) : null}
+              <div className="max-h-48 overflow-auto rounded-lg bg-window">
+                {projectCard === null ? (
+                  <DiffView oldText={diff.oldText} newText={diff.newText} />
+                ) : (
+                  <UnifiedDiff diff={projectCard.diff} wordLevel />
+                )}
               </div>
-            ) : null}
-            <div className="max-h-48 overflow-auto rounded-lg bg-window">
-              {projectCard === null ? (
-                <DiffView oldText={diff.oldText} newText={diff.newText} />
-              ) : (
-                <UnifiedDiff diff={projectCard.diff} wordLevel />
-              )}
             </div>
-          </div>
-        ) : showsInput ? (
-          <ToolInput
-            input={input}
-            raw={inputPreview}
-            folder={folder}
-            showRaw={showRaw}
-          />
-        ) : null}
-      </TranscriptCardBody>
-      <VerdictFooter
-        verdict={verdict}
-        expired={expired}
-        sending={sending}
-        gate={gate}
-        age={age}
-        respond={(allow) =>
-          respond(
-            allow,
-            allow && resource?.settings ? SETTINGS_APPLY_ANSWER : undefined,
-          )
-        }
-        primaryLabel={resource?.primary}
-        primaryDestructive={resource?.action === 'delete'}
-        denyLabel={
-          resource === null
-            ? undefined
-            : resource.action === 'delete'
-              ? 'Keep'
-              : 'Decline'
-        }
-        primaryUnavailable={
-          settingsWaitForMac(resource?.settings ?? null)
-            ? 'Waits for the Mac'
-            : undefined
-        }
-        optionButtons={
-          options.length === 0
-            ? undefined
-            : options.map((option) => (
-                <Button
-                  key={option.id}
-                  type="button"
-                  variant="ghost"
-                  className={gallery ? GALLERY_ACTION_CLASS : undefined}
-                  title={optionScopeHint(option)}
-                  disabled={option.allow && gate.blocksApprove}
-                  onClick={() =>
-                    respond(option.allow, undefined, undefined, option.id)
-                  }>
-                  {option.label}
-                </Button>
-              ))
-        }
-        detailsButton={
-          showsRawToggle ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className={gallery ? GALLERY_ACTION_CLASS : undefined}
-              aria-expanded={showRaw}
-              onClick={() => setShowRaw(!showRaw)}>
-              Show raw
-            </Button>
-          ) : undefined
-        }
-        notes={
-          <>
-            {/* The CLI remembers the TOOL, not this command line: a remembered
+          ) : showsInput ? (
+            <ToolInput
+              input={input}
+              raw={inputPreview}
+              folder={folder}
+              showRaw={showRaw}
+            />
+          ) : null}
+        </TranscriptCardBody>
+      )}
+      {settledFold.collapsed ? null : (
+        <VerdictFooter
+          verdict={verdict}
+          expired={expired}
+          sending={sending}
+          gate={gate}
+          age={age}
+          respond={(allow) =>
+            respond(
+              allow,
+              allow && resource?.settings ? SETTINGS_APPLY_ANSWER : undefined,
+            )
+          }
+          primaryLabel={resource?.primary}
+          primaryDestructive={resource?.action === 'delete'}
+          denyLabel={
+            resource === null
+              ? undefined
+              : resource.action === 'delete'
+                ? 'Keep'
+                : 'Decline'
+          }
+          primaryUnavailable={
+            settingsWaitForMac(resource?.settings ?? null)
+              ? 'Waits for the Mac'
+              : undefined
+          }
+          optionButtons={
+            options.length === 0
+              ? undefined
+              : options.map((option) => (
+                  <Button
+                    key={option.id}
+                    type="button"
+                    variant="ghost"
+                    className={gallery ? GALLERY_ACTION_CLASS : undefined}
+                    title={optionScopeHint(option)}
+                    disabled={option.allow && gate.blocksApprove}
+                    onClick={() =>
+                      respond(option.allow, undefined, undefined, option.id)
+                    }>
+                    {option.label}
+                  </Button>
+                ))
+          }
+          detailsButton={
+            showsRawToggle ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className={gallery ? GALLERY_ACTION_CLASS : undefined}
+                aria-expanded={showRaw}
+                onClick={() => setShowRaw(!showRaw)}>
+                Show raw
+              </Button>
+            ) : undefined
+          }
+          notes={
+            <>
+              {/* The CLI remembers the TOOL, not this command line: a remembered
                 answer lets every later monitor command run unasked. */}
-            {options.some((option) => option.allow) &&
-            namesGeniroMonitor(toolName) ? (
-              <p className="text-xs text-muted-foreground">
-                Remembering this approves every command a monitor runs from now
-                on, not only this one.
-              </p>
-            ) : null}
-            {options.some((option) => option.allow) &&
-            namesGeniroGallery(toolName) ? (
-              <p className="text-xs text-muted-foreground">
-                Remembering this lets every later gallery download pictures from
-                any web address unasked, not only these.
-              </p>
-            ) : null}
-          </>
-        }
-        verdictLine={verdictLine}
-      />
+              {options.some((option) => option.allow) &&
+              namesGeniroMonitor(toolName) ? (
+                <p className="text-xs text-muted-foreground">
+                  Remembering this approves every command a monitor runs from
+                  now on, not only this one.
+                </p>
+              ) : null}
+              {options.some((option) => option.allow) &&
+              namesGeniroGallery(toolName) ? (
+                <p className="text-xs text-muted-foreground">
+                  Remembering this lets every later gallery download pictures
+                  from any web address unasked, not only these.
+                </p>
+              ) : null}
+            </>
+          }
+          verdictLine={verdictLine}
+        />
+      )}
     </TranscriptCard>
   );
   // A plain tool call keeps its receipt: the tool row under it shows the same
-  // call. A change card's content lives only here, so it stays drawn whole.
-  if (verdict === null || changeCard) {
+  // call. A relayed one has no such row, so it folds like every other card.
+  if (verdict === null || changeCard || fold !== undefined) {
     return card;
   }
   return (
@@ -1795,6 +1788,8 @@ function ThreadMessageApproval({
   expired,
   headline,
   age,
+  foldKey,
+  fold,
   onRespond,
 }: {
   requester: string | null;
@@ -1805,40 +1800,51 @@ function ThreadMessageApproval({
   expired: boolean;
   headline?: React.ReactNode;
   age?: string | null;
+  foldKey?: string;
+  fold?: CardFold;
   onRespond: (allow: boolean) => void;
 }): React.JSX.Element {
   const { sending, respond } = useOneShotVerdict(verdict, expired, onRespond);
   // Line breaks are control characters the scan would flag, so they are read as spaces.
   const gate = useHazardGate(`${title} ${text}`.replace(/[\n\t\r]/g, ' '));
+  const settledFold = useSettledFold(foldKey, verdict, fold);
+  const verb = verdict ? 'You approved' : 'You denied';
   return (
     <TranscriptCard needsYou={verdict === null && !expired}>
       {headline ?? (
-        <TranscriptCardHeader
+        <SettledCardHeader
+          fold={settledFold}
+          outcome={verdict === true}
+          summary={settledSummary(verb, oneLine(text))}
           icon={<ShieldQuestion aria-hidden="true" />}
           title={`${requester ?? 'Agent'} wants to send a message to ${title}`}
         />
       )}
-      <TranscriptCardBody className="flex flex-col gap-[8px]">
-        <HazardWarning hazards={gate.hazards} subject="this message" />
-        <p className="m-0 min-w-0 text-[13px] break-words whitespace-pre-wrap">
-          {text}
-        </p>
-      </TranscriptCardBody>
-      <VerdictFooter
-        verdict={verdict}
-        expired={expired}
-        sending={sending}
-        gate={gate}
-        age={age}
-        respond={respond}
-        verdictLine={
-          <CardVerdict
-            outcome={verdict === true}
-            verb={verdict ? 'You approved' : 'You denied'}
-            time={verdictTime}
-          />
-        }
-      />
+      {settledFold.collapsed ? null : (
+        <TranscriptCardBody className="flex flex-col gap-[8px]">
+          <HazardWarning hazards={gate.hazards} subject="this message" />
+          <p className="m-0 min-w-0 text-[13px] break-words whitespace-pre-wrap">
+            {text}
+          </p>
+        </TranscriptCardBody>
+      )}
+      {settledFold.collapsed ? null : (
+        <VerdictFooter
+          verdict={verdict}
+          expired={expired}
+          sending={sending}
+          gate={gate}
+          age={age}
+          respond={respond}
+          verdictLine={
+            <CardVerdict
+              outcome={verdict === true}
+              verb={verb}
+              time={verdictTime}
+            />
+          }
+        />
+      )}
     </TranscriptCard>
   );
 }
@@ -1948,7 +1954,7 @@ export function ApprovalCard({
   /** Open a saved library team on its canvas; absent, nothing offers to. */
   onOpenTeam?: (slug: string) => void;
   /** A question body's fold, when the card around it owns it. */
-  fold?: QuestionFold;
+  fold?: CardFold;
   /** Open the project a team card saved without touching the team; absent, nothing offers to. */
   onOpenProject?: (projectId: string) => void;
   /**
@@ -2001,6 +2007,7 @@ export function ApprovalCard({
         outcome={readProposalOutcome(outcome)}
         expired={expired}
         memoryKey={requestId ?? undefined}
+        fold={fold}
         onRespond={onRespond}
         onOpenTeam={onOpenTeam}
         onOpenProject={onOpenProject}
@@ -2021,6 +2028,8 @@ export function ApprovalCard({
         answer={answer}
         outcome={outcome}
         expired={expired}
+        foldKey={cardFoldKey(requestId)}
+        fold={fold}
         onRespond={(allow) => onRespond(allow)}
       />
     );
@@ -2035,6 +2044,8 @@ export function ApprovalCard({
         verdict={verdict}
         note={answer}
         expired={expired}
+        foldKey={cardFoldKey(requestId)}
+        fold={fold}
         onRespond={onRespond}
       />
     );
@@ -2052,6 +2063,8 @@ export function ApprovalCard({
         verdict={verdict}
         verdictOption={verdictOption}
         expired={expired}
+        foldKey={cardFoldKey(requestId)}
+        fold={fold}
         onRespond={onRespond}
       />
     );
@@ -2069,6 +2082,8 @@ export function ApprovalCard({
         expired={expired}
         headline={headline}
         age={age}
+        foldKey={cardFoldKey(requestId)}
+        fold={fold}
         onRespond={onRespond}
       />
     );
@@ -2105,6 +2120,7 @@ export function ApprovalCard({
       expired={expired}
       headline={headline}
       age={age}
+      fold={fold}
       onRespond={onRespond}
     />
   );
@@ -2152,26 +2168,24 @@ function RelayedRequestCard({
               ? `${firstLineOf(plainMarkdownText(first.question))} (+${parsed.length - 1} more)`
               : firstLineOf(plainMarkdownText(first.question)),
         };
-  const [press, setPress] = useThreadOverride(
-    asksQuestion
-      ? questionFoldKey(questionMemoryKey(requestId), verdict)
-      : undefined,
+  const [collapsed, setCollapsed] = useCardFold(
+    asksQuestion ? questionMemoryKey(requestId) : cardFoldKey(requestId),
+    verdict,
   );
   const known = useThreadIdentity(relay.threadRunId);
-  const fold: QuestionFold | undefined = asksQuestion
-    ? {
-        collapsed: startsCollapsed(press, verdict),
-        setCollapsed: setPress,
-        askedBy: known?.title ?? relay.threadTitle,
-      }
-    : undefined;
+  // A request closed with no answer starts open, as an expired card does.
+  const fold: CardFold = {
+    collapsed,
+    setCollapsed,
+    askedBy: known?.title ?? relay.threadTitle,
+  };
   return (
     <ThreadQuestionCard
       relay={relay}
       verdict={verdict}
       outcome={outcome}
       expired={expired}
-      folded={fold?.collapsed ?? false}
+      folded={fold.collapsed}
       question={question}>
       <ApprovalCard
         toolName={relay.toolName}

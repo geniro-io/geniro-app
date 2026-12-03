@@ -1,11 +1,4 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
@@ -43,23 +36,20 @@ import { CommandCenterNotice } from '../../v1/command-center/entity/command-cent
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
-import {
-  PROJECT_DEFAULT_MAX_CONCURRENT,
-  PROJECT_FAILURE_BREAKER_THRESHOLD,
-} from '../../v1/projects/projects.types';
+import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { ThreadMessage } from '../../v1/runs/entity/thread-message.entity';
 import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
 import { AgentKind, type ItemKind } from '../../v1/runs/runs.types';
+import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { TeamLedgerService } from '../../v1/stats/services/team-ledger.service';
 import { Task } from '../../v1/tasks/entity/task.entity';
-import type { TaskStatus } from '../../v1/tasks/tasks.types';
 import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { TeamSchema } from '../../v1/teams/teams.types';
 import {
@@ -67,9 +57,23 @@ import {
   teamSnapshotOf,
 } from '../../v1/teams/utils/team-snapshot';
 import {
+  finishReadme,
+  README_RELEASE_RUN_ID,
+  writeReadme,
+} from './readme-scenario';
+import {
   ANSWERED_CARDS_RUN_ID,
   writeAnsweredCards,
 } from './stand-answered-cards';
+import {
+  type BoardCard,
+  linkRun,
+  patchSeededRun,
+  type RunPatch,
+  updateStandSettings,
+  writeBoardCard,
+  writeBoardProject,
+} from './stand-seed-helpers';
 import {
   clearFixtureRuns,
   delegate,
@@ -108,6 +112,7 @@ const STAND_RUN_ROWS = {
     { runId: { $like: `${STAND_PREFIX}%` } },
     { runId: RICH_THREAD_RUN_ID },
     { runId: ANSWERED_CARDS_RUN_ID },
+    { runId: README_RELEASE_RUN_ID },
   ],
 };
 
@@ -122,9 +127,13 @@ export const STAND_SCENARIO_NAMES = [
   'command-center',
   'rich-thread',
   'relay-thread',
+  'readme',
 ] as const;
 
 export type StandScenarioName = (typeof STAND_SCENARIO_NAMES)[number];
+
+/** A whole profile rather than a state beside the fixtures, so `all` leaves it out. */
+const PROFILE_SCENARIOS: readonly StandScenarioName[] = ['readme'];
 
 /** `teamsDir` is the team library the scenarios write to; unset, it is the profile's own. */
 export type StandScenariosContext = {
@@ -137,7 +146,7 @@ export type StandScenariosContext = {
 /**
  * The scenarios `GENIRO_SEED_SCENARIOS` names, in the order they are known.
  *
- * Unset or blank means none. `all` means every scenario. Anything unknown
+ * Unset or blank means none. `all` means every scenario but `readme`. Anything unknown
  * throws before a row is written, so a typo never leaves a half-seeded profile.
  */
 export function standScenariosFrom(
@@ -164,7 +173,10 @@ export function standScenariosFrom(
     );
   }
   const every = named.includes('all');
-  return STAND_SCENARIO_NAMES.filter((name) => every || named.includes(name));
+  return STAND_SCENARIO_NAMES.filter(
+    (name) =>
+      named.includes(name) || (every && !PROFILE_SCENARIOS.includes(name)),
+  );
 }
 
 function isStandScenarioName(name: string): name is StandScenarioName {
@@ -180,8 +192,10 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     await clearFixtureRuns(em, STAND_PREFIX, [
       RICH_THREAD_RUN_ID,
       ANSWERED_CARDS_RUN_ID,
+      README_RELEASE_RUN_ID,
     ]);
     await em.nativeDelete(UsageEvent, STAND_RUN_ROWS);
+    await em.nativeDelete(ArtifactShare, STAND_RUN_ROWS);
     await em.nativeDelete(Task, { id: { $like: `${STAND_PREFIX}%` } });
     await em.nativeDelete(Project, { id: { $like: `${STAND_PREFIX}%` } });
     await em.nativeDelete(UiSurface, STAND_RUN_ROWS);
@@ -200,10 +214,12 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     const cwd = seedCwd();
     const userDataDir = context.userDataDir ?? environment.userDataDir;
     for (const store of ['attachments', 'artifacts']) {
-      rmSync(join(userDataDir, store, RICH_THREAD_RUN_ID), {
-        recursive: true,
-        force: true,
-      });
+      for (const runId of [RICH_THREAD_RUN_ID, README_RELEASE_RUN_ID]) {
+        rmSync(join(userDataDir, store, runId), {
+          recursive: true,
+          force: true,
+        });
+      }
     }
     for (const name of context.scenarios) {
       SCENARIOS[name](em, cwd, userDataDir);
@@ -217,6 +233,9 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       context.scenarios.includes('board-states')
     ) {
       await saveWaterfallTeam(context.teamsDir);
+    }
+    if (context.scenarios.includes('readme')) {
+      await finishReadme(em, { teamsDir: context.teamsDir, userDataDir });
     }
   }
 }
@@ -233,7 +252,15 @@ async function replayLiveFigures(em: EntityManager): Promise<void> {
   const runs = await em.find(Run, {
     $or: [
       { id: { $like: `${STAND_PREFIX}%` } },
-      { id: { $in: [RICH_THREAD_RUN_ID, ANSWERED_CARDS_RUN_ID] } },
+      {
+        id: {
+          $in: [
+            RICH_THREAD_RUN_ID,
+            ANSWERED_CARDS_RUN_ID,
+            README_RELEASE_RUN_ID,
+          ],
+        },
+      },
     ],
   });
   const runDao = new RunDao(em);
@@ -331,6 +358,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'command-center': writeCommandCenter,
   'rich-thread': writeRichThread,
   'relay-thread': writeRelayThread,
+  readme: writeReadme,
 };
 
 const WAITING_QUESTIONS: HostQuestion[] = [
@@ -627,157 +655,6 @@ const BOARD_FAILED_REPORT = [
   '',
   'The v2 signature check fails on the test fixtures. The card stays failed until the fixtures are regenerated.',
 ].join('\n');
-
-/** One card: its run is `stand-board-<key>` and the card itself `stand-board-card-<key>`. */
-interface BoardCard {
-  key: string;
-  number: number;
-  title: string;
-  status: TaskStatus;
-  report?: { markdown: string; reportedAt: Date };
-  runStatus?: 'failed';
-  /** A card nobody has run yet: no run row to point at. */
-  unstarted?: true;
-}
-
-interface BoardProject {
-  key: string;
-  name: string;
-  taskKey: string;
-  folder: string;
-  taskCounter: number;
-  description?: string;
-  teamSlug?: string;
-  autopilotEnabled: boolean;
-  autopilotFailureStreak?: number;
-  autopilotLimitUntil?: Date;
-}
-
-function writeBoardProject(
-  em: EntityManager,
-  spec: BoardProject,
-  at: Date,
-): Project {
-  return em.create(Project, {
-    id: fixtureId(`stand-board-project-${spec.key}`),
-    name: spec.name,
-    folder: spec.folder,
-    taskKey: spec.taskKey,
-    taskCounter: spec.taskCounter,
-    groupId: null,
-    description: spec.description ?? null,
-    instructions: null,
-    instructionBlocks: null,
-    instructionsRevision: 0,
-    agentKind: AgentKind.Claude,
-    model: null,
-    effort: null,
-    contextWindow: null,
-    modelParameters: null,
-    approval: null,
-    configDir: null,
-    teamSlug: spec.teamSlug ?? null,
-    autopilotEnabled: spec.autopilotEnabled,
-    autopilotIntakeStatus: 'todo',
-    autopilotMaxConcurrent: PROJECT_DEFAULT_MAX_CONCURRENT,
-    autopilotFailureStreak: spec.autopilotFailureStreak ?? 0,
-    autopilotLimitUntil: spec.autopilotLimitUntil ?? null,
-    provider: 'geniro',
-    lessons: null,
-    createdAt: at,
-    updatedAt: at,
-  });
-}
-
-/** What a seeded run carries beyond what {@link writeChat} takes. */
-type RunPatch = Partial<
-  Pick<
-    Run,
-    | 'status'
-    | 'projectId'
-    | 'projectSource'
-    | 'taskId'
-    | 'taskIdentifier'
-    | 'runOutcomes'
-  >
->;
-
-/** Sets what a seeded run carries beyond what {@link writeChat} takes, on the row it just wrote; `id` is its id before {@link fixtureId}. */
-function patchSeededRun(em: EntityManager, id: string, patch: RunPatch): void {
-  const run = em.getUnitOfWork().getById(Run, fixtureId(id));
-  if (run === undefined) {
-    throw new Error(
-      `the seeded run ${id} was not written before it was patched`,
-    );
-  }
-  Object.assign(run, patch);
-}
-
-/** Sets what a board card's run carries, on the row {@link writeBoardStates} wrote as `stand-board-<key>`. */
-function linkRun(em: EntityManager, key: string, patch: RunPatch): void {
-  patchSeededRun(em, `stand-board-${key}`, patch);
-}
-
-/** Writes a card on its project and, once it has been run, points its run at it, both ways. */
-function writeBoardCard(
-  em: EntityManager,
-  project: Project,
-  card: BoardCard,
-  at: Date,
-): void {
-  const task = em.create(Task, {
-    id: fixtureId(`stand-board-card-${card.key}`),
-    projectId: project.id,
-    title: card.title,
-    number: card.number,
-    description: null,
-    attachments: '[]',
-    status: card.status,
-    labels: '[]',
-    blockedBy: '[]',
-    source: 'geniro',
-    sourceRef: null,
-    folder: null,
-    agentKind: null,
-    model: null,
-    effort: null,
-    modelParameters: null,
-    approval: null,
-    configDir: null,
-    teamSlug: null,
-    branch: null,
-    worktreePath: null,
-    runId: card.unstarted ? null : fixtureId(`stand-board-${card.key}`),
-    report: card.report?.markdown ?? null,
-    reportedAt: card.report?.reportedAt ?? null,
-    stoppedAt: null,
-    interruptedBy: null,
-    prepareFailedAt: null,
-    prepareFailedReason: null,
-    lastDoneAt: null,
-    position: card.number,
-    priority: 'none',
-    dueDate: null,
-    startRequestedAt: null,
-    startRequestedByRunId: null,
-    startRequestNote: null,
-    startRequestWatch: false,
-    startApprovedAt: null,
-    startRequestKind: null,
-    createdAt: at,
-    updatedAt: at,
-  });
-  if (card.unstarted) {
-    return;
-  }
-  linkRun(em, card.key, {
-    taskId: task.id,
-    taskIdentifier: `${project.taskKey}-${card.number}`,
-    projectId: project.id,
-    projectSource: 'card',
-    ...(card.runStatus === undefined ? {} : { status: card.runStatus }),
-  });
-}
 
 /**
  * The board's states, each reached through its run: a card in progress with a
@@ -1170,25 +1047,13 @@ function setStandCliPath(
   kind: string,
   path: string,
 ): void {
-  const file = join(userDataDir, 'settings.json');
-  let settings: Record<string, unknown> = {};
-  if (existsSync(file)) {
-    try {
-      settings = JSON.parse(readFileSync(file, 'utf8')) as Record<
-        string,
-        unknown
-      >;
-    } catch {
-      throw new Error(
-        `${file} cannot be read; the stand's stub CLIs were not wired (fix or remove the file and seed again)`,
-      );
-    }
-  }
-  const cliPaths = isRecord(settings.cliPaths) ? settings.cliPaths : {};
-  writeFileSync(
-    file,
-    `${JSON.stringify({ ...settings, cliPaths: { ...cliPaths, [kind]: path } }, null, 2)}\n`,
-  );
+  updateStandSettings(userDataDir, (settings) => ({
+    ...settings,
+    cliPaths: {
+      ...(isRecord(settings.cliPaths) ? settings.cliPaths : {}),
+      [kind]: path,
+    },
+  }));
 }
 
 /** The stand's working-threads directory: `scripts/stand/lib.mjs` holds its release file, which ends every working thread. */

@@ -2509,6 +2509,42 @@ describe('ChatService', () => {
         expect(await asked).toEqual({ status: 'answered', answer: 'Yes' });
       });
 
+      it('writes the pages a claude turn’s question passes through geniro’s own tool', async () => {
+        const { service, claude, userQuestions, approvals, itemDao } = setup();
+        const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+        await publish(itemDao, run.id, 1, 'plan-page', 'Launch plan');
+        await service.sendMessage(run.id, 'hello');
+
+        const asked = userQuestions.ask(
+          run.id,
+          SINGLE_AGENT_NODE,
+          [{ question: 'Ship this plan?', options: [{ label: 'Yes' }] }],
+          null,
+          new AbortController().signal,
+          ['plan-page'],
+        );
+        await drain();
+
+        expect(cardPayload(itemDao)).toMatchObject({
+          attachments: [
+            {
+              kind: 'artifact',
+              artifactId: 'plan-page',
+              title: 'Launch plan',
+              version: 1,
+            },
+          ],
+        });
+        approvals.resolve(
+          run.id,
+          approvals.listByRun(run.id)[0]!.requestId,
+          true,
+          'Yes',
+        );
+        expect(await asked).toEqual({ status: 'answered', answer: 'Yes' });
+        await settle(claude);
+      });
+
       it('writes an empty attachments list for a question that names no page', async () => {
         const { service, cursor, userQuestions, approvals, itemDao } = setup();
         holdsCallsOpen(cursor);
@@ -2720,7 +2756,7 @@ describe('ChatService', () => {
       await settle(cursor);
     });
 
-    it('hands a claude turn the endpoint for charts — but never a second question tool', async () => {
+    it('hands a claude turn geniro’s own question tool beside its own AskUserQuestion', async () => {
       const { service, claude, userQuestions, charts, callTokens } = setup();
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });
       await service.sendMessage(run.id, 'hello');
@@ -2733,10 +2769,9 @@ describe('ChatService', () => {
         callTokens.get(run.id, SINGLE_AGENT_NODE),
       );
       expect(charts.canDraw(run.id, SINGLE_AGENT_NODE)).toBe(true);
-      // The invariant the grant has always carried, and the whole reason it is
-      // a union of reasons rather than one flag: claude's own model can ask, so
-      // geniro's question tool is never registered beside its own.
-      expect(userQuestions.canAsk(run.id, SINGLE_AGENT_NODE)).toBe(false);
+      // claude's own AskUserQuestion carries no page, so geniro's is offered
+      // beside it for a question about a published one.
+      expect(userQuestions.canAsk(run.id, SINGLE_AGENT_NODE)).toBe(true);
       await settle(claude);
     });
 
@@ -13350,6 +13385,36 @@ describe('ChatService — approval modes (parity M1)', () => {
       'p-chart',
       true,
       { title: 'T' },
+    );
+    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+      false,
+    );
+    expect(approvals.listByRun(run.id)).toEqual([]);
+  });
+
+  it('auto-approves geniro’s own question tool on an ASK claude chat — its card is the question', async () => {
+    const { service, claude, approvals, itemDao } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(run.id, 'hi');
+    const input = {
+      questions: [{ question: 'Ship it?', options: [{ label: 'Yes' }] }],
+    };
+    claude.emit({
+      type: 'approval_request',
+      id: 'p-question',
+      toolName: `mcp__${hostMcpServerName(run.id)}__${HOST_QUESTION_TOOL}`,
+      input,
+    });
+    await drain();
+
+    expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
+      'p-question',
+      true,
+      input,
     );
     expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
       false,

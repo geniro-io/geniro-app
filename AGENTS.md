@@ -126,19 +126,20 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" \
   pnpm --filter @geniro/daemon seed
 ```
 
-Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a run whose history holds a hand-off row, with the three run-level turn ends.
+Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a run whose history holds a hand-off row, with the three run-level turn ends; `readme` alone is the world the README's screenshots are shot from (`docs/screenshots/`), with no default fixtures beside it; `all` leaves it out.
 
 ### A local stand (macOS)
 
 A worktree's own Electron app and daemon on a scratch profile, beside the installed Geniro. One command per action, from any directory:
 
 ```bash
-node scripts/stand/boot.mjs <worktree> [--slot k] [--seed <scenarios>] [--fresh]   # prints one JSON line: pids, ports, profile, log
+node scripts/stand/boot.mjs <worktree> [--slot k] [--seed <scenarios>] [--fresh] [--headed]   # prints one JSON line: pids, ports, profile, log, headless
 node scripts/stand/cdp.mjs <cdp port> eval|shot|click|text-click|align|reload|raw|width|tab …
 node scripts/stand/stop.mjs <worktree> [--dry-run]                                  # explicit PIDs from the printed list only
 ```
 
 - Slot k is daemon port 47625+10k and CDP port 9333+10k; `boot.mjs` takes the lowest free one, builds the daemon, waits on `/health/check` and the vite URL, and turns onboarding off. The profile lives under `$TMPDIR/geniro-stands/`, never the real one.
+- A stand runs headless by default: its window is never shown, it has no Dock icon and it never takes focus, yet the page paints, reads `visible` and answers every `cdp.mjs` command, screenshots included. `--headed` shows the window as `pnpm dev` does. Headless is `GENIRO_UI_HEADLESS=1`, which a packaged app ignores.
 - `stop.mjs` refuses the main checkout and any path that is not a linked worktree, and signals only processes started in the worktree and their children, never its caller, an agent CLI or anything under `/Applications`.
 
 ### Before finishing any work

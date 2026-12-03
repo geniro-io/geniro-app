@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
+import { openFold, pressFold } from '../__tests__/receipt';
 import {
   bareThreadIdentity,
   type ThreadIdentity,
@@ -598,12 +599,14 @@ describe('a thread question relayed into the manager chat', () => {
 
   it('stops saying the thread waits once the card is answered, declined or closed', () => {
     renderCard(RELAYED_PERMISSION, { verdict: true, outcome: 'delivered' });
+    openFold(container);
     expect(slotText('thread-question-label')).toBe('Answered');
     expect(
       container.querySelector('[data-slot="thread-question-waiting"]'),
     ).toBeNull();
 
     renderCard(RELAYED_PERMISSION, { verdict: false });
+    openFold(container);
     expect(slotText('thread-question-label')).toBe('Declined');
 
     renderCard(RELAYED_QUESTION, { expired: true });
@@ -932,11 +935,19 @@ describe('a relayed question once settled', () => {
     expect(container.textContent).toContain('No longer open');
   });
 
-  it('never folds a relayed permission', () => {
+  it('folds a relayed permission once answered; one press opens it and a second folds it again', () => {
     renderOpenable({ verdict: true }, RELAYED_PERMISSION);
+    expect(card().dataset.folded).toBe('true');
+    expect(
+      container.querySelector('[data-slot="settled-card-summary"]')
+        ?.textContent,
+    ).toContain('You approved');
+    pressFold(card());
     expect(card().dataset.folded).toBeUndefined();
     expect(slotText('thread-question-label')).toBe('Answered');
     expect(container.textContent).toContain('rm -rf build');
+    pressFold(card());
+    expect(card().dataset.folded).toBe('true');
   });
 
   it('remembers the press in the manager chat across a remount, as a thread chat does', () => {

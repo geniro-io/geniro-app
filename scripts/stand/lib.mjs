@@ -486,6 +486,21 @@ export function sameProcess(table, proc) {
   return now !== undefined && now.started === proc.started;
 }
 
+export function standUiEnv(base, { profile, daemonPort, headless }) {
+  const env = {
+    ...base,
+    GENIRO_UI_USER_DATA: profile,
+    GENIRO_USER_DATA: profile,
+    GENIRO_PORT: String(daemonPort),
+  };
+  if (headless) {
+    env.GENIRO_UI_HEADLESS = '1';
+  } else {
+    delete env.GENIRO_UI_HEADLESS;
+  }
+  return env;
+}
+
 export function scrubbedEnv(extra = {}) {
   const env = { ...process.env };
   delete env.GENIRO_RUN_ID;

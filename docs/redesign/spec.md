@@ -819,7 +819,7 @@ Left for later parts:
 - The 40px phone button: per screen (a global `max-sm` height would override the 90 buttons that set their own height).
 - Approval, plan and proposal cards still carry a caramel border round the card (user rule 1 wants a straight bar): part 2.
 - The row primitive: with the first screen that needs it (part 1 or 6); the `align` check covers the rule meanwhile.
-- README screenshots (22) still show the old palette: re-shot once, in the last part.
+- ~~README screenshots (22) still show the old palette: re-shot once, in the last part.~~ Done: all 22 re-shot from the `readme` seed scenario.
 - Comments in untouched files that still say "caramel" or "cream".
 - Pre-existing: `stage-graph.spec.tsx`, `App.spec.tsx`, `memory.spec.tsx`, `Teams.spec.tsx`, `Chats.spec.tsx` time out or miss a lazy chunk when the machine is loaded (pass alone and on a re-run).
 

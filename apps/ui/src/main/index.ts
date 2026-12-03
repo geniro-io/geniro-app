@@ -45,6 +45,7 @@ import { DaemonSupervisor } from './daemon-supervisor';
 import { installFetchDispatcher } from './fetch-dispatcher';
 import { readFinishedTasks } from './finished-tasks';
 import { readGitStamp } from './git-info';
+import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
 import { KeepAwake } from './keep-awake';
 import { KeptSessionConfigPush } from './kept-session-config-push';
@@ -144,6 +145,12 @@ if (userDataOverride) {
   // second shell would otherwise still share the installed app's — and Chromium
   // takes a lock on it, which is a launch failure rather than a subtle one.
   app.setPath('sessionData', userDataOverride);
+}
+
+const headless = readHeadless(process.env, app.isPackaged);
+setHeadless(headless);
+if (headless && process.platform === 'darwin') {
+  app.setActivationPolicy('accessory');
 }
 
 /**
@@ -719,8 +726,10 @@ function createBrowserPopout(runId: string, title: string): BrowserWindow {
     title: `Browser — ${title}`,
     backgroundColor: themeWindowBackground(resolvedTheme(readSettings().theme)),
     icon: existsSync(ICON_PATH) ? ICON_PATH : undefined,
+    show: false,
     webPreferences: RENDERER_WEB_PREFERENCES,
   });
+  showWindow(win);
   win.on('page-title-updated', (event) => event.preventDefault());
   guardRendererWindow(win);
   const load = (): void =>
@@ -794,7 +803,7 @@ function createWindow(): void {
     }
   });
 
-  win.on('ready-to-show', () => win.show());
+  win.on('ready-to-show', () => showWindow(win));
 
   const sendFullScreen = (): void => {
     win.webContents.send(IPC.onWindowFullScreen, win.isFullScreen());
@@ -1003,13 +1012,9 @@ function migrateSettingsOnLaunch(): void {
 }
 
 function focusMainWindow(): void {
-  if (!mainWindow) {
-    return;
+  if (mainWindow) {
+    raiseWindow(mainWindow);
   }
-  if (mainWindow.isMinimized()) {
-    mainWindow.restore();
-  }
-  mainWindow.focus();
 }
 
 function openGuide(): void {
@@ -1051,6 +1056,7 @@ function main(): void {
     // only runs under `electron-vite dev`.
     if (
       isDev &&
+      !headless &&
       process.platform === 'darwin' &&
       app.dock &&
       existsSync(ICON_PATH)
@@ -1179,7 +1185,7 @@ function main(): void {
       // A ⌘W left the window HIDDEN (see `createWindow`), so it is shown again
       // rather than a second one created beside it.
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.show();
+        showWindow(mainWindow);
       } else if (BrowserWindow.getAllWindows().length === 0) {
         createWindow();
       }

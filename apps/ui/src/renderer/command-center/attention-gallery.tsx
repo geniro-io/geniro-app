@@ -102,9 +102,14 @@ const CARD_BODY = cn(
   '[&_[data-slot=transcript-card-footer]]:sticky [&_[data-slot=transcript-card-footer]]:bottom-0 [&_[data-slot=transcript-card-footer]]:z-10 [&_[data-slot=transcript-card-footer]]:bg-card',
 );
 
-/** The slide's width: the card's own, leaving room for a neighbour at each side; nearly the whole width on a phone. */
+/**
+ * The column holds one card and a 56px sliver of each neighbour beside its
+ * 20px gap, so a neighbour peeks in by the same amount at every width; the card
+ * itself is at most 720px. Nearly the whole width on a phone.
+ */
+const COLUMN_WIDTH = 'mx-auto w-full max-w-[872px]';
 const SLIDE_WIDTH =
-  '[--slide:min(620px,calc(100cqw-200px))] max-sm:[--slide:calc(100cqw-40px)]';
+  '[--slide:calc(100cqw-152px)] max-sm:[--slide:calc(100cqw-40px)]';
 
 /** Arrows at the gallery's sides, over the neighbouring cards. */
 function SideArrow({
@@ -459,7 +464,11 @@ export function AttentionGallery({
           <>
             <div
               data-slot="attention-gallery-column"
-              className={cn('@container relative min-h-0 flex-1', SLIDE_WIDTH)}>
+              className={cn(
+                '@container relative min-h-0 flex-1',
+                COLUMN_WIDTH,
+                SLIDE_WIDTH,
+              )}>
               <CardLayoutProvider value="gallery">
                 <div
                   ref={trackRef}

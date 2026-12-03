@@ -126,13 +126,20 @@ const flush = async (): Promise<void> => {
 const toggle = (): HTMLButtonElement =>
   container.querySelector<HTMLButtonElement>(
     '[data-slot="thread-question-show-context"]',
-  )!;
+  ) as HTMLButtonElement;
 
 const context = (): HTMLElement | null =>
   container.querySelector<HTMLElement>('[data-slot="thread-question-context"]');
 
+const shownMessages = (): (string | undefined)[] =>
+  [
+    ...container.querySelectorAll<HTMLElement>(
+      '[data-slot="thread-question-context-message"]',
+    ),
+  ].map((message) => message.dataset.role);
+
 describe('QuestionContextMessages', () => {
-  it('reads the messages before the question and draws them expanded, without a press', async () => {
+  it('reads the messages before the question and previews the last one, folded, without a press', async () => {
     const reader = vi.fn().mockResolvedValue(MESSAGES);
     draw(reader);
 
@@ -141,29 +148,38 @@ describe('QuestionContextMessages', () => {
     await settle();
 
     expect(context()?.dataset.state).toBe('shown');
-    expect(
-      [
-        ...container.querySelectorAll<HTMLElement>(
-          '[data-slot="thread-question-context-message"]',
-        ),
-      ].map((message) => message.dataset.role),
-    ).toEqual(['user', 'assistant']);
-    expect(toggle().textContent).toBe('Hide messages');
+    expect(context()?.dataset.expanded).toBe('false');
+    expect(shownMessages()).toEqual(['assistant']);
+    expect(context()!.textContent).toContain('Two caches could be meant');
+    expect(context()!.querySelector('.line-clamp-3')).not.toBeNull();
+    expect(toggle().textContent).toBe('Show messages');
   });
 
-  it('folds the messages on Hide messages, and reads them again on Show a few messages', async () => {
-    const reader = vi.fn().mockResolvedValue(MESSAGES);
+  it('opens every message in full on Show messages, with no second Show more, and folds back on Hide messages', async () => {
+    const reader = vi.fn().mockResolvedValue(LONG_MESSAGES);
     draw(reader);
     await settle();
 
     act(() => toggle().click());
-    expect(context()).toBeNull();
-    expect(toggle().textContent).toBe('Show a few messages');
+    expect(shownMessages()).toEqual(['user', 'assistant', 'user']);
+    expect(messagesBlock()).not.toBeNull();
+    expect(context()!.querySelector('.line-clamp-3')).toBeNull();
+    expect(container.querySelector('[data-clamped]')).toBeNull();
+    expect(container.textContent).not.toContain('Show more');
+    expect(toggle().textContent).toBe('Hide messages');
+    expect(reader).toHaveBeenCalledTimes(1);
 
     act(() => toggle().click());
-    expect(reader).toHaveBeenCalledTimes(2);
+    expect(shownMessages()).toEqual(['user']);
+    expect(toggle().textContent).toBe('Show messages');
+  });
+
+  it('draws no toggle when one short message is all there is', async () => {
+    draw(vi.fn().mockResolvedValue([MESSAGES[1]!]));
     await settle();
-    expect(context()?.dataset.state).toBe('shown');
+
+    expect(shownMessages()).toEqual(['assistant']);
+    expect(toggle()).toBeNull();
   });
 
   it('reads the messages of the question it is given', async () => {
@@ -174,23 +190,19 @@ describe('QuestionContextMessages', () => {
     expect(reader).toHaveBeenLastCalledWith('thread-1', 'req-2');
   });
 
-  it('reads nothing on mount when folded, and reads once on Show a few messages', async () => {
+  it('reads nothing on mount when folded, and reads and opens them all on Show messages', async () => {
     const reader = vi.fn().mockResolvedValue(MESSAGES);
     draw(reader, 'req-1', true);
     await settle();
 
     expect(reader).not.toHaveBeenCalled();
     expect(context()).toBeNull();
-    expect(toggle().textContent).toBe('Show a few messages');
+    expect(toggle().textContent).toBe('Show messages');
 
     act(() => toggle().click());
     expect(reader).toHaveBeenCalledTimes(1);
     await settle();
-    expect(
-      container.querySelectorAll(
-        '[data-slot="thread-question-context-message"]',
-      ),
-    ).toHaveLength(2);
+    expect(shownMessages()).toEqual(['user', 'assistant']);
   });
 
   it('stays folded and reads nothing when its question changes while folded', async () => {
@@ -200,7 +212,7 @@ describe('QuestionContextMessages', () => {
     await settle();
 
     expect(reader).not.toHaveBeenCalled();
-    expect(toggle().textContent).toBe('Show a few messages');
+    expect(toggle().textContent).toBe('Show messages');
   });
 
   it('says the thread said nothing when no message came before the question', async () => {
@@ -219,62 +231,21 @@ describe('QuestionContextMessages', () => {
     expect(context()?.dataset.state).toBe('failed');
   });
 
-  it('draws one Show more for the whole list of messages, and none on a message inside it', async () => {
-    draw(vi.fn().mockResolvedValue(LONG_MESSAGES));
-    await settle();
-
-    expect(messagesBlock()?.dataset.clamped).toBe('true');
-    expect(messagesToggle().textContent).toContain('Show more');
-    expect(
-      messagesBlock()!.querySelectorAll('[data-slot$="-toggle"]'),
-    ).toHaveLength(1);
-  });
-
-  it('unfolds every message at once on Show more, and folds the list again on Show less', async () => {
-    draw(vi.fn().mockResolvedValue(LONG_MESSAGES));
-    await settle();
-
-    act(() => messagesToggle().click());
-    expect(messagesBlock()!.dataset.clamped).toBeUndefined();
-    expect(container.querySelector('[data-clamped]')).toBeNull();
-    expect(
-      (messagesBlock()!.firstElementChild as HTMLElement).style.maxHeight,
-    ).toBe('');
-    expect(messagesToggle().textContent).toContain('Show less');
-
-    act(() => messagesToggle().click());
-    expect(messagesBlock()!.dataset.clamped).toBe('true');
-    expect(
-      (messagesBlock()!.firstElementChild as HTMLElement).style.maxHeight,
-    ).toBe('14.4em');
-    expect(messagesToggle().textContent).toContain('Show more');
-  });
-
-  it('draws no toggle and no clamp when the messages together are short', async () => {
-    draw(vi.fn().mockResolvedValue(MESSAGES));
-    await settle();
-
-    expect(messagesBlock()).not.toBeNull();
-    expect(messagesBlock()!.dataset.clamped).toBeUndefined();
-    expect(messagesBlock()!.querySelector('[data-slot$="-toggle"]')).toBeNull();
-  });
-
-  it('remembers an expanded list within the thread across a remount, and per question', async () => {
+  it('remembers an opened list within the thread across a remount, and per question', async () => {
     const reader = vi.fn().mockResolvedValue(LONG_MESSAGES);
     drawInThread(reader, 'req-1');
     await settle();
-    act(() => messagesToggle().click());
+    act(() => toggle().click());
 
     act(() => root.render(null));
     drawInThread(reader, 'req-1');
     await settle();
-    expect(messagesBlock()!.dataset.clamped).toBeUndefined();
-    expect(messagesToggle().textContent).toContain('Show less');
+    expect(shownMessages()).toHaveLength(3);
 
     act(() => root.render(null));
     drawInThread(reader, 'req-2');
     await settle();
-    expect(messagesBlock()!.dataset.clamped).toBe('true');
+    expect(shownMessages()).toHaveLength(1);
   });
 
   it('draws nothing where no reader is provided', () => {
@@ -317,6 +288,13 @@ describe('QuestionContextMessages binds a picture its messages name to the threa
     expect(loaderFor).toHaveBeenCalledWith('thread-1');
     expect(threadLoader).toHaveBeenCalledWith('/tmp/shot.png');
     expect(outerLoader).not.toHaveBeenCalled();
+    const pictures = container.querySelector(
+      '[data-slot="thread-question-context-pictures"]',
+    );
+    expect(pictures?.querySelector('img')).not.toBeNull();
+    expect(container.querySelector('.line-clamp-3')?.textContent).toBe(
+      'The strip now',
+    );
   });
 });
 

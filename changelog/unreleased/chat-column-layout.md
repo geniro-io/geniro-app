@@ -13,6 +13,8 @@
 - **Command center:** the working-threads pill sits right above the message box
 - **Questions:** an answered question folds to one line, whatever you pressed while it waited
 - **Team activity:** the message box under a call looks like the chat's own message box
+- **Needs you:** a waiting question shows its thread, a way into its chat and the messages before it, as it does in the manager chat, and the next card peeks in without being cut off
+- **Questions:** the messages before a question show the last one as a short preview with its pictures, and open in full with one press
 
 ### Fixed
 

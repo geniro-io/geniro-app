@@ -816,6 +816,15 @@ export interface Settings {
    */
   agentOptions: Partial<Record<CliKind, Record<string, boolean>>>;
   /**
+   * The tools every agent is given: code mode (one script tool that calls every
+   * Geniro tool) or the classic named tools, one per tool. Pushed to the daemon
+   * (`geniro-tools-push.ts`) and read on each turn, so a change reaches a chat
+   * from its next turn.
+   *
+   * TWIN PARSER: `GeniroToolsModeSchema` in `apps/daemon/src/v1/agents/chat.types.ts`.
+   */
+  geniroTools: 'code' | 'classic';
+  /**
    * Keep the transcript's intermediate steps FOLDED — a turn's tool calls stay
    * closed however interesting the app judges them.
    *
@@ -1067,6 +1076,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keptSessionLimit: null,
   preventSleepWhileWorking: true,
   agentOptions: {},
+  geniroTools: 'code',
   collapseToolSteps: false,
   daemonInspect: null,
   customInstructions: '',

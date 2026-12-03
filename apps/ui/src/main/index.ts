@@ -44,6 +44,7 @@ import {
 import { DaemonSupervisor } from './daemon-supervisor';
 import { installFetchDispatcher } from './fetch-dispatcher';
 import { readFinishedTasks } from './finished-tasks';
+import { GeniroToolsPush } from './geniro-tools-push';
 import { readGitStamp } from './git-info';
 import { raiseWindow, readHeadless, setHeadless, showWindow } from './headless';
 import { registerIpc } from './ipc';
@@ -235,6 +236,11 @@ const agentOptionsPush = new AgentOptionsPush((message) => {
     source: 'agent-options',
   });
 });
+const geniroToolsPush = new GeniroToolsPush((message) => {
+  void reportMainLog(supervisor.getHandle(), 'warn', message, {
+    source: 'geniro-tools',
+  });
+});
 const commandCenterInstructionsPush = new CommandCenterInstructionsPush(
   (message) => {
     void reportMainLog(supervisor.getHandle(), 'warn', message, {
@@ -297,6 +303,9 @@ onSettingsWritten((settings) => {
   });
   void agentOptionsPush.pushIfChanged(supervisor.getHandle(), {
     options: settings.agentOptions,
+  });
+  void geniroToolsPush.pushIfChanged(supervisor.getHandle(), {
+    mode: settings.geniroTools,
   });
   void commandCenterInstructionsPush.pushIfChanged(supervisor.getHandle(), {
     instructions: settings.commandCenterInstructions,
@@ -911,6 +920,7 @@ function pushDaemonConfig(handle: DaemonHandle): void {
     toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
   });
   void agentOptionsPush.push(handle, { options: settings.agentOptions });
+  void geniroToolsPush.push(handle, { mode: settings.geniroTools });
   void commandCenterInstructionsPush.push(handle, {
     instructions: settings.commandCenterInstructions,
   });

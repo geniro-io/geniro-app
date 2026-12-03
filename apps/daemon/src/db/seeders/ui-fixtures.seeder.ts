@@ -53,6 +53,8 @@ import { releaseTeamRun } from './fixture-release-run';
 export interface UiFixturesContext {
   /** Where the git folders the chats open on are written; the stand profile's own `stand-folders` by default. */
   foldersDir?: string;
+  /** Remove the previous fixtures and write none. */
+  clearOnly?: boolean;
 }
 
 export class UiFixturesSeeder extends Seeder<UiFixturesContext> {
@@ -63,6 +65,9 @@ export class UiFixturesSeeder extends Seeder<UiFixturesContext> {
     const cwd = seedCwd();
     await clearFixtureRuns(em, FIXTURE_ID_PREFIX);
     await em.nativeDelete(RunGroup, { id: { $like: `${FIXTURE_ID_PREFIX}%` } });
+    if (context.clearOnly === true) {
+      return;
+    }
     const atlas = fixtureId('group-atlas');
     const geniroApp = fixtureId('group-geniro-app');
     const created = new Date();

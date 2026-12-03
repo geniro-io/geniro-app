@@ -11,12 +11,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  defineConfig,
-  type EntityManager,
-  MikroORM,
-  UnderscoreNamingStrategy,
-} from '@mikro-orm/sqlite';
+import { type EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
@@ -36,22 +31,17 @@ import type { PolledSpendService } from '../../v1/agents/services/polled-spend.s
 import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.cache';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
 import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
-import { CommandCenterDoneDismissal } from '../../v1/command-center/entity/command-center-done-dismissal.entity';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
-import { CommandCenterThreadStart } from '../../v1/command-center/entity/command-center-thread-start.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
 import { ProjectRootsService } from '../../v1/projects/services/project-roots.service';
-import { CallContext } from '../../v1/runs/entity/call-context.entity';
-import { Goal } from '../../v1/runs/entity/goal.entity';
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
 import { Run } from '../../v1/runs/entity/run.entity';
 import { ThreadMessage } from '../../v1/runs/entity/thread-message.entity';
 import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
-import { WallTurn } from '../../v1/runs/entity/wall-turn.entity';
 import { ItemKindSchema } from '../../v1/runs/runs.types';
 import { LineBaselineDao } from '../../v1/stats/dao/line-baseline.dao';
 import { MemberAssessmentDao } from '../../v1/stats/dao/member-assessment.dao';
@@ -60,12 +50,6 @@ import { TeamRecommendationDao } from '../../v1/stats/dao/team-recommendation.da
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
-import { LineBaseline } from '../../v1/stats/entity/line-baseline.entity';
-import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
-import { TeamRecommendation } from '../../v1/stats/entity/team-recommendation.entity';
-import { TeamVersion } from '../../v1/stats/entity/team-version.entity';
-import { ToolCallEvent } from '../../v1/stats/entity/tool-call-event.entity';
-import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { HeldWorkSweepService } from '../../v1/stats/services/held-work-sweep.service';
 import { StatsService } from '../../v1/stats/services/stats.service';
@@ -80,8 +64,7 @@ import {
   readTeamSnapshot,
   teamSnapshotOf,
 } from '../../v1/teams/utils/team-snapshot';
-import mikroOrmConfig from '../mikro-orm.config';
-import { GENIRO_ORM_RUNTIME } from '../sqlite.driver';
+import { standFixtureDb } from './__tests__/stand-fixture-db';
 import {
   ANSWERED_CARDS_RUN_ID,
   ANSWERED_CARDS_TITLE,
@@ -94,50 +77,6 @@ import {
   standScenariosFrom,
   StandScenariosSeeder,
 } from './stand-scenarios.seeder';
-
-/**
- * The stand scenarios' database: the command center's tables plus the spend
- * ledger and the executor's own tables, on the production schema. The shared
- * `commandCenterDb` has no ledger, and the scenarios write one.
- */
-async function standFixtureDb() {
-  const orm = await MikroORM.init(
-    defineConfig({
-      ...GENIRO_ORM_RUNTIME,
-      dbName: ':memory:',
-      entities: [
-        Run,
-        Item,
-        NodeState,
-        Task,
-        ThreadMessage,
-        CallContext,
-        WallTurn,
-        UsageActivity,
-        UsageEvent,
-        LineBaseline,
-        ToolCallEvent,
-        Goal,
-        Project,
-        CommandCenterRosterEntry,
-        CommandCenterThreadStart,
-        CommandCenterNotice,
-        CommandCenterDoneDismissal,
-        MemberAssessmentRecord,
-        TeamRecommendation,
-        TeamVersion,
-        UiSurface,
-        LessonProposal,
-      ],
-      allowGlobalContext: true,
-      namingStrategy: UnderscoreNamingStrategy,
-      discovery: { checkDuplicateFieldNames: false },
-      schemaGenerator: mikroOrmConfig.schemaGenerator,
-    }),
-  );
-  await orm.schema.update({ safe: true });
-  return { orm, em: orm.em };
-}
 
 type Db = Awaited<ReturnType<typeof standFixtureDb>>;
 
@@ -173,7 +112,7 @@ describe('standScenariosFrom', () => {
     ]);
   });
 
-  it('reads all as every scenario', () => {
+  it('reads all as every scenario but the readme profile', () => {
     expect(standScenariosFrom('all')).toEqual([
       'waiting-question',
       'waiting-questions',

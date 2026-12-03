@@ -126,7 +126,7 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" \
   pnpm --filter @geniro/daemon seed
 ```
 
-Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a run whose history holds a hand-off row, with the three run-level turn ends.
+Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a run whose history holds a hand-off row, with the three run-level turn ends; `readme` alone is the world the README's screenshots are shot from (`docs/screenshots/`), with no default fixtures beside it; `all` leaves it out.
 
 ### A local stand (macOS)
 

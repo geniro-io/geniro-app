@@ -9,6 +9,7 @@ import {
 
 import { IPC } from '../shared/contracts';
 import { acceleratorOf, type MenuCommand } from '../shared/shortcuts';
+import { type PresentedWindow, raiseWindow } from './headless';
 
 /**
  * Where `pnpm storybook` serves the component catalog.
@@ -179,12 +180,7 @@ export function applicationMenuTemplate({
 }
 
 /** The part of a window {@link showGuideIn} drives. */
-export interface GuideWindow {
-  isDestroyed(): boolean;
-  isMinimized(): boolean;
-  restore(): void;
-  show(): void;
-  focus(): void;
+export interface GuideWindow extends PresentedWindow {
   webContents: Pick<Electron.WebContents, 'send' | 'once'>;
 }
 
@@ -198,11 +194,7 @@ export function showGuideIn(
   create: () => GuideWindow | null,
 ): void {
   if (window && !window.isDestroyed()) {
-    if (window.isMinimized()) {
-      window.restore();
-    }
-    window.show();
-    window.focus();
+    raiseWindow(window);
     window.webContents.send(IPC.onOpenGuide);
     return;
   }
